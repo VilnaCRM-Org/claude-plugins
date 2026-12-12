@@ -32,7 +32,7 @@ mode: autonomous (menus answered by the surrogate; every decision recorded inlin
 
 The bundle is ready for the BMAD implementation phase. The PRD (40 FRs, 21 NFRs), the architecture (44 ADRs, 29 amendments, the profile schema, 26 script contracts, the QA gate catalog and the safety model) and the epics (7 epics, 71 stories, 30 waves) agree after the first pass and after review rounds 1 and 2. The first audit found 4 defects, review round 1 added 19 findings
 (8 major, 11 minor) and review round 2 added 15 findings (6 major, 9 minor) round-fix 1 added 8 findings (1 blocker, 1 major, 6 minor) and round-fix 2 added 9 findings (2 blockers, 3 major, 4 minor; IR-30 to IR-38) and round-fix 3 added 6 findings (2 blockers, 4 minor; IR-39 to IR-44) and round-fix 4 (second review cycle) added 3 findings (1 major, 2 minor; IR-45 to IR-47) and
-a final review round added 1 finding (1 major; IR-48), all
+final review rounds added 2 findings (2 major; IR-48 and IR-49), all
 fixed in the owning artifact; the report records 10 active observations (O1 to O6 and O8 to O11; O7 is withdrawn) and 11 risks.
 Every FR and NFR is covered by at least one story, and every story traces to at least one requirement. No gap remains open.
 
@@ -279,6 +279,8 @@ the renumbered Epic 5 keep it true); no criterion or verification line contains 
   no version bump (A2, A15, ADR-39, ADR-42): `plugin.json` stays `0.1.0`, so `MANIFEST_SHA256` stays valid and the `ci.yml` tag gate never fires; a tag with a bump is a maintainer step outside Ralph's stories and Story 7.3 owns the version change; `AGENT_CLI_SHA256` is recorded only by a host that installs a checkpoint tree; Status: resolved
 - **IR-48**: Severity: major; Artifact: architecture, prd, epics; Description: gate RS `not applicable` could never end in `SUCCESS`, human Gate 1 was missing from the stage machine and the state comment, and the PR-head preview ran agent-pushed code with hosting credentials; Resolution: RS `not applicable` at S1 = 0 is the second accepted `not run` in a `SUCCESS`
   (architecture, FR-5, Stories 1.9 and 3.6), Gate 1 is a node of the stage machine and a `GATE1:` line of the state comment with its approval content per scale (FR-6), and the PR-head preview runs in the `infra-preview` environment with a required maintainer reviewer (architecture, NFR-8, Story 5.1); Status: resolved
+- **IR-49**: Severity: major; Artifact: prd, architecture, epics; Description: NFR-18 and FR-20 still allowed only the R3 waiver and required the shadow e2e in every case, three passages named only `infra-rehearsal` or `infra-main` for the preview, the validator could not see S1, and the `GATE1:` line was missing from FR-4, the state-comment criterion and AM-5; Resolution:
+  NFR-18 and FR-20 name RS `not applicable` at S1 = 0, the PR-head preview runs only in `infra-preview` after a maintainer approves it, `extensions.devops-sdlc.services_touched` carries S1 for `validate`, `GATE1:` is a state-comment line, and the R3 waiver and RS `not applicable` may coexist; Status: resolved
 
 ### Accepted observations
 

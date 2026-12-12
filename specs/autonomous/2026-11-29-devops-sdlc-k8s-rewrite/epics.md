@@ -420,10 +420,12 @@ So that I read all workers in one format.
 - **Given** a record and a PR, **When** `post --issue N --pr M` runs twice for one head SHA, **Then** one `<!-- sdlc-result -->` comment exists on the issue and one on the PR, the second call edits it, and the body is redacted (FR-5, NFR-20, NFR-4)
 - **Given** the human report, **When** it is rendered, **Then** it has the eight fields and its `result:` equals the record `status` (FR-5)
 - **Given** `tests/test_result_record.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/result_record.py` is 100% and every test passes (NFR-2)
-- **Given** a record with the worker-neutral core keys and `extensions.devops-sdlc` holding `scale`, `scale_reason`, `flags` and `rollouts`, **When** `validate` runs, **Then** it exits 0; a key outside the core and `extensions`, or outside those four keys inside `extensions.devops-sdlc`, exits 1; and a record of another worker (`worker: php-sdlc` with its own extension object)
+- **Given** a record with the worker-neutral core keys and `extensions.devops-sdlc` holding `scale`, `scale_reason`, `services_touched` (an integer), `flags` and `rollouts`, **When** `validate` runs, **Then** it exits 0; a key outside the core and `extensions`, a non-integer `services_touched`, or a key outside those five keys inside `extensions.devops-sdlc`, exits 1; and a
+  record of another worker (`worker: php-sdlc` with its own extension object)
   validates against the core alone (FR-5, NFR-14)
 - **Given** `contract/result-record.core.schema.json` and the marketplace-root `schemas/sdlc-result-record.schema.json`, **When** the test compares them, **Then** they are byte-identical and the test fails on any difference; if the shared result format exists, the core is reconciled to it in this story (FR-5)
-- **Given** a SUCCESS record whose only `not run` required gate is RS with reason `not applicable` and `S1 = 0` in the scale signals, **When** `validate` runs, **Then** it exits 0, and the same record with `S1 >= 1`, or with RS `not run` for any other reason, exits 1 (FR-5, NFR-18)
+- **Given** a SUCCESS record whose only `not run` required gate is RS with reason `not applicable` and `extensions.devops-sdlc.services_touched` equal to 0, **When** `validate` runs, **Then** it exits 0, the same record with `services_touched` of 1 or more, or with RS `not run` for any other reason, exits 1, and a record that also has a valid R3 bootstrap waiver exits 0 because
+  the two exceptions may coexist while any other `not run` gate exits 1 (FR-5, FR-39, NFR-18)
 - **Given** a SUCCESS record whose only `not run` required gate is R3 with reason `not applicable: bootstrap, stack not yet available`, a `bootstrap-mode:` line in `degrade_notes` and a valid unexpired bootstrap entry, **When** `validate` runs, **Then** it exits 0; the same record without the note or approval, past `until`, with another gate `not run`, or with
   `stack.status: available` exits 1 (FR-39, NFR-18)
 
@@ -443,7 +445,7 @@ So that a run resumes at the right stage and I can read its progress.
 
 **Acceptance Criteria:**
 
-- **Given** a ledger with three stage records, **When** `state_comment.py render` runs, **Then** the comment has the marker, the five-column table, `COUNTERS:`, `DONE_STAGE`, `RESUME_STAGE`, `BLOCKED_STAGE` and the `SCALE:` line, with ledger states mapped to `PASS`, `IN_PROGRESS`, `ESCALATED` (FR-4)
+- **Given** a ledger with three stage records, **When** `state_comment.py render` runs, **Then** the comment has the marker, the five-column table, `COUNTERS:`, `DONE_STAGE`, `RESUME_STAGE`, `BLOCKED_STAGE`, the `GATE1:` line (`pending` or `approved by <login>`) and the `SCALE:` line, with ledger states mapped to `PASS`, `IN_PROGRESS`, `ESCALATED` (FR-4)
 - **Given** a state comment whose recorded head is an ancestor of HEAD, one that is not, and a review record whose head differs from HEAD, **When** `resume` runs, **Then** the first is valid, the second is invalid and re-run, the third is invalid for review and QA (FR-4, NFR-6)
 - **Given** `gh` unreachable, **When** `resume` runs, **Then** the cache copy under `target/do-sdlc/state/` is used and a degrade note is printed (NFR-6, NFR-18)
 - **Given** two `sync` calls and one concurrent foreign edit, **When** they run, **Then** one comment exists, the foreign edit is rejected with exit 3 and counters are never reset (NFR-20, FR-4)
@@ -1048,9 +1050,9 @@ So that a QA failure re-enters implement with a precise story.
   `report` without `--append` only prints; this script is the only writer of the fix story, because `do-sdlc-qa` and `do-sdlc` have no `Write` or `Edit` (FR-2, FR-20, NFR-20)
 - **Given** a `make stack-test` output whose last line is not valid JSON, or has `status` other than `ok`, **When** it is checked, **Then** R3 is `failed` (FR-20, NFR-18)
 - **Given** `tests/test_qa_gates.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/qa_gates.py` is 100% and every test passes (NFR-2)
-- **Given** a change that touches no service directory (S1 = 0) and every other gate `passed`, **When** the verdict is computed, **Then** RS is recorded `not run (not applicable)` and the verdict is `PASS`, while with `S1 >= 1` and a null `shadow_e2e` key the verdict is not `PASS` and the run ends `ESCALATED` (FR-20, NFR-18)
-- **Given** a valid bootstrap waiver (FR-39) and every other gate `passed`, **When** the verdict is computed, **Then** R3 is recorded `not run (not applicable: bootstrap, stack not yet available)`, the verdict is `PASS`, the waiver line is added to the degrade notes and R1, R2, RS and R4 are still required, an `RS` that is `failed` or `not run` giving `FAIL` even under the
-  waiver; with an invalid waiver the verdict is `FAIL` and the run
+- **Given** a change that touches no service directory (S1 = 0) and every other gate `passed`, **When** the verdict is computed, **Then** RS is recorded `not run (not applicable)` and the verdict is `PASS` (also when a valid R3 bootstrap waiver applies at the same time), while with `S1 >= 1` and a null `shadow_e2e` key the verdict is not `PASS` and the run ends `ESCALATED` (FR-20, NFR-18)
+- **Given** a valid bootstrap waiver (FR-39) and every other gate `passed`, **When** the verdict is computed, **Then** R3 is recorded `not run (not applicable: bootstrap, stack not yet available)`, the verdict is `PASS`, the waiver line is added to the degrade notes and R1, R2, RS and R4 are still required, an `RS` that is `failed` or `not run` for any reason other than
+  `not applicable` at S1 = 0 giving `FAIL` even under the waiver; with an invalid waiver the verdict is `FAIL` and the run
   `ESCALATED` (FR-39, NFR-18)
 
 **Files:** `scripts/qa_gates.py`, `tests/test_qa_gates.py`
@@ -1217,8 +1219,8 @@ So that no hosting resource outside the allowed providers is proposed and Pulumi
   `aws:ecs/*`, `aws:elasticache/*` and `aws:cloudfront/*` as blocking `SEC-n` findings, and name the protected `hosting_scope.extra_allow` entry as the only exception path (FR-31)
 - **Given** `skills/security-iam/SKILL.md`, **When** it is read, **Then** it covers RBAC, NetworkPolicy, Pod Security Standards, admission policy, image signatures, secrets and ingress (FR-31, FR-23)
 - **Given** `skills/python-pulumi/SKILL.md`, **When** it is read, **Then** it states that Pulumi (Python) is the only engine, states that the agent holds no Pulumi Cloud or provider credential (org ADR-49), that offline validation through `make.pulumi_validate` (credential-free, no `pulumi` CLI) and fetching the CI preview artifact with `hosting_scope.py fetch` are the only
-  agent operations, that `pulumi preview` and the second
-  `--expect-no-changes` run happen only in platform-repository CI in `infra-rehearsal` or `infra-main`, requires state in Pulumi Cloud Free, and does not mention Terraform or Terraspace as an engine (FR-12, NFR-21)
+  agent operations, that, in platform-repository CI, the PR-head `pulumi preview` runs only in the GitHub environment `infra-preview` after a maintainer approves it (a required reviewer the agent identity can never satisfy); the post-merge preview and the second `--expect-no-changes` run happen only in `infra-rehearsal` or `infra-main`, requires state in Pulumi Cloud Free, and
+  does not mention Terraform or Terraspace as an engine (FR-12, NFR-21)
 - **Given** this story rewrites skill or guide content that 0.1.0 commands or agents load, **When** it is scheduled and committed, **Then** it is part of Epic 5 (the cutover), starts only after Epics 1 to 4 are done and is not released before the end of Epic 5;
   `RELEASE_POINT=1 RELEASE_EPIC=5 "$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_release_points.py` is run at the end of Epic 5 (ADR-25, FR-33)
 - **Given** `skills/python-pulumi/SKILL.md`, **When** it is read, **Then** it states that the PR-head preview job runs in the GitHub environment `infra-preview` with a required maintainer reviewer, that the agent identity can never approve it, and that until it is approved G7 records `not run (preview artifact missing)` and the run ends `ESCALATED` (FR-12, FR-31, NFR-8)

@@ -189,7 +189,7 @@ COUNTERS: issue=1,plan=1,implement=2,review=0,qa=0,finish-pr=A0.B0.C0.W0.R0.P0
 DONE_STAGE: plan 3f2a9c1 1
 RESUME_STAGE: implement
 BLOCKED_STAGE: none
-GATE1: approved by maintainer-login
+GATE1: approved by <login>
 SCALE: enterprise | S1=2 S2=true S3=additive S4=false S5=false S6=true S7=640 | S6 library chart changed
 ```
 
@@ -241,6 +241,7 @@ Every run ends, on every path, with one comment on the issue and (when a PR exis
     "devops-sdlc": {
       "scale": "enterprise",
       "scale_reason": "S6 library chart changed; S3 additive",
+      "services_touched": 2,
       "flags": ["billing.new-invoice-view"],
       "rollouts": ["billing"]
     }
@@ -249,11 +250,13 @@ Every run ends, on every path, with one comment on the issue and (when a PR exis
 ```
 
 The record is split in a worker-neutral core and one namespaced extension (ADR-29). Core keys, read identically by every worker plugin and the team lead: `schema_version`, `status`, `worker` (open string `^[a-z][a-z0-9-]*$`), `plugin_version`, `issue`, `pr`, `branch`, `head_sha`, `stages`, `gates`, `evidence`, `degrade_notes`, `escalation` (only when `ESCALATED`) and
-`extensions`. `extensions.<worker>` is an object owned by that worker; this plugin owns `extensions.devops-sdlc` (`scale`, `scale_reason`, `flags`, `rollouts`). The canonical core schema is `schemas/sdlc-result-record.schema.json` at the marketplace root; the plugin vendors the byte-identical copy `contract/result-record.core.schema.json` and `test_result_record.py` fails on
+`extensions`. `extensions.<worker>` is an object owned by that worker; this plugin owns `extensions.devops-sdlc` (`scale`, `scale_reason`, `services_touched`, `flags`, `rollouts`; `services_touched` is the integer S1 of the scale decision). The canonical core schema is `schemas/sdlc-result-record.schema.json` at the marketplace root; the plugin vendors the byte-identical copy
+`contract/result-record.core.schema.json` and `test_result_record.py` fails on
 any difference. If the shared result format of the marketplace prep step exists elsewhere, that artifact wins and Story 1.9 reconciles the core to it. A hand-off that the worker does not complete, such as a release PR waiting for the org GitHub App merge, is not a failure: the run ends `SUCCESS` with a `degrade_notes` line `handoff: ...` (ADR-34, D16).
 
-`result_record.py validate` exits 1 on: a missing core key, a key outside the core and `extensions`, a key outside `scale`, `scale_reason`, `flags`, `rollouts` inside `extensions.devops-sdlc` (another worker's namespace is only checked to be an object whose strings pass the redactor), `status` outside `SUCCESS`/`ESCALATED`, `ESCALATED` without `escalation`, `SUCCESS` with
-`escalation`, a `failed` gate or any `not run` required gate in a `SUCCESS` record (the only exceptions are the R3 bootstrap waiver of ADR-31 and gate RS with reason `not applicable` when no service directory is touched (S1 = 0); the waiver is gate R3, reason `not applicable: bootstrap, stack not yet available`, with the `bootstrap-mode:` line in `degrade_notes`, a valid
+`result_record.py validate` exits 1 on: a missing core key, a key outside the core and `extensions`, a key outside `scale`, `scale_reason`, `services_touched`, `flags`, `rollouts` inside `extensions.devops-sdlc` (another worker's namespace is only checked to be an object whose strings pass the redactor), `status` outside `SUCCESS`/`ESCALATED`, `ESCALATED` without `escalation`, `SUCCESS` with
+`escalation`, a `failed` gate or any `not run` required gate in a `SUCCESS` record (the only exceptions are the R3 bootstrap waiver of ADR-31 and gate RS with reason `not applicable`, valid only when `extensions.devops-sdlc.services_touched` is 0; the two may coexist (a waived repository and a change touching no service give a valid `SUCCESS`), and any other `not run` gate
+exits 1; the waiver is gate R3, reason `not applicable: bootstrap, stack not yet available`, with the `bootstrap-mode:` line in `degrade_notes`, a valid
 unexpired `bootstrap` profile entry named in the record, and `stack.status` not `available`), a `SUCCESS`
 record whose `fr-nfr-gate` gate is not `passed`, an `outcome` outside `passed|failed|not run`, a secret-shaped string (redactor), an `extensions.devops-sdlc.scale` outside the three names. The required gates of a `SUCCESS` are listed in the profile `quality.required_gates` (default: every gate of the QA catalog plus `fr-nfr-gate`). The human report (eight fields: `task`,
 `branch`, `result`, `stages`, `artifacts`, `degrade_notes`, `targets_not_run`, `escalation`) prints last and its `result:` equals `status`.
@@ -275,7 +278,7 @@ record whose `fr-nfr-gate` gate is not `passed`, an `outcome` outside `passed|fa
 Rule, in this order: `enterprise` when S4, S5 or S6 holds, or S1 >= `scale.enterprise_min_services` (3), or S3 is `breaking`; else `quick-flow` when S1 <= 1, none of S2 to S6 holds and S7 <= `scale.quick_max_lines` (200); else `bmad-method`. A label `scale:<name>` can raise the result (order quick-flow < bmad-method < enterprise), never lower it; a lowering label is ignored and
 named in `degrade_notes`. Tighten-only: `validate_profile.py` rejects `scale.quick_max_lines` above 200 and `scale.enterprise_min_services` above 3.
 
-Output: `{"signals": {...}, "scale": "...", "reason": "...", "label": null|"...", "label_ignored": false}`. `reason` names the first rule branch that decided. The same object is written to the bundle (`scale-decision.json`), the state comment `SCALE:` line and the result record (`scale`, `scale_reason`).
+Output: `{"signals": {...}, "scale": "...", "reason": "...", "label": null|"...", "label_ignored": false}`. `reason` names the first rule branch that decided. The same object is written to the bundle (`scale-decision.json`), the state comment `SCALE:` line and the result record (`scale`, `scale_reason` and `services_touched`, the integer S1).
 
 Required bundle per scale (`scale_select.py bundle-check --scale S --dir D` exits 1 listing missing items):
 
@@ -469,7 +472,8 @@ unmeasured until `make stack-test` exists, and if it does not fit the runner siz
   flag files and platform code on service repositories and on the platform repository, marks its own PRs ready, never merges, never writes `deploy/chart/release.yaml` or
   `deploy/prod`, never dispatches `flag-kill.yml` or `service-rollback.yml`
 - **CI (GitHub Actions)**: Local k3d (`contexts.local`): n/a; Main and rehearsal clusters: n/a; Hosting layer (Contabo, Cloudflare, Pulumi): the hosting pipeline applies a merged Pulumi change and then runs a second preview that must show no change; before the merge gate the same CI runs a preview on every PR head that touches the hosting layer and uploads it (`pulumi preview`
-  and `--expect-no-changes` run only there, in the GitHub environment `infra-rehearsal` or `infra-main`, the PR-head preview in `infra-preview` with a required maintainer reviewer that the agent identity can never satisfy, and the preview JSON is uploaded as an artifact); GitHub: builds, signs and pushes images and charts by digest; the dispatch of the release trigger App opens
+  and `--expect-no-changes` run only there: the PR-head `pulumi preview` runs only in the GitHub environment `infra-preview` after a maintainer approves it (a required reviewer the agent identity can never satisfy); the post-merge preview and the second `--expect-no-changes` run happen only in `infra-rehearsal` or `infra-main`; the preview JSON is uploaded as an artifact);
+  GitHub: builds, signs and pushes images and charts by digest; the dispatch of the release trigger App opens
   the release PR through `release-pr.yml`
 - **Org GitHub App**: Local k3d (`contexts.local`): n/a; Main and rehearsal clusters: moves `deploy/prod` after soak and green e2e (the only path that changes what prod runs); Hosting layer (Contabo, Cloudflare, Pulumi): n/a; GitHub: writes `release.yaml` and merges release PRs and kill PRs after the required checks, under the two rulesets of the org plan (org FR-45)
 - **Human maintainer**: Local k3d (`contexts.local`): any; Main and rehearsal clusters: break-glass outside this plugin; Hosting layer (Contabo, Cloudflare, Pulumi): approves protected changes, applies nothing by hand except the documented P0 steps; GitHub: merges application PRs, approves protected changes, dispatches `service-rollback.yml`
@@ -484,8 +488,8 @@ unmeasured until `make stack-test` exists, and if it does not fit the runner siz
    (`kubectl apply|create|delete|patch|edit|replace|scale|rollout|annotate|label|drain|cordon|uncordon|taint|exec|cp|port-forward|attach|debug|set|expose|run|certificate|auth reconcile`, `helm install|upgrade|uninstall|rollback|repo add|push`, `argocd app sync|rollback|delete|set|patch|terminate-op|actions run|create`, `argocd proj` writes,
    `pulumi up|destroy|import|refresh|cancel|state delete`) is the test matrix that proves the read set refuses each of them.
 4. `k3d` is allowed only when the context argument or cluster name matches `contexts.local` patterns (`k3d-*`); `tilt` only against a local context.
-5. No `pulumi` command is on the allowlist, and the agent holds no Pulumi Cloud or provider credential (org ADR-49: Pulumi Cloud Free has no organization or team tokens, and the personal token has full rights). `pulumi preview` and the second run with `--expect-no-changes` run only in the platform repository's CI, in the GitHub environment `infra-rehearsal` or `infra-main`; the
-   agent reads the preview JSON that CI uploads as an artifact with a `gh api` GET and runs `hosting_scope.py check` on it offline. The Contabo provider runs through the Terraform bridge inside Pulumi, so no other IaC tool is on the allowlist.
+5. No `pulumi` command is on the allowlist, and the agent holds no Pulumi Cloud or provider credential (org ADR-49: Pulumi Cloud Free has no organization or team tokens, and the personal token has full rights). In the platform repository's CI, the PR-head `pulumi preview` runs only in the GitHub environment `infra-preview` after a maintainer approves it (a required reviewer the
+   agent identity can never satisfy); the post-merge preview and the second `--expect-no-changes` run happen only in `infra-rehearsal` or `infra-main`; the agent reads the preview JSON that CI uploads as an artifact with a `gh api` GET and runs `hosting_scope.py check` on it offline. The Contabo provider runs through the Terraform bridge inside Pulumi, so no other IaC tool is on the allowlist.
 6. Every execution records an intention hash (the existing `devops.py` machinery), an immutable evidence file and a redacted log; `--allow-network` is required for `observe.py`, `gh_comments.py` posting and `pin_versions.py`; `flag_files.py` needs no network.
 7. `gh` and `git` subcommand rules: `gh pr merge` is refused; `gh api` is allowed with GET and, for writes, only the paths the plugin uses (issue and PR comments and their edits, commit statuses, pull request and issue creation); a merge endpoint, a ruleset or branch-protection path, a workflow dispatch (`gh workflow run` and any POST to a dispatches path) and any other write
    method are refused; `gh ruleset` writes are refused; `gh pr create|ready|view` are allowed. `git push` is refused when the target ref is the default branch of any repository, the protected `deploy/prod` ref or a `prod/*` tag, and when it carries a force or hook-bypass flag; a push to a feature branch is allowed.
@@ -918,7 +922,7 @@ Each ADR: decision, reason, alternatives rejected.
 - **AM-2**: Amends: the harness statement and every Verification line that named pytest, FR-18 "bats or pytest"; Change: the tests are `unittest` modules run by `unittest discover` (ADR-4)
 - **AM-3**: Amends: PRD Inventory; Change: scripts are 26 modules (the listed CLIs plus `devops_k8s.py` (ADR-39), `allowlist.py`, `miniyaml.py`, `validate_profile.py`, `migrate_profile.py`, `discovery.py`, `gh_comments.py`, `state_comment.py`, `hosting_scope.py`, `migration_lint.py`, `qa_gates.py`, `analysis_dryrun.py`, `observe.py`, `flag_files.py` and the redaction trio)
 - **AM-4**: Amends: FR-9, NFR-13; Change: YAML is read and written by `miniyaml.py` (ADR-3)
-- **AM-5**: Amends: FR-4; Change: the state comment gains one `SCALE:` line (the PRD requires the scale to be recorded there)
+- **AM-5**: Amends: FR-4; Change: the state comment gains a `SCALE:` line (the PRD requires the scale to be recorded there) and a `GATE1:` line (`pending|approved by <login>`, FR-6)
 - **AM-6**: Amends: FR-35; Change: the redaction trio is relocated from `tests/` to `scripts/` and gains `redact()` as an alias of the 0.1.0 `redact_text`; relocation and the new alias are allowed change classes (ADR-28)
 - **AM-7**: Amends: FR-11; Change: `argocd` read verbs and the `observe.py` client are the sanctioned read routes, and flag changes are pull requests (ADR-27)
 - **AM-8**: Amends: FR-20; Change: the plugin ships the reference engine `analysis_dryrun.py`; `make rollout-dryrun` in a repository may call it; `qa_gates.py` validates the last-line JSON of the make target
