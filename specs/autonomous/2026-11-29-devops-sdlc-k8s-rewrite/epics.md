@@ -426,7 +426,8 @@ So that I read all workers in one format.
 - **Given** `contract/result-record.core.schema.json` and the marketplace-root `schemas/sdlc-result-record.schema.json`, **When** the test compares them, **Then** they are byte-identical and the test fails on any difference; if the shared result format exists, the core is reconciled to it in this story (FR-5)
 - **Given** a SUCCESS record whose only `not run` required gate is RS with reason `not applicable` and `extensions.devops-sdlc.services_touched` equal to 0, **When** `validate` runs, **Then** it exits 0, the same record with `services_touched` of 1 or more, or with RS `not run` for any other reason, exits 1, and a record that also has a valid R3 bootstrap waiver exits 0 because
   the two exceptions may coexist while any other `not run` gate exits 1 (FR-5, FR-39, NFR-18)
-- **Given** a SUCCESS record whose only `not run` required gate is R3 with reason `not applicable: bootstrap, stack not yet available`, a `bootstrap-mode:` line in `degrade_notes` and a valid unexpired bootstrap entry, **When** `validate` runs, **Then** it exits 0; the same record without the note or approval, past `until`, with another gate `not run`, or with
+- **Given** a SUCCESS record whose only `not run` required gate is R3 with reason `not applicable: bootstrap, stack not yet available`, a `bootstrap-mode:` line in `degrade_notes` and a valid unexpired bootstrap entry, **When** `validate` runs, **Then** it exits 0;
+  the same record without the note or approval, past `until`, with another gate `not run` (other than RS `not applicable` with `extensions.devops-sdlc.services_touched` equal to 0, which may coexist), or with
   `stack.status: available` exits 1 (FR-39, NFR-18)
 
 **Files:** `scripts/result_record.py`, `tests/test_result_record.py`, `tests/fixtures/results/`, `docs/result-record.md`, `contract/result-record.core.schema.json`, `repo/schemas/sdlc-result-record.schema.json`

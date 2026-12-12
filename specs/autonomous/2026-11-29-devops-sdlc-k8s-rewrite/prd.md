@@ -503,7 +503,7 @@ Verification: the migration unittest round-trips the fixture and asserts zero si
 #### NFR-18 — Gates fail closed
 
 Any gate, reviewer, scanner or script that errors, times out or cannot run reports `failed` or `not run (<reason>)` and can never contribute to `SUCCESS`.
-The only recorded exceptions are the bootstrap waiver of FR-39 (gate R3 alone, for a named repository, with maintainer approval, an expiry and a recorded note) and gate RS `not run (not applicable)` when no service directory is touched (S1 = 0).
+The only recorded exceptions are the bootstrap waiver of FR-39 (gate R3 alone, for a named repository, with maintainer approval, an expiry and a recorded note) and gate RS `not run (not applicable)` when no service directory is touched (S1 = 0); the two may coexist.
 Verification: fault-injection scenarios (reviewer crash, scanner missing, timeout) each end `ESCALATED` or a recorded `not run` that blocks SUCCESS; `result_record.py validate` rejects SUCCESS containing a `not run` required gate other than a valid R3 bootstrap waiver or RS `not applicable` with S1 = 0, and rejects RS `not applicable` when S1 >= 1, and rejects a waiver without
 approval, past its expiry, for any other gate, or when the stack is available.
 
