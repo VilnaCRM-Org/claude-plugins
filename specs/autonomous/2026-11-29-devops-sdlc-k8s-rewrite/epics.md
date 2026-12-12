@@ -22,7 +22,7 @@ mode: autonomous (C menus answered by the surrogate; every decision recorded as 
 
 ## Overview
 
-This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the implementation contract, which wins over the PRD where it names an amendment) into 7 epics, 71 stories and 30 execution waves, with 357 acceptance criteria. Paths are relative to `plugins/devops-sdlc/` unless prefixed `repo/` (the marketplace root). "Story N.M" and "V1 to V8" are defined in this file;
+This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the implementation contract, which wins over the PRD where it names an amendment) into 7 epics, 71 stories and 30 execution waves, with 359 acceptance criteria. Paths are relative to `plugins/devops-sdlc/` unless prefixed `repo/` (the marketplace root). "Story N.M" and "V1 to V8" are defined in this file;
 "AM-n" and "ADR-n" are the architecture's.
 
 > Assumption A1: the BMAD workflow `bmad-create-epics-and-stories` ran non-interactively. Step 1 extracted 40 FRs and 21 NFRs; step 2 designed the epics; step 3 wrote the stories; step 4 validated coverage, dependencies and file ownership (results in "FR Coverage Map" and "Validation"). Every menu was answered with the recommended option.
@@ -907,7 +907,7 @@ So that no flag pull request skips a ladder step or leaves a variant live after 
 **Acceptance Criteria:**
 
 - **Given** `flag_files.py ladder --base BASE.yaml --head HEAD.yaml --flag K --rules RULES.yml --pr-body BODY.md` over a flag whose rule moves from 1 percent to 5 percent, **When** it runs, **Then** it exits 0; a move from 1 percent to 25 percent, two steps in one pull request, a step backwards that is not a kill, and a step after `qa-cohort` without a soak note in `BODY.md`,
-  and the same step with no `--pr-body` (no pull request yet, reason `not run (no PR body)`), each
+  and the same step with a missing or empty `BODY.md` (reason `missing soak note`), each
   exit 1 with a named reason (FR-27, FR-34)
 - **Given** `flag_files.py kill-shape FILE`, **When** the default is the control variant, every non-control percentage is 0, every rule serving a non-control variation is set to control and no `scheduledRollout` or `progressiveRollout` step remains, **Then** it exits 0; a default that is not the control, a non-zero percentage, a rule still serving a variant and a leftover
   rollout step each exit 1 with the rule named (FR-27)
@@ -1488,6 +1488,7 @@ So that stories are built with the k8s gates and without any push from Ralph.
 - **Given** a ready bundle without the label `gate-1-approved`, or with the label set by the posting identity or by a user with `write` or lower permission, or after the label was removed, or when the permission GET fails (GATE1 stays `pending`), at each scale, **When** `/do-sdlc-implement` runs, **Then** it starts nothing and ends `ESCALATED` with the maintainer as owner, and
   with the label set by an actor with `admin` or `maintain`
   permission it proceeds (FR-6)
+- **Given** a change that moves a flag past `qa-cohort`, **When** `/do-sdlc-implement` ends, **Then** it has written `target/do-sdlc/pr-body.md`, the PR body the run will post, with the `Bundle:` line and the soak note for that step, and without it the ladder check of QA exits 1 with `missing soak note` (FR-27)
 - **Given** a ready bundle, **When** `/do-sdlc-implement` runs, **Then** it stages the plan where bmalph reads it and runs bmalph with `claude` mapped to `--driver claude-code` and `codex` to `--driver codex` (FR-16)
 - **Given** a tripped Ralph circuit breaker, **When** the command resumes, **Then** it records `BLOCKED_STAGE`, never resets the breaker and ends `ESCALATED` (FR-16)
 - **Given** commits made by the command, **When** they are inspected, **Then** subjects match `type(#N): ...`, hooks are never bypassed and quality targets are `make.*` entries for helm lint, kubeconform, policy and scan (FR-3, FR-16)
@@ -1497,7 +1498,7 @@ So that stories are built with the k8s gates and without any push from Ralph.
 
 **Files:** `commands/do-sdlc-implement.md`
 
-**Traces:** FR-1, FR-3, FR-6, FR-16, NFR-5, NFR-9
+**Traces:** FR-1, FR-3, FR-6, FR-16, FR-27, NFR-5, NFR-9
 
 **Verification:** V1 to V8 of the verification kit, plus `uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py plugins/devops-sdlc`
 
@@ -1532,14 +1533,14 @@ So that static, runtime, dry-run and E2E gates decide the verdict.
 
 **Acceptance Criteria:**
 
-- **Given** a profile with all keys, **When** `/do-sdlc-qa` runs, **Then** it calls `qa_gates.py static`, `runtime` and `report`, in the background with logs under `target/do-sdlc/logs/`, and the evidence table has a row for each of G1 to G8, R1 to R4 and RS (FR-19, FR-20)
+- **Given** a profile with all keys, **When** `/do-sdlc-qa` runs, **Then** it calls `qa_gates.py static`, `runtime` and `report`, in the background with logs under `target/do-sdlc/logs/`, and the evidence table has a row for each of G1 to G8, R1 to R4 and RS, and G8 passes `--pr-body target/do-sdlc/pr-body.md` to `flag_files.py ladder` (FR-19, FR-20, FR-27)
 - **Given** a QA FAIL, **When** the team lead handles it, **Then** the command runs `qa_gates.py report --append <epics.md>` through `Bash` (the command has no `Write` or `Edit`; the script of Story 3.6 writes the block once), prints the verdict and the fix-story block, and commits only the changed file with the subject `docs(#N): add QA fix story <n>` (FR-2, FR-20)
 - **Given** the command file, **When** it is parsed, **Then** `allowed-tools` has no `Write` or `Edit`, it has the five H2s and `MAX_ITERATIONS=5` (FR-1)
 - **Given** `commands/do-sdlc-qa.md`, **When** it is parsed, **Then** it links to the single reader block of `skills/AI-AGENT-GUIDE.md`, runs every helper as `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>.py"` after that reader returned `VERIFIED`, and contains no bare `python3` outside a prohibition line (FR-1, NFR-5)
 
 **Files:** `commands/do-sdlc-qa.md`
 
-**Traces:** FR-1, FR-2, FR-19, FR-20, NFR-5
+**Traces:** FR-1, FR-2, FR-19, FR-20, FR-27, NFR-5
 
 **Verification:** V1 to V8 of the verification kit, plus `uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py plugins/devops-sdlc`
 
@@ -1578,6 +1579,8 @@ So that the write path to test and prod is gated and a healthy hand-off is never
 
 - **Given** a change that includes values, flag files or add-on pins of the platform repository, **When** the stage runs, **Then** the agent opens that PR from its own identity with a diff that does not touch `deploy/chart/release.yaml` (`lint-deploy-diff --opener agent`), never writes the release file or `deploy/prod`, and leaves the merge to a maintainer or the org GitHub App (FR-21, FR-26)
 - **Given** an agent-opened platform pull request, **When** the stage runs, **Then** it is opened as a draft with `Bundle: <path>` in its body and marked ready only when both required statuses are `success` on its head SHA; the stage does not wait for the service PR to merge (FR-21)
+- **Given** a service pull request opened as a draft with `target/do-sdlc/pr-body.md` as its body, **When** the stage is about to mark it ready, **Then** it first fetches the published body with a GET of `repos/{owner}/{repo}/pulls/{n}` and re-runs `flag_files.py ladder --pr-body <that body>` on the draft head, a failure loops back like any QA failure, and a body without the
+  soak note never reaches ready (FR-27)
 - **Given** a platform pull request whose `BMAD FR/NFR Review Gate` or `devops-sdlc/static-gates` status on the head SHA is missing or not `success`, **When** the stage evaluates it, **Then** it is never reported mergeable and the stage loops on counters C or A; with both `success` it reports the PR as ready (FR-18, FR-21)
 - **Given** an App-authored release or kill pull request in the fixture repository, **When** the stage inspects it, **Then** it only reads its status and never edits, merges or dispatches anything for it (FR-18, FR-21)
 - **Given** a service PR with green CI and a platform pull request that is ready with both statuses `success`, **When** the stage ends, **Then** the run posts `SUCCESS` with the degrade note `handoff: service PR <link> ready; the release PR and the promotion to prod are owned by the org GitHub App; not performed by this worker`; a healthy hand-off is never `ESCALATED` and
@@ -1585,7 +1588,7 @@ So that the write path to test and prod is gated and a healthy hand-off is never
 
 **Files:** `commands/do-sdlc-finish-pr.md`
 
-**Traces:** FR-5, FR-18, FR-21, FR-26
+**Traces:** FR-5, FR-18, FR-21, FR-26, FR-27
 
 **Verification:** V1 to V8 of the verification kit, plus `uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py plugins/devops-sdlc`
 
@@ -1623,7 +1626,7 @@ So that I start a worker by issue URL and read one format.
 
 - **Given** an issue URL or an issue number (task text is refused with a message naming the issue-only input, FR-7), **When** `/do-sdlc` runs, **Then** it runs the reader block of `skills/AI-AGENT-GUIDE.md` and validates the profile first through `"$TRUSTED_PYTHON" -I`, runs stages 0 to 6 by following each stage file, mirrors the ledger to the state comment after each stage and
   ends by posting one valid result record to the issue and the
-  PR with `post --profile .claude/devops-sdlc.yml --base <PR base SHA> --head <head SHA> --issue N [--pr M] target/do-sdlc/result.json`, which validates the record first (on the setup-failure path, without a valid profile, the `ESCALATED` record is posted without `--profile`) (FR-2, FR-4, FR-5, NFR-14)
+  PR with `post --profile .claude/devops-sdlc.yml --base <PR base SHA> --head <head SHA> --issue N [--pr M] target/do-sdlc/result.json`, which validates the record first (on the setup-failure path, without a valid profile, or when the run escalates before any PR exists, the `ESCALATED` record is posted without `--profile`, `--base` and `--head`) (FR-2, FR-4, FR-5, NFR-14)
 - **Given** the exit strings, **When** they are compared, **Then** each is byte-identical in its command, in the stage table of `do-sdlc.md` and in `docs/sdlc-loop.md` (FR-2)
 - **Given** an interruption at any stage and a second run on a finished task, **When** the command resumes, **Then** it resumes at `RESUME_STAGE` with unchanged counters, creates no duplicate and changes nothing on a finished task (NFR-6)
 - **Given** a setup failure or a timeout above 4 hours, **When** the run ends, **Then** an `ESCALATED` record is still posted naming the stage (FR-5, NFR-7)
