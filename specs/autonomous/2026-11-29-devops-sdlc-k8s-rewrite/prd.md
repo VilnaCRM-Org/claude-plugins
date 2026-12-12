@@ -98,8 +98,8 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 - Verification: a table-driven unittest covers at least one input per rule branch and each boundary (S1 = 1, 2, 3; S7 = 200, 201; each of S2 to S6); `do-sdlc-plan` fixtures show the three recorded locations; a label-lowering attempt leaves the scale unchanged.
 
 - Human architecture approval (Gate 1, required at every scale; owner rule, recommended option adopted): implementation never starts on the agent's own decision. At Enterprise a maintainer approves the architecture and readiness documents; at BMad Method, the PRD and epics; at Quick Flow, the Quick Flow `prd.md` at tech-spec depth. The approval is the label `gate-1-approved` on
-  the issue, valid only when the actor of the latest `labeled` event of `gate-1-approved` (read by `gh api` GET of the issue events) must differ from the posting identity and `gh api repos/{o}/{r}/collaborators/{actor}/permission` (GET) must return `admin` or `maintain`; a later `unlabeled` event makes GATE1 pending again, and otherwise GATE1 stays pending, and the state
-  comment carries `GATE1: approved by <login>`. Without it stage 3 ends `ESCALATED` with `owner` set to the maintainer.
+  the issue. It is valid only when the actor of the latest `labeled` event of `gate-1-approved` (read by `gh api` GET of the issue events) differs from the posting identity and `gh api repos/{owner}/{repo}/collaborators/{actor}/permission` (GET) returns `admin` or `maintain`, and no later `unlabeled` event exists. When valid, the state comment carries
+  `GATE1: approved by <login>`; otherwise it carries `GATE1: pending`. A failed GET leaves GATE1 pending (fail closed). Without it stage 3 ends `ESCALATED` with `owner` set to the maintainer.
 - Verification (Gate 1): a behavior scenario per scale shows stage 3 refused without the label and started with it, a label set by the posting identity or by a user with `write` or lower permission is refused, and a removed label makes GATE1 pending again.
 
 #### FR-7 — Dispatch input and untrusted data (G6)
