@@ -32,7 +32,7 @@ mode: autonomous (menus answered by the surrogate; every decision recorded inlin
 
 The bundle is ready for the BMAD implementation phase. The PRD (40 FRs, 21 NFRs), the architecture (44 ADRs, 29 amendments, the profile schema, 26 script contracts, the QA gate catalog and the safety model) and the epics (7 epics, 71 stories, 30 waves) agree after the first pass and after review rounds 1 and 2. The first audit found 4 defects, review round 1 added 19 findings
 (8 major, 11 minor) and review round 2 added 15 findings (6 major, 9 minor) round-fix 1 added 8 findings (1 blocker, 1 major, 6 minor) and round-fix 2 added 9 findings (2 blockers, 3 major, 4 minor; IR-30 to IR-38) and round-fix 3 added 6 findings (2 blockers, 4 minor; IR-39 to IR-44) and round-fix 4 (second review cycle) added 3 findings (1 major, 2 minor; IR-45 to IR-47) and
-final review rounds added 3 findings (3 major; IR-48 to IR-50), all
+final review rounds added 4 findings (4 major; IR-48 to IR-51), all
 fixed in the owning artifact; the report records 10 active observations (O1 to O6 and O8 to O11; O7 is withdrawn) and 11 risks.
 Every FR and NFR is covered by at least one story, and every story traces to at least one requirement. No gap remains open.
 
@@ -281,10 +281,12 @@ the renumbered Epic 5 keep it true); no criterion or verification line contains 
   (architecture, FR-5, Stories 1.9 and 3.6), Gate 1 is a node of the stage machine and a `GATE1:` line of the state comment with its approval content per scale (FR-6), and the PR-head preview runs in the `infra-preview` environment with a required maintainer reviewer (architecture, NFR-8, Story 5.1); Status: resolved
 - **IR-49**: Severity: major; Artifact: prd, architecture, epics; Description: NFR-18 and FR-20 still allowed only the R3 waiver and required the shadow e2e in every case, three passages named only `infra-rehearsal` or `infra-main` for the preview, the validator could not see S1, and the `GATE1:` line was missing from FR-4, the state-comment criterion and AM-5; Resolution:
   NFR-18 and FR-20 name RS `not applicable` at S1 = 0, the PR-head preview runs only in `infra-preview` after a maintainer approves it, `extensions.devops-sdlc.services_touched` carries S1 for `validate`, `GATE1:` is a state-comment line, and the R3 waiver and RS `not applicable` may coexist; Status: resolved
-- **IR-50**: Severity: major; Artifact: prd, architecture, epics; Description: `validate` trusted the recorded `services_touched`, Gate 1 did not prove that the label actor is a maintainer or that the label still stands, the R1 cluster cleanup was tied to RS running, the preview was called credential-free, the `ladder` command showed two forms one flag phrase was malformed, no
+- **IR-50**: Severity: major; Artifact: prd, architecture, epics; Description: `validate` trusted the recorded `services_touched`, Gate 1 did not prove that the label actor is a maintainer or that the label still stands, the R1 cluster cleanup was tied to RS running, the preview was called credential-free, the `ladder` command showed two forms, and one flag phrase was malformed, no
   caller passed `validate` the profile and the diff it now needs (`post` now validates first with the same inputs), and the Gate 1 text lacked the fail-closed rule for a failed permission read;
   Resolution: `validate` recomputes S1 from the diff or change list (Story 1.9), Gate 1 checks the actor permission `admin` or `maintain` and treats a removed label as pending (FR-6, Stories 5.11 and 5.12), the R1 cluster is deleted at the RS boundary whether RS runs or not, the preview is described with CI-held credentials approved per run,
   `ladder --base --head --flag --rules` is the only form and the phrase is fixed; Status: resolved
+- **IR-51**: Severity: major; Artifact: prd, architecture, epics; Description: `validate` and `post` required a profile that the setup-failure path does not have, some command lines named no record path, `ladder` checked a soak note without a PR-body input, and a failed Gate 1 permission read had no criterion; Resolution: `--profile` and the diff are optional and required only
+  for RS `not applicable`, every command line names its record, `ladder` takes `--pr-body FILE` (G8 reads the body with a GET and fails closed with no PR) and Story 5.12 covers the failed read; Status: resolved
 
 ### Accepted observations
 

@@ -415,17 +415,19 @@ So that I read all workers in one format.
 **Acceptance Criteria:**
 
 - **Given** facts of a finished run, **When** `result_record.py render` runs, **Then** it prints a record with `schema_version: 1` and all required keys in a fixed order, `escalation` only when `status` is `ESCALATED` (FR-5, NFR-14)
-- **Given** the fixtures in `tests/fixtures/results/` (valid SUCCESS, valid ESCALATED, and invalid: extra key outside the core and `extensions`, status `PASSED`, ESCALATED without `escalation`, SUCCESS with a `failed` gate, SUCCESS with a `not run` required gate, SUCCESS whose `fr-nfr-gate` is not `passed`, unknown `extensions.devops-sdlc.scale`, secret-shaped string), **When**
-  `validate` runs on each, **Then** valid ones exit 0 and each invalid one exits 1 naming the rule (FR-5, NFR-14, NFR-18)
-- **Given** a record and a PR, **When** `post --profile P --base B --head H --issue N --pr M` runs twice for one head SHA, **Then** it validates the record first and refuses to post one that fails, and one `<!-- sdlc-result -->` comment exists on the issue and one on the PR, the second call edits it, and the body is redacted (FR-5, NFR-20, NFR-4)
+- **Given** the fixtures in `tests/fixtures/results/` (valid SUCCESS, valid ESCALATED, and invalid: extra key outside the core and `extensions`, status `PASSED`, ESCALATED without `escalation`, SUCCESS with a `failed` gate, SUCCESS with a `not run` required gate, SUCCESS whose `fr-nfr-gate` is not `passed`, unknown `extensions.devops-sdlc.scale`, secret-shaped string),
+  **When** `validate <record>` runs on each (a record with RS `not applicable` runs with `--profile tests/fixtures/profiles/valid.yml --changes tests/fixtures/results/changes-no-service.json` or `changes-service.json`), **Then** valid ones exit 0 and each invalid one exits 1 naming the rule (FR-5, NFR-14, NFR-18)
+- **Given** a record and a PR, **When** `post [--profile P --base B --head H] --issue N --pr M <record>` runs twice for one head SHA, **Then** it validates the record first and refuses to post one that fails, and one `<!-- sdlc-result -->` comment exists on the issue and one on the PR, the second call edits it, and the body is redacted (FR-5, NFR-20, NFR-4)
 - **Given** the human report, **When** it is rendered, **Then** it has the eight fields and its `result:` equals the record `status` (FR-5)
 - **Given** `tests/test_result_record.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/result_record.py` is 100% and every test passes (NFR-2)
 - **Given** a record with the worker-neutral core keys and `extensions.devops-sdlc` holding `scale`, `scale_reason`, `services_touched` (an integer), `flags` and `rollouts`, **When** `validate` runs, **Then** it exits 0; a key outside the core and `extensions`, a non-integer `services_touched`, or a key outside those five keys inside `extensions.devops-sdlc`, exits 1; and a
   record of another worker (`worker: php-sdlc` with its own extension object)
   validates against the core alone (FR-5, NFR-14)
 - **Given** `contract/result-record.core.schema.json` and the marketplace-root `schemas/sdlc-result-record.schema.json`, **When** the test compares them, **Then** they are byte-identical and the test fails on any difference; if the shared result format exists, the core is reconciled to it in this story (FR-5)
-- **Given** a SUCCESS record whose only `not run` required gate is RS with reason `not applicable` and `extensions.devops-sdlc.services_touched` equal to 0, **When** `validate --profile P --base B --head H` runs over a diff that touches no service directory, **Then** it exits 0 only because `scale_select.py` recomputes S1 = 0 from that diff and it equals `services_touched`, the same record
-  over a diff that touches a service, or without `--profile`, or without a diff or change list, exits 1, the same record with `services_touched` of 1 or more, or with RS `not run` for any other reason, exits 1, and a record that also has a valid R3 bootstrap waiver exits 0 because
+- **Given** a SUCCESS record whose only `not run` required gate is RS with reason `not applicable` and `extensions.devops-sdlc.services_touched` equal to 0, **When** `validate --profile tests/fixtures/profiles/valid.yml --base B --head H <record>` runs over a diff that touches no service directory, **Then** it exits 0 only because `scale_select.py` recomputes S1 = 0 from that
+  diff and it equals `services_touched`, the same record
+  over a diff that touches a service, or without `--profile`, or without a diff or change list (`--changes tests/fixtures/results/changes-no-service.json` or `changes-service.json` in the fixture runs), exits 1, a record without RS `not applicable`, an ESCALATED record included, exits 0 without `--profile` or a diff, the same record with `services_touched` of 1 or more, or
+  with RS `not run` for any other reason, exits 1, and a record that also has a valid R3 bootstrap waiver exits 0 because
   the two exceptions may coexist while any other `not run` gate exits 1 (FR-5, FR-39, NFR-18)
 - **Given** a SUCCESS record whose only `not run` required gate is R3 with reason `not applicable: bootstrap, stack not yet available`, a `bootstrap-mode:` line in `degrade_notes` and a valid unexpired bootstrap entry, **When** `validate` runs, **Then** it exits 0;
   the same record without the note or approval, past `until`, with another gate `not run` (other than RS `not applicable` with `extensions.devops-sdlc.services_touched` equal to 0, which may coexist), or with
@@ -435,7 +437,7 @@ So that I read all workers in one format.
 
 **Traces:** FR-5, FR-39, NFR-2, NFR-4, NFR-14, NFR-18, NFR-20
 
-**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/result_record.py validate --profile .claude/devops-sdlc.yml plugins/devops-sdlc/tests/fixtures/results/valid-success.json` (`valid-success.json` has no RS `not applicable`, so it needs no diff)
+**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/result_record.py validate plugins/devops-sdlc/tests/fixtures/results/valid-success.json` (`valid-success.json` has no RS `not applicable`, so it needs no profile or diff)
 
 **Depends on:** 1.8, 1.5
 
@@ -904,7 +906,8 @@ So that no flag pull request skips a ladder step or leaves a variant live after 
 
 **Acceptance Criteria:**
 
-- **Given** `flag_files.py ladder --base BASE.yaml --head HEAD.yaml --flag K --rules RULES.yml` over a flag whose rule moves from 1 percent to 5 percent, **When** it runs, **Then** it exits 0; a move from 1 percent to 25 percent, two steps in one pull request, a step backwards that is not a kill, and a step after `qa-cohort` without a soak note in the pull request body each
+- **Given** `flag_files.py ladder --base BASE.yaml --head HEAD.yaml --flag K --rules RULES.yml --pr-body BODY.md` over a flag whose rule moves from 1 percent to 5 percent, **When** it runs, **Then** it exits 0; a move from 1 percent to 25 percent, two steps in one pull request, a step backwards that is not a kill, and a step after `qa-cohort` without a soak note in `BODY.md`,
+  and the same step with no `--pr-body` (no pull request yet, reason `not run (no PR body)`), each
   exit 1 with a named reason (FR-27, FR-34)
 - **Given** `flag_files.py kill-shape FILE`, **When** the default is the control variant, every non-control percentage is 0, every rule serving a non-control variation is set to control and no `scheduledRollout` or `progressiveRollout` step remains, **Then** it exits 0; a default that is not the control, a non-zero percentage, a rule still serving a variant and a leftover
   rollout step each exit 1 with the rule named (FR-27)
@@ -1482,7 +1485,8 @@ So that stories are built with the k8s gates and without any push from Ralph.
 
 **Acceptance Criteria:**
 
-- **Given** a ready bundle without the label `gate-1-approved`, or with the label set by the posting identity or by a user with `write` or lower permission, or after the label was removed, at each scale, **When** `/do-sdlc-implement` runs, **Then** it starts nothing and ends `ESCALATED` with the maintainer as owner, and with the label set by an actor with `admin` or `maintain`
+- **Given** a ready bundle without the label `gate-1-approved`, or with the label set by the posting identity or by a user with `write` or lower permission, or after the label was removed, or when the permission GET fails (GATE1 stays `pending`), at each scale, **When** `/do-sdlc-implement` runs, **Then** it starts nothing and ends `ESCALATED` with the maintainer as owner, and
+  with the label set by an actor with `admin` or `maintain`
   permission it proceeds (FR-6)
 - **Given** a ready bundle, **When** `/do-sdlc-implement` runs, **Then** it stages the plan where bmalph reads it and runs bmalph with `claude` mapped to `--driver claude-code` and `codex` to `--driver codex` (FR-16)
 - **Given** a tripped Ralph circuit breaker, **When** the command resumes, **Then** it records `BLOCKED_STAGE`, never resets the breaker and ends `ESCALATED` (FR-16)
@@ -1619,7 +1623,7 @@ So that I start a worker by issue URL and read one format.
 
 - **Given** an issue URL or an issue number (task text is refused with a message naming the issue-only input, FR-7), **When** `/do-sdlc` runs, **Then** it runs the reader block of `skills/AI-AGENT-GUIDE.md` and validates the profile first through `"$TRUSTED_PYTHON" -I`, runs stages 0 to 6 by following each stage file, mirrors the ledger to the state comment after each stage and
   ends by posting one valid result record to the issue and the
-  PR with `post --profile .claude/devops-sdlc.yml --base <PR base SHA> --head <head SHA> --issue N [--pr M]`, which validates the record first (FR-2, FR-4, FR-5, NFR-14)
+  PR with `post --profile .claude/devops-sdlc.yml --base <PR base SHA> --head <head SHA> --issue N [--pr M] target/do-sdlc/result.json`, which validates the record first (on the setup-failure path, without a valid profile, the `ESCALATED` record is posted without `--profile`) (FR-2, FR-4, FR-5, NFR-14)
 - **Given** the exit strings, **When** they are compared, **Then** each is byte-identical in its command, in the stage table of `do-sdlc.md` and in `docs/sdlc-loop.md` (FR-2)
 - **Given** an interruption at any stage and a second run on a finished task, **When** the command resumes, **Then** it resumes at `RESUME_STAGE` with unchanged counters, creates no duplicate and changes nothing on a finished task (NFR-6)
 - **Given** a setup failure or a timeout above 4 hours, **When** the run ends, **Then** an `ESCALATED` record is still posted naming the stage (FR-5, NFR-7)
@@ -1913,7 +1917,7 @@ So that 0.2.0 ships only when every bar holds.
 
 **Acceptance Criteria:**
 
-- **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA>` accepts the release run record (FR-18, NFR-14)
+- **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/release-record.json` accepts the release run record (FR-18, NFR-14)
 - **Given** every command of the Constraints verification rule and the fixtures workflow, **When** they run, **Then** all exit 0 with 0 lint findings, 100% coverage, the scenario judge reporting zero failing scenarios and zero mis-judged controls (NFR-1, NFR-2, NFR-3)
 - **Given** the command recorder over the catalog, **When** it is read, **Then** it shows zero mutating calls to non-local contexts, and the automation rate is at least 90 percent (NFR-8, NFR-12)
 - **Given** the component counts, **When** they are checked, **Then** 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules and 2 contract files are present, `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7` prints a `CORPUS` of at most 530,000 bytes (ADR-38) and a `SNAPSHOT` within `MAX_SNAPSHOT_BYTES = 4_500_000` bytes
