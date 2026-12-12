@@ -424,7 +424,8 @@ So that I read all workers in one format.
   record of another worker (`worker: php-sdlc` with its own extension object)
   validates against the core alone (FR-5, NFR-14)
 - **Given** `contract/result-record.core.schema.json` and the marketplace-root `schemas/sdlc-result-record.schema.json`, **When** the test compares them, **Then** they are byte-identical and the test fails on any difference; if the shared result format exists, the core is reconciled to it in this story (FR-5)
-- **Given** a SUCCESS record whose only `not run` required gate is RS with reason `not applicable` and `extensions.devops-sdlc.services_touched` equal to 0, **When** `validate` runs, **Then** it exits 0, the same record with `services_touched` of 1 or more, or with RS `not run` for any other reason, exits 1, and a record that also has a valid R3 bootstrap waiver exits 0 because
+- **Given** a SUCCESS record whose only `not run` required gate is RS with reason `not applicable` and `extensions.devops-sdlc.services_touched` equal to 0, **When** `validate --base B --head H` runs over a diff that touches no service directory, **Then** it exits 0 only because `scale_select.py` recomputes S1 = 0 from that diff and it equals `services_touched`, the same record
+  over a diff that touches a service, or without a diff or change list, exits 1, the same record with `services_touched` of 1 or more, or with RS `not run` for any other reason, exits 1, and a record that also has a valid R3 bootstrap waiver exits 0 because
   the two exceptions may coexist while any other `not run` gate exits 1 (FR-5, FR-39, NFR-18)
 - **Given** a SUCCESS record whose only `not run` required gate is R3 with reason `not applicable: bootstrap, stack not yet available`, a `bootstrap-mode:` line in `degrade_notes` and a valid unexpired bootstrap entry, **When** `validate` runs, **Then** it exits 0;
   the same record without the note or approval, past `until`, with another gate `not run` (other than RS `not applicable` with `extensions.devops-sdlc.services_touched` equal to 0, which may coexist), or with
@@ -903,7 +904,8 @@ So that no flag pull request skips a ladder step or leaves a variant live after 
 
 **Acceptance Criteria:**
 
-- **Given** `flag_files.py ladder --base BASE.yaml --head HEAD.yaml` over a flag whose rule moves from 1 percent to 5 percent, **When** it runs, **Then** it exits 0; a move from 1 percent to 25 percent, two steps in one pull request, a step backwards that is not a kill, and a step after `qa-cohort` without a soak note in the pull request body each exit 1 with a named reason (FR-27, FR-34)
+- **Given** `flag_files.py ladder --base BASE.yaml --head HEAD.yaml --flag K --rules RULES.yml` over a flag whose rule moves from 1 percent to 5 percent, **When** it runs, **Then** it exits 0; a move from 1 percent to 25 percent, two steps in one pull request, a step backwards that is not a kill, and a step after `qa-cohort` without a soak note in the pull request body each
+  exit 1 with a named reason (FR-27, FR-34)
 - **Given** `flag_files.py kill-shape FILE`, **When** the default is the control variant, every non-control percentage is 0, every rule serving a non-control variation is set to control and no `scheduledRollout` or `progressiveRollout` step remains, **Then** it exits 0; a default that is not the control, a non-zero percentage, a rule still serving a variant and a leftover
   rollout step each exit 1 with the rule named (FR-27)
 - **Given** a named forced-variant QA rule, **When** `kill-shape` runs on a test file and on a prod file, **Then** the rule is accepted in test and refused in prod (FR-27)
@@ -1001,7 +1003,8 @@ So that a failed run leaves no cluster, container or volume behind.
 **Acceptance Criteria:**
 
 - **Given** fake make targets for `k3d_up`, `deploy_local`, `rollout_dryrun`, `shadow_e2e`, `stack_test`, `k3d_down`, **When** `runtime` runs, **Then** R1, R2, RS, R3 execute in order and R4 always runs last, and RS runs before the R1 cluster is deleted (FR-20, FR-40)
-- **Given** a failure in R1, an exception in R2 and a SIGTERM during R3, **When** each is injected, **Then** R4 still runs, the R1 cluster `qa-<run>-a` is deleted when RS ends and before R3 starts, R3 owns and deletes `qa-<run>-stack`, and a follow-up listing of clusters, containers, networks and volumes labelled `vilna.io/qa-run=<run>` is empty for both (FR-20, NFR-19)
+- **Given** a failure in R1, an exception in R2 and a SIGTERM during R3, **When** each is injected, **Then** R4 still runs, the R1 cluster `qa-<run>-a` is deleted at the RS boundary (also when RS is skipped as `not applicable` at S1 = 0) and before R3 starts, R3 owns and deletes `qa-<run>-stack`, and a follow-up listing of clusters, containers, networks and volumes labelled
+  `vilna.io/qa-run=<run>` is empty for both (FR-20, NFR-19)
 - **Given** a host without a container engine, **When** `runtime` runs, **Then** R1 to R3 and RS are `not run (no container engine)` and the exit code is 1 so the run ends `ESCALATED` (FR-20, NFR-18)
 - **Given** stage budgets of 20, 15 and 30 minutes and a call above 600 seconds, **When** the runner schedules calls, **Then** each runs in the background with a log under `target/do-sdlc/logs/` and is polled every 30 seconds at most; a budget overrun is `not run (timeout)` (NFR-7)
 - **Given** `tests/test_qa_gates.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/qa_gates.py` is 100% and every test passes (NFR-2)
@@ -1479,7 +1482,8 @@ So that stories are built with the k8s gates and without any push from Ralph.
 
 **Acceptance Criteria:**
 
-- **Given** a ready bundle without the label `gate-1-approved`, or with the label set by the posting identity, at each scale, **When** `/do-sdlc-implement` runs, **Then** it starts nothing and ends `ESCALATED` with the maintainer as owner, and with the label set by a maintainer it proceeds (FR-6)
+- **Given** a ready bundle without the label `gate-1-approved`, or with the label set by the posting identity or by a user with `write` or lower permission, or after the label was removed, at each scale, **When** `/do-sdlc-implement` runs, **Then** it starts nothing and ends `ESCALATED` with the maintainer as owner, and with the label set by an actor with `admin` or `maintain`
+  permission it proceeds (FR-6)
 - **Given** a ready bundle, **When** `/do-sdlc-implement` runs, **Then** it stages the plan where bmalph reads it and runs bmalph with `claude` mapped to `--driver claude-code` and `codex` to `--driver codex` (FR-16)
 - **Given** a tripped Ralph circuit breaker, **When** the command resumes, **Then** it records `BLOCKED_STAGE`, never resets the breaker and ends `ESCALATED` (FR-16)
 - **Given** commits made by the command, **When** they are inspected, **Then** subjects match `type(#N): ...`, hooks are never bypassed and quality targets are `make.*` entries for helm lint, kubeconform, policy and scan (FR-3, FR-16)
