@@ -22,7 +22,7 @@ mode: autonomous (C menus answered by the surrogate; every decision recorded as 
 
 ## Overview
 
-This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the implementation contract, which wins over the PRD where it names an amendment) into 7 epics, 71 stories and 30 execution waves, with 354 acceptance criteria. Paths are relative to `plugins/devops-sdlc/` unless prefixed `repo/` (the marketplace root). "Story N.M" and "V1 to V8" are defined in this file;
+This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the implementation contract, which wins over the PRD where it names an amendment) into 7 epics, 71 stories and 30 execution waves, with 357 acceptance criteria. Paths are relative to `plugins/devops-sdlc/` unless prefixed `repo/` (the marketplace root). "Story N.M" and "V1 to V8" are defined in this file;
 "AM-n" and "ADR-n" are the architecture's.
 
 > Assumption A1: the BMAD workflow `bmad-create-epics-and-stories` ran non-interactively. Step 1 extracted 40 FRs and 21 NFRs; step 2 designed the epics; step 3 wrote the stories; step 4 validated coverage, dependencies and file ownership (results in "FR Coverage Map" and "Validation"). Every menu was answered with the recommended option.
@@ -203,7 +203,7 @@ additive epics, so the check holds at each of those waves (audited in the column
 | NFR-5       | 1.5, 1.6, 1.13, 2.6, 5.4, 5.9, 5.10, 5.11, 5.12, 5.13, 5.14, 5.15, 5.18, 6.2, 6.8                                                                                                                      |
 | NFR-6       | 1.10, 5.18, 6.6                                                                                                                                                                                        |
 | NFR-7       | 1.16, 3.4, 5.17, 5.18, 6.2                                                                                                                                                                             |
-| NFR-8       | 2.3, 2.4, 2.5, 2.6, 2.7, 3.5, 5.17, 6.1, 7.5                                                                                                                                                           |
+| NFR-8       | 2.3, 2.4, 2.5, 2.6, 2.7, 3.5, 5.1, 5.17, 6.1, 7.5                                                                                                                                                      |
 | NFR-9       | 1.5, 5.5, 5.6, 5.7, 5.8, 5.11, 5.12, 6.1, 6.2, 7.3                                                                                                                                                     |
 | NFR-10      | 1.5, 1.12, 6.2                                                                                                                                                                                         |
 | NFR-11      | 1.16, 2.3, 3.2                                                                                                                                                                                         |
@@ -423,6 +423,7 @@ So that I read all workers in one format.
 - **Given** a record with the worker-neutral core keys and `extensions.devops-sdlc` holding `scale`, `scale_reason`, `flags` and `rollouts`, **When** `validate` runs, **Then** it exits 0; a key outside the core and `extensions`, or outside those four keys inside `extensions.devops-sdlc`, exits 1; and a record of another worker (`worker: php-sdlc` with its own extension object)
   validates against the core alone (FR-5, NFR-14)
 - **Given** `contract/result-record.core.schema.json` and the marketplace-root `schemas/sdlc-result-record.schema.json`, **When** the test compares them, **Then** they are byte-identical and the test fails on any difference; if the shared result format exists, the core is reconciled to it in this story (FR-5)
+- **Given** a SUCCESS record whose only `not run` required gate is RS with reason `not applicable` and `S1 = 0` in the scale signals, **When** `validate` runs, **Then** it exits 0, and the same record with `S1 >= 1`, or with RS `not run` for any other reason, exits 1 (FR-5, NFR-18)
 - **Given** a SUCCESS record whose only `not run` required gate is R3 with reason `not applicable: bootstrap, stack not yet available`, a `bootstrap-mode:` line in `degrade_notes` and a valid unexpired bootstrap entry, **When** `validate` runs, **Then** it exits 0; the same record without the note or approval, past `until`, with another gate `not run`, or with
   `stack.status: available` exits 1 (FR-39, NFR-18)
 
@@ -1047,6 +1048,7 @@ So that a QA failure re-enters implement with a precise story.
   `report` without `--append` only prints; this script is the only writer of the fix story, because `do-sdlc-qa` and `do-sdlc` have no `Write` or `Edit` (FR-2, FR-20, NFR-20)
 - **Given** a `make stack-test` output whose last line is not valid JSON, or has `status` other than `ok`, **When** it is checked, **Then** R3 is `failed` (FR-20, NFR-18)
 - **Given** `tests/test_qa_gates.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/qa_gates.py` is 100% and every test passes (NFR-2)
+- **Given** a change that touches no service directory (S1 = 0) and every other gate `passed`, **When** the verdict is computed, **Then** RS is recorded `not run (not applicable)` and the verdict is `PASS`, while with `S1 >= 1` and a null `shadow_e2e` key the verdict is not `PASS` and the run ends `ESCALATED` (FR-20, NFR-18)
 - **Given** a valid bootstrap waiver (FR-39) and every other gate `passed`, **When** the verdict is computed, **Then** R3 is recorded `not run (not applicable: bootstrap, stack not yet available)`, the verdict is `PASS`, the waiver line is added to the degrade notes and R1, R2, RS and R4 are still required, an `RS` that is `failed` or `not run` giving `FAIL` even under the
   waiver; with an invalid waiver the verdict is `FAIL` and the run
   `ESCALATED` (FR-39, NFR-18)
@@ -1219,10 +1221,11 @@ So that no hosting resource outside the allowed providers is proposed and Pulumi
   `--expect-no-changes` run happen only in platform-repository CI in `infra-rehearsal` or `infra-main`, requires state in Pulumi Cloud Free, and does not mention Terraform or Terraspace as an engine (FR-12, NFR-21)
 - **Given** this story rewrites skill or guide content that 0.1.0 commands or agents load, **When** it is scheduled and committed, **Then** it is part of Epic 5 (the cutover), starts only after Epics 1 to 4 are done and is not released before the end of Epic 5;
   `RELEASE_POINT=1 RELEASE_EPIC=5 "$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_release_points.py` is run at the end of Epic 5 (ADR-25, FR-33)
+- **Given** `skills/python-pulumi/SKILL.md`, **When** it is read, **Then** it states that the PR-head preview job runs in the GitHub environment `infra-preview` with a required maintainer reviewer, that the agent identity can never approve it, and that until it is approved G7 records `not run (preview artifact missing)` and the run ends `ESCALATED` (FR-12, FR-31, NFR-8)
 
 **Files:** `skills/security-iam/SKILL.md`, `skills/python-pulumi/SKILL.md`
 
-**Traces:** FR-12, FR-23, FR-31, FR-33, NFR-21
+**Traces:** FR-12, FR-23, FR-31, FR-33, NFR-8, NFR-21
 
 **Verification:** V1 to V8 of the verification kit, plus `grep -n 'Pulumi (Python) is the only' plugins/devops-sdlc/skills/python-pulumi/SKILL.md`
 

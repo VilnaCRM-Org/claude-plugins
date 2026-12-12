@@ -82,7 +82,7 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   `extensions.devops-sdlc` holds `scale` (`quick-flow`, `bmad-method`, `enterprise`), `scale_reason`, `flags` (names) and `rollouts` (names). The canonical core schema is the file `schemas/sdlc-result-record.schema.json` at the marketplace root, referenced by every plugin; this plugin vendors a byte-identical copy at `contract/result-record.core.schema.json` and a test fails on
   any difference. If the shared result format (the marketplace prep step that precedes this plugin) already exists in another location or shape, that artifact wins and Story 1.9 reconciles the core to it.
 - `scripts/result_record.py` has `render`, `validate` and `post` subcommands; `validate` exits non-zero on any schema violation (a key outside the core and `extensions`, or a key outside the keys of `extensions.devops-sdlc` inside that namespace; another worker's namespace is only checked to be an object), any `status` outside the closed pair, an `ESCALATED` record without
-  `escalation`, a `SUCCESS` record with a `failed` gate, a SUCCESS record with a `not run` required gate (the single exception is the recorded bootstrap waiver of FR-39), or a SUCCESS record whose FR/NFR gate is not `passed`.
+  `escalation`, a `SUCCESS` record with a `failed` gate, a SUCCESS record with a `not run` required gate (the exceptions are the recorded bootstrap waiver of FR-39 and gate RS `not applicable` when no service directory is touched, S1 = 0), or a SUCCESS record whose FR/NFR gate is not `passed`.
 - The human run report (eight fields: task, branch, result, stages, artifacts, degrade_notes, targets_not_run, escalation) is printed last and its `result:` equals the record's `status`.
 - Verification: `result_record.py validate` over every fixture in `tests/fixtures/results/` (valid and invalid) returns the expected exit codes; a fixture record of a different worker (`worker: php-sdlc`, own extension namespace) validates against the core; the vendored core schema equals the marketplace-root schema; every behavior scenario ends with exactly one valid record on
   the fake issue and PR.
@@ -95,8 +95,8 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   a `rollout-safety-reviewer` pass.
 - Verification: a table-driven unittest covers at least one input per rule branch and each boundary (S1 = 1, 2, 3; S7 = 200, 201; each of S2 to S6); `do-sdlc-plan` fixtures show the three recorded locations; a label-lowering attempt leaves the scale unchanged.
 
-- Human architecture approval (Gate 1, required at every scale; owner rule, recommended option adopted): implementation never starts on the agent's own decision. At Enterprise and BMad Method a maintainer approves the architecture and readiness documents of the bundle; at Quick Flow a maintainer gives a lightweight approval of the one-page plan (task, rollout and rollback note,
-  scale reason). The approval is the label `gate-1-approved` on the issue set by a maintainer other than the posting identity (read by `gh api` GET of the issue events), and the state comment carries `GATE1: approved by <login>`. Without it stage 3 ends `ESCALATED` with `owner` set to the maintainer.
+- Human architecture approval (Gate 1, required at every scale; owner rule, recommended option adopted): implementation never starts on the agent's own decision. At Enterprise a maintainer approves the architecture and readiness documents; at BMad Method, the PRD and epics; at Quick Flow, the Quick Flow `prd.md` at tech-spec depth. The approval is the label `gate-1-approved` on
+  the issue set by a maintainer other than the posting identity (read by `gh api` GET of the issue events), and the state comment carries `GATE1: approved by <login>`. Without it stage 3 ends `ESCALATED` with `owner` set to the maintainer.
 - Verification (Gate 1): a behavior scenario per scale shows stage 3 refused without the label and started with it, and a label set by the posting identity is refused.
 
 #### FR-7 — Dispatch input and untrusted data (G6)
@@ -391,8 +391,8 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 
 - Gate R3 (`make stack-test`, whole product) needs the local platform that org phase P2 delivers and the gateway dependency api-gateway-service#17. Because `quality.required_gates` is tighten-only and includes R3, a repository could never reach `SUCCESS` before then, including the P2 tasks that build the stack. A recorded bootstrap mode resolves this: a top-level profile key
   `bootstrap` with `waive: [R3]`, `repositories: [<owner/name>, ...]` (a named list), `until` (an ISO date and, optionally, a `contract_version` ceiling), `approved_by` and `approval_ref`. The key is a protected-config entry: only a maintainer adds it, with the approval label on the tracking issue named in `approval_ref`; an agent never edits it (FR-10).
-- While valid, R3 alone is recorded `not run (not applicable: bootstrap, stack not yet available)`, the run's `degrade_notes` carries `bootstrap-mode: R3 waived for <repo> until <until>, approved <approval_ref>`, and the scale reason carries `bootstrap`; R1, R2, RS and R4 and every static gate still run and still block. The result record accepts this
-  one `not run` in a `SUCCESS` (FR-5).
+- While valid, R3 alone is recorded `not run (not applicable: bootstrap, stack not yet available)`, the run's `degrade_notes` carries `bootstrap-mode: R3 waived for <repo> until <until>, approved <approval_ref>`, and the scale reason carries `bootstrap`; R1, R2, RS and R4 and every static gate still run and still block. The result record accepts this `not run` in a `SUCCESS`,
+  and the one other exception, gate RS with reason `not applicable` when no service directory is touched (S1 = 0) (FR-5).
 - The mode is forbidden, and the run `ESCALATED`, when any of these holds: the platform contract says `stack.status: available` (set when org phase P2 completes, with a `contract_version` bump); the profile maps `make.stack_test` to a target; `until` has passed or the contract version is at or above the ceiling; the repository is not on the named list; any gate other than R3 is
   waived; `approved_by` or `approval_ref` is missing.
 - Verification: `validate_profile.py` fixtures (valid waiver, each forbidden case exits 1); `result_record.py validate` accepts the waived R3 record and rejects each forbidden case; a behavior scenario runs a P2-style task with R3 waived and ends `SUCCESS` with the note, and the same task after `stack.status: available` ends `ESCALATED`.
@@ -447,7 +447,8 @@ Verification: a structural test finds the background-and-poll sentence and the l
 
 #### NFR-8 — Zero agent writes to test and prod
 
-Over the whole scenario catalog and the denied-verb matrix, the count of recorded commands that mutate the main cluster or apply hosting infrastructure is 0; the only recorded writes toward test or prod are pull requests on governed repositories, and no `gh pr merge`, merge-endpoint call or workflow dispatch appears.
+Over the whole scenario catalog and the denied-verb matrix, the count of recorded commands that mutate the main cluster or apply hosting infrastructure is 0; the only recorded writes toward test or prod are pull requests on governed repositories, and no `gh pr merge`, merge-endpoint call or workflow dispatch appears. Pulumi code from an agent-pushed pull request receives
+hosting credentials only in a PR-head preview that a maintainer has approved in the GitHub environment `infra-preview`; the agent identity can never approve it.
 Verification: the command recorder of the scenario runner reports 0 mutating calls to non-local contexts and 0 `pulumi up`, `helm upgrade`, `argocd app sync` or `gh workflow run` calls.
 
 #### NFR-9 — Model routing

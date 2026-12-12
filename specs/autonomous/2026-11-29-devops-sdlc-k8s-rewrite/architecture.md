@@ -161,11 +161,12 @@ stable id and a blocking flag; the three removed names are absent from every fil
 
 ```mermaid
 flowchart LR
-  S0["0 setup-check"] --> S1["1 issue"] --> B["1b branch"] --> S2["2 plan + scale"] --> S3["3 implement"] --> S4["4 review + FR/NFR gate"] --> S5["5 qa"] --> S6["6 finish-pr"] --> R["result record"]
+  S0["0 setup-check"] --> S1["1 issue"] --> B["1b branch"] --> S2["2 plan + scale"] --> G1A["Gate 1: label gate-1-approved by a maintainer"] --> S3["3 implement"] --> S4["4 review + FR/NFR gate"] --> S5["5 qa"] --> S6["6 finish-pr"] --> R["result record"]
   S5 -- "FAIL: fix story" --> S3
   S4 -- "findings: one remediation task" --> S3
   S6 -- "counter C: gate findings" --> S3
   S0 -- "invalid profile" --> E["ESCALATED record"]
+  G1A -- "no approval" --> E
   S1 & S2 & S3 & S4 & S5 & S6 -- "guard exhausted or blocker" --> E
 ```
 
@@ -188,6 +189,7 @@ COUNTERS: issue=1,plan=1,implement=2,review=0,qa=0,finish-pr=A0.B0.C0.W0.R0.P0
 DONE_STAGE: plan 3f2a9c1 1
 RESUME_STAGE: implement
 BLOCKED_STAGE: none
+GATE1: approved by maintainer-login
 SCALE: enterprise | S1=2 S2=true S3=additive S4=false S5=false S6=true S7=640 | S6 library chart changed
 ```
 
@@ -251,7 +253,8 @@ The record is split in a worker-neutral core and one namespaced extension (ADR-2
 any difference. If the shared result format of the marketplace prep step exists elsewhere, that artifact wins and Story 1.9 reconciles the core to it. A hand-off that the worker does not complete, such as a release PR waiting for the org GitHub App merge, is not a failure: the run ends `SUCCESS` with a `degrade_notes` line `handoff: ...` (ADR-34, D16).
 
 `result_record.py validate` exits 1 on: a missing core key, a key outside the core and `extensions`, a key outside `scale`, `scale_reason`, `flags`, `rollouts` inside `extensions.devops-sdlc` (another worker's namespace is only checked to be an object whose strings pass the redactor), `status` outside `SUCCESS`/`ESCALATED`, `ESCALATED` without `escalation`, `SUCCESS` with
-`escalation`, a `failed` gate or any `not run` required gate in a `SUCCESS` record (the only exception is the R3 bootstrap waiver of ADR-31: gate R3, reason `not applicable: bootstrap, stack not yet available`, with the `bootstrap-mode:` line in `degrade_notes`, a valid unexpired `bootstrap` profile entry named in the record, and `stack.status` not `available`), a `SUCCESS`
+`escalation`, a `failed` gate or any `not run` required gate in a `SUCCESS` record (the only exceptions are the R3 bootstrap waiver of ADR-31 and gate RS with reason `not applicable` when no service directory is touched (S1 = 0); the waiver is gate R3, reason `not applicable: bootstrap, stack not yet available`, with the `bootstrap-mode:` line in `degrade_notes`, a valid
+unexpired `bootstrap` profile entry named in the record, and `stack.status` not `available`), a `SUCCESS`
 record whose `fr-nfr-gate` gate is not `passed`, an `outcome` outside `passed|failed|not run`, a secret-shaped string (redactor), an `extensions.devops-sdlc.scale` outside the three names. The required gates of a `SUCCESS` are listed in the profile `quality.required_gates` (default: every gate of the QA catalog plus `fr-nfr-gate`). The human report (eight fields: `task`,
 `branch`, `result`, `stages`, `artifacts`, `degrade_notes`, `targets_not_run`, `escalation`) prints last and its `result:` equals `status`.
 
@@ -282,7 +285,7 @@ Required bundle per scale (`scale_select.py bundle-check --scale S --dir D` exit
 | `bmad-method` | quick-flow files + `research.md`, `product-brief.md`                                                                                                     | same                                                                                           |
 | `enterprise`  | bmad-method files + `architecture.md`, `implementation-readiness.md` with a `Verdict:` line, and a `rollout-safety-reviewer` pass recorded in the ledger | same                                                                                           |
 
-Quick Flow skips research and brief but never review, QA or the FR/NFR gate. Rollout, flag and contract files are required at every scale because every change ships by canary and behind a default-off flag.
+Quick Flow skips research and brief but never review, QA, the FR/NFR gate or the human Gate 1 approval (label `gate-1-approved`, set by a maintainer other than the posting identity, read with a `gh api` GET of the issue events). Rollout, flag and contract files are required at every scale because every change ships by canary and behind a default-off flag.
 
 ## Kubernetes Target Architecture
 
@@ -423,7 +426,8 @@ fails (`release file is App-owned`), an `app` diff that is neither a release sha
 ## QA Gate Catalog (FR-19, FR-20, NFR-18)
 
 `qa_gates.py` runs the gates in this order through profile `make.*` targets (via `devops_k8s.py exec`, argument vector). Verification is GitHub CI first (ADR-45): the gates below are the same targets that the repository's GitHub Actions workflows run, and a gate that CI already ran on the head SHA is read from CI, not repeated. A gate result is `passed`, `failed` or
-`not run (<reason>)`; the closed reason set is `capability absent`, `tool missing`, `no container engine`, `not applicable`, `upstream gate failed`, `timeout`, `unsupported input`, `no hosting layer`, `preview artifact missing`; `no hosting layer` is used only for the G7 Pulumi sub-row, which never makes a required gate `not run`. A `failed` or `not run` gate can never
+`not run (<reason>)`; the closed reason set is `capability absent`, `tool missing`, `no container engine`, `not applicable`, `upstream gate failed`, `timeout`, `unsupported input`, `no hosting layer`, `preview artifact missing`; `no hosting layer` is used only for the G7 Pulumi sub-row, which never makes a required gate `not run`; `not applicable` is accepted in a `SUCCESS`
+only as the R3 bootstrap waiver and as gate RS when no service directory is touched (S1 = 0). A `failed` or `not run` gate can never
 contribute to `SUCCESS`; a required gate that is `not run` ends the run `ESCALATED`.
 
 - **G1**: Gate: `helm lint --strict` and `helm template` over the render matrix (local, test, prod values); Profile key: `make.helm_lint`, `make.helm_template`; Pass criterion: exit 0, rendered manifests written under `target/do-sdlc/render/<env>/`; Budget: 15 min for G1 to G8
@@ -433,8 +437,9 @@ contribute to `SUCCESS`; a required gate that is `not run` ends the run `ESCALAT
 - **G5**: Gate: `trivy config`, `trivy image`, `trivy fs` (secrets); Profile key: `make.trivy_config`, `make.trivy_image`, `make.trivy_fs`; Pass criterion: zero HIGH or CRITICAL, zero secrets
 - **G6**: Gate: `promtool check rules` and `promtool test rules` (recording rules, vmalert guardrail rules); Profile key: `make.promtool`; Pass criterion: exit 0
 - **G7**: Gate: `conftest` on non-Kubernetes files (the Pulumi preview JSON that `hosting_scope.py fetch` downloaded into `target/do-sdlc/pulumi-preview/`, checked through the hosting scope policy, and the credential-free `make.pulumi_validate` target, which runs `ruff` or `python -m compileall` over the Pulumi program and its unit tests with `pulumi.runtime.set_mocks`, with no
-  `pulumi` CLI and no backend; GitHub workflows including the second-run `--expect-no-changes` step of the hosting pipeline, `deploy/flags` files); Profile key: `make.conftest`; Pass criterion: exit 0. The artifact is produced before the merge gate by a platform-repository CI job that runs `pulumi preview --json` on the PR head (same-repository branches only, in the GitHub
-  environment `infra-rehearsal`, preview only) and uploads it under the name `hosting_scope.preview_artifact` for the head SHA; apply stays in the hosting pipeline after merge behind human approval in `infra-rehearsal` or `infra-main`. The Pulumi part of G7 (`fetch`, `hosting_scope.py check` on the fetched directory, `make.pulumi_validate`) runs only when the change touches
+  `pulumi` CLI and no backend; GitHub workflows including the second-run `--expect-no-changes` step of the hosting pipeline, `deploy/flags` files); Profile key: `make.conftest`; Pass criterion: exit 0. The artifact is produced before the merge gate by a platform-repository CI job that runs `pulumi preview --json` on the PR head (same-repository branches only, in the dedicated
+  GitHub environment `infra-preview`, whose required reviewer is set through the org plan: a maintainer approves each PR-head run before the PR's code receives any hosting credential, and the agent identity can never approve it; preview only; until the run is approved, G7 records `not run (preview artifact missing)` and the run ends `ESCALATED` with the maintainer as owner) and
+  uploads it under the name `hosting_scope.preview_artifact` for the head SHA; apply stays in the hosting pipeline after merge behind human approval in `infra-rehearsal` or `infra-main`. The Pulumi part of G7 (`fetch`, `hosting_scope.py check` on the fetched directory, `make.pulumi_validate`) runs only when the change touches
   `scale.hosting_globs`. Otherwise it
   is recorded as a G7 sub-row `G7-pulumi: not run (no hosting layer)`, which is not a required gate. The G7 result is the conftest result on the workflows and flag files plus the Pulumi sub-row when it applies.
   When the change touches the hosting globs, `preview artifact missing` or `make.pulumi_validate: null` makes G7 `not run (preview artifact missing)` or `not run (capability absent)`, a required gate `not run`, and the run is `ESCALATED`.
@@ -444,12 +449,14 @@ contribute to `SUCCESS`; a required gate that is `not run` ends the run `ESCALAT
   criterion: ready within budget; Budget: 20 min
 - **R2**: Gate: Rollout analysis dry-run against the local VictoriaMetrics: good traffic Successful, bad traffic Failed with abort and rollback, no data Inconclusive; Profile key: `make.rollout_dryrun`; Pass criterion: the last-line JSON `cases` equal the expected values exactly; Budget: 15 min
 - **RS**: Gate: shadow e2e (owner principle, FR-40): in the R1 cluster, after R2 and before that cluster is deleted, `make shadow-e2e` deploys the changed chart as a canary pod set that takes no user traffic (shadow token, no write outside the test fixtures) and runs the e2e suite of the changed service against it; it is a required gate of its own, independent of R3, so a
-  bootstrap waiver of R3 never waives it; for a change with no user-facing service it is `not run (not applicable)`; Profile key: `make.shadow_e2e`; Pass criterion: last-line JSON `status: ok`, exit 0; Budget: 15 min
+  bootstrap waiver of R3 never waives it; when no service directory is touched (S1 = 0) it is `not run (not applicable)`, the one `not run` besides the R3 waiver that a `SUCCESS` accepts; when a service is touched and its repository has no `shadow-e2e` target the key is null and RS records `not run (capability absent)`, so the run ends `ESCALATED`; Profile key:
+  `make.shadow_e2e`; Pass criterion: last-line JSON `status: ok`, exit 0; Budget: 15 min
 - **R3**: Gate: `make stack-test` (frontend, backend services and gateway together); it creates and deletes its own cluster `qa-<run>-stack` and does not reuse the R1 cluster, so only one run cluster exists at a time; Profile key: `make.stack_test`; Pass criterion: last-line JSON `status: ok`, exit 0; Budget: 30 min
 - **R4**: Gate: delete the R1 cluster at the end of RS and, on every path, sweep every cluster, container, network and volume carrying `vilna.io/qa-run=<run>` (both `-a` and `-stack`), then list them; Profile key: `make.k3d_down`; Pass criterion: none left (NFR-19); Budget: 5 min
 
 G1 to G8 run in order and a failing gate does not stop later static gates (all findings are reported together) but makes R1 to R3 and RS `not run (upstream gate failed)`. R4 always runs. A host without a container engine records R1 to R3 and RS `not run (no container engine)` and the run is `ESCALATED`. Bootstrap mode (ADR-31) is the one case where R3 is recorded
-`not run (not applicable: bootstrap, stack not yet available)` and the run can still be `SUCCESS`; R1, R2, RS, R4 and G1 to G8 are never waived. For a PR that changes `deploy/chart/`, `deploy/flags/` or the platform repository, `qa_gates.py static --scope deploy` runs G1 (`helm template` with the environment values), G2, G3, G4, G8,
+`not run (not applicable: bootstrap, stack not yet available)` and the run can still be `SUCCESS`; R1, R2, RS, R4 and G1 to G8 are never waived. A governed service repository cannot reach `SUCCESS` until it has a `shadow-e2e` make target; until then RS records `not run (capability absent)`, which is `ESCALATED`. For a PR that changes `deploy/chart/`, `deploy/flags/` or the
+platform repository, `qa_gates.py static --scope deploy` runs G1 (`helm template` with the environment values), G2, G3, G4, G8,
 `contract_check.py lint-deploy-diff` with the
 opener derived from the PR author (the org App identity versus the agent identity) and `flag_files.py check` on the rendered output and the flag files, and posts them as the required commit status `devops-sdlc/static-gates`; R1 to R4 are not run for it. The QA ledger has one row per gate; the QA verdict is `PASS` only when every row is `passed`. Runtime budgets run on a 4 vCPU,
 16 GB runner with the slim observability profile (no HA, 2-hour retention). > Assumption (verify in the local whole-product epic, org E10): the whole product (frontend, the PHP, Rust and gateway services, Kafka, PostgreSQL, Valkey, edge, policy-controller, Rollouts, GO Feature Flag relay proxy, VictoriaMetrics) plus the slim platform fits that runner in a single cluster; it is
@@ -462,8 +469,8 @@ unmeasured until `make stack-test` exists, and if it does not fit the runner siz
   flag files and platform code on service repositories and on the platform repository, marks its own PRs ready, never merges, never writes `deploy/chart/release.yaml` or
   `deploy/prod`, never dispatches `flag-kill.yml` or `service-rollback.yml`
 - **CI (GitHub Actions)**: Local k3d (`contexts.local`): n/a; Main and rehearsal clusters: n/a; Hosting layer (Contabo, Cloudflare, Pulumi): the hosting pipeline applies a merged Pulumi change and then runs a second preview that must show no change; before the merge gate the same CI runs a preview on every PR head that touches the hosting layer and uploads it (`pulumi preview`
-  and `--expect-no-changes` run only there, in the GitHub environment `infra-rehearsal` or `infra-main`, and the
-  preview JSON is uploaded as an artifact); GitHub: builds, signs and pushes images and charts by digest; the dispatch of the release trigger App opens the release PR through `release-pr.yml`
+  and `--expect-no-changes` run only there, in the GitHub environment `infra-rehearsal` or `infra-main`, the PR-head preview in `infra-preview` with a required maintainer reviewer that the agent identity can never satisfy, and the preview JSON is uploaded as an artifact); GitHub: builds, signs and pushes images and charts by digest; the dispatch of the release trigger App opens
+  the release PR through `release-pr.yml`
 - **Org GitHub App**: Local k3d (`contexts.local`): n/a; Main and rehearsal clusters: moves `deploy/prod` after soak and green e2e (the only path that changes what prod runs); Hosting layer (Contabo, Cloudflare, Pulumi): n/a; GitHub: writes `release.yaml` and merges release PRs and kill PRs after the required checks, under the two rulesets of the org plan (org FR-45)
 - **Human maintainer**: Local k3d (`contexts.local`): any; Main and rehearsal clusters: break-glass outside this plugin; Hosting layer (Contabo, Cloudflare, Pulumi): approves protected changes, applies nothing by hand except the documented P0 steps; GitHub: merges application PRs, approves protected changes, dispatches `service-rollback.yml`
 
@@ -486,7 +493,8 @@ unmeasured until `make stack-test` exists, and if it does not fit the runner siz
    `PULUMI_HOME=target/do-sdlc/pulumi-home` (empty) and `PULUMI_BACKEND_URL=file://<repo root>/target/do-sdlc/pulumi-empty`; if the isolated file would hold a non-local
    context the call exits 2 before any process starts. Two further guards apply. The child gets `HOME` and `XDG_CONFIG_HOME` set to the empty directory `target/do-sdlc/home`, so no `~/.kube`, `~/.pulumi`, `~/.aws` or `gh` credential file is reachable by its default path, and before launching make the route runs the Makefile credential lint
    (`contract_check.py lint-makefile --credentials`) over the Makefile, its `include` files and the scripts its recipes name, exiting 2 on a `--kubeconfig` or `KUBECONFIG=` other than the isolated file, a `--context` or `--kube-context` that is not `k3d-*`, a path under `~/.kube`, `~/.pulumi`, `~/.aws` or a `credentials` file, or `pulumi up|destroy|login`. Guarded: the default
-   credential paths, the host environment and the statically visible references. Residual risk: a Makefile is code, and a command assembled at run time or a path outside the scanned files is not seen; what limits that risk is that the agent host holds no hosting or write credential at all (ADR-8, org ADR-49) and the only main-cluster credential it holds is read-only, which preflight proves.
+   credential paths, the host environment and the statically visible references. Residual risk: a Makefile is code, and a command assembled at run time or a path outside the scanned files is not seen; what limits that risk is that the agent host holds no hosting or write credential at all (ADR-8, org ADR-49) and the only main-cluster credential it holds is read-only, which
+   preflight proves. A PR-head Pulumi preview executes the PR's own code with hosting credentials, so it runs only after a maintainer approves it in `infra-preview`; until then no credential reaches that code and G7 is `not run (preview artifact missing)`.
 9. `devops_k8s.py preflight` runs through the same route (setup, and before a PR is opened or the clusters are read): for each context in `contexts.main` and `contexts.rehearsal` it runs `kubectl auth can-i --list` and fails on any write verb on any resource (`create`, `update`, `patch`, `delete`, `deletecollection`, `escalate`, `bind`, `impersonate` or `*`, apart from the
    self-review resources `selfsubjectreviews`, `selfsubjectaccessreviews`, `selfsubjectrulesreviews`); it reads `gh api repos/<repo>/rulesets` (GET) for the repository it is about to open a PR on and fails unless an active ruleset on the default branch requires a pull request and the required checks `BMAD FR/NFR Review Gate`, `devops-sdlc/static-gates`, `service-ci.yml` and
    `flags-lint`, lists no bypass actor but the org App named by the profile `org_app`, and lists the agent identity as no bypass actor; it also runs the Makefile credential lint of item 8 over every governed repository checkout and fails on a violation. It prints `PREFLIGHT: ok` or `PREFLIGHT: failed` with the context or rule, exits 1 on failure, and the calling command ends
