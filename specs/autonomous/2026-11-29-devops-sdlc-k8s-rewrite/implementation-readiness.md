@@ -32,7 +32,7 @@ mode: autonomous (menus answered by the surrogate; every decision recorded inlin
 
 The bundle is ready for the BMAD implementation phase. The PRD (40 FRs, 21 NFRs), the architecture (44 ADRs, 29 amendments, the profile schema, 26 script contracts, the QA gate catalog and the safety model) and the epics (7 epics, 71 stories, 30 waves) agree after the first pass and after review rounds 1 and 2. The first audit found 4 defects, review round 1 added 19 findings
 (8 major, 11 minor) and review round 2 added 15 findings (6 major, 9 minor) round-fix 1 added 8 findings (1 blocker, 1 major, 6 minor) and round-fix 2 added 9 findings (2 blockers, 3 major, 4 minor; IR-30 to IR-38) and round-fix 3 added 6 findings (2 blockers, 4 minor; IR-39 to IR-44) and round-fix 4 (second review cycle) added 3 findings (1 major, 2 minor; IR-45 to IR-47) and
-final review rounds added 4 findings (4 major; IR-48 to IR-51), all
+final review rounds added 5 findings (5 major; IR-48 to IR-52), all
 fixed in the owning artifact; the report records 10 active observations (O1 to O6 and O8 to O11; O7 is withdrawn) and 11 risks.
 Every FR and NFR is covered by at least one story, and every story traces to at least one requirement. No gap remains open.
 
@@ -289,6 +289,8 @@ the renumbered Epic 5 keep it true); no criterion or verification line contains 
   criterion; Resolution: `--profile` and the diff are optional and required only
   for RS `not applicable`, every command line names its record, `ladder` takes `--pr-body FILE`, the file `target/do-sdlc/pr-body.md` that the implement stage writes, QA checks and finish-pr posts, a missing or empty file with a step after `qa-cohort` exits 1 with the existing-style reason `missing soak note` (no new `not run` reason), finish-pr re-checks the published body
   before ready (Stories 5.12, 5.14 and 5.16), and Story 5.12 covers the failed permission read; Status: resolved
+- **IR-52**: Severity: major; Artifact: epics, architecture, prd; Description: the finish-pr re-check ran `ladder` without its required arguments, the release story read a record that no run writes, a criterion held a template placeholder, and the implement stage wrote the PR body only for flag changes; Resolution: the re-check uses the full `ladder` form for each changed
+  flag, the release story reads `target/do-sdlc/result.json`, the criterion is worded without placeholders (the audit line of the story form check holds again) and the implement stage always writes `target/do-sdlc/pr-body.md`; Status: resolved
 
 ### Accepted observations
 

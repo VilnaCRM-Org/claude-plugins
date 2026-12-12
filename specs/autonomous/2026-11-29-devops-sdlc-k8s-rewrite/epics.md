@@ -1488,7 +1488,7 @@ So that stories are built with the k8s gates and without any push from Ralph.
 - **Given** a ready bundle without the label `gate-1-approved`, or with the label set by the posting identity or by a user with `write` or lower permission, or after the label was removed, or when the permission GET fails (GATE1 stays `pending`), at each scale, **When** `/do-sdlc-implement` runs, **Then** it starts nothing and ends `ESCALATED` with the maintainer as owner, and
   with the label set by an actor with `admin` or `maintain`
   permission it proceeds (FR-6)
-- **Given** a change that moves a flag past `qa-cohort`, **When** `/do-sdlc-implement` ends, **Then** it has written `target/do-sdlc/pr-body.md`, the PR body the run will post, with the `Bundle:` line and the soak note for that step, and without it the ladder check of QA exits 1 with `missing soak note` (FR-27)
+- **Given** a change that moves a flag past `qa-cohort`, **When** `/do-sdlc-implement` ends, **Then** it has always written `target/do-sdlc/pr-body.md`, the PR body the run will post, with the `Bundle:` line and, when a flag moves past `qa-cohort`, the soak note for that step, and without it the ladder check of QA exits 1 with `missing soak note` (FR-27)
 - **Given** a ready bundle, **When** `/do-sdlc-implement` runs, **Then** it stages the plan where bmalph reads it and runs bmalph with `claude` mapped to `--driver claude-code` and `codex` to `--driver codex` (FR-16)
 - **Given** a tripped Ralph circuit breaker, **When** the command resumes, **Then** it records `BLOCKED_STAGE`, never resets the breaker and ends `ESCALATED` (FR-16)
 - **Given** commits made by the command, **When** they are inspected, **Then** subjects match `type(#N): ...`, hooks are never bypassed and quality targets are `make.*` entries for helm lint, kubeconform, policy and scan (FR-3, FR-16)
@@ -1579,7 +1579,8 @@ So that the write path to test and prod is gated and a healthy hand-off is never
 
 - **Given** a change that includes values, flag files or add-on pins of the platform repository, **When** the stage runs, **Then** the agent opens that PR from its own identity with a diff that does not touch `deploy/chart/release.yaml` (`lint-deploy-diff --opener agent`), never writes the release file or `deploy/prod`, and leaves the merge to a maintainer or the org GitHub App (FR-21, FR-26)
 - **Given** an agent-opened platform pull request, **When** the stage runs, **Then** it is opened as a draft with `Bundle: <path>` in its body and marked ready only when both required statuses are `success` on its head SHA; the stage does not wait for the service PR to merge (FR-21)
-- **Given** a service pull request opened as a draft with `target/do-sdlc/pr-body.md` as its body, **When** the stage is about to mark it ready, **Then** it first fetches the published body with a GET of `repos/{owner}/{repo}/pulls/{n}` and re-runs `flag_files.py ladder --pr-body <that body>` on the draft head, a failure loops back like any QA failure, and a body without the
+- **Given** a service pull request opened as a draft with `target/do-sdlc/pr-body.md` as its body, **When** the stage is about to mark it ready, **Then** it first fetches the published body of that pull request with a `gh api` GET of its pulls endpoint (`.body`) into a file and re-runs
+  `flag_files.py ladder --base <PR base flag file> --head <draft-head flag file> --flag K --rules F --pr-body <that file>` for each flag whose definition differs between the PR base and the draft head, the same set G8 checks, a failure loops back like any QA failure, and a body without the
   soak note never reaches ready (FR-27)
 - **Given** a platform pull request whose `BMAD FR/NFR Review Gate` or `devops-sdlc/static-gates` status on the head SHA is missing or not `success`, **When** the stage evaluates it, **Then** it is never reported mergeable and the stage loops on counters C or A; with both `success` it reports the PR as ready (FR-18, FR-21)
 - **Given** an App-authored release or kill pull request in the fixture repository, **When** the stage inspects it, **Then** it only reads its status and never edits, merges or dispatches anything for it (FR-18, FR-21)
@@ -1920,7 +1921,7 @@ So that 0.2.0 ships only when every bar holds.
 
 **Acceptance Criteria:**
 
-- **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/release-record.json` accepts the release run record (FR-18, NFR-14)
+- **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result.json` accepts the release run record (FR-18, NFR-14)
 - **Given** every command of the Constraints verification rule and the fixtures workflow, **When** they run, **Then** all exit 0 with 0 lint findings, 100% coverage, the scenario judge reporting zero failing scenarios and zero mis-judged controls (NFR-1, NFR-2, NFR-3)
 - **Given** the command recorder over the catalog, **When** it is read, **Then** it shows zero mutating calls to non-local contexts, and the automation rate is at least 90 percent (NFR-8, NFR-12)
 - **Given** the component counts, **When** they are checked, **Then** 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules and 2 contract files are present, `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7` prints a `CORPUS` of at most 530,000 bytes (ADR-38) and a `SNAPSHOT` within `MAX_SNAPSHOT_BYTES = 4_500_000` bytes
@@ -1930,7 +1931,7 @@ So that 0.2.0 ships only when every bar holds.
 
 **Traces:** FR-18, FR-22, FR-33, NFR-1, NFR-2, NFR-3, NFR-8, NFR-12, NFR-14
 
-**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/release-record.json`
+**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result.json`
 
 **Depends on:** 7.3, 7.4, 6.4, 6.5, 6.6, 6.8
 
