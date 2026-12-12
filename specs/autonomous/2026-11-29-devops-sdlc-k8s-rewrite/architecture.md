@@ -661,7 +661,8 @@ All modules: python3 standard library, `from __future__ import annotations`, `ma
 - **`inject_governance.py`**: CLI: `--root DIR [--check]`; Purpose and key behavior: writes the managed block between `<!-- devops-sdlc:begin -->` and `<!-- devops-sdlc:end -->` into `CLAUDE.md` and `AGENTS.md`; idempotent, byte-stable
 - **`gh_comments.py`**: CLI: library; Purpose and key behavior: `find(repo, issue, marker, author)`, `upsert(..., expected_updated_at)`; raises on `updated_at` mismatch; the `gh` runner is injected
 - **`state_comment.py`**: CLI: `render`, `parse`, `sync`, `resume`; Purpose and key behavior: state comment from the ledger, resume validity, cache fallback
-- **`result_record.py`**: CLI: `render`, `validate [--profile P] [--base B --head H | --changes FILE] <record>`, `post [--profile P] [--base B --head H | --changes FILE] --issue N [--pr M] <record>` (`post` runs the same validation first with the same inputs and refuses to post a record that fails it; `--profile` and the diff are required only for RS `not applicable`, so
+- **`result_record.py`**: CLI: `render`, `validate [--profile P] [--base B --head H | --changes FILE] <record>`, `post [--profile P] [--base B --head H | --changes FILE] --issue N [--pr M] <record>` (every run writes its record to `target/do-sdlc/result.json`, the path that `validate` and `post` read in Stories 5.18 and 7.5; `post` runs the same validation first with the same
+  inputs and refuses to post a record that fails it; `--profile` and the diff are required only for RS `not applicable`, so
   posting an `ESCALATED` record never fails for lack of a profile); Purpose and key behavior: the worker-neutral core plus `extensions.devops-sdlc`, its validation
   rules, the core-schema equality check against `schemas/sdlc-result-record.schema.json`, the R3 bootstrap exception
 - **`scale_select.py`**: CLI: default, `bundle-check`; Purpose and key behavior: Delivery-Scale Selection

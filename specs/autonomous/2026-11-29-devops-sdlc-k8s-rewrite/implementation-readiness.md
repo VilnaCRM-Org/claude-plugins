@@ -32,7 +32,7 @@ mode: autonomous (menus answered by the surrogate; every decision recorded inlin
 
 The bundle is ready for the BMAD implementation phase. The PRD (40 FRs, 21 NFRs), the architecture (44 ADRs, 29 amendments, the profile schema, 26 script contracts, the QA gate catalog and the safety model) and the epics (7 epics, 71 stories, 30 waves) agree after the first pass and after review rounds 1 and 2. The first audit found 4 defects, review round 1 added 19 findings
 (8 major, 11 minor) and review round 2 added 15 findings (6 major, 9 minor) round-fix 1 added 8 findings (1 blocker, 1 major, 6 minor) and round-fix 2 added 9 findings (2 blockers, 3 major, 4 minor; IR-30 to IR-38) and round-fix 3 added 6 findings (2 blockers, 4 minor; IR-39 to IR-44) and round-fix 4 (second review cycle) added 3 findings (1 major, 2 minor; IR-45 to IR-47) and
-final review rounds added 5 findings (5 major; IR-48 to IR-52), all
+final review rounds added 6 findings (6 major; IR-48 to IR-53), all
 fixed in the owning artifact; the report records 10 active observations (O1 to O6 and O8 to O11; O7 is withdrawn) and 11 risks.
 Every FR and NFR is covered by at least one story, and every story traces to at least one requirement. No gap remains open.
 
@@ -291,6 +291,8 @@ the renumbered Epic 5 keep it true); no criterion or verification line contains 
   before ready (Stories 5.12, 5.14 and 5.16), and Story 5.12 covers the failed permission read; Status: resolved
 - **IR-52**: Severity: major; Artifact: epics, architecture, prd; Description: the finish-pr re-check ran `ladder` without its required arguments, the release story read a record that no run writes, a criterion held a template placeholder, and the implement stage wrote the PR body only for flag changes; Resolution: the re-check uses the full `ladder` form for each changed
   flag, the release story reads `target/do-sdlc/result.json`, the criterion is worded without placeholders (the audit line of the story form check holds again) and the implement stage always writes `target/do-sdlc/pr-body.md`; Status: resolved
+- **IR-53**: Severity: minor; Artifact: epics, architecture; Description: the Story 5.12 criterion applied the PR body to flag changes only and did not say what a run that escalates at Gate 1 writes, and the result record contract did not name the path that Stories 5.18 and 7.5 read; Resolution: the criterion covers every completed implementation and states that a run
+  escalated at Gate 1 writes no body (consistent with FR-6, where stage 3 then starts nothing), and the contract names `target/do-sdlc/result.json`; Status: resolved
 
 ### Accepted observations
 
