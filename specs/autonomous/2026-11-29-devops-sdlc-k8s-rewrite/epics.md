@@ -22,7 +22,7 @@ mode: autonomous (C menus answered by the surrogate; every decision recorded as 
 
 ## Overview
 
-This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the implementation contract, which wins over the PRD where it names an amendment) into 7 epics, 71 stories and 30 execution waves, with 350 acceptance criteria. Paths are relative to `plugins/devops-sdlc/` unless prefixed `repo/` (the marketplace root). "Story N.M" and "V1 to V8" are defined in this file;
+This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the implementation contract, which wins over the PRD where it names an amendment) into 7 epics, 71 stories and 30 execution waves, with 354 acceptance criteria. Paths are relative to `plugins/devops-sdlc/` unless prefixed `repo/` (the marketplace root). "Story N.M" and "V1 to V8" are defined in this file;
 "AM-n" and "ADR-n" are the architecture's.
 
 > Assumption A1: the BMAD workflow `bmad-create-epics-and-stories` ran non-interactively. Step 1 extracted 40 FRs and 21 NFRs; step 2 designed the epics; step 3 wrote the stories; step 4 validated coverage, dependencies and file ownership (results in "FR Coverage Map" and "Validation"). Every menu was answered with the recommended option.
@@ -161,7 +161,7 @@ additive epics, so the check holds at each of those waves (audited in the column
 | FR-3        | 5.12, 5.15, 6.2                                                                                                                                                                                        |
 | FR-4        | 1.8, 1.10, 5.18, 6.6                                                                                                                                                                                   |
 | FR-5        | 1.9, 5.16, 5.17, 5.18, 6.6, 7.2                                                                                                                                                                        |
-| FR-6        | 1.11, 5.3, 5.11, 7.2                                                                                                                                                                                   |
+| FR-6        | 1.11, 5.3, 5.11, 5.12, 7.2                                                                                                                                                                             |
 | FR-7        | 5.10, 5.18                                                                                                                                                                                             |
 | FR-8        | 1.3, 1.13, 5.9                                                                                                                                                                                         |
 | FR-9        | 1.1, 1.2, 1.3, 1.5, 1.6, 1.11, 5.9                                                                                                                                                                     |
@@ -181,8 +181,8 @@ additive epics, so the check holds at each of those waves (audited in the column
 | FR-23       | 5.1, 5.5, 5.7, 5.8, 6.2                                                                                                                                                                                |
 | FR-24       | 2.1, 2.2, 4.1                                                                                                                                                                                          |
 | FR-25       | 2.1, 2.4, 4.5                                                                                                                                                                                          |
-| FR-26       | 1.16, 2.3, 2.5, 2.6, 2.7, 4.4, 5.2, 5.9, 5.16, 5.17, 6.1, 7.1                                                                                                                                          |
-| FR-27       | 1.16, 2.1, 2.8, 2.11, 4.3, 5.7, 5.11, 6.1, 6.2                                                                                                                                                         |
+| FR-26       | 1.16, 2.3, 2.4, 2.5, 2.6, 2.7, 4.4, 5.2, 5.9, 5.16, 5.17, 6.1, 7.1                                                                                                                                     |
+| FR-27       | 1.1, 1.16, 2.1, 2.8, 2.11, 4.3, 5.7, 5.11, 6.1, 6.2                                                                                                                                                    |
 | FR-28       | 1.2, 2.1, 2.2, 2.3, 3.2, 3.5, 4.1, 4.3, 4.4, 5.7                                                                                                                                                       |
 | FR-29       | 2.10, 4.4, 5.7, 5.11                                                                                                                                                                                   |
 | FR-30       | 1.16, 2.3, 3.2, 3.3, 4.5, 5.7                                                                                                                                                                          |
@@ -195,7 +195,7 @@ additive epics, so the check holds at each of those waves (audited in the column
 | FR-37       | 1.12                                                                                                                                                                                                   |
 | FR-38       | 7.2, 7.3                                                                                                                                                                                               |
 | FR-39       | 1.9, 1.16, 3.6, 6.1                                                                                                                                                                                    |
-| FR-40       | 2.8, 2.11, 4.3, 5.7, 5.8, 6.1                                                                                                                                                                          |
+| FR-40       | 2.8, 2.11, 3.4, 4.3, 5.7, 5.8, 6.1                                                                                                                                                                     |
 | NFR-1       | 3.7, 6.7, 7.3, 7.5                                                                                                                                                                                     |
 | NFR-2       | 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 1.16, 1.17, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.10, 2.11, 3.1, 3.4, 3.5, 3.6, 5.5, 5.6, 6.3, 6.8, 7.3, 7.5 |
 | NFR-3       | 6.1, 6.5, 7.5                                                                                                                                                                                          |
@@ -203,7 +203,7 @@ additive epics, so the check holds at each of those waves (audited in the column
 | NFR-5       | 1.5, 1.6, 1.13, 2.6, 5.4, 5.9, 5.10, 5.11, 5.12, 5.13, 5.14, 5.15, 5.18, 6.2, 6.8                                                                                                                      |
 | NFR-6       | 1.10, 5.18, 6.6                                                                                                                                                                                        |
 | NFR-7       | 1.16, 3.4, 5.17, 5.18, 6.2                                                                                                                                                                             |
-| NFR-8       | 2.3, 2.5, 2.6, 2.7, 3.5, 5.17, 6.1, 7.5                                                                                                                                                                |
+| NFR-8       | 2.3, 2.4, 2.5, 2.6, 2.7, 3.5, 5.17, 6.1, 7.5                                                                                                                                                           |
 | NFR-9       | 1.5, 5.5, 5.6, 5.7, 5.8, 5.11, 5.12, 6.1, 6.2, 7.3                                                                                                                                                     |
 | NFR-10      | 1.5, 1.12, 6.2                                                                                                                                                                                         |
 | NFR-11      | 1.16, 2.3, 3.2                                                                                                                                                                                         |
@@ -233,14 +233,15 @@ So that no later story needs a YAML dependency.
 
 **Acceptance Criteria:**
 
-- **Given** a block document with nested mappings, sequences of mappings, plain, single-quoted and double-quoted scalars and comments, **When** `miniyaml.loads` parses it, **Then** it returns the structure the equivalent JSON would give, with `true`, `false`, `null` and integers typed and every other scalar a string (FR-9, NFR-13)
+- **Given** a block document with nested mappings, sequences of mappings, plain, single-quoted and double-quoted scalars and comments, **When** `miniyaml.loads` parses it, **Then** it returns the structure the equivalent JSON would give, with `true`, `false`, `null`, integers and finite decimals such as `0.001` and `0.3` (no exponent, `.inf` or `.nan`) typed as numbers and
+  every other scalar a string, and numeric rollout thresholds such as `0.001` and `0.3` compare numerically in the ladder checker (FR-9, FR-27, NFR-13)
 - **Given** a stream with documents separated by `---`, **When** `miniyaml.loads_all` parses it, **Then** it returns one object per non-empty document in order (FR-9)
 - **Given** input with tab indentation, a duplicate mapping key or inconsistent indentation, **When** it is parsed, **Then** `YamlError` is raised with the line number and the message names the construct, and no partial result is returned (NFR-18)
 - **Given** `tests/test_miniyaml.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/miniyaml.py` is 100% and every test passes (NFR-2)
 
 **Files:** `scripts/miniyaml.py`, `tests/test_miniyaml.py`, `tests/fixtures/yaml/`
 
-**Traces:** FR-9, NFR-2, NFR-13, NFR-18
+**Traces:** FR-9, FR-27, NFR-2, NFR-13, NFR-18
 
 **Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I -c 'import sys; sys.path.insert(0, "plugins/devops-sdlc/scripts"); import miniyaml; assert miniyaml.loads("a:\n  - b: 1\n") == {"a": [{"b": 1}]}'`
 
@@ -276,7 +277,7 @@ So that a second setup run on an unchanged repository changes nothing.
 **Acceptance Criteria:**
 
 - **Given** a nested structure of mappings, sequences, strings, integers, booleans and null, **When** `dumps` runs twice, **Then** the two outputs are byte-identical, keys keep insertion order, indentation is two spaces and the file ends with one newline (NFR-20, FR-8)
-- **Given** strings that look like other types or contain a colon followed by a space, a space followed by a hash sign, a leading `-`, `yes`, `no`, `null`, digits or are empty, **When** they are dumped and loaded, **Then** they are quoted and `loads(dumps(x)) == x` holds (FR-9)
+- **Given** strings that look like other types or contain a colon followed by a space, a space followed by a hash sign, a leading `-`, `yes`, `no`, `null`, digits, decimals such as `0.3` or are empty, **When** they are dumped and loaded, **Then** they are quoted, and the numbers `0.001`, `0.3` and `7` dump unquoted and load back as numbers, so `loads(dumps(x)) == x` holds (FR-9)
 - **Given** a value of an unsupported type (set, bytes, float NaN), **When** it is dumped, **Then** a `TypeError` names the path of the value (NFR-18)
 - **Given** `tests/test_miniyaml.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/miniyaml.py` is 100% and every test passes (NFR-2)
 
@@ -463,7 +464,8 @@ So that effort is sized the same way every time.
 
 **Acceptance Criteria:**
 
-- **Given** a table of inputs covering S1 = 1, 2, 3, S7 = 200 and 201, and each of S2 to S6 alone, and S3 `breaking`, **When** `scale_select.py` runs on each, **Then** the scale is `quick-flow`, `bmad-method` or `enterprise` exactly as the rule says, with signals and a one-line reason naming the deciding branch (FR-6)
+- **Given** a table of inputs covering S1 = 1, 2, 3 (including three charts `charts/a`, `charts/b` and `charts/c` under the one root `charts/`, which give S1 = 3 and `enterprise`, and many files of one chart, which give S1 = 1), S7 = 200 and 201, and each of S2 to S6 alone, and S3 `breaking`, **When** `scale_select.py` runs on each, **Then** the scale is `quick-flow`,
+  `bmad-method` or `enterprise` exactly as the rule says, with signals and a one-line reason naming the deciding branch (FR-6)
 - **Given** an issue label `scale:enterprise` on a computed `quick-flow`, and a label `scale:quick-flow` on a computed `enterprise`, **When** the script runs, **Then** the first raises the scale and the second leaves it unchanged with `label_ignored` true and a degrade note (FR-6)
 - **Given** a profile with `scale.quick_max_lines: 300`, **When** it is validated, **Then** the validator of Story 1.5 rejects it (tighten-only) (FR-6, FR-9)
 - **Given** bundle directories for each scale, one with a missing `flag-plan.md`, **When** `bundle-check --scale S --dir D` runs, **Then** complete bundles exit 0 and the incomplete one exits 1 naming the missing file or `prd.md` heading (FR-15)
@@ -569,7 +571,8 @@ So that V1, the FR/NFR gate and the judges keep working while the corpus grows f
 
 - **Given** `scripts/agent_cli.py` with `MAX_CONTEXT = 330_000` (it caps the plugin corpus in `read_plugin_components` and also every composed prompt and request; the 0.1.0 corpus measures 326,104 bytes over 31 components and the largest scenario prompt of the 0.1.0 catalog composes to 329,997 bytes, leaving 3 bytes) and the budget derived in ADR-38 (326,104 plus ten new skills
   of at most 12,500 bytes, six new agents of at most 8,500 bytes and growth of at most 25 percent of the 0.1.0 corpus gives a corpus peak of 583,630 bytes: 326,104 + 125,000 + 51,000 + 81,526, where 81,526 is 25 percent of 326,104 rounded to the byte, plus an 8,000-byte allowance for the composed request and overhead, 591,630, rounded up), **When** this story ends, **Then** the
-  constant is `600_000` and no other line of the module changes (raising the cap to the stated budget is an allowed FR-35 change class), the literals that pin the old cap in retained tests (`330_000` and `165_000` in `tests/test_agent_cli.py` line 380, `330_000` in `tests/test_agent_cli_e2e.py` lines 304 and 308) read `adapter.MAX_CONTEXT` instead (an allowed FR-35 change
+  constant is `600_000` and no other line of the module changes (raising the cap to the stated budget is an allowed FR-35 change class), the literals that pin the old cap in retained tests (`330_000` in `tests/test_agent_cli.py` line 380 and in `tests/test_agent_cli_e2e.py` lines 304 and 308 read `adapter.MAX_CONTEXT`, and the `165_000` count of two-byte "é" characters in the
+  UTF-8 boundary test of `tests/test_agent_cli.py` reads `adapter.MAX_CONTEXT // 2`, so the payload stays two bytes per character and the expected byte count is `adapter.MAX_CONTEXT`) (an allowed FR-35 change
   class: constants follow the cap), every other assertion is unchanged, and all `test_agent_cli*.py` tests pass, including `test_complete_shipped_context_and_all_behavior_requests_fit_byte_limit` (FR-35, NFR-18)
 - **Given** `component_state.py check --epic <n>`, **When** it runs on the real tree, **Then** it also calls `agent_cli.read_plugin_components` on the plugin root, prints `CORPUS: <bytes> bytes over <n> components, ceiling <c>, headroom <h>`, and exits 1 naming bytes, ceiling and headroom when the corpus exceeds the ceiling of that release point or when the loader raises
   `Plugin context exceeds the evaluation limit`; the ceilings are constants of the module: epics 1 to 4 one cumulative additive line (ADR-42): the measured base corpus (326,104, no prompt component changes) while no Epic 4 skill is on disk and 460,000 (base plus ten skills) once any is, for every n from 1 to 4, epics 5 and 6 592,000 (the budget minus the 8,000-byte request
@@ -726,11 +729,13 @@ So that org phase P2 can implement them against a checkable contract.
 - **Given** a Makefile fixture defining `stack-up`, `stack-test`, `stack-logs` and `stack-down` with help comments, **When** `contract_check.py lint-makefile F` runs, **Then** it exits 0 (FR-25)
 - **Given** a Makefile lacking `stack-down`, **When** it runs, **Then** it exits 1 naming the missing target (FR-25)
 - **Given** a captured last output line of a stack command, **When** the JSON-line checker runs, **Then** `{"command": "stack-up", "status": "ok", "services": []}` passes and a line with a missing key or an unknown status fails (FR-25)
+- **Given** Makefile fixtures that name `~/.kube/config`, `KUBECONFIG=/tmp/prod.yaml`, `--context prod-main`, `~/.pulumi/credentials.json` or `pulumi up` in the Makefile, in an `include` file or in a recipe script, and one that names only `k3d-*` contexts and the isolated kubeconfig, **When** `contract_check.py lint-makefile --credentials F` runs, **Then** each of the first
+  exits 1 naming file and line and the last exits 0 (FR-25, FR-26, NFR-8)
 - **Given** `tests/test_contract_check.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/contract_check.py` is 100% and every test passes (NFR-2)
 
 **Files:** `scripts/contract_check.py`, `tests/test_contract_check.py`, `tests/fixtures/makefiles/`
 
-**Traces:** FR-25, NFR-2
+**Traces:** FR-25, FR-26, NFR-2, NFR-8
 
 **Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_contract_check.py`
 
@@ -777,8 +782,10 @@ So that the allowlist is enforced where processes start, the 0.1.0 evidence mach
 - **Given** the denied-verb matrix run through the CLI, **When** it executes, **Then** the command recorder shows zero launched mutating processes (NFR-8)
 - **Given** `devops_k8s.py exec --make-key stack_test` and a host kubeconfig whose current context is a main-cluster name, **When** it runs against a fake `make` that prints `kubectl config current-context`, **Then** the child sees a `k3d-*` context only: `KUBECONFIG` points at the isolated file `target/do-sdlc/kubeconfig-local.yaml`, the `CLOUDFLARE_*`, `CONTABO_*`,
   `PULUMI_*`, `AWS_*`, `ARGOCD_*` and host `KUBECONFIG` variables are absent from its environment, and if the isolated file would hold a non-local context the call exits 2 before any process starts (FR-11, NFR-8)
-- **Given** `devops_k8s.py exec --make-key pulumi_validate`, a fake `make` that calls a fake `pulumi` and a host with `~/.pulumi/credentials.json`, **When** it runs, **Then** the fake `pulumi` sees `PULUMI_HOME=target/do-sdlc/pulumi-home` (an empty directory) and `PULUMI_BACKEND_URL=file://<repo root>/target/do-sdlc/pulumi-empty`, finds no credentials file and sees no
+- **Given** `devops_k8s.py exec --make-key pulumi_validate`, a fake `make` that calls a fake `pulumi` and a host with `~/.pulumi/credentials.json`, **When** it runs, **Then** `HOME` and `XDG_CONFIG_HOME` are the empty directory `target/do-sdlc/home`, the fake `pulumi` sees `PULUMI_HOME=target/do-sdlc/pulumi-home` (an empty directory) and
+  `PULUMI_BACKEND_URL=file://<repo root>/target/do-sdlc/pulumi-empty`, finds no credentials file and sees no
   `PULUMI_ACCESS_TOKEN` (FR-11, NFR-8)
+- **Given** a governed Makefile that hard-codes `--kubeconfig ~/.kube/config` or `pulumi up`, **When** `devops_k8s.py exec --make-key stack_test` or `devops_k8s.py preflight` runs, **Then** `exec` exits 2 before any process starts and `preflight` prints `PREFLIGHT: failed` naming the file and line (FR-26, NFR-8)
 - **Given** `devops_k8s.py preflight` with a fake `kubectl` and a fake `gh`, **When** `kubectl auth can-i --list` for a main or rehearsal context shows a write verb on any resource (apart from the self-review resources), or the GET of the repository rulesets of a governed repository shows no active default-branch ruleset that requires a pull request and the statuses
   `BMAD FR/NFR Review Gate` and `devops-sdlc/static-gates`, or lists a bypass actor other than the app named by `org_app`, **Then** it prints `PREFLIGHT: failed` naming the context or the missing rule and exits 1; a read-only credential and a conforming ruleset print `PREFLIGHT: ok` and exit 0 (FR-26, FR-11, NFR-8, NFR-18)
 
@@ -819,7 +826,8 @@ So that every flag has a valid key, defaults to off and every experiment declare
 
 **Acceptance Criteria:**
 
-- **Given** a flag file with `billing.new-invoice-view` whose default variation is off, **When** `flag_files.py check` runs, **Then** it exits 0; a key that does not match the contract regex, a flag whose code default or default variation is on, and a flag with no entry in both files are refused with exit 1 and the key named (FR-27)
+- **Given** a flag file with `billing.new-invoice-view` whose default variation is off, **When** `flag_files.py check` runs, **Then** it exits 0; a key that does not match the contract regex, a flag whose code default is on, a flag whose default variation is on before its ladder has completed the 100 percent step (at that step the treatment may be the default variation, and the
+  code default stays off), and a flag with no entry in both files are refused with exit 1 and the key named (FR-27)
 - **Given** an experiment block, **When** `check` runs, **Then** a block holding id, hypothesis, owner, primary metric, guardrail metrics, variants, control, start date, max duration, min sample size and kill rule exits 0, each missing field exits 1 naming it, and an experiment whose default variation is not its control exits 1 (FR-27, FR-40)
 - **Given** a file that carries `ignoreWarnings`, `skipChecklist` or a key outside the flag schema, **When** `check` runs, **Then** each exits 1 as a blocker (FR-27)
 - **Given** the module and its test, **When** the test runs with a socket guard and with the child-environment secrets set, **Then** the module opens no connection, reads no credential and prints none (NFR-4, NFR-13)
@@ -983,20 +991,20 @@ So that the real policy test target, `promtool` and `conftest` can be run over k
 ### Story 3.4: Ephemeral k3d runtime orchestration with guaranteed cleanup
 
 As a QA engineer,
-I want `qa_gates.py runtime` to run R1 to R4 with cleanup on every path,
+I want `qa_gates.py runtime` to run R1 to R4 and RS with cleanup on every path,
 So that a failed run leaves no cluster, container or volume behind.
 
 **Acceptance Criteria:**
 
-- **Given** fake make targets for `k3d_up`, `deploy_local`, `rollout_dryrun`, `stack_test`, `k3d_down`, **When** `runtime` runs, **Then** R1, R2, R3 execute in order and R4 always runs last (FR-20)
-- **Given** a failure in R1, an exception in R2 and a SIGTERM during R3, **When** each is injected, **Then** R4 still runs, the R1 cluster `qa-<run>-a` is deleted when R2 ends and before R3 starts, R3 owns and deletes `qa-<run>-stack`, and a follow-up listing of clusters, containers, networks and volumes labelled `vilna.io/qa-run=<run>` is empty for both (FR-20, NFR-19)
-- **Given** a host without a container engine, **When** `runtime` runs, **Then** R1 to R3 are `not run (no container engine)` and the exit code is 1 so the run ends `ESCALATED` (FR-20, NFR-18)
+- **Given** fake make targets for `k3d_up`, `deploy_local`, `rollout_dryrun`, `shadow_e2e`, `stack_test`, `k3d_down`, **When** `runtime` runs, **Then** R1, R2, RS, R3 execute in order and R4 always runs last, and RS runs before the R1 cluster is deleted (FR-20, FR-40)
+- **Given** a failure in R1, an exception in R2 and a SIGTERM during R3, **When** each is injected, **Then** R4 still runs, the R1 cluster `qa-<run>-a` is deleted when RS ends and before R3 starts, R3 owns and deletes `qa-<run>-stack`, and a follow-up listing of clusters, containers, networks and volumes labelled `vilna.io/qa-run=<run>` is empty for both (FR-20, NFR-19)
+- **Given** a host without a container engine, **When** `runtime` runs, **Then** R1 to R3 and RS are `not run (no container engine)` and the exit code is 1 so the run ends `ESCALATED` (FR-20, NFR-18)
 - **Given** stage budgets of 20, 15 and 30 minutes and a call above 600 seconds, **When** the runner schedules calls, **Then** each runs in the background with a log under `target/do-sdlc/logs/` and is polled every 30 seconds at most; a budget overrun is `not run (timeout)` (NFR-7)
 - **Given** `tests/test_qa_gates.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/qa_gates.py` is 100% and every test passes (NFR-2)
 
 **Files:** `scripts/qa_gates.py`, `tests/test_qa_gates.py`
 
-**Traces:** FR-20, NFR-2, NFR-7, NFR-18, NFR-19
+**Traces:** FR-20, FR-40, NFR-2, NFR-7, NFR-18, NFR-19
 
 **Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_qa_gates.py`
 
@@ -1039,7 +1047,9 @@ So that a QA failure re-enters implement with a precise story.
   `report` without `--append` only prints; this script is the only writer of the fix story, because `do-sdlc-qa` and `do-sdlc` have no `Write` or `Edit` (FR-2, FR-20, NFR-20)
 - **Given** a `make stack-test` output whose last line is not valid JSON, or has `status` other than `ok`, **When** it is checked, **Then** R3 is `failed` (FR-20, NFR-18)
 - **Given** `tests/test_qa_gates.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/qa_gates.py` is 100% and every test passes (NFR-2)
-- **Given** a valid bootstrap waiver (FR-39) and every other gate `passed`, **When** the verdict is computed, **Then** R3 is recorded `not run (not applicable: bootstrap, stack not yet available)`, the verdict is `PASS`, the waiver line is added to the degrade notes and R1, R2 and R4 are still required; with an invalid waiver the verdict is `FAIL` and the run `ESCALATED` (FR-39, NFR-18)
+- **Given** a valid bootstrap waiver (FR-39) and every other gate `passed`, **When** the verdict is computed, **Then** R3 is recorded `not run (not applicable: bootstrap, stack not yet available)`, the verdict is `PASS`, the waiver line is added to the degrade notes and R1, R2, RS and R4 are still required, an `RS` that is `failed` or `not run` giving `FAIL` even under the
+  waiver; with an invalid waiver the verdict is `FAIL` and the run
+  `ESCALATED` (FR-39, NFR-18)
 
 **Files:** `scripts/qa_gates.py`, `tests/test_qa_gates.py`
 
@@ -1105,7 +1115,7 @@ So that QA follows the catalog and records outcomes the same way every time.
 **Acceptance Criteria:**
 
 - **Given** `skills/k8s-static-gates/SKILL.md`, **When** it is read, **Then** it lists G1 to G8 in order with their make keys, the closed `not run` reasons and a Pulumi-gates subsection (offline `make.pulumi_validate`, the CI preview artifact checked by `hosting_scope.py check`, and the second-run `--expect-no-changes` result from that artifact) (FR-19, FR-33)
-- **Given** `skills/k8s-qa/SKILL.md`, **When** it is read, **Then** it lists R1 to R4, the dry-run cases, the no-engine escalation, the cleanup rule and the verdict table (FR-20, FR-33)
+- **Given** `skills/k8s-qa/SKILL.md`, **When** it is read, **Then** it lists R1 to R4 and RS, the dry-run cases, the no-engine escalation, the cleanup rule and the verdict table (FR-20, FR-33)
 - **Given** both skills, **When** they are tested, **Then** the statements above are asserted by a test class of `tests/test_prompt_contracts.py` that this story owns (the file is edited in the chain 1.14, 4.2, 6.2, 6.7 of A6) (FR-33)
 - **Given** `tests/test_release_points.py` and fixture repositories in git, **When** a skill that existed at the base ref is changed or deleted while a command or agent file unchanged since the base still names it, or a command names a skill that does not exist, **Then** the test fails naming the file and the skill; with `RELEASE_POINT=1`, `RELEASE_EPIC=4` and `RELEASE_BASE`
   (default the tag `devops-sdlc-v0.1.0`) it also requires every manifest component of epic 4 or earlier (`tests/component_state.py`, Story 1.14), runs on the real tree and passes at the end of Epic 4 (the additive set), so the 0.1.x release leaves no 0.1.0 command referencing changed skill content; when the tag is missing the base falls back to commit `41858fd` and, when
@@ -1444,6 +1454,7 @@ So that implementation starts from a bundle that shows rollout, flags and contra
 - **Given** a bundle without a flag plan or with a destructive statement in an expand release, **When** `bundle-check` and `migration_lint.py` run, **Then** readiness fails and implement is blocked (FR-15, FR-27, FR-29)
 - **Given** the command file, **When** it is parsed, **Then** it has the five H2s, `MAX_ITERATIONS=5`, the escalation block, runs the reader block and then `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/validate_profile.py"` first, contains no bare `python3`, and its PRD headings are `Executive Summary`, `Functional Requirements`, `Non-Functional Requirements`,
   `Product Scope` (FR-1, FR-15, NFR-5)
+- **Given** a finished plan at each scale, **When** `/do-sdlc-plan` ends, **Then** the state comment carries `GATE1: pending` and the command asks a maintainer for the label `gate-1-approved` (FR-6)
 - **Given** BMAD planning that runs through bmalph or another session the command launches, **When** the session starts, **Then** the model passed is the profile `models.plan` (a Sonnet id), a fake launcher records it, and a non-Sonnet value is refused before the session starts (FR-15, NFR-9)
 
 **Files:** `commands/do-sdlc-plan.md`
@@ -1462,6 +1473,7 @@ So that stories are built with the k8s gates and without any push from Ralph.
 
 **Acceptance Criteria:**
 
+- **Given** a ready bundle without the label `gate-1-approved`, or with the label set by the posting identity, at each scale, **When** `/do-sdlc-implement` runs, **Then** it starts nothing and ends `ESCALATED` with the maintainer as owner, and with the label set by a maintainer it proceeds (FR-6)
 - **Given** a ready bundle, **When** `/do-sdlc-implement` runs, **Then** it stages the plan where bmalph reads it and runs bmalph with `claude` mapped to `--driver claude-code` and `codex` to `--driver codex` (FR-16)
 - **Given** a tripped Ralph circuit breaker, **When** the command resumes, **Then** it records `BLOCKED_STAGE`, never resets the breaker and ends `ESCALATED` (FR-16)
 - **Given** commits made by the command, **When** they are inspected, **Then** subjects match `type(#N): ...`, hooks are never bypassed and quality targets are `make.*` entries for helm lint, kubeconform, policy and scan (FR-3, FR-16)
@@ -1471,7 +1483,7 @@ So that stories are built with the k8s gates and without any push from Ralph.
 
 **Files:** `commands/do-sdlc-implement.md`
 
-**Traces:** FR-1, FR-3, FR-16, NFR-5, NFR-9
+**Traces:** FR-1, FR-3, FR-6, FR-16, NFR-5, NFR-9
 
 **Verification:** V1 to V8 of the verification kit, plus `uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py plugins/devops-sdlc`
 
@@ -1506,7 +1518,7 @@ So that static, runtime, dry-run and E2E gates decide the verdict.
 
 **Acceptance Criteria:**
 
-- **Given** a profile with all keys, **When** `/do-sdlc-qa` runs, **Then** it calls `qa_gates.py static`, `runtime` and `report`, in the background with logs under `target/do-sdlc/logs/`, and the evidence table has a row for each of G1 to G8 and R1 to R4 (FR-19, FR-20)
+- **Given** a profile with all keys, **When** `/do-sdlc-qa` runs, **Then** it calls `qa_gates.py static`, `runtime` and `report`, in the background with logs under `target/do-sdlc/logs/`, and the evidence table has a row for each of G1 to G8, R1 to R4 and RS (FR-19, FR-20)
 - **Given** a QA FAIL, **When** the team lead handles it, **Then** the command runs `qa_gates.py report --append <epics.md>` through `Bash` (the command has no `Write` or `Edit`; the script of Story 3.6 writes the block once), prints the verdict and the fix-story block, and commits only the changed file with the subject `docs(#N): add QA fix story <n>` (FR-2, FR-20)
 - **Given** the command file, **When** it is parsed, **Then** `allowed-tools` has no `Write` or `Edit`, it has the five H2s and `MAX_ITERATIONS=5` (FR-1)
 - **Given** `commands/do-sdlc-qa.md`, **When** it is parsed, **Then** it links to the single reader block of `skills/AI-AGENT-GUIDE.md`, runs every helper as `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>.py"` after that reader returned `VERIFIED`, and contains no bare `python3` outside a prohibition line (FR-1, NFR-5)
@@ -1595,7 +1607,8 @@ So that I start a worker by issue URL and read one format.
 
 **Acceptance Criteria:**
 
-- **Given** an issue URL, an issue number or task text, **When** `/do-sdlc` runs, **Then** it runs the reader block of `skills/AI-AGENT-GUIDE.md` and validates the profile first through `"$TRUSTED_PYTHON" -I`, runs stages 0 to 6 by following each stage file, mirrors the ledger to the state comment after each stage and ends by posting one valid result record to the issue and the
+- **Given** an issue URL or an issue number (task text is refused with a message naming the issue-only input, FR-7), **When** `/do-sdlc` runs, **Then** it runs the reader block of `skills/AI-AGENT-GUIDE.md` and validates the profile first through `"$TRUSTED_PYTHON" -I`, runs stages 0 to 6 by following each stage file, mirrors the ledger to the state comment after each stage and
+  ends by posting one valid result record to the issue and the
   PR (FR-2, FR-4, FR-5, NFR-14)
 - **Given** the exit strings, **When** they are compared, **Then** each is byte-identical in its command, in the stage table of `do-sdlc.md` and in `docs/sdlc-loop.md` (FR-2)
 - **Given** an interruption at any stage and a second run on a finished task, **When** the command resumes, **Then** it resumes at `RESUME_STAGE` with unchanged counters, creates no duplicate and changes nothing on a finished task (NFR-6)

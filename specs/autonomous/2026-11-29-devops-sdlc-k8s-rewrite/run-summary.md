@@ -39,7 +39,8 @@ Reason: S6 holds and S3 is breaking, so the rule yields `enterprise` before the 
 ## Planning Outcome
 
 - PRD: 40 functional requirements (FR-1 to FR-40) and 21 non-functional requirements (NFR-1 to NFR-21), each with an observable Verification line.
-- Architecture: Tech Stack, a Constraints section of about 3,600 characters after round-fix 1 (3,284 before; limit 4,500; first the commit convention `<type>(#<N>): story N.M <title>` with hooks active and no push from Ralph, then the story verification rule naming the plugin repository's quality gates), plugin layout, agent roster with a model per agent, stage flow and state
+- Architecture: Tech Stack, a Constraints section of about 3,800 characters in the final revision (3,802 measured on 2026-12-12; 3,284 before round-fix 1; limit 4,500; first the commit convention `<type>(#<N>): story N.M <title>` with hooks active and no push from Ralph, then the story verification rule naming the plugin repository's quality gates), plugin layout, agent roster
+  with a model per agent, stage flow and state
   record, result record, delivery-scale rules, the Kubernetes target architecture with mermaid diagrams, the platform contract, the QA gate catalog, the safety model, the profile schema, script contracts, the reuse and migration plan, the degrade matrix, 44 ADRs (ADR-1 to ADR-45 without ADR-35) with alternatives and 29 amendments (AM-1 to AM-29) to the PRD (history: 37 and 21
   after round-fix 1; 35 and 17 after review round 2, 33 and 13 after round 1).
 - Epics: 7 epics, 71 stories, 30 waves (after round-fix 3); every epic ends on a release point (Epics 1 to 4 are purely additive and end on 0.1.x release points; Epic 5 is the cutover epic, Stories 5.1 to 5.4 skill rewrites plus Stories 5.5 to 5.18 agents and commands, released once at its end; Epics 6 and 7 complete the cutover); 350 acceptance criteria (history: 346 after
@@ -50,8 +51,8 @@ Reason: S6 holds and S3 is breaking, so the rule yields `enterprise` before the 
 
 - Every FR and NFR id of the PRD appears in the criteria of at least one story, and every id cited by a story exists in the PRD.
 - Every story has the three description lines, a criteria block of Given/When/Then lines with requirement ids and exactly one dependency line; every dependency is an earlier story id (acyclic); the wave plan is derived from the graph.
-- The architecture Constraints section is about 3,600 characters; the Tech Stack section contains none of the words that make bmalph rewrite the stack commands of `.ralph/@AGENT.md`.
-- None of the four bundle documents written in this step contains the blocking-verdict phrase in any spelling.
+- The architecture Constraints section is about 3,800 characters (limit 4,500); the Tech Stack section contains none of the words that make bmalph rewrite the stack commands of `.ralph/@AGENT.md`.
+- No bundle document carries a blocking verdict: a search for `Verdict: blocked` over the seven bundle files finds nothing, and `implementation-readiness.md` states `Verdict: ready`.
 
 ## Revision of 2026-12-12
 
@@ -65,7 +66,7 @@ The owner aligned this plan with the org platform strategy (bootstrap-infrastruc
   and on the AWS fallback, cutover and decommission work: this bundle allows no `aws:` type and carries none of that work.
 - Changed: the write path (git only, the org App owns `deploy/chart/release.yaml`, kill pull requests and `deploy/prod`; the agent never dispatches `flag-kill.yml` or `service-rollback.yml`); the roster (QA tester `k8s-qa-tester` on Opus, per the owner's routing rule; Sonnet only for the four planning, implementing and fixing agents); skills 21 to 20 (four removed,
   `gitops-environments` renamed `gitops-promotion`); retiring components 6 to 7 (adds `terraform-terraspace`), Epic 7 corpus ceiling 540,000 to 530,000; PostgreSQL mode of the migration lint; the re-scope comments now point at the org plan and the one on notification-service #26 waits for that tracker owner's acknowledgment.
-- Counts after this revision: 40 FRs, 21 NFRs, 44 ADRs (ADR-1 to ADR-45 without ADR-35), 29 amendments (AM-1 to AM-29), 71 stories, 7 epics, 30 waves, 350 acceptance criteria, 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules, 2 contract files.
+- Counts after this revision: 40 FRs, 21 NFRs, 44 ADRs (ADR-1 to ADR-45 without ADR-35), 29 amendments (AM-1 to AM-29), 71 stories, 7 epics, 30 waves, 354 acceptance criteria, 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules, 2 contract files.
 
 ## Assumptions
 
@@ -83,7 +84,7 @@ change. A1 to A9 of `research.md` are the binding resolutions that later documen
 ## Recommended Next Step
 
 1. Opus review of the bundle: the review lenses are requirement fidelity against the product owner's list, architecture feasibility (YAML subset, make-only rule versus guarded `devops.py tool`, QA runtime contract), and story sizing and ordering; apply the findings in the owning artifact.
-2. Then `bmalph implement`: stage the bundle under `_bmad-output/planning-artifacts/` and run the stories wave by wave (Wave Plan in `epics.md`), verifying each story with V1 to V8 of the verification kit, checkpoint-committing after every wave.
+2. After the human Gate 1 architecture approval (FR-6: a maintainer sets the label `gate-1-approved`; required at every scale, lightweight at Quick Flow), `bmalph implement`: stage the bundle under `_bmad-output/planning-artifacts/` and run the stories wave by wave (Wave Plan in `epics.md`), verifying each story with V1 to V8 of the verification kit, checkpoint-committing after every wave.
 
 ## Notes for the Main Session (new facts, not saved)
 
@@ -228,7 +229,7 @@ What changed:
 
 Counts after round-fix 3: 39 FRs, 20 NFRs, 41 ADRs, 25 amendments (AM-1 to AM-25), 71 stories, 30 waves, 346 acceptance criteria (largest story 9), 26 script modules, 30 test modules, 2 contract files; the Constraints section of the architecture is 3,718 characters.
 
-### Round-fix 2 (second review cycle: 1 major, 2 minor; accepted decisions (1) to (3) were already recorded as ADR-40, ADR-41 and ADR-36 and are unchanged)
+### Round-fix 4 (second review cycle: 1 major, 2 minor; accepted decisions (1) to (3) were already recorded as ADR-40, ADR-41 and ADR-36 and are unchanged)
 
 1. Major, release-point contradiction. New ADR-42 and AM-26 (architecture), A2, the Wave Plan note, Story 1.14 (required components) and Story 1.15 (ceilings, fixtures, verification line) of `epics.md`: Epics 1 to 4 are one cumulative 0.1.x line (option (b) of the finding). `component_state.py check --epic n` for n up to 4 requires the components of epics up to n, tolerates
    additive components already on disk (Epic 4 skills run in W5 to W7, before Epics 2 and 3 end in W6 and W11) and exits 1 only for components of epic 5 or later; the corpus ceiling is 326,104 until the first Epic 4 skill exists and 460,000 from then on. Fixtures: an Epic 4 skill on disk passes `--epic 1` to `--epic 3`, an Epic 5 agent fails `--epic 1`. The releasability audit

@@ -18,7 +18,7 @@ mode: autonomous (no interactive prompts; decisions recorded as Assumptions)
 # Product Requirements Document: Kubernetes-native `devops-sdlc` plugin (v0.2.0)
 
 Path conventions: `repo/` = marketplace root; `plugin/` = `plugins/devops-sdlc/` (all plugin paths below are relative to it); `rs/` = `plugins/rust-backend-sdlc/`. "A n" cites an assumption of `research.md`; "G n" and "K n" cite goals and metrics of `product-brief.md`. Every requirement is verified by an observable command result, gate, file or GitHub artifact named in its
-Verification line. The test harness for file and script checks is pytest (existing plugin convention) unless stated.
+Verification line. The test harness for file and script checks is the standard-library `unittest` (`unittest discover`, as in the repository gate) unless stated.
 
 > Assumption: this PRD was produced non-interactively. Every menu and elicitation pause was answered by the product owner's surrogate with the recommended option. The product owner's requirements of 2026-11-29 and the org platform decisions of 2026-12-05 and 2026-12-12 are binding; each is mapped in "Traceability".
 >
@@ -51,28 +51,28 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 - Each stage command except setup runs `validate-profile` first and, on failure, stops with "run /do-sdlc-setup on the default branch and commit the result".
 - Each `Iteration guard` states `MAX_ITERATIONS=5`; counters are never reset within a run; a loop-back consumes the budget of the stage it re-enters.
 - Each `Failure escalation` has the block framed by `=== SDLC ESCALATION ===` and `=== END ===` with the seven fields `stage`, `iteration`, `exit_condition`, `status: NOT MET`, `blocking_finding`, `iteration_log`, `recommended_action`.
-- Verification: `tools/plugin-quality` lint reports 0 findings on the plugin (including `check_escalation.py`); a pytest structural test asserts the file set, frontmatter keys, H2 spine, `MAX_ITERATIONS=5` and seven escalation fields for every command.
+- Verification: `tools/plugin-quality` lint reports 0 findings on the plugin (including `check_escalation.py`); a unittest structural test asserts the file set, frontmatter keys, H2 spine, `MAX_ITERATIONS=5` and seven escalation fields for every command.
 
 #### FR-2 — Team lead `/do-sdlc` stage machine (G1, G2)
 
-- `/do-sdlc` takes an issue URL, an issue number or a task text, and runs stages 0 setup-check, 1 issue and branch, 2 plan, 3 implement, 4 review, 5 qa, 6 finish-pr by reading and following each stage file (a slash command cannot call another).
+- `/do-sdlc` takes an issue URL or an issue number only (FR-7), and runs stages 0 setup-check, 1 issue and branch, 2 plan, 3 implement, 4 review, 5 qa, 6 finish-pr by reading and following each stage file (a slash command cannot call another).
 - Stage 0 never runs setup; a missing or invalid profile ends with the FR-1 message.
 - Each stage has an exit string that is byte-identical in the stage command, the `do-sdlc.md` stage table and `docs/sdlc-loop.md`.
 - A QA failure appends a `### Story <E>.<k>: Fix QA findings <n>` block to `epics.md` through `qa_gates.py report --append <epics.md>` (the commands have no `Write` or `Edit`), commits `docs(#N): add QA fix story <n>`, and re-enters implement.
-- Verification: pytest asserts exit-string equality across the three locations; a behavior scenario (FR-36) shows a QA FAIL producing the story block and an implement re-entry that consumes the implement counter.
+- Verification: unittest asserts exit-string equality across the three locations; a behavior scenario (FR-36) shows a QA FAIL producing the story block and an implement re-entry that consumes the implement counter.
 
 #### FR-3 — Git conventions (G2)
 
 - Branch `<type>/<N>-<slug>` created from the default branch; bundle directory `specs/<N>-<slug>/`; commit and PR title `type(#N): subject` with type in `feat fix refactor build chore ci docs style perf test`; hooks are never bypassed (no `--no-verify`, `-n`, force flags, `core.hooksPath` writes).
 - Commands own every commit and push; agents never commit.
-- Verification: pytest asserts every backticked `type(#` literal in `commands/*.md` matches `^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)\(#[0-9]+\): .*`, and that the forbidden-flag patterns occur only on prohibition lines.
+- Verification: unittest asserts every backticked `type(#` literal in `commands/*.md` matches `^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)\(#[0-9]+\): .*`, and that the forbidden-flag patterns occur only on prohibition lines.
 
 #### FR-4 — State comment and ledger mirror (G3)
 
 - One issue comment starting `<!-- do-sdlc-state -->`, authored by the posting identity, edited in place with an `updated_at` concurrency check, holds the table `stage | result (PASS/IN_PROGRESS/ESCALATED) | head_sha | iteration | at`, a `COUNTERS:` line, `DONE_STAGE`, `RESUME_STAGE`, `BLOCKED_STAGE`, and the scale decision (FR-6).
 - The atomic ledger remains the local counter authority (A2); every ledger write is mirrored into the comment. Resume validity: head SHA is an ancestor check, or equality with HEAD for review and QA, or live re-derivation for finish-pr.
 - Every body passes the redactor before posting.
-- Verification: a pytest scenario with a fake `gh` shows the comment created once, edited in place on the second stage, and a concurrent edit rejected; the ledger-reference tests still pass; a fixture containing a secret-shaped string never appears in the posted body.
+- Verification: a unittest scenario with a fake `gh` shows the comment created once, edited in place on the second stage, and a concurrent edit rejected; the ledger-reference tests still pass; a fixture containing a secret-shaped string never appears in the posted body.
 
 #### FR-5 — Result record: `SUCCESS` or `ESCALATED` (G3, K4)
 
@@ -89,10 +89,15 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 
 #### FR-6 — BMAD delivery-scale selection (G8, K9)
 
-- `scripts/scale_select.py` computes signals S1 services touched, S2 DB migration, S3 contract change (none, additive, breaking), S4 hosting layer or IAM, S5 protected path, S6 blast radius (library chart or shared component), S7 planned diff lines, from the planned change list.
+- `scripts/scale_select.py` computes signals S1 services touched (distinct service directories under the `scale.service_roots` prefixes), S2 DB migration, S3 contract change (none, additive, breaking), S4 hosting layer or IAM, S5 protected path, S6 blast radius (library chart or shared component), S7 planned diff lines, from the planned change list.
 - Rule: Quick Flow when S1 <= 1, no S2 to S6 signal and S7 <= 200; Enterprise when S4 or S5 or S6 holds, or S1 >= 3, or S3 is breaking; BMad Method otherwise. Thresholds live in the profile and may only be tightened. An issue label `scale:<name>` may raise, never lower, the result.
-- The script prints the signals, the scale and a one-line reason as JSON; `do-sdlc-plan` records them in the bundle, the state comment and the result record. Quick Flow skips the BMAD research and brief documents but never skips the FR/NFR gate, review or QA; Enterprise adds the architecture and implementation-readiness gates and a `rollout-safety-reviewer` pass.
-- Verification: a table-driven pytest covers at least one input per rule branch and each boundary (S1 = 1, 2, 3; S7 = 200, 201; each of S2 to S6); `do-sdlc-plan` fixtures show the three recorded locations; a label-lowering attempt leaves the scale unchanged.
+- The script prints the signals, the scale and a one-line reason as JSON; `do-sdlc-plan` records them in the bundle, the state comment and the result record. Quick Flow skips the BMAD research and brief documents but never skips the FR/NFR gate, review, QA or the human architecture approval of Gate 1 below; Enterprise adds the architecture and implementation-readiness gates and
+  a `rollout-safety-reviewer` pass.
+- Verification: a table-driven unittest covers at least one input per rule branch and each boundary (S1 = 1, 2, 3; S7 = 200, 201; each of S2 to S6); `do-sdlc-plan` fixtures show the three recorded locations; a label-lowering attempt leaves the scale unchanged.
+
+- Human architecture approval (Gate 1, required at every scale; owner rule, recommended option adopted): implementation never starts on the agent's own decision. At Enterprise and BMad Method a maintainer approves the architecture and readiness documents of the bundle; at Quick Flow a maintainer gives a lightweight approval of the one-page plan (task, rollout and rollback note,
+  scale reason). The approval is the label `gate-1-approved` on the issue set by a maintainer other than the posting identity (read by `gh api` GET of the issue events), and the state comment carries `GATE1: approved by <login>`. Without it stage 3 ends `ESCALATED` with `owner` set to the maintainer.
+- Verification (Gate 1): a behavior scenario per scale shows stage 3 refused without the label and started with it, and a label set by the posting identity is refused.
 
 #### FR-7 — Dispatch input and untrusted data (G6)
 
@@ -105,23 +110,23 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 
 - Setup discovers and records in the profile: Helm charts (including library charts), Kustomize bases, Tiltfile, k3d config, the platform repository (path or remote), Rollout and AnalysisTemplate files, `ClusterImagePolicy` and conftest policy directories, Pulumi hosting-layer targets and the flag files `deploy/flags/test.yaml` and `deploy/flags/prod.yaml`, and the `make.*` map.
 - Setup runs only on the default branch, is idempotent (a second run on an unchanged repo produces a byte-identical profile), and never writes `.claude/settings.json` (the permission allowlist goes to the git-ignored `.claude/settings.local.json`).
-- Verification: pytest on fixture repositories (one chart-only, one with a Pulumi hosting layer, one with flag files, one empty) compares discovered targets with golden profiles; a second-run diff is empty.
+- Verification: unittest on fixture repositories (one chart-only, one with a Pulumi hosting layer, one with flag files, one empty) compares discovered targets with golden profiles; a second-run diff is empty.
 
 #### FR-9 — YAML profile `.claude/devops-sdlc.yml` and validation (G2, G4)
 
 - Profile `schema_version: 2` keys: `project`, `targets`, `make.*`, `quality.*`, `scale.*`, `platform_contract`, `platform_repo`, `org_app` (the org GitHub App that writes the release file and merges release and kill pull requests), `contexts` (allowed `local`, `main` and `rehearsal` context names; test and prod are namespaces of the main cluster), `engines` (`[pulumi]`),
-  `observability` (`endpoints.victoriametrics`, `endpoints.victorialogs`), `flags` (`files.test`, `files.prod`), `images`, `models` (`review`, `judge`, `plan`, `implement`), `rollout`, `wait`, `verification`, `hosting_scope`, `bootstrap`, `versions` (pinned, FR-37), `capabilities` (including `capabilities.flags`). The `make.*` keys include `policy_test`, `pulumi_validate` and
+  `observability` (`endpoints.victoriametrics`, `endpoints.victorialogs`), `flags` (`files.test`, `files.prod`), `images`, `models` (`review`, `judge`, `plan`, `implement`), `rollout`, `wait`, `verification`, `hosting_scope`, `bootstrap`, `versions` (pinned, FR-37), `capabilities` (including `capabilities.flags`). The `make.*` keys include `policy_test`, `pulumi_validate`, `shadow_e2e` and
   `hosting_scope.preview_artifact` (a bare artifact name); the `quality.*` keys include `max_policy_failures`; `scale.hosting_globs` lists the hosting-layer paths.
 - `scripts/validate-profile` exits non-zero on unknown keys, missing required keys, a `quality.*` value looser than the gate it maps (tighten-only), a `make.*` value that is a raw command instead of a target name, a `latest` version, or a prod or test context marked writable. A `null` `make.*` value means capability absent and is never replaced by a raw command.
 - The old JSON profile is migrated by setup without loss: every value of `.claude/devops-sdlc.json` is present in the YAML or reported in `degrade_notes`.
-- Verification: pytest feeds one valid and at least twelve invalid profiles (one per rule) and asserts exit codes and messages; a migration test round-trips the 0.1.0 fixture profile.
+- Verification: unittest feeds one valid and at least twelve invalid profiles (one per rule) and asserts exit codes and messages; a migration test round-trips the 0.1.0 fixture profile.
 
 #### FR-10 — Governance block and protected configuration (G2, G4)
 
 - `scripts/inject-governance` writes a managed block between markers into `CLAUDE.md` and `AGENTS.md`, restored by every setup run, stating: skill triage with no silent skips; repository rules first; tighten-only quality bars; execution through make; the `type(#issue): subject` commit form with hooks never bypassed; protected configuration escalated to a maintainer with the
   approval label; the plugin command list.
 - A file listed in `protected-config.toml` is never edited by an agent; an edit need becomes an `ESCALATED` result with `owner` set to a maintainer.
-- Verification: pytest asserts the block is inserted once, replaced (not duplicated) on re-run, byte-stable, and contains the seven statements; a scenario where a fix requires editing a protected file ends `ESCALATED`.
+- Verification: unittest asserts the block is inserted once, replaced (not duplicated) on re-run, byte-stable, and contains the seven statements; a scenario where a fix requires editing a protected file ends `ESCALATED`.
 
 #### FR-11 — Command allowlist and write-path guard in `devops_k8s.py` (G4, K5)
 
@@ -133,12 +138,15 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   writes, besides `kubectl apply|create|delete|patch|edit|replace|scale|rollout|annotate|label|drain|cordon|exec|cp|port-forward`, `helm install|upgrade|uninstall|rollback`, `argocd app sync|rollback|delete` and `pulumi up|destroy|import|refresh`; the deny table stays as the test matrix. Against the local context only `k3d`-scoped writes are allowed.
 - `gh` and `git` have subcommand rules in code: refused are `gh pr merge`, a `gh api` call to a merge endpoint or with a write method outside the paths the plugin writes (issue and PR comments, commit statuses, pull request and issue creation), ruleset and branch-protection writes, and any `git push` to a default branch (of any repository), to the protected `deploy/prod` ref or
   to a `prod/*` tag, and any workflow dispatch (`gh workflow run`, or a `gh api` call to a dispatches endpoint, so `flag-kill.yml` and `service-rollback.yml` are never started by an agent) or with a force or hook-bypass flag. `gh pr create`, `gh pr ready`, `gh pr view`, `gh api` GET and a push to a feature branch are allowed.
-- Make-routed targets (`devops_k8s.py exec`) run with `KUBECONFIG` set to an isolated file under `target/do-sdlc/` that holds only `k3d-*` contexts, and with `CLOUDFLARE_*`, `CONTABO_*`, `PULUMI_*`, `AWS_*`, `ARGOCD_*` and the host `KUBECONFIG` removed from the child environment, so `make deploy-local` or `make stack-up` can never act on the main cluster or a hosting account
-  that happens to be current on the operator's machine.
-- Preflight: `devops_k8s.py preflight` (run by setup, and before a platform-repository pull request is opened or the main cluster is read) runs `kubectl auth can-i --list` against each main and rehearsal context and fails when any write verb is available (apart from the self-review resources), and reads the repository rulesets of every governed repository through GET calls and
+- Make-routed targets (`devops_k8s.py exec`) run with `KUBECONFIG` set to an isolated file under `target/do-sdlc/` that holds only `k3d-*` contexts, and with `CLOUDFLARE_*`, `CONTABO_*`, `PULUMI_*`, `AWS_*`, `ARGOCD_*` and the host `KUBECONFIG` removed from the child environment, and with `HOME` and `XDG_CONFIG_HOME` pointing at an empty directory, so a target that uses the
+  default paths cannot reach a credential file. Before make starts, a Makefile credential lint (`contract_check.py lint-makefile --credentials`) refuses a Makefile, include file or recipe script that names another kubeconfig, a non-`k3d-*` context, a credential file or a Pulumi login. This is a guard, not a sandbox: a command assembled at run time is not seen, and the residual
+  risk is limited by the agent host holding no hosting or write credential and only a read-only main-cluster credential that preflight proves.
+- Preflight: `devops_k8s.py preflight` (run by setup, and before a platform-repository pull request is opened or the main cluster is read) runs the Makefile credential lint over every governed repository checkout (a violation fails it), and runs `kubectl auth can-i --list` against each main and rehearsal context and fails when any write verb is available (apart from the
+  self-review resources), and reads the repository rulesets of every governed repository through GET calls and
   fails unless an active default-branch ruleset requires a pull request and the required statuses and allows no bypass actor except the org GitHub App (`org_app`; the agent identity is no bypass actor). Either failure ends the run `ESCALATED` with `owner` set to the maintainer who administers the cluster or the repository.
-- Verification: a pytest denied-verb matrix runs every denied verb and the unlisted write verbs above against a test, a prod and an unknown context name and asserts refusal with exit code and message; the matching allowed read verbs pass; `gh pr merge`, a merge-endpoint `gh api` call, a ruleset write and a push to a default branch are refused while `gh pr create|ready|view` and
-  a feature-branch push pass; a make-routed fake that prints `kubectl config current-context` sees a local context although the host's current context is a prod name; preflight fails on a fake credential that can create pods and on a missing ruleset and passes on a read-only credential with a conforming ruleset; line coverage of `devops_k8s.py` and `devops.py` is 100%.
+- Verification: a unittest denied-verb matrix runs every denied verb and the unlisted write verbs above against a test, a prod and an unknown context name and asserts refusal with exit code and message; the matching allowed read verbs pass; `gh pr merge`, a merge-endpoint `gh api` call, a ruleset write and a push to a default branch are refused while `gh pr create|ready|view` and
+  a feature-branch push pass; a make-routed fake that prints `kubectl config current-context` sees a local context although the host's current context is a prod name, and a fake `make` run with a host `~/.pulumi/credentials.json` sees an empty `HOME`; a Makefile fixture that hard-codes `~/.kube/config`, a prod `--context` or `pulumi up` fails the lint and the preflight;
+  preflight fails on a fake credential that can create pods and on a missing ruleset and passes on a read-only credential with a conforming ruleset; line coverage of `devops_k8s.py` and `devops.py` is 100%.
 
 #### FR-12 — Pulumi-only engine and skill removals (G7)
 
@@ -146,7 +154,7 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   CLI and no backend), `hosting_scope.py fetch` downloads the CI preview artifact, and `pulumi preview` and the second `--expect-no-changes` run happen only in platform-repository CI in `infra-rehearsal` or `infra-main`, whose
   preview JSON artifact the agent reads with a `gh api` GET. `skills/python-pulumi/SKILL.md` is the sole infrastructure-as-code skill and covers the Contabo (through the Terraform bridge), Cloudflare and GitHub providers, state in Pulumi Cloud Free and the idempotence rule of NFR-21. The skills
   `terraform-terraspace` and `state-migration` have no subject left: they are planned for removal in Story 7.1 and no new content references them.
-- Verification: pytest asserts every `pulumi` verb refused, `up|destroy|import|refresh|preview` included (FR-11); a grep test asserts `preview-grant` text is absent from `scripts/` and `docs/`; the skill text contains the Pulumi-only statement.
+- Verification: unittest asserts every `pulumi` verb refused, `up|destroy|import|refresh|preview` included (FR-11); a grep test asserts `preview-grant` text is absent from `scripts/` and `docs/`; the skill text contains the Pulumi-only statement.
 
 ### Stage commands
 
@@ -154,7 +162,7 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 
 - Adopts an issue or creates a deduplicated one (search before create). A created or adopted issue has at least three testable acceptance criteria, each naming an observable command result, gate, file or GitHub artifact; fewer than three are added or the stage escalates. The managed label `do-sdlc` is applied.
 - Re-scope mode `do-sdlc-issue --rescope <owner/repo>#<n>` appends exactly one comment marked `<!-- do-sdlc-rescope -->` that states the design changes of the re-scope note in `research.md` and never edits the original body; running it twice updates the same comment.
-- Verification: pytest with a fake `gh`: an issue with two criteria gets a third or escalates; the label is applied; the re-scope comment exists once after two runs.
+- Verification: unittest with a fake `gh`: an issue with two criteria gets a third or escalates; the label is applied; the re-scope comment exists once after two runs.
 
 #### FR-14 — Re-scope of tracking issues (G6, K12)
 
@@ -170,13 +178,13 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 - Produces the BMAD bundle under `specs/<N>-<slug>/` (research, brief, PRD, architecture, epics and stories, readiness) per the chosen scale (FR-6), plus the k8s artifacts: a rollout plan (Rollout name, canary steps, AnalysisTemplates), a flag plan (flag keys, default off, ladder, guardrails), a migration plan (expand, migrate, contract with release numbers) when S2 holds, an
   N/N-1 contract table, and the metric and log names used (from the platform contract).
 - The `platform-planner` agent (Sonnet) produces the bundle; when BMAD planning runs through bmalph or any session that a command launches, the session receives the model of the profile key `models.plan` (default a Sonnet id, must match `^claude-sonnet-`); the readiness check blocks implement when any required artifact is missing.
-- Verification: a pytest check on a fixture bundle asserts the required files and headings per scale and that a missing flag plan fails readiness; a fake planning launcher records the model it receives, it equals the profile `models.plan` and an Opus id is refused; PRD headings begin with `Executive Summary`, `Functional Requirements`, `Non-Functional Requirements`, `Product Scope`.
+- Verification: a unittest check on a fixture bundle asserts the required files and headings per scale and that a missing flag plan fails readiness; a fake planning launcher records the model it receives, it equals the profile `models.plan` and an Opus id is refused; PRD headings begin with `Executive Summary`, `Functional Requirements`, `Non-Functional Requirements`, `Product Scope`.
 
 #### FR-16 — `/do-sdlc-implement` (G1, G2)
 
 - Stages the plan where bmalph reads it and runs bmalph/Ralph with the driver mapping `claude` to `--driver claude-code` and `codex` to `--driver codex`; the Ralph circuit breaker is never reset (`BLOCKED_STAGE`); quality targets are `make.*` entries for helm lint, kubeconform, policy, scan and Pulumi validate targets.
 - The `platform-implementer` agent (Sonnet) implements stories; it never commits. The Ralph sessions that bmalph starts run on the model of the profile key `models.implement` (default a Sonnet id, must match `^claude-sonnet-`), passed by the command to bmalph and Ralph; the host default model is never inherited, and an Opus id in the profile or on the command line is refused before bmalph starts.
-- Verification: pytest asserts the mapping strings and the never-reset statement; a fake `bmalph` records the model it receives, it equals the profile `models.implement` and an Opus id is refused; a scenario with a tripped breaker ends `ESCALATED` with `BLOCKED_STAGE` recorded.
+- Verification: unittest asserts the mapping strings and the never-reset statement; a fake `bmalph` records the model it receives, it equals the profile `models.implement` and an Opus id is refused; a scenario with a tripped breaker ends `ESCALATED` with `BLOCKED_STAGE` recorded.
 
 #### FR-17 — `/do-sdlc-review` and lenses (G2, G5)
 
@@ -184,7 +192,7 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   holds no `Write` or `Edit`.
 - Lens rows include: replicas >= 2, PDB, readiness and startup probes, `preStop` drain, termination grace longer than drain, topology spread, `maxUnavailable: 0`, default-off flag for every new behaviour, expand/migrate/contract ordering, N/N-1 contract table consistency, standard metric and log names, Rollout and flag naming rules, signed digest-pinned images, no hosting
   resource outside the hosting scope, infrastructure staging (add-ons and the library chart change test before prod, one consumer first, Pulumi preview review, and a hosting change applied by the hosting pipeline in CI after a human approval in `infra-rehearsal` or `infra-main`, never by an agent).
-- Verification: pytest asserts the triage table row count equals the skill count and every row has a verdict; each lens row above exists in the lens skill text; a scenario with a chart with one replica produces a blocking `CQ-n` finding.
+- Verification: unittest asserts the triage table row count equals the skill count and every row has a verdict; each lens row above exists in the lens skill text; a scenario with a chart with one replica produces a blocking `CQ-n` finding.
 
 #### FR-18 — BMAD FR/NFR review gate, mandatory on every PR (G2, K7)
 
@@ -195,7 +203,7 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   linked issue has no bundle, fails closed with status `failure` (ADR-34). finish-pr verifies the status on the head of the platform-repository pull request it opened.
 - The gate session runs on a review model: `fr_nfr_gate.py` takes a required `--model` value, read from the profile key `models.review` (default the Opus model id, pinned by `pin_versions.py`), passes it to `agent_cli.py`, and refuses (exit 2, status `failure`) a value that does not match `^claude-opus-`. The behavior judge uses `models.judge` under the same rule. The check
   lives where the gate runs, not only in `agents/fr-nfr-reviewer.md`.
-- Verification: bats or pytest with a fake `gh`: findings give `failure` and the marker comment; zero findings give `success` and no comment; a reviewer crash gives `failure`; the last output line matches `^FR_NFR_NEW_FINDINGS: [0-9]+$`; `result_record.py validate` rejects SUCCESS without a passed gate; the fake `agent_cli` records the `--model` it receives and it equals the
+- Verification: a unittest test with a fake `gh`: findings give `failure` and the marker comment; zero findings give `success` and no comment; a reviewer crash gives `failure`; the last output line matches `^FR_NFR_NEW_FINDINGS: [0-9]+$`; `result_record.py validate` rejects SUCCESS without a passed gate; the fake `agent_cli` records the `--model` it receives and it equals the
   profile `models.review`; a Sonnet model id (`models.review` or `--model`) is refused with exit 2 and a `failure` status; the same run against the platform repository fixture posts the status on the head of an agent-opened pull request that links a bundle, posts `failure` for one without the link or whose linked issue has no bundle, and posts nothing for an App-authored release pull request.
 
 #### FR-19 — `/do-sdlc-qa` static gates (G2, G5)
@@ -205,15 +213,16 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   closed set. Image and Secret rules are per environment (ADR-30): `test` and `prod` render sets require `ghcr.io` images by digest and no `Secret` with data; the `local` render set may use images from the profile-declared local registry pattern (default `k3d-registry.localhost:*/*`, tags allowed) and development Secrets labelled `vilna.io/dev-secret: "true"`; an image from any
   registry other than GHCR is blocking in test and prod, and the chart reference and chart digest must be identical across all three sets.
 - Admission policy is a sigstore policy-controller `ClusterImagePolicy` (warn in org phase P1, enforce from P2) plus ValidatingAdmissionPolicy; a Kyverno policy of any kind in the diff is a blocking finding.
-- Verification: pytest runs the gate runner against a good and a bad fixture chart (one-replica, missing PDB, missing probe, unsigned image reference, plain Secret with data) and asserts the gate order, that each bad case fails the expected gate, and that a gate that cannot run is `not run` with a reason, never `passed`.
+- Verification: unittest runs the gate runner against a good and a bad fixture chart (one-replica, missing PDB, missing probe, unsigned image reference, plain Secret with data) and asserts the gate order, that each bad case fails the expected gate, and that a gate that cannot run is `not run` with a reason, never `passed`.
 
 #### FR-20 — `/do-sdlc-qa` runtime gates (G5)
 
 - After static gates pass, QA: (a) creates an ephemeral k3d cluster, installs the platform addon profile (slim observability, edge controller, policy-controller, Argo Rollouts), deploys the changed charts with `values-local.yaml`, and waits for readiness; (b) runs a Rollout analysis dry-run against the local VictoriaMetrics with synthetic good and bad traffic, where the good
-  case must complete and the bad case must abort and roll back, and a no-data case must be inconclusive, not successful; (c) runs `make stack-test` against the full local stack (frontend, backend services and API gateway together) in its own cluster, created and deleted by the target, after the (a) and (b) cluster has been deleted, and records the result; (d) deletes every
-  cluster of the run on every path; (e) runs the shadow e2e: the e2e suite against a canary pod set that takes no user traffic (owner principle, FR-40).
-- A change is not merged-ready unless (c) passed, except under the recorded bootstrap waiver of FR-39; the gate binds the repositories this plugin governs (see "Scope of the full-stack gate"); if the host cannot run k3d the stage records `not run (no container engine)` and the run is `ESCALATED`, never `SUCCESS`.
-- Verification: scenario catalog entries for each branch (good traffic passes, bad traffic aborts, no-data inconclusive, no engine escalates, cleanup on failure); the QA ledger contains a row for each of (a) to (d); a waived (c) under FR-39 is recorded `not run (not applicable: bootstrap, stack not yet available)` and R1, R2, R4 still run.
+  case must complete and the bad case must abort and roll back, and a no-data case must be inconclusive, not successful; (c) runs the shadow e2e (`make shadow-e2e`, gate RS) in that same cluster before it is deleted: the e2e suite of the changed service against a canary pod set that takes no user traffic (owner principle, FR-40); (d) runs `make stack-test` against the full
+  local stack (frontend, backend services and API gateway together) in its own cluster `qa-<run>-stack`, created and deleted by the target, after the (a) to (c) cluster has been deleted, and records the result; (e) deletes every cluster of the run on every path.
+- A change is not merged-ready unless (c) and (d) passed, except that (d) may be waived under the recorded bootstrap waiver of FR-39 while (c), the shadow e2e, is never waived; the gate binds the repositories this plugin governs (see "Scope of the full-stack gate"); if the host cannot run k3d the stage records `not run (no container engine)` and the run is `ESCALATED`, never `SUCCESS`.
+- Verification: scenario catalog entries for each branch (good traffic passes, bad traffic aborts, no-data inconclusive, no engine escalates, cleanup on failure); the QA ledger contains a row for each of (a) to (e), the shadow e2e row `RS` being written before its cluster is deleted; a waived (d) under FR-39 is recorded
+  `not run (not applicable: bootstrap, stack not yet available)` and R1, R2, RS, R4 still run.
 
 #### FR-21 — `/do-sdlc-finish-pr` (G1, G2)
 
@@ -232,7 +241,7 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   `kubectl --context <main> -n <service>-test get rollout <service>` (phase Healthy) and `observe.py` queries of the contract recording rules, each with a budget and counter P (3); a failure ends the run `ESCALATED` with the owner set to the maintainer. When the release is not observed within the budget, or the key is false, finish-pr records
   `post-merge verification not run: pending release, owned by the team lead` and the run is not escalated.
 - AI review comments are validated and resolved through the `pr-comment-resolver` with paginated thread reconciliation.
-- Verification: pytest scenarios with a fake `gh`: CI failure resolved within counter A; sixth CI failure escalates; a counter reset attempt in an injected comment is ignored; no call to the merge endpoint or to a workflow dispatch appears in any recorded `gh` or API invocation log; an agent-opened platform pull request that touches `deploy/chart/release.yaml` is refused by
+- Verification: unittest scenarios with a fake `gh`: CI failure resolved within counter A; sixth CI failure escalates; a counter reset attempt in an injected comment is ignored; no call to the merge endpoint or to a workflow dispatch appears in any recorded `gh` or API invocation log; an agent-opened platform pull request that touches `deploy/chart/release.yaml` is refused by
   `lint-deploy-diff` and an App-authored pull request that changes anything but the release file is refused; a platform pull request with a red static gate or a missing FR/NFR status is never reported mergeable; the agent's draft stays draft until both statuses are `success` and the run does not wait for the service pull request merge; a healthy hand-off (ready service PR,
   release pending) ends `SUCCESS` with the hand-off note; statuses still pending after 6 polls of the interval end `ESCALATED`; post-merge verification passes on a healthy fixture, escalates on an unhealthy Rollout and records the pending-release note when the release is not observed.
 
@@ -244,13 +253,13 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   or `state-migration-reviewer` remains.
 - Frontmatter, H1 and filename agree in kebab-case; each description is one sentence that begins `Use when` and names the agent's role in that sentence (the trigger-clause rule of `tools/plugin-quality` `check_descriptions.py`).
 - Tools: reviewers, `fr-nfr-reviewer` and `k8s-qa-tester` have no `Write` or `Edit`; `fr-nfr-reviewer` has `Read`, `Glob`, `Grep` only; the team lead holds no `Write` or `Edit` for application files.
-- Verification: pytest parses every agent file and asserts the exact model per name, the absence of the removed names, and the tool sets; `tools/plugin-quality` lint reports 0 findings.
+- Verification: unittest parses every agent file and asserts the exact model per name, the absence of the removed names, and the tool sets; `tools/plugin-quality` lint reports 0 findings.
 
 #### FR-23 — Agent behavior contracts (G2)
 
 - `platform-implementer` implements approved stories only, never commits, and uses only `make.*` targets. `ci-fixer` and `pr-comment-resolver` keep their 0.1.0 contracts with the new profile keys. `rollout-safety-reviewer` reviews database expand/migrate/contract and N/N-1 contracts, flags and rollout plans; `security-reviewer` reviews RBAC, NetworkPolicy, Pod Security
   Standards, admission policy, image signatures, secrets, ingress and the hosting-scope rules; each reviewer returns findings with a stable id and a blocking flag.
-- Verification: pytest asserts each agent file contains its listed responsibilities by heading and the stated prohibitions; behavior scenarios exercise each reviewer with a seeded defect and expect a blocking finding with the right id prefix.
+- Verification: unittest asserts each agent file contains its listed responsibilities by heading and the stated prohibitions; behavior scenarios exercise each reviewer with a seeded defect and expect a blocking finding with the right id prefix.
 
 ### Platform contract and safety
 
@@ -258,14 +267,15 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 
 - `contract/platform-contract.yml` (`contract_version: 1`) and `docs/platform-contract.md` define everything in the "Platform Contract" section: stack commands, environments, URL and label rules, metric and log names, Rollout, AnalysisTemplate and flag naming rules, and the exposure ladder.
 - `scripts/contract_check.py validate <file>` exits non-zero on unknown or missing keys, a flag-key rule violation, a Rollout name that differs from its service, a metric outside the standard set, or a ladder out of order; `contract_check.py lint-manifests <dir>` checks rendered manifests (labels, Rollout name equals service, AnalysisTemplate names) against the contract.
-- Verification: pytest runs `validate` over the shipped contract (exit 0) and over at least eight mutated copies (each exit non-zero); a golden rendered chart passes `lint-manifests` and a mutated one fails.
+- Verification: unittest runs `validate` over the shipped contract (exit 0) and over at least eight mutated copies (each exit non-zero); a golden rendered chart passes `lint-manifests` and a mutated one fails.
 
 #### FR-25 — Stack commands (G6)
 
 - The contract's stack commands are Make targets: `make stack-up`, `make stack-test`, `make stack-logs SERVICE=<name>`, `make stack-down`, each wrapping Tilt and k3d, each printing a final JSON summary line `{"command": ..., "status": ..., "services": [...]}` and using exit codes 0 success, 1 failure, 2 environment missing (no container engine or tool), 3 timeout. They work in
   host and container modes. `stack-test` runs `tilt ci` then the E2E suite; `stack-down` is idempotent.
 - The plugin ships the skill `local-stack` and the contract entry; implementing the targets in service repositories is org phase P2 (A6). The plugin's QA invokes them only through the profile `make.*` map.
-- Verification: pytest asserts the contract lists the four targets with the exit codes and JSON keys; `contract_check.py` validates a repository Makefile fixture that defines them and rejects one that lacks `stack-down`.
+- A Makefile credential lint (`contract_check.py lint-makefile --credentials`) is part of the contract check and is also run by `devops_k8s.py exec` and `preflight` (FR-26).
+- Verification: unittest asserts the contract lists the four targets with the exit codes and JSON keys; `contract_check.py` validates a repository Makefile fixture that defines them and rejects one that lacks `stack-down`.
 
 #### FR-26 — GitOps write path and read-only verification (G4, K5)
 
@@ -273,11 +283,12 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   App fast-forwards after soak and green e2e; direct cluster mutation is forbidden; there is no second write path, because flag changes are pull requests on the flag files (FR-27).
 - Agents get a read-only kubeconfig for the main cluster, proved by the preflight of FR-11 (no write verb in `kubectl auth can-i --list`, rulesets with no bypass except the org GitHub App); verification uses `kubectl get|describe|logs|top`, Argo CD read calls and VictoriaMetrics, VictoriaLogs and Alertmanager queries through `observe.py`. Local k3d is fully writable.
 - The doc `docs/gitops-write-path.md` replaces `docs/preview-authorization.md`; the old file no longer exists.
-- Verification: pytest asserts the denied-verb matrix (FR-11), the read-verb allowlist, the file replacement, the preflight failure cases of FR-11, and that the profile validator rejects a writable main or rehearsal context; the skill text contains the statements above and the one-owner-per-pull-request-kind rule (FR-21).
+- Verification: unittest asserts the denied-verb matrix (FR-11), the read-verb allowlist, the file replacement, the preflight failure cases of FR-11, and that the profile validator rejects a writable main or rehearsal context; the skill text contains the statements above and the one-owner-per-pull-request-kind rule (FR-21).
 
 #### FR-27 — Feature-flag ladder and flag-file rules (G5)
 
-- Skill `feature-flags`: every new behaviour is behind a flag defined in `deploy/flags/test.yaml` and `deploy/flags/prod.yaml` and changed only by pull request (the required check `flags-lint` of the platform repository applies); the code default is off and an experiment's default variation is its control; keys follow `<service>.<feature>` in kebab-case; evaluation fails closed
+- Skill `feature-flags`: every new behaviour is behind a flag defined in `deploy/flags/test.yaml` and `deploy/flags/prod.yaml` and changed only by pull request (the required check `flags-lint` of the platform repository applies); the code default is off, the flag-service default variation is off (an experiment's is its control) until the ladder has completed the 100 percent
+  step, where the treatment may become the default variation; keys follow `<service>.<feature>` in kebab-case; evaluation fails closed
   to off; applications use OpenFeature; the exposure ladder is QA cohort, 1%, 5%, 25%, 50% A/B, 100%, one step at a time, each step gated by guardrails (error rate, latency, business metrics) over a soak window and by a minimum-traffic check, with a kill on breach. The guardrails are vmalert queries; on a breach alert-bridge dispatches `flag-kill.yml`, which opens a kill pull
   request that the org GitHub App merges, within two minutes (org FR-45, FR-52, FR-53). The agent never dispatches `flag-kill.yml`.
 - The rules are enforced by code, not by skill text, and the plugin holds no flag credential: `flag_files.py` is offline (no network) and has three commands. `check` validates flag files against the key regex, the default-off rule and the experiment block (id, hypothesis, owner, primary metric, guardrail metrics, variants, control, start date, max duration, min sample size,
@@ -286,7 +297,7 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 - The step `50-ab` is an experiment block with two variations (control and treatment), weights 50 and 50, and the tracking key equal to the flag key; version-level A/B uses the `vilna_ab_bucket` cookie and compares stable and canary pods by `pod-template-hash`; evaluation events go to the Kafka topic `flags.evaluations.v1`. `100` replaces the experiment with the treatment as
   default, and a kill follows the kill shape.
 - Planning (FR-15) and review (FR-17) require the flag plan; a diff that adds behaviour without a flag defaulting off is a blocking `RS-n` finding.
-- Verification: pytest asserts the skill statements, the flag-key regex against valid and invalid keys, and that a fixture diff without a flag produces a blocking finding; `flag_files.py` tests against `fixtures/flags/`: a valid file passes `check`, a file with a default on or an experiment block missing a field fails, a kill-shape fixture passes and each violation of the shape
+- Verification: unittest asserts the skill statements, the flag-key regex against valid and invalid keys, and that a fixture diff without a flag produces a blocking finding; `flag_files.py` tests against `fixtures/flags/`: a valid file passes `check`, a file with a default on or an experiment block missing a field fails, a kill-shape fixture passes and each violation of the shape
   (a non-zero percentage, a rule still serving a variant, a leftover progressive rollout step, a missing default) fails, a ladder step out of order is refused, the QA forced-variant rule passes in test and fails in prod, and the module makes no network call (a socket guard in the test).
 
 #### FR-28 — Zero-downtime chart and rollout rules (G5)
@@ -304,7 +315,7 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 
 - Skill `zero-downtime-database` and `rollout-safety-reviewer`: a schema change is split into expand (additive, runs as an Argo CD PreSync hook Job), migrate (data backfill, idempotent, resumable) and contract (destructive, only in a later release after N-1 is gone, with the release number recorded); a destructive statement in an expand release is blocking; REST, GraphQL and
   event schemas stay backward compatible between N and N-1, proven by a contract test against the previous release image; Kafka consumers tolerate rebalance; a PostgreSQL mode covers CloudNativePG schema changes, indexes built concurrently, and PgBouncer transaction-mode limits (no session state, no advisory locks across statements).
-- Verification: pytest on migration fixtures: an expand file with `DROP`, `RENAME` or `NOT NULL` without default is flagged; a contract file in the same release as its expand is flagged; the N/N-1 table check fails when a removed field has no deprecation row.
+- Verification: unittest on migration fixtures: an expand file with `DROP`, `RENAME` or `NOT NULL` without default is flagged; a contract file in the same release as its expand is flagged; the N/N-1 table check fails when a removed field has no deprecation row.
 
 #### FR-30 — Supply chain and secrets (G4)
 
@@ -327,7 +338,7 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 
 - Skill `observability` requires VictoriaMetrics with vmalert, Alertmanager, VictoriaLogs with Vector, and Perses dashboards provisioned from git; every service exposes the standard metrics and JSON log fields of the platform contract; recording rules precompute the error ratio, the p95 latency and the restarts increase and are unit-tested with `promtool test rules`; labels
   never include user or request identifiers.
-- Verification: pytest asserts the skill statements; the `promtool` gate (FR-19) passes on a fixture rule file and fails on one with a per-user label.
+- Verification: unittest asserts the skill statements; the `promtool` gate (FR-19) passes on a fixture rule file and fails on one with a per-user label.
 
 ### Skills, reuse and packaging
 
@@ -336,13 +347,13 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 - `skills/` contains: retained or adapted `python-pulumi` (the sole infrastructure-as-code skill), `security-iam`, `observability`, `incident-response`, `backup-recovery`, `drift-management`, `cost-optimization`, `environment-lifecycle`, `evidence-and-coverage`, `bmad-autonomous-planning`; new `k8s-static-gates`, `k8s-qa`, `progressive-delivery`, `zero-downtime-database`,
   `platform-contract`, `helm-chart-conventions`, `local-stack`, `gitops-promotion`, `feature-flags`, `supply-chain`; guides `AI-AGENT-GUIDE.md` and `SKILL-DECISION-GUIDE.md`. The skills `infrastructure-quality`, `delivery-and-rollback`, `state-migration` and `terraform-terraspace` no longer exist after Story 7.1.
 - Each skill description begins "Use when"; folder name, frontmatter `name` and H1 agree; the decision guide lists every skill with its triage rule and records "every verdict recorded, no silent skips".
-- Verification: pytest lists `skills/` and compares with the expected set; `tools/plugin-quality` lint (descriptions, references, generalization) reports 0 findings; a test asserts every skill appears in the decision guide.
+- Verification: unittest lists `skills/` and compares with the expected set; `tools/plugin-quality` lint (descriptions, references, generalization) reports 0 findings; a test asserts every skill appears in the decision guide.
 
 #### FR-34 — Operational skills adapted (G7)
 
 - `incident-response` uses the read-only kubeconfig, Alertmanager, VictoriaLogs and VictoriaMetrics queries, and the flag kill pull request and the rollback workflow that the org App runs, with a GitOps revert pull request as the rollback path; `backup-recovery` covers the CloudNativePG pgBackRest backups in R2 and restore drills; `drift-management` compares Argo CD OutOfSync
   state and Pulumi drift (the `--expect-no-changes` result of the CI preview artifact) read-only; `cost-optimization` checks the 125 USD monthly cap with 20% VAT and adds requests, limits and replica counts; `environment-lifecycle` covers k3d and Tilt local, platform-repository onboarding and ephemeral namespaces.
-- Verification: pytest asserts each skill names its tools and the prohibited actions (no direct kubectl write, no resource outside the hosting scope).
+- Verification: unittest asserts each skill names its tools and the prohibited actions (no direct kubectl write, no resource outside the hosting scope).
 
 #### FR-35 — Reuse of existing machinery (G7)
 
@@ -368,34 +379,35 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 
 - `scripts/pin-versions` resolves current versions of the tools and charts the profile names (Argo CD, Argo Rollouts and the Gateway API plugin, Helm, Tilt, k3d, the policy-controller, cosign, Trivy, kubeconform, kube-linter, VictoriaMetrics, VictoriaLogs, Vector, cert-manager, Sealed Secrets, GO Feature Flag, CloudNativePG, Pulumi, Kubernetes) and writes them with the
   resolution date and source into the profile `versions` block; `latest` and floating ranges are rejected by FR-9. The research table is a starting point and carries unverified entries explicitly.
-- Verification: pytest with a recorded fake registry: the block is written, a second run is byte-identical, and a floating range makes `validate-profile` fail.
+- Verification: unittest with a recorded fake registry: the block is written, a second run is byte-identical, and a floating range makes `validate-profile` fail.
 
 #### FR-38 — Packaging, manifest and docs (G2)
 
 - `.claude-plugin/plugin.json` version `0.2.0`, description and keywords name Kubernetes, Helm, Argo CD, Argo Rollouts, GO Feature Flag, k3d and Tilt and no longer lead with Terraform or Pulumi; the marketplace entry in `repo/.claude-plugin/marketplace.json` matches; `README.md` and `docs/` describe the flow, the result record, the platform contract, the GitOps write path, the
   scale rule and the testing strategy; no doc names a removed command, agent or skill.
-- Verification: pytest compares `plugin.json` and the marketplace entry; a link and token check over `README.md`, `docs/`, `commands/`, `agents/` and `skills/` finds no removed name and no dead relative link; the repository CI plugin-quality workflow is green.
+- Verification: unittest compares `plugin.json` and the marketplace entry; a link and token check over `README.md`, `docs/`, `commands/`, `agents/` and `skills/` finds no removed name and no dead relative link; the repository CI plugin-quality workflow is green.
 
 #### FR-39 — Bootstrap mode for gate R3 (G3, G5)
 
 - Gate R3 (`make stack-test`, whole product) needs the local platform that org phase P2 delivers and the gateway dependency api-gateway-service#17. Because `quality.required_gates` is tighten-only and includes R3, a repository could never reach `SUCCESS` before then, including the P2 tasks that build the stack. A recorded bootstrap mode resolves this: a top-level profile key
   `bootstrap` with `waive: [R3]`, `repositories: [<owner/name>, ...]` (a named list), `until` (an ISO date and, optionally, a `contract_version` ceiling), `approved_by` and `approval_ref`. The key is a protected-config entry: only a maintainer adds it, with the approval label on the tracking issue named in `approval_ref`; an agent never edits it (FR-10).
-- While valid, R3 alone is recorded `not run (not applicable: bootstrap, stack not yet available)`, the run's `degrade_notes` carries `bootstrap-mode: R3 waived for <repo> until <until>, approved <approval_ref>`, and the scale reason carries `bootstrap`; R1, R2 and R4 and every static gate still run and still block. The result record accepts this one `not run` in a `SUCCESS` (FR-5).
+- While valid, R3 alone is recorded `not run (not applicable: bootstrap, stack not yet available)`, the run's `degrade_notes` carries `bootstrap-mode: R3 waived for <repo> until <until>, approved <approval_ref>`, and the scale reason carries `bootstrap`; R1, R2, RS and R4 and every static gate still run and still block. The result record accepts this
+  one `not run` in a `SUCCESS` (FR-5).
 - The mode is forbidden, and the run `ESCALATED`, when any of these holds: the platform contract says `stack.status: available` (set when org phase P2 completes, with a `contract_version` bump); the profile maps `make.stack_test` to a target; `until` has passed or the contract version is at or above the ceiling; the repository is not on the named list; any gate other than R3 is
   waived; `approved_by` or `approval_ref` is missing.
 - Verification: `validate_profile.py` fixtures (valid waiver, each forbidden case exits 1); `result_record.py validate` accepts the waived R3 record and rejects each forbidden case; a behavior scenario runs a P2-style task with R3 waived and ends `SUCCESS` with the note, and the same task after `stack.status: available` ends `ESCALATED`.
 
 #### FR-40 — Owner principles as lens rows and gates (G5)
 
-- The five owner principles become checkable rows (org epic E37, ADR-37 to ADR-40): GitHub CI first (every gate runs in GitHub Actions through `make.*` before any manual step), shadow e2e on canary pods (QA step (e) of FR-20), A/B testing (the `50-ab` experiment block of FR-27 and the `vilna_ab_bucket` cookie rule), QA agents (the `k8s-qa-tester` of FR-22 is the black-box QA
+- The five owner principles become checkable rows (org epic E37, ADR-37 to ADR-40): GitHub CI first (every gate runs in GitHub Actions through `make.*` before any manual step), shadow e2e on canary pods (QA step (c) of FR-20, gate RS), A/B testing (the `50-ab` experiment block of FR-27 and the `vilna_ab_bucket` cookie rule), QA agents (the `k8s-qa-tester` of FR-22 is the black-box QA
   stage and runs on Opus), and fast static sites (a static-site task carries a budget row: cacheable assets, no runtime server dependency, edge-served; org ADR-15). Each row lives in the lens skills `k8s-static-gates`, `k8s-qa` and `progressive-delivery` and in the plan template.
 - A diff that violates a row produces a blocking `CQ-n` or `RS-n` finding; a plan without a shadow e2e step for a user-facing service change fails readiness.
-- Verification: pytest asserts each row exists in the lens skill text, a fixture plan without a shadow e2e step fails readiness, a fixture static-site chart with a runtime server dependency yields a blocking `CQ-n` finding, and a fixture experiment without a hypothesis is refused by `flag_files.py check`.
+- Verification: unittest asserts each row exists in the lens skill text, a fixture plan without a shadow e2e step fails readiness, a fixture static-site chart with a runtime server dependency yields a blocking `CQ-n` finding, and a fixture experiment without a hypothesis is refused by `flag_files.py check`.
 
 ## Non-Functional Requirements
 
 Index: NFR-1 lint, NFR-2 coverage, NFR-3 scenario catalog, NFR-4 redaction, NFR-5 make-only and no shell, NFR-6 resume determinism, NFR-7 long-call handling, NFR-8 write-path zero, NFR-9 model routing, NFR-10 pinned versions, NFR-11 chart parity, NFR-12 automation honesty, NFR-13 stdlib only, NFR-14 result parseability, NFR-15 supply-chain strictness, NFR-16 documentation
-integrity, NFR-17 profile migration, NFR-18 gate fail-closed, NFR-19 QA resource budget, NFR-20 idempotence.
+integrity, NFR-17 profile migration, NFR-18 gate fail-closed, NFR-19 QA resource budget, NFR-20 idempotence, NFR-21 idempotent hosting pipeline.
 
 #### NFR-1 — Plugin lint (tightens the marketplace lint bar)
 
@@ -405,7 +417,7 @@ Verification: the lint command exits 0; the repository CI job `plugin-quality` i
 #### NFR-2 — Script coverage (keeps the existing 100% bar for the new surface)
 
 Line coverage is 100% for every script under `scripts/` including the new ones, and every test passes.
-Verification: the coverage command prints 100% for each script; pytest exits 0.
+Verification: the coverage command prints 100% for each script; unittest exits 0.
 
 #### NFR-3 — Behavioral scenario catalog
 
@@ -442,7 +454,7 @@ Verification: the command recorder of the scenario runner reports 0 mutating cal
 
 Planning, implementation and fixing agents are `sonnet`; QA, review, FR/NFR gate and orchestration agents are `opus`; no other model value appears in `agents/`. Sessions that scripts or commands launch obey the same rule: `fr_nfr_gate.py` and the behavior judge pass an Opus model id taken from the profile (`models.review`, `models.judge`) and refuse any other value; the bmalph
 and Ralph sessions of the implement stage pass the Sonnet id of `models.implement`, and planning sessions run through bmalph pass `models.plan`, both refused when they do not match `^claude-sonnet-` (the host default model is never inherited).
-Verification: the FR-22 pytest passes; a grep over `agents/*.md` finds only those two `model:` values with the expected assignment; the fake `agent_cli` in the gate and judge tests records an Opus id and the tests assert a non-Opus value is refused; the fake `bmalph` and the fake planning launcher record the model they receive, it equals the profile Sonnet id and an Opus id is refused.
+Verification: the FR-22 unittest passes; a grep over `agents/*.md` finds only those two `model:` values with the expected assignment; the fake `agent_cli` in the gate and judge tests records an Opus id and the tests assert a non-Opus value is refused; the fake `bmalph` and the fake planning launcher record the model they receive, it equals the profile Sonnet id and an Opus id is refused.
 
 #### NFR-10 — Pinned versions
 
@@ -483,7 +495,7 @@ Verification: the doc-reference test exits 0; the repository docs check (where m
 #### NFR-17 — Profile migration is lossless
 
 A 0.1.0 JSON profile fixture migrates to YAML with every key either present or listed in `degrade_notes`; validating the migrated profile exits 0.
-Verification: the migration pytest round-trips the fixture and asserts zero silent drops.
+Verification: the migration unittest round-trips the fixture and asserts zero silent drops.
 
 #### NFR-18 — Gates fail closed
 

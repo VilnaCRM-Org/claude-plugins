@@ -54,7 +54,7 @@ Secondary: service-repo developers who run `make stack-up` locally; on-call engi
 
 - **Same flow, new content.** Keep the eight commands and their stage machine; adapt each to the k8s target (research.md, Reuse map). Replace `do-sdlc-qa` with static gates, an ephemeral k3d deploy, Rollout analysis dry-runs, shadow e2e on canary pods and a full local-stack E2E.
 - **Delivery scale from signals.** A deterministic function over seven measurable signals picks Quick Flow, BMad Method or Enterprise and records the reason (A: scale selection).
-- **Result and state as contract.** One issue state comment (the ledger mirrored, A2) and one result record with `schema_version`, written on the issue and the PR on every path.
+- **Result and state as contract.** One issue state comment (the ledger mirrored, A2) and one result record with `schema_version`, always posted on the issue and, when a PR exists, also on the PR (FR-5), on every path.
 - **Platform contract.** A versioned, machine-readable definition of stack commands, environment URLs and labels, metric and log names, Rollout and flag naming rules, validated by a script.
 - **Safety by construction.** The write path to test and prod is git only: pull requests on service repositories and the platform repository, with the org GitHub App owning the release file, the kill pull requests and `deploy/prod`. Agents get read-only kubeconfigs there and a writable local k3d; the command allowlist denies write verbs against the main cluster contexts.
 - **Zero-downtime rules as review rows.** Replicas, PDB, probes, `preStop` drain, expand/migrate/contract, N/N-1 contracts, default-off flags and the exposure ladder become checkable lens rows and QA gates.
@@ -99,14 +99,14 @@ StatefulSet and Valkey.
 
 ### In scope (v0.2.0)
 
-1. Rewrite of the eight `do-sdlc` commands, seven agents (renamed and added as in research.md) and the skill library for the k8s target, with `terraform-terraspace` and `state-migration` planned for removal.
+1. Rewrite of the eight `do-sdlc` commands, ten agents (renamed and added as in research.md) and the skill library for the k8s target, with `terraform-terraspace` and `state-migration` planned for removal.
 2. YAML profile `.claude/devops-sdlc.yml` (`schema_version: 2`) with validation, migration from the JSON profile, governance block injection and protected-config handling.
 3. State comment, ledger mirror, run report and the `SUCCESS` or `ESCALATED` result record on issue and PR.
 4. BMAD scale selection from signals.
 5. The platform contract (document, machine-readable file and validator).
 6. The FR/NFR gate script, commit status and finish-pr counter.
 7. k8s QA: static gates, ephemeral k3d deploy, Rollout analysis dry-runs, shadow e2e on canary pods, E2E against the local stack.
-8. The GitOps write-path policy, the read-only verification rules and the `devops.py` allowlist.
+8. The GitOps write-path policy, the read-only verification rules and the `devops_k8s.py` allowlist.
 9. Zero-downtime, database, N/N-1, flag-ladder, supply-chain, secrets and hosting-scope review rows, plus the owner-principle rows and an idempotent-pipeline gate (second run makes no change).
 10. Re-scope mode for tracker issues and the re-scope of #26 and #307 to the org plan.
 11. Reuse of ledger, evidence and coverage, redaction, `agent_cli`, judges; adapted operational skills; re-baselined tests and docs; marketplace and manifest updates.

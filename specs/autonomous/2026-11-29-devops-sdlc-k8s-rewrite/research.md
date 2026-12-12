@@ -1,5 +1,6 @@
 ---
 date: 2026-11-29
+revised: 2026-12-12 (aligned with the org platform plan; later facts come from the decisions of 2026-12-05, 2026-12-08, 2026-12-11 and 2026-12-12)
 author: Mary (BMAD analyst agent), autonomous run for the product owner's surrogate
 mode: autonomous (no interactive prompts; every open question is resolved as an Assumption line)
 workflowType: research
@@ -49,7 +50,7 @@ Headline findings:
 
 1. Stage table 0 setup-check, 1 issue and branch, 2 plan, 3 implement, 4 review, 5 qa, 6 finish-pr, each with an exit string; a slash command cannot call another, so the team lead reads and follows each stage file; setup is never run inside the loop.
 2. Command skeleton `Inputs`, `Procedure`, `Loop & exit condition`, `Iteration guard`, `Failure escalation`, enforced by `tools/plugin-quality` (`check_escalation.py`).
-3. `MAX_ITERATIONS=5`; finish-pr uses five counters (A ci_fix 5, B comment_resolution 5, C fr_nfr_gate 3, W wait 6, R request 3); a QA loop-back consumes the implement budget; counters and the Ralph breaker are never reset.
+3. `MAX_ITERATIONS=5`; finish-pr uses five counters (A ci_fix 5, B comment_resolution 5, C fr_nfr_gate 3, W wait 6, R request 3, P post_merge_verify 3); a QA loop-back consumes the implement budget; counters and the Ralph breaker are never reset.
 4. Seven-field `=== SDLC ESCALATION ===` block with `status: NOT MET`.
 5. Eight-field run report ending in `result: SUCCESS | ESCALATED`.
 6. A single issue state comment edited in place with an `updated_at` concurrency check, mirrored in a local cache; resume validity by ancestor check.
@@ -118,12 +119,13 @@ KEEP = carry over unchanged except for profile keys; ADAPT = same purpose, k8s c
 ### Scripts, tests and docs
 
 - **`agent_cli.py`, `automation_coverage.py`, ledger reference, redaction suite, citation safety, entrypoint tests, prompt judge engine, behavior judge engine**: KEEP
-- **`devops.py`**: ADAPT: keep contained-path, no-shell, redaction, intention-hash, immutable-evidence machinery; replace engine allowlists with helm, kubectl read verbs, kubeconform, policy test, conftest, trivy, promtool, tilt, k3d and no pulumi verb (the agent reads the CI preview artifact); deny `kubectl apply|delete|patch|edit|scale|rollout` against the main cluster
+- **`devops.py`**: ADAPT: keep contained-path, no-shell, redaction, intention-hash, immutable-evidence machinery, imported by `devops_k8s.py`; its engine allowlists are removed in Story 6.3, and the new allowlist (`allowlist.py`, enforced by `devops_k8s.py`) holds helm, kubectl read verbs, kubeconform, policy test, conftest, trivy, promtool, tilt, k3d and no pulumi verb (the
+  agent reads the CI preview artifact); deny `kubectl apply|delete|patch|edit|scale|rollout` against the main cluster
   contexts; add `stack` routing
 - **`scenarios.json`**: REPLACE catalog with k8s scenarios
 - **`test_runtime*.py`**: REPLACE
 - **`test_runtime_preview.py` and `docs/preview-authorization.md`**: REPLACE with the GitOps write-path policy and the Pulumi preview fixtures
-- **New scripts**: `fr-nfr-gate.sh` port, `result_record.py`, `validate-profile`, `inject-governance`, `pin-versions`, `contract_check.py`, `hosting_scope.py`, `flag_files.py`
+- **New scripts**: `fr_nfr_gate.py` (a port of the sibling `fr-nfr-gate.sh`), `result_record.py`, `validate_profile.py`, `inject_governance.py`, `pin_versions.py`, `contract_check.py`, `hosting_scope.py`, `flag_files.py`, with `devops_k8s.py`, `allowlist.py`, `scale_select.py` and the others named in the architecture script list
 
 The old campaign evidence (v57, 303 tests, 100% coverage of three scripts) is historical. The 90% automation target is kept only as a re-baselined inventory over k8s task families with the observed/simulated/blocked honesty rules unchanged.
 
@@ -202,9 +204,10 @@ Service-specific hazards the plan and review lenses must cover: notification-ser
 ## Safety model
 
 - The only write path to test and prod is git: a pull request on a service repository or the platform repository. The org GitHub App alone writes `deploy/chart/release.yaml`, merges release and kill pull requests and fast-forwards the protected `deploy/prod` ref after soak and green e2e (org ADR-8, ADR-9, ADR-10).
-- Agents hold a read-only kubeconfig for the main cluster; kubectl write verbs, `argocd app sync`, `helm install|upgrade|uninstall` and `pulumi up` against those contexts and every other pulumi verb are denied by the allowlist in `devops.py`. Local k3d is fully writable.
+- Agents hold a read-only kubeconfig for the main cluster; kubectl write verbs, `argocd app sync`, `helm install|upgrade|uninstall` and `pulumi up` against those contexts and every other pulumi verb are denied by the allowlist in `allowlist.py`, enforced by `devops_k8s.py` (`devops.py` keeps only the retained machinery and loses its engine allowlists in Story 6.3). Local k3d is fully writable.
 - Agents open pull requests but never merge them; they never dispatch `flag-kill.yml` or `service-rollback.yml`; protected configuration changes escalate to a maintainer with an approval label.
-- The agent holds no flag-service or cloud credential: flag files are checked offline against the ladder and the kill shape, and the child environment strips `CLOUDFLARE_*`, `CONTABO_*`, `PULUMI_*`, `AWS_*` and `ARGOCD_*`.
+- The agent holds no flag-service, Pulumi Cloud or hosting-provider credential; the only token it reads is the read-only Cloudflare Access service token for the observability query endpoints, used by `observe.py` alone for GET reads and never passed to make children: flag files are checked offline against the ladder and the kill shape, and the child environment strips
+  `CLOUDFLARE_*`, `CONTABO_*`, `PULUMI_*`, `AWS_*` and `ARGOCD_*`.
 
 ## Risks
 
