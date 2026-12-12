@@ -68,7 +68,7 @@ The owner aligned this plan with the org platform strategy (bootstrap-infrastruc
 - Changed: the write path (git only, the org App owns `deploy/chart/release.yaml`, kill pull requests and `deploy/prod`; the agent never dispatches `flag-kill.yml` or `service-rollback.yml`); the roster (QA tester `k8s-qa-tester` on Opus, per the owner's routing rule; Sonnet only for the four planning, implementing and fixing agents); skills 21 to 20 (four removed,
   `gitops-environments` renamed `gitops-promotion`); retiring components 6 to 7 (adds `terraform-terraspace`), Epic 7 corpus ceiling 540,000 to 530,000; PostgreSQL mode of the migration lint; the re-scope comments now point at the org plan and the one on notification-service #26 waits for that tracker owner's acknowledgment.
 - Review follow-ups folded into the bundle: human Gate 1 approval at every scale, gate RS (shadow e2e) with its `not applicable` exception, the hosting preview run with CI-held credentials, approved per run in `infra-preview`, with no agent-held credential, the make credential guard, `services_touched` in the result record so `validate` can accept RS `not applicable`,
-  `validate` recomputing S1, the Gate 1 permission check, and the findings of the automated reviews (IR-45 to IR-53).
+  `validate` recomputing S1, the Gate 1 permission check, and the findings of the automated reviews (IR-45 to IR-54).
 - Counts after this revision: 40 FRs, 21 NFRs, 44 ADRs (ADR-1 to ADR-45 without ADR-35), 29 amendments (AM-1 to AM-29), 71 stories, 7 epics, 30 waves, 359 acceptance criteria, 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules, 2 contract files.
 
 ## Assumptions

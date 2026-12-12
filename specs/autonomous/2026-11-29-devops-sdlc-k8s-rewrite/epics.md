@@ -1628,7 +1628,7 @@ So that I start a worker by issue URL and read one format.
 
 - **Given** an issue URL or an issue number (task text is refused with a message naming the issue-only input, FR-7), **When** `/do-sdlc` runs, **Then** it runs the reader block of `skills/AI-AGENT-GUIDE.md` and validates the profile first through `"$TRUSTED_PYTHON" -I`, runs stages 0 to 6 by following each stage file, mirrors the ledger to the state comment after each stage and
   ends by posting one valid result record to the issue and the
-  PR with `post --profile .claude/devops-sdlc.yml --base <PR base SHA> --head <head SHA> --issue N [--pr M] target/do-sdlc/result.json`, which validates the record first (on the setup-failure path, without a valid profile, or when the run escalates before any PR exists, the `ESCALATED` record is posted without `--profile`, `--base` and `--head`) (FR-2, FR-4, FR-5, NFR-14)
+  PR with `post --profile .claude/devops-sdlc.yml --base <PR base SHA> --head <head SHA> --issue N [--pr M] target/do-sdlc/result/<N>-<slug>.json`, which validates the record first (on the setup-failure path, without a valid profile, or when the run escalates before any PR exists, the `ESCALATED` record is posted without `--profile`, `--base` and `--head`) (FR-2, FR-4, FR-5, NFR-14)
 - **Given** the exit strings, **When** they are compared, **Then** each is byte-identical in its command, in the stage table of `do-sdlc.md` and in `docs/sdlc-loop.md` (FR-2)
 - **Given** an interruption at any stage and a second run on a finished task, **When** the command resumes, **Then** it resumes at `RESUME_STAGE` with unchanged counters, creates no duplicate and changes nothing on a finished task (NFR-6)
 - **Given** a setup failure or a timeout above 4 hours, **When** the run ends, **Then** an `ESCALATED` record is still posted naming the stage (FR-5, NFR-7)
@@ -1922,7 +1922,7 @@ So that 0.2.0 ships only when every bar holds.
 
 **Acceptance Criteria:**
 
-- **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result.json` accepts the release run record (FR-18, NFR-14)
+- **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result/<N>-<slug>.json` accepts the release run record of its release issue (FR-18, NFR-14)
 - **Given** every command of the Constraints verification rule and the fixtures workflow, **When** they run, **Then** all exit 0 with 0 lint findings, 100% coverage, the scenario judge reporting zero failing scenarios and zero mis-judged controls (NFR-1, NFR-2, NFR-3)
 - **Given** the command recorder over the catalog, **When** it is read, **Then** it shows zero mutating calls to non-local contexts, and the automation rate is at least 90 percent (NFR-8, NFR-12)
 - **Given** the component counts, **When** they are checked, **Then** 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules and 2 contract files are present, `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7` prints a `CORPUS` of at most 530,000 bytes (ADR-38) and a `SNAPSHOT` within `MAX_SNAPSHOT_BYTES = 4_500_000` bytes
@@ -1932,7 +1932,7 @@ So that 0.2.0 ships only when every bar holds.
 
 **Traces:** FR-18, FR-22, FR-33, NFR-1, NFR-2, NFR-3, NFR-8, NFR-12, NFR-14
 
-**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result.json`
+**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result/<N>-<slug>.json`
 
 **Depends on:** 7.3, 7.4, 6.4, 6.5, 6.6, 6.8
 
