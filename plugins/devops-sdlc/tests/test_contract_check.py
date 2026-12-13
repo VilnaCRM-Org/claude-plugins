@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import errno
 import io
 import runpy
 import sys
@@ -1830,7 +1831,18 @@ class CredentialLintTests(unittest.TestCase):
         )
 
     def test_a_word_that_cannot_be_a_file_name_is_skipped(self):
-        findings = self.lint_tree({"Makefile": "a:\n\techo " + "x" * 5000 + "\n"})
+        word = "x" * 5000
+        real = Path.resolve
+
+        def refuse(path, *args, **kwargs):
+            # Python 3.14 resolves an over-long name without an error, older
+            # versions raise; force the error so every version takes this path.
+            if path.name == word:
+                raise OSError(errno.ENAMETOOLONG, "File name too long")
+            return real(path, *args, **kwargs)
+
+        with unittest.mock.patch.object(Path, "resolve", refuse):
+            findings = self.lint_tree({"Makefile": f"a:\n\techo {word}\n"})
         self.assertEqual(self.credential_rules(findings), [])
 
     def test_unreadable_source_reports_the_error(self):
