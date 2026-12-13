@@ -19,6 +19,9 @@ PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "tests"))
 import component_state  # noqa: E402
 
+sys.path.insert(0, str(PLUGIN / "scripts"))
+import qa_gates  # noqa: E402
+
 REFERENCE = importlib.import_module("ledger_reference")
 STORAGE = importlib.import_module("ledger_reference.storage")
 if (
@@ -911,6 +914,121 @@ class AtomicLedgerReferenceTests(unittest.TestCase):
                 contract_violations(text.replace(needle, "counter"), kind),
             )
         self.assertEqual(pinned_violations(PLUGIN), {})
+
+
+def skill_text(name):
+    path = PLUGIN / "skills" / name / "SKILL.md"
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def raw_skill_text(name):
+    return (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def table_row(text, prefix):
+    """The one line of a raw table that starts with ``prefix``."""
+    return text[text.index(prefix) :].split("\n", 1)[0]
+
+
+class K8sGateSkillTests(unittest.TestCase):
+    """Statements of the skills k8s-static-gates and k8s-qa (Story 4.2)."""
+
+    def test_static_gates_lists_g1_to_g8_in_order_with_make_keys(self):
+        text = raw_skill_text("k8s-static-gates")
+        positions = [text.index(f"| G{n} |") for n in range(1, 9)]
+        self.assertEqual(positions, sorted(positions))
+        rows = {n: table_row(text, f"| G{n} |") for n in range(1, 9)}
+        for n in range(1, 7):
+            for key in qa_gates.MAKE_STEPS[f"G{n}"]:
+                self.assertIn(f"`{key}`", rows[n])
+        for key in ("conftest", "pulumi_validate"):
+            self.assertIn(f"`{key}`", rows[7])
+        self.assertIn("`contract_lint`", rows[8])
+        # A key belongs to its own gate's row only.
+        self.assertNotIn("`helm_template`", rows[8])
+        self.assertNotIn("`contract_lint`", rows[1])
+
+    def test_static_gates_states_the_closed_not_run_reasons(self):
+        raw = raw_skill_text("k8s-static-gates")
+        section = raw.split("| Reason | Meaning |", 1)[1].split("\n\n", 1)[0]
+        reasons = {
+            line.split("|")[1].strip().strip("`")
+            for line in section.splitlines()
+            if line.startswith("| `")
+        }
+        self.assertEqual(reasons, set(qa_gates.REASONS))
+        self.assertIn(
+            "A `not run` gate is never `passed`", skill_text("k8s-static-gates")
+        )
+
+    def test_table_row_reads_one_row_of_the_raw_text(self):
+        self.assertEqual(
+            table_row("a\n| G1 | x |\n| G2 | y |\n", "| G1 |"), "| G1 | x |"
+        )
+
+    def test_static_gates_has_a_pulumi_gates_subsection(self):
+        text = skill_text("k8s-static-gates")
+        self.assertIn("## Pulumi gates", text)
+        pulumi = text.split("## Pulumi gates", 1)[1]
+        for needle in (
+            "The offline `pulumi_validate` make target.",
+            "`hosting_scope.py check DIR`",
+            "`hosting_scope.py check DIR --expect-no-changes`",
+            "The CI preview artifact",
+            "The agent never runs a Pulumi command",
+        ):
+            self.assertIn(needle, pulumi)
+
+    def test_qa_lists_r1_to_r4_and_rs(self):
+        text = skill_text("k8s-qa")
+        for gate in ("R1", "R2", "RS", "R3", "R4"):
+            self.assertIn(f"| {gate} |", text)
+        self.assertIn("The order is R1, R2, RS, the boundary, R3, R4", text)
+        self.assertIn("`QA_DOWN=cluster`", text)
+
+    def test_qa_states_the_dry_run_cases(self):
+        text = skill_text("k8s-qa")
+        for needle in (
+            "`good` is `Successful`",
+            "`bad` is `Failed`",
+            "`nodata` is `Inconclusive`",
+            "missing data is inconclusive, never success",
+            "`not run (capability absent)`",
+            "RS is never waived.",
+        ):
+            self.assertIn(needle, text)
+
+    def test_qa_states_escalation_cleanup_and_verdicts(self):
+        text = skill_text("k8s-qa")
+        for needle in (
+            "`not run (no container engine)`",
+            "never fall back to a remote cluster, a mock or the main cluster",
+            "R4 runs on every path",
+            "`SIGTERM` or `SIGINT`",
+            "| `PASS` |",
+            "| `ESCALATED` |",
+            "| `FAILED` |",
+            "`not run (not applicable: bootstrap, stack not yet available)`",
+        ):
+            self.assertIn(needle, text)
+
+    def test_no_prose_line_of_either_skill_exceeds_400_characters(self):
+        for name in ("k8s-static-gates", "k8s-qa"):
+            path = PLUGIN / "skills" / name / "SKILL.md"
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                self.assertLessEqual(len(line), 400, f"{name}:{number}")
+
+    def test_both_skills_start_with_use_when_and_agree_with_their_folder(self):
+        for name in ("k8s-static-gates", "k8s-qa"):
+            path = PLUGIN / "skills" / name / "SKILL.md"
+            self.assertTrue(description_of(path).startswith("Use when"))
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(f"name: {name}\n", text)
+            heading = {
+                "k8s-static-gates": "Kubernetes static gates",
+                "k8s-qa": "Kubernetes QA",
+            }
+            self.assertEqual(re.findall(r"^# (.+)$", text, re.M), [heading[name]])
 
 
 if __name__ == "__main__":
