@@ -22,7 +22,8 @@ class ProgressiveDeliveryTests(unittest.TestCase):
             "`latency-p95`",
             "`restarts`",
             "minimum-traffic",
-            "rolls the Rollout back",
+            "aborts the Rollout",
+            "pauses the Rollout",
             "flag-kill.yml",
         ):
             self.assertIn(needle, text)

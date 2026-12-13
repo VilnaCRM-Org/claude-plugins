@@ -20,7 +20,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 1. The agent opens a GitOps pull request: a service, values, flag-file or add-on-pin change. It never writes the release file and never applies anything to a cluster.
 2. The required checks run the static gates. Merging puts the change in test, where the Argo Rollouts canary replaces the stable pods step by step with `maxUnavailable: 0`.
 3. Each canary step is measured by an AnalysisRun. A step passes only when every template passes.
-4. A failed or inconclusive AnalysisRun rolls the Rollout back to the stable revision automatically. Nobody has to notice, and the agent never promotes a Rollout by hand.
+4. A failed AnalysisRun aborts the Rollout and returns it to the stable revision automatically. An inconclusive AnalysisRun pauses the Rollout, which does not advance until someone resolves it. Nobody has to notice a failure, and the agent never promotes a Rollout by hand.
 5. Prod follows the protected `deploy/prod` ref, which only the org GitHub App moves after the soak in test and a green end-to-end run. Use `gitops-promotion` for that write path.
 
 ## The three AnalysisTemplates
@@ -33,7 +33,7 @@ Each template reads exactly one recording rule of the contract, carries a minimu
 | `latency-p95` | `service:http_server_request_duration_seconds:p95_5m` |
 | `restarts` | `service:container_restarts:increase15m` |
 
-- The minimum-traffic condition keeps an idle canary from passing on silence. With too few requests the result is inconclusive and the step does not advance.
+- The minimum-traffic condition keeps an idle canary from passing on silence. With too few requests the result is inconclusive, the Rollout pauses and the step does not advance.
 - Do not read a metric outside the recording rules, and do not widen a threshold to make a step pass. A failing template means the change is wrong or the traffic is missing; fix that.
 - The rollout dry-run target of the contract proves offline that the Rollout, the templates and the recording rules fit together; it is not a substitute for the analysis in test.
 

@@ -668,13 +668,17 @@ def _metrics_of(template: dict) -> list[dict]:
     return [metric for metric in metrics if isinstance(metric, dict)]
 
 
+def _sets_both(metrics: list[dict]) -> bool:
+    return any(
+        _text(m.get("successCondition")) and _text(m.get("failureCondition"))
+        for m in metrics
+    )
+
+
 def _check_template(name: str, template: dict, out: list[Finding]) -> None:
     metrics = _metrics_of(template)
     guard = [m for m in metrics if m.get("name") == MIN_TRAFFIC_METRIC]
-    if not any(
-        _text(m.get("successCondition")) and _text(m.get("failureCondition"))
-        for m in guard
-    ):
+    if not _sets_both(guard):
         out.append(
             (
                 "minimum traffic",
@@ -683,13 +687,22 @@ def _check_template(name: str, template: dict, out: list[Finding]) -> None:
             )
         )
     pinned = ANALYSIS_TEMPLATES[name]
-    reads = any(
-        pinned in json.dumps(m.get("provider"), default=str)
+    readers = [
+        m
         for m in metrics
         if m.get("name") != MIN_TRAFFIC_METRIC
-    )
-    if not reads:
+        and pinned in json.dumps(m.get("provider"), default=str)
+    ]
+    if not readers:
         out.append(("analysis template", f"{name}: no metric reads {pinned}"))
+    elif not _sets_both(readers):
+        out.append(
+            (
+                "analysis template",
+                f"AnalysisTemplate {name!r} has no metric reading {pinned} with both"
+                " a successCondition and a failureCondition",
+            )
+        )
 
 
 def _check_analysis(canary: dict, where: str, index: Index, out: list[Finding]) -> None:
@@ -1612,7 +1625,7 @@ def _strip(value: str) -> str:
     return value.strip("'\"")
 
 
-def _line_key_material(line: str) -> list[Finding]:
+def _line_isolation_rules(line: str) -> list[Finding]:
     out: list[Finding] = []
     for match in _KUBECONFIG_RE.finditer(line):
         value = _strip(match.group(1))
@@ -1630,7 +1643,7 @@ def _line_key_material(line: str) -> list[Finding]:
     return out
 
 
-def _key_material_findings(sources: list[Source], root: Path) -> list[Finding]:
+def _isolation_findings(sources: list[Source], root: Path) -> list[Finding]:
     out: list[Finding] = []
     for path, lines in sources:
         name = (
@@ -1643,7 +1656,7 @@ def _key_material_findings(sources: list[Source], root: Path) -> list[Finding]:
                 continue
             out.extend(
                 (rule, f"{name}:{number}: {detail}")
-                for rule, detail in _line_key_material(line)
+                for rule, detail in _line_isolation_rules(line)
             )
     return out
 
@@ -1660,13 +1673,13 @@ def lint_makefile(path: str | Path, credentials: bool = False) -> list[Finding]:
     out = _stack_findings(sources)
     if credentials:
         root = makefile.absolute().parent.resolve()
-        out += _key_material_findings(sources, root) + unscanned
+        out += _isolation_findings(sources, root) + unscanned
     return out
 
 
 def _report(findings: list[Finding], ok: str) -> int:
     for rule, detail in findings:
-        print(f"VIOLATION: {rule}: {detail}")
+        print(redact(f"VIOLATION: {rule}: {detail}"))
     if findings:
         return 1
     print(ok)

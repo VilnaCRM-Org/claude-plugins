@@ -239,11 +239,13 @@ class QueryTests(unittest.TestCase):
 
     def test_redirect_is_refused(self) -> None:
         err = urllib.error.HTTPError(BASE, 302, "Found", {}, None)  # type: ignore[arg-type]
+        self.addCleanup(err.close)
         with self.assertRaisesRegex(observe.ObserveError, "redirect"):
             self.query(opener=raising(err))
 
     def test_failures_map_to_fetch_error(self) -> None:
         err = urllib.error.HTTPError(BASE, 503, "Down", {}, None)  # type: ignore[arg-type]
+        self.addCleanup(err.close)
         with self.assertRaisesRegex(observe.FetchError, "HTTP 503"):
             self.query(opener=raising(err))
         with self.assertRaisesRegex(observe.FetchError, "request failed"):

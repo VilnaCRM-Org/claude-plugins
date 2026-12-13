@@ -381,6 +381,14 @@ def drop_guard(docs: list) -> None:
     template_metrics(docs).pop(0)
 
 
+def drop_main_failure(docs: list) -> None:
+    del template_metrics(docs)[1]["failureCondition"]
+
+
+def drop_main_success(docs: list) -> None:
+    del template_metrics(docs)[1]["successCondition"]
+
+
 def drop_failure_condition(docs: list) -> None:
     del template_metrics(docs)[0]["failureCondition"]
 
@@ -468,6 +476,8 @@ CASES = {
     "no analysis block": ("analysis template", lambda d: canary(d).pop("analysis")),
     "minimum traffic": ("minimum traffic", drop_guard),
     "failure condition missing": ("minimum traffic", drop_failure_condition),
+    "main metric without failureCondition": ("analysis template", drop_main_failure),
+    "main metric without successCondition": ("analysis template", drop_main_success),
     "inconclusiveCondition only": ("minimum traffic", old_style_inconclusive),
     "template reads other rule": ("analysis template", other_query),
     "service label": (
@@ -1712,6 +1722,19 @@ class StackTargetTests(unittest.TestCase):
             )
             self.assertEqual(contract_check.lint_makefile(path), [])
 
+    def test_redacted_report_keeps_the_exact_findings(self):
+        self.assertEqual(
+            lint_make("bad-home-kube.mk", "--credentials"),
+            (
+                1,
+                "VIOLATION: kubeconfig: bad-home-kube.mk:10: ~/.kube/config is not"
+                " target/do-sdlc/kubeconfig-local.yaml\n"
+                "VIOLATION: credential path: bad-home-kube.mk:10: names a kube,"
+                " pulumi, aws or credentials file\n",
+                "",
+            ),
+        )
+
     def test_unreadable_makefile_exits_two(self):
         code, _, err = lint_make("does-not-exist.mk")
         self.assertEqual(code, 2)
@@ -1757,14 +1780,14 @@ class CredentialLintTests(unittest.TestCase):
         self.assertEqual(lint_make("good.mk", "--credentials")[0], 0)
 
     def test_comment_lines_are_not_scanned(self):
-        findings = contract_check._key_material_findings(
+        findings = contract_check._isolation_findings(
             [(Path("/x/Makefile"), ["# pulumi up", "\t@# KUBECONFIG=/a"])],
             Path("/x"),
         )
         self.assertEqual([rule for rule, _ in findings], ["kubeconfig"])
 
     def test_a_file_outside_the_root_is_named_by_its_file_name(self):
-        findings = contract_check._key_material_findings(
+        findings = contract_check._isolation_findings(
             [(Path("/elsewhere/Makefile"), ["\tpulumi up"])], Path("/x")
         )
         self.assertEqual(findings[0][1][:11], "Makefile:1:")
