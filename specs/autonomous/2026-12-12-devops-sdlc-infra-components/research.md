@@ -32,7 +32,7 @@ Headline findings:
    The consistent reading, used here, is: the plugin authors, tests and reviews the pull request (Pulumi code, charts, values, workflows, runbooks); CI, Argo CD and the org GitHub App apply it (see the product brief).
 5. A hard budget limit applies to any new skill text. The retained agent CLI reads every `.md` file under `commands/`, `agents/` and `skills/` (sub-folders included) into one prompt capped at 600,000 bytes (0.2.0 A14, AM-22); the final 0.2.0 corpus is planned at no more than 530,000 bytes.
    That leaves about 70,000 bytes, and about 62,000 after the 8,000-byte allowance for the composed request, which is about five skills of 12,500 bytes. 37 components cannot get 37 skills (DR-1).
-   This is the premise of the research, not the final budget: the architecture of this bundle answers it with ADR-46 (the cap `MAX_CONTEXT` becomes 890,000 bytes for the judge snapshot only, and a session reads a selection of at most 540,000 bytes) and AM-46 (snapshot bounds of 6,500,000 bytes and 810 files).
+   This is the premise of the research, not the final budget: the architecture of this bundle answers it with 0.2.0 ADR-46 (the cap `MAX_CONTEXT` becomes 890,000 bytes for the judge snapshot only, and a session reads a selection of at most 540,000 bytes) and 0.2.0 AM-46 (snapshot bounds of 6,500,000 bytes and 810 files).
 6. The org plan has no component for operating-system upgrades of the nodes (patching, reboots, image refresh) although the owner's request lists them. Only the reinstall script (S1.8, S39.11) and the one-minor-at-a-time k3s Plans (S4.5, S29.5) exist. This is an org plan gap, recorded as DR-3 and answered by assumption DA-6.
 7. Several components cannot be proven by any existing gate: nothing in G1 to G8 or R1 to R4 and RS exercises cloud-init, nftables, an etcd snapshot restore, a k3s upgrade, a database failover or a backup restore. Seven new proof needs (NG-1 to NG-7) are listed in "Gates and new gate needs".
 
@@ -358,7 +358,7 @@ New gate needs, to be decided in the PRD and architecture of this bundle:
 | DR-13 | The count of target skills differs inside the 0.2.0 bundle (20 in the architecture and PRD; "21 target skills" in Story 5.4 text) | A structural test could be off by one                              | Reconcile in the architecture of this bundle as an amendment; do not renumber 0.2.0 stories                                                                                             |
 | DR-14 | Readiness finding ids already reach IR-54 in the 0.2.0 bundle (the common brief named IR-48 as the next number)                   | Id collision in traceability                                       | New findings of this bundle start at IR-55                                                                                                                                              |
 
-Note on DR-1 and DR-2: ADR-46 sets the per-session ceiling at 540,000 bytes and the judge-snapshot cap at 890,000 bytes, and AM-46 raises the snapshot bounds to 6,500,000 bytes and 810 files.
+Note on DR-1 and DR-2: 0.2.0 ADR-46 sets the per-session ceiling at 540,000 bytes and the judge-snapshot cap at 890,000 bytes, and 0.2.0 AM-46 raises the snapshot bounds to 6,500,000 bytes and 810 files.
 
 ## Conflicts between sources and their resolution
 
