@@ -17,6 +17,9 @@ import time
 from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent
+SCRIPTS = ROOT.parent / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 

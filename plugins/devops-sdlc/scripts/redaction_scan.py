@@ -52,23 +52,37 @@ def json_string_end(value: str, start: int) -> int:
     return len(value)
 
 
+def _escaped_quote_state(
+    following: str, quote: str, encoded_quote: bool
+) -> tuple[str, bool]:
+    if encoded_quote and following == quote:
+        return "", False
+    if not quote and following in ('"', "'"):
+        return following, True
+    return quote, encoded_quote
+
+
+def _value_cursor(value: str, start: int, json_value: bool) -> int:
+    if json_value and start < len(value) and value[start] in "{[":
+        return _json_container_end(value, start)
+    return start
+
+
+def _value_ends(value: str, cursor: int, json_value: bool) -> bool:
+    return value[cursor].isspace() or (json_value and _json_boundary(value, cursor))
+
+
 def secret_value_end(value: str, start: int, json_value: bool = False) -> int:
     """Scan one value, retaining adjacent quotes and escaped whitespace in its span."""
-    cursor = (
-        _json_container_end(value, start)
-        if json_value and start < len(value) and value[start] in "{["
-        else start
-    )
+    cursor = _value_cursor(value, start, json_value)
     quote = ""
     encoded_quote = False
     while cursor < len(value):
         char = value[cursor]
         if char == "\\":
-            following = value[cursor + 1 : cursor + 2]
-            if encoded_quote and following == quote:
-                quote, encoded_quote = "", False
-            elif not quote and following in ('"', "'"):
-                quote, encoded_quote = following, True
+            quote, encoded_quote = _escaped_quote_state(
+                value[cursor + 1 : cursor + 2], quote, encoded_quote
+            )
             cursor = min(cursor + 2, len(value))
             continue
         if quote:
@@ -76,7 +90,7 @@ def secret_value_end(value: str, start: int, json_value: bool = False) -> int:
                 quote = ""
         elif char in "\"'":
             quote = char
-        elif char.isspace() or (json_value and _json_boundary(value, cursor)):
+        elif _value_ends(value, cursor, json_value):
             break
         cursor += 1
     # An unterminated quote consumes the tail, including spaces and newlines.

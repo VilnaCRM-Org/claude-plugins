@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import sys
 import unittest
+from pathlib import Path
 
-import redaction
-import test_redaction as boundaries
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import redaction  # noqa: E402
+import test_redaction as boundaries  # noqa: E402
 
 
 class ShellContextTests(unittest.TestCase):

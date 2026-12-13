@@ -166,7 +166,7 @@ class PromptJudgeTests(unittest.TestCase):
                 "import redaction",
                 "assert module._redact_text is redaction.redact_text",
                 "assert pathlib.Path(redaction.__file__).resolve() "
-                "== pathlib.Path(path).parent / 'redaction.py'",
+                "== pathlib.Path(path).parents[1] / 'scripts' / 'redaction.py'",
                 "assert module.redact_evidence('api_token=fixture') "
                 "== 'api_token=[REDACTED]'",
                 "seen = []",

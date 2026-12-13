@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import re
+import sys
+from pathlib import Path
 
-from redaction import redacted_source_spans
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from redaction import redacted_source_spans  # noqa: E402
 
 
 def source_chunks(artifact_raw: str):

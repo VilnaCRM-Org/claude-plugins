@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "name": "billing: api",
+  "enabled": true,
+  "paused": false,
+  "parent": null,
+  "empty": null,
+  "threshold": 0.001,
+  "ratio": 0.3,
+  "negative": -4,
+  "version_text": "1.2.3",
+  "quoted_hash": "value # not a comment",
+  "single": "it's",
+  "double": "tab\there \"quoted\" é A",
+  "url": "http://example.test/path",
+  "rollout": {
+    "steps": [
+      {
+        "weight": 5,
+        "pause": 60
+      },
+      {
+        "weight": 25,
+        "pause": 120
+      }
+    ],
+    "analysis": [
+      {
+        "name": "success-rate",
+        "threshold": 0.3
+      },
+      "plain item",
+      "quoted item",
+      {
+        "nested": "yes"
+      }
+    ]
+  },
+  "tags": [
+    "alpha",
+    "beta"
+  ],
+  "matrix": [
+    [
+      1,
+      2
+    ],
+    [
+      3
+    ]
+  ],
+  "quoted key": "value",
+  "single key": 7
+}

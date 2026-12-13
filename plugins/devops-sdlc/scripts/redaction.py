@@ -12,6 +12,8 @@ from redaction_scan import (
     secret_value_end,
 )
 from redaction_shell import decode_shell_word
+from secret_shapes import mask as secret_shapes_mask
+from secret_shapes import mask_flow_data, mask_named_values
 
 KEY_ASSIGNMENT_RE = re.compile(
     r'(?i)[{,]\s*(?P<json_name>"(?:[^"\\]|\\.)*")\s*:'
@@ -130,6 +132,43 @@ def _standalone_tail_is_valid(value: str, end: int) -> bool:
     )
 
 
+def _standalone_string_end(value: str, start: int) -> int | None:
+    """Return the index after the closing quote, or None when it never closes."""
+    quote = value[start]
+    end = start + 1
+    while end < len(value):
+        if value[end] == "\\" and quote == '"':
+            end += 2
+            continue
+        if value[end] == quote:
+            return end + 1
+        end += 1
+    return None
+
+
+def _render_standalone(redacted: str, quote: str) -> str:
+    if quote == '"':
+        return (
+            json.dumps(redacted, ensure_ascii=False)
+            .encode("utf-8", errors="backslashreplace")
+            .decode("utf-8")
+        )
+    return shlex.quote(redacted)
+
+
+def _standalone_bad_tail(
+    value: str, end: int, decoded: str, source: str
+) -> tuple[int, str] | None:
+    if _has_secret_assignment(decoded):
+        return len(value), '"[REDACTED]"'
+    # A complete nonsecret shell/Markdown word may precede ordinary prose.
+    # Consume its closer so inner assignments cannot reopen that quote.
+    if end < len(value) and (value[end].isspace() or value[end] == "`"):
+        return end, source
+    # An adjacent nonsecret prefix may open a nested JSON assignment.
+    return None
+
+
 def _standalone_string_edit(value: str, start: int) -> tuple[int, str] | None:
     """Decode quoted code/prose and argv elements before inspecting assignments.
 
@@ -141,16 +180,8 @@ def _standalone_string_edit(value: str, start: int) -> tuple[int, str] | None:
     if previous.isalnum() or previous in ("_", "\\"):
         return None
     quote = value[start]
-    end = start + 1
-    while end < len(value):
-        if value[end] == "\\" and quote == '"':
-            end += 2
-            continue
-        if value[end] == quote:
-            end += 1
-            break
-        end += 1
-    else:
+    end = _standalone_string_end(value, start)
+    if end is None:
         return None
     source = value[start:end]
     try:
@@ -158,25 +189,11 @@ def _standalone_string_edit(value: str, start: int) -> tuple[int, str] | None:
     except (ValueError, RecursionError):
         return (len(value), '"[REDACTED]"') if _has_secret_assignment(source) else None
     if not _standalone_tail_is_valid(value, end):
-        if _has_secret_assignment(decoded):
-            return len(value), '"[REDACTED]"'
-        # A complete nonsecret shell/Markdown word may precede ordinary prose.
-        # Consume its closer so inner assignments cannot reopen that quote.
-        if end < len(value) and (value[end].isspace() or value[end] == "`"):
-            return end, source
-        # An adjacent nonsecret prefix may open a nested JSON assignment.
-        return None
+        return _standalone_bad_tail(value, end, decoded, source)
     redacted = _redact_assignments(decoded, decode_strings=False)
     if redacted == decoded:
         return end, source
-    rendered = (
-        json.dumps(redacted, ensure_ascii=False)
-        .encode("utf-8", errors="backslashreplace")
-        .decode("utf-8")
-        if quote == '"'
-        else shlex.quote(redacted)
-    )
-    return end, rendered
+    return end, _render_standalone(redacted, quote)
 
 
 def _assignment_edit(
@@ -252,3 +269,15 @@ def redact_text(value: str) -> str:
     following context conservatively rather than expose a suspected secret tail.
     """
     return _redact_assignments(value, decode_strings=True)
+
+
+def redact(text: str) -> str:
+    """Redact named assignments and unnamed secret shapes (NFR-4).
+
+    The one entry point for posted bodies: ``redact_text`` keeps its 0.1.0 body
+    and ``secret_shapes.mask`` then removes the values that carry no secret name.
+    Block-YAML values under a secret-named key and flow-style data entries are
+    masked first, because ``redact_text`` skips a named key that sits under a
+    parent key and its named-key scan consumes a flow mapping's closing brace.
+    """
+    return secret_shapes_mask(redact_text(mask_flow_data(mask_named_values(text))))

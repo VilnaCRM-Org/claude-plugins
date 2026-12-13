@@ -8,9 +8,11 @@ import sys
 import unittest
 from pathlib import Path
 
-import behavior_judge
-import prompt_judge
-import redaction
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import behavior_judge  # noqa: E402
+import prompt_judge  # noqa: E402
+import redaction  # noqa: E402
 
 
 class RedactionBoundaryTests(unittest.TestCase):
@@ -290,7 +292,7 @@ print('bounded-redaction-PASS')
 """
         result = subprocess.run(
             [sys.executable, "-c", code],
-            cwd=Path(__file__).parent,
+            cwd=Path(__file__).resolve().parents[1] / "scripts",
             capture_output=True,
             text=True,
             check=True,

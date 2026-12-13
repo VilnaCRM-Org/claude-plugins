@@ -339,7 +339,9 @@ So that every body posted to GitHub passes the same tested redactor.
 
 **Acceptance Criteria:**
 
-- **Given** `tests/redaction.py`, `redaction_scan.py` and `redaction_shell.py`, **When** they are moved to `scripts/` with `git mv`, **Then** the existing functions keep their bodies (only import lines change) and `redaction.redact(text) -> str` is added as an alias of the 0.1.0 function `redact_text` (a new public name, an allowed change class under FR-35; no other body
+- **Given** `tests/redaction.py`, `redaction_scan.py` and `redaction_shell.py`, **When** they are moved to `scripts/` with `git mv`, **Then** the existing functions keep their bodies (only import lines change) and `redaction.redact(text) -> str` is added as
+  `secret_shapes.mask(redact_text(secret_shapes.mask_named_values(text)))` (amendment AM-6, owned by Story 1.4): `redact_text` keeps its 0.1.0 body and the new file
+  `scripts/secret_shapes.py` removes the unnamed secret shapes that AC 2 lists (a new public name and a new file, allowed change classes under FR-35; no other body
   changes), the importers `tests/behavior_judge.py`, `tests/prompt_judge.py` and `tests/citation_safety.py` are updated to the new location in the same commit, and every `test_redaction*.py` passes from the new location, including the bounded-time subprocess test of `test_redaction.py`, whose child process runs with `scripts/` as its working directory (FR-35)
 - **Given** text seeded with an AWS access key, a bearer token, a private key block, a password in a URL, kubeconfig credentials and sealed or raw secret data, **When** `redact` runs, **Then** none of the seeded values survives and the surrounding text is kept (NFR-4)
 - **Given** the three modules, **When** the V1 gate runs, **Then** they are inside the coverage source and reach 100% line and branch coverage with tests added where branches were uncovered (NFR-2)
@@ -348,7 +350,7 @@ So that every body posted to GitHub passes the same tested redactor.
 - **Given** `tests/test_scenarios.py` (line 45) and `tests/test_prompt_judge.py` (line 168), whose importlib loader tests assert `pathlib.Path(redaction.__file__).resolve() == pathlib.Path(path).parent / 'redaction.py'` for `tests/behavior_judge.py` and `tests/prompt_judge.py`, **When** the redaction trio has moved to `scripts/`, **Then** both assertions are changed in the same
   commit to expect `PLUGIN/scripts/redaction.py` (the loader tests still run from a foreign directory), every other assertion of both modules is unchanged, V1 is green from this story on, and the edit is an allowed FR-35 change class (relocation follow-through of retained tests) (FR-35, NFR-18)
 
-**Files:** `scripts/redaction.py`, `scripts/redaction_scan.py`, `scripts/redaction_shell.py`, `tests/test_redaction.py`, `tests/test_redaction_quoted_context.py`, `tests/test_redaction_shell_context.py`, `tests/behavior_judge.py`, `tests/prompt_judge.py`, `tests/citation_safety.py`, `tests/test_scenarios.py`, `tests/test_prompt_judge.py`
+**Files:** `scripts/redaction.py`, `scripts/redaction_scan.py`, `scripts/redaction_shell.py`, `scripts/secret_shapes.py`, `tests/test_secret_shapes.py`, `tests/test_redaction.py`, `tests/test_redaction_quoted_context.py`, `tests/test_redaction_shell_context.py`, `tests/behavior_judge.py`, `tests/prompt_judge.py`, `tests/citation_safety.py`, `tests/test_scenarios.py`, `tests/test_prompt_judge.py`
 
 **Traces:** FR-35, NFR-2, NFR-4, NFR-18
 
