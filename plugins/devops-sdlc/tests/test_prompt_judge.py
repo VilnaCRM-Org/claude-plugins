@@ -152,6 +152,48 @@ class SnapshotBoundsTests(unittest.TestCase):
             opened.assert_not_called()
 
 
+class InventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+
+    def test_default_inventory_matches_the_declared_component_set(self):
+        artifacts = subject.artifact_inventory(
+            subject.PLUGIN, subject.plugin_snapshot(subject.PLUGIN)
+        )
+        self.assertEqual(len(artifacts), subject.expected_artifacts(subject.PLUGIN))
+        self.assertEqual(sum(a.kind == "meta-guide" for a in artifacts), 2)
+
+    def test_expected_artifacts_follow_additions_and_retirements(self):
+        manifest = {
+            "additions": [{"path": "skills/new/SKILL.md", "epic": 4}],
+            "retiring": [
+                {"path": "agents/gone.md", "epic": 7},
+                {"path": "agents/kept.md", "epic": 7},
+            ],
+        }
+        root = Path(self.temp.name) / "counted"
+        (root / "skills/new").mkdir(parents=True)
+        (root / "skills/new/SKILL.md").write_text("x")
+        (root / "agents").mkdir()
+        (root / "agents/kept.md").write_text("x")
+        with mock.patch.object(
+            subject.component_state, "load_manifest", return_value=manifest
+        ):
+            self.assertEqual(subject.expected_artifacts(root), 31)
+            (root / "skills/new/SKILL.md").unlink()
+            self.assertEqual(subject.expected_artifacts(root), 30)
+        self.assertEqual(subject.expected_artifacts(subject.PLUGIN), 31)
+
+    def test_snapshot_bounds_hold_the_derived_budget_with_headroom(self):
+        self.assertEqual(subject.MAX_SNAPSHOT_BYTES, 4_500_000)
+        self.assertEqual(subject.MAX_FILES, 600)
+        snapshot = subject.plugin_snapshot(subject.PLUGIN)
+        self.assertLess(len(snapshot), subject.MAX_FILES)
+        total = sum((subject.PLUGIN / name).stat().st_size for name in snapshot)
+        self.assertLess(total, subject.MAX_SNAPSHOT_BYTES)
+
+
 class PromptJudgeTests(unittest.TestCase):
     def test_importlib_loader_finds_shared_redaction_from_foreign_directory(self):
         code = "\n".join(
@@ -199,7 +241,7 @@ class PromptJudgeTests(unittest.TestCase):
             "---\ndescription: Validate infrastructure.\n---\n"
             "# Example\nValidate the selected stack and report evidence.\n"
         )
-        self.expected = mock.patch.object(subject, "EXPECTED_ARTIFACTS", 1)
+        self.expected = mock.patch.object(subject, "expected_artifacts", return_value=1)
         self.expected.start()
         self.addCleanup(self.expected.stop)
         self.settings = subject.Settings()
@@ -257,14 +299,6 @@ class PromptJudgeTests(unittest.TestCase):
             row["prompt_text_sha256"], changed["artifacts"][0]["prompt_text_sha256"]
         )
         self.assertEqual(row["sha256"], changed["artifacts"][0]["sha256"])
-
-    def test_default_inventory_is_exactly_31_in_repository(self):
-        with mock.patch.object(subject, "EXPECTED_ARTIFACTS", 31):
-            artifacts = subject.artifact_inventory(
-                subject.PLUGIN, subject.plugin_snapshot(subject.PLUGIN)
-            )
-        self.assertEqual(len(artifacts), 31)
-        self.assertEqual(sum(a.kind == "meta-guide" for a in artifacts), 2)
 
     def test_missing_auth_fails_closed_without_artifact_votes(self):
         def unavailable(*args, **kwargs):

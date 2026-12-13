@@ -1,0 +1,144 @@
+{
+  "additions": [
+    {
+      "path": "skills/platform-contract/SKILL.md",
+      "kind": "skill",
+      "story": "4.1",
+      "epic": 4
+    },
+    {
+      "path": "skills/helm-chart-conventions/SKILL.md",
+      "kind": "skill",
+      "story": "4.1",
+      "epic": 4
+    },
+    {
+      "path": "skills/k8s-static-gates/SKILL.md",
+      "kind": "skill",
+      "story": "4.2",
+      "epic": 4
+    },
+    {
+      "path": "skills/k8s-qa/SKILL.md",
+      "kind": "skill",
+      "story": "4.2",
+      "epic": 4
+    },
+    {
+      "path": "skills/progressive-delivery/SKILL.md",
+      "kind": "skill",
+      "story": "4.3",
+      "epic": 4
+    },
+    {
+      "path": "skills/feature-flags/SKILL.md",
+      "kind": "skill",
+      "story": "4.3",
+      "epic": 4
+    },
+    {
+      "path": "skills/zero-downtime-database/SKILL.md",
+      "kind": "skill",
+      "story": "4.4",
+      "epic": 4
+    },
+    {
+      "path": "skills/gitops-promotion/SKILL.md",
+      "kind": "skill",
+      "story": "4.4",
+      "epic": 4
+    },
+    {
+      "path": "skills/supply-chain/SKILL.md",
+      "kind": "skill",
+      "story": "4.5",
+      "epic": 4
+    },
+    {
+      "path": "skills/local-stack/SKILL.md",
+      "kind": "skill",
+      "story": "4.5",
+      "epic": 4
+    },
+    {
+      "path": "agents/k8s-quality-reviewer.md",
+      "kind": "agent",
+      "story": "5.7",
+      "epic": 5
+    },
+    {
+      "path": "agents/rollout-safety-reviewer.md",
+      "kind": "agent",
+      "story": "5.7",
+      "epic": 5
+    },
+    {
+      "path": "agents/platform-planner.md",
+      "kind": "agent",
+      "story": "5.8",
+      "epic": 5
+    },
+    {
+      "path": "agents/platform-implementer.md",
+      "kind": "agent",
+      "story": "5.8",
+      "epic": 5
+    },
+    {
+      "path": "agents/k8s-qa-tester.md",
+      "kind": "agent",
+      "story": "5.8",
+      "epic": 5
+    },
+    {
+      "path": "agents/sdlc-orchestrator.md",
+      "kind": "agent",
+      "story": "5.18",
+      "epic": 5
+    }
+  ],
+  "retiring": [
+    {
+      "path": "agents/infrastructure-implementer.md",
+      "kind": "agent",
+      "story": "7.1",
+      "epic": 7
+    },
+    {
+      "path": "agents/qa-infrastructure-tester.md",
+      "kind": "agent",
+      "story": "7.1",
+      "epic": 7
+    },
+    {
+      "path": "agents/state-migration-reviewer.md",
+      "kind": "agent",
+      "story": "7.1",
+      "epic": 7
+    },
+    {
+      "path": "skills/infrastructure-quality/SKILL.md",
+      "kind": "skill",
+      "story": "7.1",
+      "epic": 7
+    },
+    {
+      "path": "skills/delivery-and-rollback/SKILL.md",
+      "kind": "skill",
+      "story": "7.1",
+      "epic": 7
+    },
+    {
+      "path": "skills/state-migration/SKILL.md",
+      "kind": "skill",
+      "story": "7.1",
+      "epic": 7
+    },
+    {
+      "path": "skills/terraform-terraspace/SKILL.md",
+      "kind": "skill",
+      "story": "7.1",
+      "epic": 7
+    }
+  ]
+}

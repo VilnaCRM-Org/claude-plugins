@@ -1,0 +1,29 @@
+# Source: platform/policies/templates/clusterimagepolicy.yaml
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: vilna-signed-images
+spec:
+  images:
+    - glob: "ghcr.io/vilnacrm-org/**"
+  authorities:
+    - name: github-actions-keyless
+      keyless:
+        url: https://fulcio.sigstore.dev
+        identities:
+          - issuer: https://token.actions.githubusercontent.com
+            subjectRegExp: ^https://github\.com/vilnacrm-org/[a-z0-9-]+/\.github/workflows/release\.yml@refs/heads/main$
+      ctlog:
+        url: https://rekor.sigstore.dev
+  policy:
+    type: cue
+    data: |
+      package sigstore
+      import "time"
+      // The attestation must be younger than 30 days.
+      authorityMatches: {
+        "github-actions-keyless": {
+          attestations: [{name: "provenance", predicateType: "https://slsa.dev/provenance/v1"}]
+        }
+      }
+      maxAge: time.ParseDuration("720h")

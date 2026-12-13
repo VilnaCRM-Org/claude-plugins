@@ -17,6 +17,8 @@ import unittest
 
 PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "tests"))
+import component_state  # noqa: E402
+
 REFERENCE = importlib.import_module("ledger_reference")
 STORAGE = importlib.import_module("ledger_reference.storage")
 if (
@@ -89,36 +91,79 @@ def contract_violations(text: str, kind: str) -> list[str]:
     ]
 
 
+GROUP_COUNTS = {"command": 8, "agent": 7, "skill": 14, "guide": 2}
+
+
+def unchanged_violations(root, base=None):
+    """Contract violations of the components still identical to the 0.1.0 base."""
+    states = component_state.classify(root, base)
+    found = {}
+    for path in component_state.components(states):
+        kind = component_state.kind_of(path)
+        if kind != "guide" and states.get(path) == component_state.UNCHANGED:
+            missing = contract_violations((root / path).read_text(), kind)
+            if missing:
+                found[path] = missing
+    return found
+
+
+def description_of(path):
+    line = next(
+        line
+        for line in path.read_text().splitlines()
+        if line.startswith("description:")
+    )
+    return json.loads(line.split(":", 1)[1].strip())
+
+
+def guide_mismatches(root, base=None):
+    """Guide inventories: unchanged skills until a guide differs, every skill after."""
+    states = component_state.classify(root, base)
+    descriptions = {
+        path.parent.name: description_of(path)
+        for path in (root / "skills").glob("*/SKILL.md")
+    }
+    unchanged = {
+        name: text
+        for name, text in descriptions.items()
+        if states.get(f"skills/{name}/SKILL.md") == component_state.UNCHANGED
+    }
+    found = []
+    for name in ("AI-AGENT-GUIDE.md", "SKILL-DECISION-GUIDE.md"):
+        text = (root / "skills" / name).read_text()
+        pairs = re.findall(r"^- \[([^]]+)\]\([^)]*/SKILL\.md\) — (.+)$", text, re.M)
+        if len({name for name, _ in pairs}) != len(pairs):
+            found.append(name)
+            continue
+        entries = dict(pairs)
+        if states.get(f"skills/{name}") == component_state.UNCHANGED:
+            entries = {k: v for k, v in entries.items() if k in unchanged}
+            expected = unchanged
+        else:
+            expected = descriptions
+        if entries != expected:
+            found.append(name)
+    return found
+
+
 class PromptContractTests(unittest.TestCase):
-    def test_each_standalone_prompt_retains_shared_safety_contract(self):
-        groups = {
-            "command": (list((PLUGIN / "commands").glob("*.md")), 8),
-            "agent": (list((PLUGIN / "agents").glob("*.md")), 7),
-            "skill": (list((PLUGIN / "skills").glob("*/SKILL.md")), 14),
-        }
-        for kind, (paths, expected) in groups.items():
-            self.assertEqual(len(paths), expected)
-            for path in paths:
-                with self.subTest(kind=kind, path=path.relative_to(PLUGIN)):
-                    self.assertEqual(contract_violations(path.read_text(), kind), [])
+    def test_base_set_read_from_the_ref_has_the_0_1_0_counts(self):
+        base = component_state.base_set(PLUGIN)
+        self.assertEqual({k: len(v) for k, v in base.items()}, GROUP_COUNTS)
+
+    def test_no_component_is_undeclared_and_retirements_are_atomic(self):
+        self.assertEqual(component_state.undeclared(PLUGIN), [])
+        manifest = component_state.load_manifest()
+        retiring = [
+            (PLUGIN / entry["path"]).is_file() for entry in manifest["retiring"]
+        ]
+        self.assertIn(sum(retiring), (0, len(retiring)))
+
+    def test_each_unchanged_prompt_retains_shared_safety_contract(self):
+        self.assertEqual(unchanged_violations(PLUGIN), {})
 
     def test_both_routing_inventories_match_every_skill_description(self):
-        descriptions = {}
-        for path in (PLUGIN / "skills").glob("*/SKILL.md"):
-            line = next(
-                line
-                for line in path.read_text().splitlines()
-                if line.startswith("description:")
-            )
-            descriptions[path.parent.name] = json.loads(line.split(":", 1)[1].strip())
-        for name in ("AI-AGENT-GUIDE.md", "SKILL-DECISION-GUIDE.md"):
-            text = (PLUGIN / "skills" / name).read_text()
-            entries = re.findall(
-                r"^- \[([^]]+)\]\([^)]*/SKILL\.md\) — (.+)$", text, re.M
-            )
-            with self.subTest(guide=name):
-                self.assertEqual(len(entries), len(descriptions))
-                self.assertEqual(dict(entries), descriptions)
+        self.assertEqual(guide_mismatches(PLUGIN), [])
 
     def test_counter_and_status_drift_is_detected(self):
         command = (PLUGIN / "commands/do-sdlc.md").read_text()

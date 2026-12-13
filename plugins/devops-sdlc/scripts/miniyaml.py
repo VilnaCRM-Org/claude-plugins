@@ -1,15 +1,21 @@
-"""Read the block-style YAML subset of the profile and the contract.
+"""Read the YAML subset of the profile, the contract and rendered manifests.
 
 The reader is stdlib only (ADR-3). It accepts block mappings and sequences,
 sequences of mappings, plain, single-quoted and double-quoted scalars,
-comments and multi-document streams separated by ``---``. Anything else
-raises ``YamlError`` with the line number, and no partial result is returned.
+single-line flow mappings and sequences such as ``{a: 1, b: [x, y]}``, literal
+``|`` and folded ``>`` block scalars with ``-`` and ``+`` chomping and an
+indentation digit, comments and multi-document streams separated by ``---``.
+Anything else raises ``YamlError`` with the line number, and no partial result
+is returned. A block scalar that ends the text without a final line break is
+read as if it had one, and a whitespace-only line inside one is an empty line.
 
 Scalars: ``true``, ``false``, ``null``, ``~`` (null), signed integers and finite
 decimals such as ``0.001``, ``.5``, ``-.5``, ``1.`` and ``+3`` are typed; every
 other scalar is a string, including ``True``, ``1e3`` and ``.inf``. A tab after the
-colon separates a key from its value. Anchors, tags, aliases and complex keys
-raise ``YamlError``.
+colon separates a key from its value. Anchors, tags, aliases, the merge key
+``<<``, directives, complex keys, a block sequence that starts on the line of
+its mapping key (``a: - x``) and a flow collection that spans lines raise
+``YamlError``.
 """
 
 from __future__ import annotations
@@ -35,12 +41,11 @@ _ESCAPES = {
     " ": " ",
 }
 MAX_DEPTH = 64
-_UNSUPPORTED_START = {
-    "[": "flow sequence",
-    "{": "flow mapping",
-    "|": "literal block scalar",
-    ">": "folded block scalar",
-}
+_UNSUPPORTED_START = {"|": "literal block scalar", ">": "folded block scalar"}
+_NOT_A_KEY = "[{|>"
+_HEADER = re.compile(r"([|>])(?:([1-9])([-+]?)|([-+])([1-9]?))?")
+_FLOW_END = ",[]{}"
+_FLOW_AFTER_COLON = ("", " ", "\t", ",", "]", "}")
 _REFUSED_START = {"&": "anchor", "*": "alias", "!": "tag"}
 
 
@@ -57,6 +62,7 @@ class _Line(NamedTuple):
     no: int
     indent: int
     text: str
+    block: str | None = None
 
 
 def _quote_end(text: str, start: int) -> int:
@@ -81,7 +87,7 @@ def _quote_mask(text: str) -> list[bool]:
     mask = [False] * len(text)
     pos = 0
     while pos < len(text):
-        if text[pos] in "'\"" and (pos == 0 or text[pos - 1] in " \t"):
+        if text[pos] in "'\"" and (pos == 0 or text[pos - 1] in " \t[{,"):
             end = _quote_end(text, pos)
             mask[pos:end] = [True] * (end - pos)
             pos = end
@@ -100,7 +106,7 @@ def _strip_comment(text: str) -> str:
 
 def _split_key(text: str) -> tuple[str, str] | None:
     """Split ``key: value`` at the first unquoted colon followed by a space."""
-    if text[0] in _UNSUPPORTED_START:
+    if text[0] in _NOT_A_KEY:
         return None
     mask = _quote_mask(text)
     for pos, char in enumerate(text):
@@ -142,17 +148,111 @@ def _refuse_stream_syntax(no: int, body: str) -> None:
         raise YamlError("directive is not supported", no)
 
 
+def _block_header(line: _Line) -> tuple[int, re.Match[str]] | None:
+    """Return the parent indent and header of a ``|`` or ``>`` scalar, if any."""
+    column, rest, parent = line.indent, line.text, line.indent - 1
+    while _is_item(rest):
+        parent = column
+        following = rest[1:].lstrip(" ")
+        column += len(rest) - len(following)
+        rest = following
+    if not rest:
+        return None
+    split = _split_key(rest)
+    value, owner = (rest, parent) if split is None else (split[1], column)
+    found = _HEADER.fullmatch(value)
+    return None if found is None else (owner, found)
+
+
+def _is_boundary(raw: str) -> bool:
+    body = raw.rstrip()
+    return body in ("---", "...") or body.startswith(("--- ", "---\t", "... ", "...\t"))
+
+
+def _block_lines(
+    raws: list[str], pos: int, owner: int, width: int | None
+) -> tuple[list[str], int]:
+    """Collect the content lines of a block scalar; blank lines are ``""``."""
+    lines: list[str] = []
+    while pos < len(raws):
+        raw = raws[pos].rstrip("\r")
+        if not raw.strip():
+            lines.append("")
+        else:
+            indent = len(raw) - len(raw.lstrip(" "))
+            if width is None and indent > owner:
+                width = indent
+            if width is None or indent < width or (indent == 0 and _is_boundary(raw)):
+                break
+            lines.append(raw[width:])
+        pos += 1
+    return lines, pos
+
+
+def _fold(lines: list[str]) -> str:
+    """Fold the lines of a ``>`` scalar; more-indented lines keep their breaks."""
+    out: list[str] = []
+    previous = None
+    blanks = 0
+    for line in lines:
+        if not line:
+            blanks += 1
+            continue
+        if previous is None:
+            out.append("\n" * blanks)
+        elif previous[0] in " \t" or line[0] in " \t":
+            out.append("\n" * (blanks + 1))
+        else:
+            out.append(" " if blanks == 0 else "\n" * blanks)
+        out.append(line)
+        previous, blanks = line, 0
+    return "".join(out)
+
+
+def _chomp(body: str, indicator: str, trailing: int) -> str:
+    if indicator == "-":
+        return body
+    if indicator == "+":
+        return body + "\n" * (trailing + 1) if body else "\n" * trailing
+    return body + "\n" if body else ""
+
+
+def _read_block(
+    line: _Line, header: tuple[int, re.Match[str]], raws: list[str], pos: int
+) -> tuple[_Line, int]:
+    owner, found = header
+    kind, digit_first, chomp_first, chomp_second, digit_second = found.groups()
+    digit = digit_first or digit_second
+    lines, pos = _block_lines(raws, pos, owner, owner + int(digit) if digit else None)
+    trailing = 0
+    while lines and not lines[-1]:
+        lines.pop()
+        trailing += 1
+    body = "\n".join(lines) if kind == "|" else _fold(lines)
+    value = _chomp(body, chomp_first or chomp_second or "", trailing)
+    return line._replace(block=value), pos
+
+
 def _documents(text: str) -> list[list[_Line]]:
     documents: list[list[_Line]] = [[]]
-    for no, raw in enumerate(text.removeprefix("\ufeff").split("\n"), start=1):
-        body = raw.rstrip()
+    raws = text.removeprefix("\ufeff").split("\n")
+    if raws[-1] == "":
+        raws.pop()
+    pos = 0
+    while pos < len(raws):
+        no, body = pos + 1, raws[pos].rstrip()
+        pos += 1
         _refuse_stream_syntax(no, body)
         if _is_marker(no, body):
             documents.append([])
             continue
         line = _make_line(no, body)
-        if line is not None:
-            documents[-1].append(line)
+        if line is None:
+            continue
+        header = _block_header(line)
+        if header is not None:
+            line, pos = _read_block(line, header, raws, pos)
+        documents[-1].append(line)
     return [document for document in documents if document]
 
 
@@ -199,14 +299,115 @@ def _refuse_node_properties(text: str, no: int) -> None:
         raise YamlError("unsupported complex mapping key", no)
 
 
+class _FlowReader:
+    """Read one single-line flow collection such as ``{a: 1, b: [x, y]}``."""
+
+    def __init__(self, text: str, no: int) -> None:
+        self.text = text
+        self.no = no
+        self.pos = 0
+
+    def fail(self, message: str) -> YamlError:
+        return YamlError(message, self.no)
+
+    def skip(self) -> None:
+        while self.text[self.pos : self.pos + 1] in (" ", "\t"):
+            self.pos += 1
+
+    def peek(self) -> str:
+        self.skip()
+        return self.text[self.pos : self.pos + 1]
+
+    def ends_plain(self) -> bool:
+        char = self.text[self.pos]
+        after = self.text[self.pos + 1 : self.pos + 2]
+        return char in _FLOW_END or (char == ":" and after in _FLOW_AFTER_COLON)
+
+    def token(self) -> str:
+        if self.peek() in ("'", '"'):
+            end = _quote_end(self.text, self.pos)
+            raw, self.pos = self.text[self.pos : end], end
+            return raw
+        start = self.pos
+        while self.pos < len(self.text) and not self.ends_plain():
+            self.pos += 1
+        raw = self.text[start : self.pos].rstrip()
+        if not raw:
+            raise self.fail("empty entry in a flow collection")
+        return raw
+
+    def value(self, depth: int) -> Any:
+        char = self.peek()
+        if not char:
+            raise self.fail("unterminated flow collection")
+        if depth >= MAX_DEPTH:
+            raise self.fail(f"nesting deeper than {MAX_DEPTH} levels")
+        if char == "[":
+            return self.sequence(depth)
+        if char == "{":
+            return self.mapping(depth)
+        raw = self.token()
+        if (raw + " ").startswith(("- ", "-\t")):
+            raise self.fail("block sequence entry not allowed in a flow collection")
+        return _scalar(raw, self.no)
+
+    def separator(self, close: str) -> None:
+        char = self.peek()
+        if char == ",":
+            self.pos += 1
+        elif not char:
+            raise self.fail("unterminated flow collection")
+        elif char != close:
+            raise self.fail(f"expected ',' or '{close}' in a flow collection")
+
+    def sequence(self, depth: int) -> list[Any]:
+        self.pos += 1
+        items: list[Any] = []
+        while self.peek() != "]":
+            items.append(self.value(depth + 1))
+            self.separator("]")
+        self.pos += 1
+        return items
+
+    def mapping(self, depth: int) -> dict[str, Any]:
+        self.pos += 1
+        result: dict[str, Any] = {}
+        while self.peek() != "}":
+            if self.peek() in ("[", "{"):
+                raise self.fail("unsupported flow collection as a mapping key")
+            key = _key(self.token(), self.no)
+            if key in result:
+                raise self.fail(f"duplicate mapping key {key!r}")
+            result[key] = None
+            if self.peek() == ":":
+                self.pos += 1
+                if self.peek() not in (",", "}"):
+                    result[key] = self.value(depth + 1)
+            self.separator("}")
+        self.pos += 1
+        return result
+
+
+def _flow(text: str, no: int) -> Any:
+    reader = _FlowReader(text, no)
+    value = reader.value(0)
+    if reader.peek():
+        raise YamlError("unexpected text after the flow collection", no)
+    return value
+
+
 def _scalar(text: str, no: int) -> Any:
     _refuse_node_properties(text, no)
+    if text[0] in "[{":
+        return _flow(text, no)
     if text[0] in _UNSUPPORTED_START:
         raise YamlError(f"unsupported {_UNSUPPORTED_START[text[0]]}", no)
     if text[0] == "'":
         return _single(text, no)
     if text[0] == '"':
         return _double(text, no)
+    if text == "<<":
+        raise YamlError("unsupported merge key '<<'", no)
     if _split_key(text) is not None:
         raise YamlError("mapping value not allowed here", no)
     return _plain(text)
@@ -216,6 +417,8 @@ def _key(raw: str, no: int) -> str:
     if not raw:
         raise YamlError("empty mapping key", no)
     _refuse_node_properties(raw, no)
+    if raw == "<<":
+        raise YamlError("unsupported merge key '<<'", no)
     if raw[0] == "'":
         return _single(raw, no)
     if raw[0] == '"':
@@ -255,6 +458,8 @@ class _Parser:
         if _split_key(line.text) is not None:
             return self.parse_mapping(indent)
         self.pos += 1
+        if line.block is not None:
+            return line.block
         value = _scalar(line.text, line.no)
         self.reject_continuation(line.indent)
         return value
@@ -290,6 +495,13 @@ class _Parser:
 
     def parse_value(self, rest: str, line: _Line, indent: int) -> Any:
         if rest:
+            if line.block is not None:
+                return line.block
+            if _is_item(rest):
+                raise YamlError(
+                    "block sequence on the line of its mapping key is not allowed",
+                    line.no,
+                )
             value = _scalar(rest, line.no)
             self.reject_continuation(indent)
             return value
@@ -319,7 +531,7 @@ class _Parser:
                 return None
             return self.parse_block(following.indent)
         offset = indent + len(line.text) - len(rest)
-        self.lines[self.pos] = _Line(line.no, offset, rest)
+        self.lines[self.pos] = line._replace(indent=offset, text=rest)
         return self.parse_block(offset)
 
 
