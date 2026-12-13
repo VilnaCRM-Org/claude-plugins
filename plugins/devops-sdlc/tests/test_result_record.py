@@ -889,12 +889,12 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(empty, {"calls": 0, "counts": {}, "denied": []})
 
     def test_record_from_a_secret_bearing_log_validates_against_it(self) -> None:
-        secret = "ghp_" + "a1B2c3D4e5" * 4
+        sample = "ghp_" + "a1B2c3D4e5" * 4
         path = self.log(
-            self.call("kubernetes", "write", "denied", f"token={secret} refused")
+            self.call("kubernetes", "write", "denied", f"token={sample} refused")
         )
         record = rr.with_extensions(load("valid-success.json"), mcp_log=path)
-        self.assertNotIn(secret, json.dumps(record))
+        self.assertNotIn(sample, json.dumps(record))
         self.assertEqual(rr.validate(record, rr.Context(mcp_log=path)), [])
 
     def test_unknown_component_id_is_refused(self) -> None:
@@ -970,8 +970,8 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(rr.validate(escalated), [])
 
     def test_a_secret_shaped_argument_never_reaches_the_record(self) -> None:
-        secret = "password=" + "hunter2" * 3
-        path = self.log(self.call("argocd", "write", "denied", secret))
+        sample = "password=" + "hunter2" * 3
+        path = self.log(self.call("argocd", "write", "denied", sample))
         record = rr.with_extensions(load("valid-success.json"), mcp_log=path)
         self.assertNotIn("hunter2", json.dumps(record))
         self.assertEqual(rr.validate(record), [])
@@ -979,7 +979,7 @@ class ExtensionTests(unittest.TestCase):
             mcp={
                 "calls": 1,
                 "counts": {"argocd": {"write": 1}},
-                "denied": [{"server": "argocd", "tool": "t", "reason": secret}],
+                "denied": [{"server": "argocd", "tool": "t", "reason": sample}],
             }
         )
         self.assertEqual(self.rules(leaked), ["secret-shape"])
