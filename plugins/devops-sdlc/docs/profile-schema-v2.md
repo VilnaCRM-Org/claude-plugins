@@ -45,6 +45,12 @@ The `make` mapping holds exactly these keys: `helm_lint`, `helm_template`, `kube
 
 Five more keys are optional and follow the same value rule: `host_static`, `addon_proof`, `datatier_proof`, `pipeline_proof` and `drill_evidence`. A target name passes. A raw command (a space, a shell metacharacter or a path) exits 1 naming the key. The schema version stays 2.
 
+Two contracts of the QA make targets are fixed here. `make.kubeconform` receives the pinned schema directories of `quality.crd_families` in the variable `QA_SCHEMA_DIRS`, comma separated.
+
+`make.host_static` renders the host templates to `target/do-sdlc/host/`, one `k3s-config.yaml` and one or more `*.nft` files, which `host_check.py flags` and `host_check.py nft` then read.
+
+The `cost` row of the static run checks the cap with `cost_check.py money` whenever the profile has a `cost` block, and adds the capacity check when `--sizes` names a sizing file.
+
 - A value is a bare make target name: letters, digits, dots, underscores and hyphens, starting alphanumeric.
 - A value with a space, `;`, `&&`, `|` or `$` is a raw command and is refused.
 - A value with `/` or a backslash is refused as a path separator.

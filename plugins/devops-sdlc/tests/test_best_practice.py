@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import re
 import runpy
 import subprocess
 import sys
@@ -754,11 +755,10 @@ class ShippedCatalogPart1(unittest.TestCase):
         data = miniyaml.loads(SHIPPED.read_text(encoding="utf-8"))
         return [r for r in data["rules"] if r["area"] in cls.COUNTS]
 
-    def test_validate_exits_zero_with_the_four_areas(self) -> None:
+    def test_validate_exits_zero_on_the_full_catalog(self) -> None:
         code, out, err = run(["validate"])
         self.assertEqual((code, err), (0, ""))
-        self.assertIn(f"VALID: {len(self.rules())} rules", out)
-        self.assertIn("4 areas", out)
+        self.assertIn("VALID: 68 rules, 8 areas", out)
 
     def test_counts_per_area(self) -> None:
         found: dict[str, int] = {}
@@ -855,6 +855,242 @@ class ShippedCatalogPart1(unittest.TestCase):
                 )
                 self.assertEqual(code, 0)
                 self.assertLessEqual(len(out.splitlines()), 18)
+
+
+class ShippedCatalogFull(unittest.TestCase):
+    """The whole shipped catalog: 68 rules in 8 areas (Story 8.26, NFR-36)."""
+
+    COUNTS = {
+        "K8S": 10,
+        "HELM": 7,
+        "IAC": 8,
+        "CF": 7,
+        "GITOPS": 8,
+        "SEC": 9,
+        "DATA": 8,
+        "SRE": 11,
+    }
+    BLOCKING = {
+        "K8S": 4,
+        "HELM": 3,
+        "IAC": 4,
+        "CF": 4,
+        "GITOPS": 5,
+        "SEC": 6,
+        "DATA": 6,
+        "SRE": 5,
+    }
+    CF_SECURITY = {
+        "BP-CF-02",
+        "BP-CF-03",
+        "BP-CF-04",
+        "BP-CF-05",
+        "BP-CF-06",
+        "BP-CF-07",
+    }
+    DATA_ROLLOUT = {"BP-DATA-01", "BP-DATA-02", "BP-DATA-07", "BP-DATA-08"}
+    ROW_BUDGET = 20000
+    COMPONENTS = [f"C-{n:02d}" for n in range(1, 38)]
+
+    @classmethod
+    def rules(cls) -> list[dict[str, Any]]:
+        data = miniyaml.loads(SHIPPED.read_text(encoding="utf-8"))
+        return list(data["rules"])
+
+    def test_validate_exits_zero_with_sixty_eight_active_rules(self) -> None:
+        code, out, err = run(["validate"])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("VALID: 68 rules, 8 areas", out)
+        rules = self.rules()
+        self.assertEqual(len(rules), 68)
+        self.assertEqual({r["status"] for r in rules}, {"active"})
+        found: dict[str, int] = {}
+        for rule_ in rules:
+            found[rule_["area"]] = found.get(rule_["area"], 0) + 1
+        self.assertEqual(found, self.COUNTS)
+        ids = [r["id"] for r in rules]
+        self.assertEqual(len(ids), len(set(ids)))
+        for area, count in self.COUNTS.items():
+            expected = [f"BP-{area}-{n:02d}" for n in range(1, count + 1)]
+            self.assertEqual(sorted(i for i in ids if f"-{area}-" in i), expected)
+
+    def test_about_forty_rules_are_blocking(self) -> None:
+        by_area: dict[str, int] = {}
+        for rule_ in self.rules():
+            if rule_["severity"] == "blocking":
+                by_area[rule_["area"]] = by_area.get(rule_["area"], 0) + 1
+        self.assertEqual(by_area, self.BLOCKING)
+        self.assertEqual(sum(by_area.values()), 37)
+
+    def test_every_rule_has_a_source_and_one_owner(self) -> None:
+        for rule_ in self.rules():
+            with self.subTest(rule=rule_["id"]):
+                source = rule_["source"]
+                for key in ("name", "version", "url"):
+                    self.assertTrue(str(source[key]).strip())
+                self.assertNotIn("?", source["version"])
+                self.assertTrue(source["url"].startswith("https://"))
+                self.assertIn(rule_["owner"], bp.OWNERS)
+
+    def test_owner_division_of_the_new_areas(self) -> None:
+        for rule_ in self.rules():
+            area, rid, owner = rule_["area"], rule_["id"], rule_["owner"]
+            with self.subTest(rule=rid):
+                if area == "DATA":
+                    rollout = rid in self.DATA_ROLLOUT
+                    expected = (
+                        "rollout-safety-reviewer" if rollout else "fr-nfr-reviewer"
+                    )
+                    self.assertEqual(owner, expected)
+                elif area == "CF":
+                    secure = rid in self.CF_SECURITY
+                    expected = "security-reviewer" if secure else "fr-nfr-reviewer"
+                    self.assertEqual(owner, expected)
+                elif area in ("IAC", "SRE"):
+                    self.assertEqual(owner, "fr-nfr-reviewer")
+
+    def test_review_checks_name_a_known_reviewer(self) -> None:
+        for rule_ in self.rules():
+            check = rule_["check"]
+            if check["kind"] == "review":
+                with self.subTest(rule=rule_["id"]):
+                    self.assertIn(check["reviewer"], bp.OWNERS)
+                    self.assertTrue(check["evidence"].strip())
+
+    def test_named_examples_of_the_architecture_table(self) -> None:
+        by_id = {r["id"]: r for r in self.rules()}
+        expected: dict[str, tuple[str, dict[str, str] | None]] = {
+            "BP-IAC-03": ("blocking", {"kind": "gate", "gate": "G7-pulumi"}),
+            "BP-CF-02": ("blocking", {"kind": "gate", "gate": "G7-host"}),
+            "BP-CF-05": ("major", None),
+            "BP-SRE-01": ("major", None),
+            "BP-SRE-04": ("major", None),
+            "BP-SRE-09": ("blocking", {"kind": "gate", "gate": "cost-check"}),
+        }
+        for rid, (severity, check) in expected.items():
+            with self.subTest(rule=rid):
+                self.assertEqual(by_id[rid]["severity"], severity)
+                if check is not None:
+                    self.assertEqual(by_id[rid]["check"], check)
+        self.assertEqual(by_id["BP-CF-05"]["check"]["reviewer"], "security-reviewer")
+
+    def test_org_refs_cite_listed_org_ids(self) -> None:
+        text = (PLUGIN / "tests" / "fixtures" / "org-plan-ids.txt").read_text(
+            encoding="utf-8"
+        )
+        listed = {
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.startswith("#")
+        }
+        self.assertIn("ADR-1", listed)
+        cited = 0
+        for rule_ in self.rules():
+            ids = [part for part in re.split(r"[\s,]+", rule_["org_ref"]) if part]
+            cited += len(ids)
+            with self.subTest(rule=rule_["id"]):
+                self.assertTrue(set(ids) <= listed, rule_["org_ref"])
+        # A rule cites an org id only when one exists; none does in this release.
+        self.assertEqual(cited, 0)
+        self.assertNotIn("ADR-9999", listed)
+
+    def test_rows_fit_the_row_limit(self) -> None:
+        for rule_ in self.rules():
+            with self.subTest(rule=rule_["id"]):
+                self.assertLessEqual(len(bp._row(rule_).encode()), bp.ROW_LIMIT)
+
+    def test_no_rule_states_a_version_literal(self) -> None:
+        import test_version_literals as literals
+
+        for rule_ in self.rules():
+            text = "\n".join(
+                [
+                    rule_["title"],
+                    rule_["statement"],
+                    rule_["check"].get("evidence", ""),
+                    *rule_["applies_to"],
+                ]
+            )
+            with self.subTest(rule=rule_["id"]):
+                self.assertEqual(literals.find_literals(text), [])
+
+    def test_single_component_selection_is_measured(self) -> None:
+        sizes: dict[str, int] = {}
+        for component in self.COMPONENTS:
+            code, out, _ = run(["select", "--components", component])
+            self.assertEqual(code, 0)
+            sizes[component] = len(out.splitlines())
+        self.assertLessEqual(max(sizes.values()), 25)
+        # Measured on the shipped catalog: the library chart and the static web
+        # chart carry the most rules, the database operator follows.
+        self.assertEqual(max(sizes.values()), 18)
+        self.assertEqual(sizes["C-18"], 18)
+        self.assertEqual(sizes["C-35"], 18)
+        self.assertEqual(sizes["C-29"], 17)
+        self.assertEqual(sizes["C-34"], 0)
+
+    def test_typical_chart_change_selects_at_most_eighteen_rules(self) -> None:
+        changes = Workspace(self).write(
+            "changes.txt",
+            "charts/vilna-service/templates/deploy.yaml\n"
+            "charts/vilna-service/values.yaml\n"
+            "charts/vilna-service/Chart.yaml\n",
+        )
+        code, out, _ = run(["select", "--changes", changes])
+        self.assertEqual(code, 0)
+        self.assertLessEqual(len(out.splitlines()), 18)
+        self.assertEqual(len(out.splitlines()), 18)
+
+    def test_a_diff_that_touches_all_components_prints_under_the_budget(self) -> None:
+        code, out, _ = run(["select", "--components", ",".join(self.COMPONENTS)])
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 68)
+        self.assertLess(len(out.encode()), self.ROW_BUDGET)
+        self.assertLessEqual(max(len(x.encode()) for x in lines), bp.ROW_LIMIT)
+        self.assertEqual(68 * bp.ROW_LIMIT, 19040)
+
+    def test_a_path_for_every_component_prints_under_the_budget(self) -> None:
+        catalog = component_catalog._components(str(component_catalog.CATALOG))
+        paths = []
+        for row in catalog:
+            glob = row["globs"][0] if row["globs"] else ""
+            if glob:
+                paths.append(glob.replace("**", "x").replace("*", "x"))
+        self.assertGreaterEqual(len(paths), 30)
+        changes = Workspace(self).write("changes.txt", "\n".join(paths) + "\n")
+        code, out, _ = run(["select", "--changes", changes])
+        self.assertEqual(code, 0)
+        self.assertLessEqual(len(out.splitlines()), 68)
+        self.assertLess(len(out.encode()), self.ROW_BUDGET)
+
+    def test_the_budget_passes_at_sixty_six_rows_and_fails_at_sixty_seven(
+        self,
+    ) -> None:
+        def rows(count: int) -> list[str]:
+            return ["r" * 299 for _ in range(count)]
+
+        self.assertEqual(bp.SELECTION_BUDGET, self.ROW_BUDGET)
+        bp.check_selection_budget(rows(66))
+        with self.assertRaises(ValueError):
+            bp.check_selection_budget(rows(67))
+
+    def test_select_fails_closed_over_the_budget(self) -> None:
+        with mock.patch.object(bp, "SELECTION_BUDGET", 10):
+            code, _, err = run(["select", "--components", ",".join(self.COMPONENTS)])
+        self.assertEqual(code, 2)
+        self.assertIn("cannot select", err)
+
+    def test_the_catalog_is_in_the_hashed_contract_set(self) -> None:
+        manifest = json.loads(
+            (PLUGIN / "tests" / "component_manifest.json").read_text(encoding="utf-8")
+        )
+        rows = [
+            row
+            for row in manifest["deliverables"]
+            if row["path"] == "contract/best-practices.yml"
+        ]
+        self.assertEqual([row["kind"] for row in rows], ["contract"])
 
 
 class Entry(unittest.TestCase):

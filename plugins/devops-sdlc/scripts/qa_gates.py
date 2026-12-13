@@ -27,6 +27,31 @@ that reaches the hosting part needs the head commit id (``--sha``, or ``--head``
 it is a full commit id); without one it is a usage error, so that a missing artifact is
 always reported as ``preview artifact missing``.
 
+G7 has a second sub-row, ``G7-host`` (Story 8.15, FR-62): when the change touches a
+glob of a catalog component whose proof list names ``G7-host`` (C-02, C-05, C-06, C-08;
+``--catalog`` overrides the shipped catalog) it runs ``make.host_static``, which renders
+the host templates to ``target/do-sdlc/host/`` (``k3s-config.yaml`` and ``*.nft``) and
+runs ``cloud-init schema``, the script linter and ``nft -c -f``, then ``host_check.py
+flags`` and ``host_check.py nft`` on the rendered files. Outside the globs the sub-row
+reads ``not run (no hosting layer)`` and G7 is decided by conftest alone; inside them a
+``null`` mapping is ``not run (capability absent)``, a missing tool ``not run (tool
+missing)`` and the run ends ``ESCALATED``. Without a change list the host layer counts
+as touched only when ``make.host_static`` is mapped or a repository file matches a host
+glob. The ``cost`` row runs ``capacity`` only when the caller passes ``--sizes``; the
+caller (the static run of the commands story) passes it whenever a sizing path is
+touched.
+
+G2 reads ``quality.crd_families`` and hands the pinned ``schema_dir`` list to
+``make.kubeconform`` in the variable ``QA_SCHEMA_DIRS`` (comma separated); a missing
+directory makes G2 ``not run (unsupported input)`` without starting the tool (FR-61).
+
+The ``cost`` row runs after G8 (Story 8.15, NFR-30, FR-46): with ``--sizes FILE`` it
+runs ``cost_check.py money`` and ``capacity`` and a plan above the cap or a capacity
+limit fails the row; without a sizing file it runs ``money`` alone on the planned
+worst case whenever the profile has a ``cost`` block (the cap check needs the profile
+only), and reads ``not run (not applicable)`` when it has none, which does not end
+the run. It is not part of ``--scope deploy``.
+
 G8 runs ``contract_check.py lint-manifests`` over the render set of each
 environment and with ``--compare``, ``lint-makefile``, ``flag_files.py check`` over
 the flag files of the profile and, with ``--base-flags DIR`` (the flag files of the
@@ -84,6 +109,9 @@ second; a call over its
 budget is ended and the row is ``not run (timeout)``. The ledger is
 ``target/do-sdlc/qa/runtime.json``. Exit codes: 0 every gate passed (RS ``not
 applicable`` is accepted), 1 a gate failed or did not run, 2 usage or unreadable input.
+The runtime proof scripts (``addon_proof.py``, ``datatier_proof.py``,
+``pipeline_proof.py``) add exit 3 for a row that did not run (status ESCALATED); a
+caller that reads their exit code handles 0, 1, 2 and 3.
 
 The make targets ``rollout_dryrun`` (R2), ``shadow_e2e`` (RS) and ``stack_test`` (R3)
 print a last line of JSON (Story 3.6, FR-20, NFR-18): a call that exits 0 is
@@ -138,11 +166,14 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import component_catalog  # noqa: E402
 import contract_check  # noqa: E402
+import cost_check  # noqa: E402
 import devops  # noqa: E402
 import devops_k8s  # noqa: E402
 import flag_files  # noqa: E402
 import gh_comments as gh  # noqa: E402
+import host_check  # noqa: E402
 import hosting_scope  # noqa: E402
 import miniyaml  # noqa: E402
 import redaction  # noqa: E402
@@ -179,6 +210,16 @@ MAKE_STEPS = {
     "G6": ("promtool",),
 }
 PULUMI_ROW = "G7-pulumi"
+HOST_ROW = "G7-host"
+COST_ROW = "cost"
+SUB_ROWS = (PULUMI_ROW, HOST_ROW)
+STATIC_ROWS = ("G1", "G2", "G3", "G4", "G5", "G6", "G7", *SUB_ROWS, "G8", COST_ROW)
+NO_LAYER = "no hosting layer"
+HOST_DIR = "target/do-sdlc/host"
+REPO_SKIP_DIRS = frozenset({".git", "target", "node_modules"})
+HOST_FLAGS = "k3s-config.yaml"
+HOST_NFT = "*.nft"
+SCHEMA_ENV = "QA_SCHEMA_DIRS"
 STATUS_CONTEXT = "devops-sdlc/static-gates"
 RENDER_DIR = "target/do-sdlc/render"
 PREVIEW_DIR = "target/do-sdlc/pulumi-preview"
@@ -446,7 +487,9 @@ def exec_factory(root: Path, profile: Path, timeout: int) -> Exec:
 def _plugins() -> dict[str, Callable[[list[str]], int]]:
     return {
         "contract_check": contract_check.main,
+        "cost_check": cost_check.main,
         "flag_files": flag_files.main,
+        "host_check": host_check.main,
         "hosting_scope": hosting_scope.main,
     }
 
@@ -591,6 +634,7 @@ class Context:
         self.paths = paths
         self.outcomes: dict[str, str] = {}
         self.notes: list[str] = []
+        self._host_layer: bool | None = None
 
     @property
     def deploy(self) -> bool:
@@ -603,6 +647,28 @@ class Context:
         if self.paths is None:
             return bool(globs)
         return any(scale_select._matches(path, globs) for path in self.paths)
+
+    @property
+    def host_layer(self) -> bool:
+        """True when the change touches a host glob of the catalog (fail closed).
+
+        Without a change list the layer counts as touched only when ``make.host_static``
+        is mapped or the repository holds a file that matches a host glob, so a service
+        repository reads ``not run (no hosting layer)``.
+        """
+        if self._host_layer is None:
+            self._host_layer = self._host_layer_touched()
+        return self._host_layer
+
+    def _host_layer_touched(self) -> bool:
+        patterns = _host_patterns(self.args.catalog)
+        if self.paths is not None:
+            return any(p.fullmatch(_normal(x)) for x in self.paths for p in patterns)
+        if (self.profile.get("make") or {}).get("host_static"):
+            return True
+        return any(
+            p.fullmatch(name) for name in _repo_files(self.root) for p in patterns
+        )
 
     def _no_time(self, gate: str, label: str) -> Step:
         detail = f"the {self.args.budget} s static budget is spent"
@@ -646,6 +712,79 @@ def _make_gate(name: str) -> Callable[[Context], GateResult]:
         return [_row_of(name, steps)], steps
 
     return run
+
+
+# --- G2 and the cost row -----------------------------------------------------------
+
+
+def _schema_dirs(ctx: Context) -> list[str]:
+    """The pinned ``schema_dir`` of each ``quality.crd_families`` entry, once each."""
+    families = (ctx.profile.get("quality") or {}).get("crd_families") or []
+    found: list[str] = []
+    for family in families:
+        name = str(family["schema_dir"])
+        if name not in found:
+            found.append(name)
+    return found
+
+
+@contextlib.contextmanager
+def _schema_env(value: str) -> Iterator[None]:
+    """Hand the schema directories to the child of ``make.kubeconform``."""
+    previous = os.environ.get(SCHEMA_ENV)
+    os.environ[SCHEMA_ENV] = value
+    try:
+        yield
+    finally:
+        if previous is None:
+            del os.environ[SCHEMA_ENV]
+        else:
+            os.environ[SCHEMA_ENV] = previous
+
+
+def _gate2(ctx: Context) -> GateResult:
+    """G2: kubeconform over the schema set of the profile CRD families (FR-61)."""
+    dirs = _schema_dirs(ctx)
+    if not dirs:
+        steps = [ctx.make_step("G2", "kubeconform")]
+        return [_row_of("G2", steps)], steps
+    missing = [name for name in dirs if not _inside(ctx.root, name).is_dir()]
+    if missing:
+        detail = f"schema_dir missing: {', '.join(missing)}"
+        steps = [Step("G2", "schema set", NOT_RUN, "unsupported input", detail)]
+        return [_row_of("G2", steps)], steps
+    with _schema_env(",".join(dirs)):
+        steps = [ctx.make_step("G2", "kubeconform")]
+    return [_row_of("G2", steps)], steps
+
+
+def _cost_steps(ctx: Context) -> list[Step]:
+    profile = ["--profile", str(ctx.profile_path)]
+    # without a sizing file the cap check needs the profile only
+    sizes = ["--sizes", str(ctx.args.sizes)] if ctx.args.sizes else []
+    steps = [
+        ctx.lint_step(COST_ROW, "cost money", "cost_check", ["money", *profile, *sizes])
+    ]
+    if sizes:
+        steps.append(
+            ctx.lint_step(
+                COST_ROW, "cost capacity", "cost_check", ["capacity", *profile, *sizes]
+            )
+        )
+    return steps
+
+
+def _cost_gate(ctx: Context) -> GateResult:
+    """The cost row: ``money`` on every run with a cost block, ``capacity`` with sizes.
+
+    The cap check needs the profile only, so ``money`` runs without a sizing change;
+    the caller passes ``--sizes`` (and so ``capacity``) when a sizing path is touched.
+    """
+    if not ctx.args.sizes and not ctx.profile.get("cost"):
+        step = Step(COST_ROW, "cost", NOT_RUN, "not applicable", "no cost block")
+        return [make_row(COST_ROW, NOT_RUN, "not applicable")], [step]
+    steps = _cost_steps(ctx)
+    return [_row_of(COST_ROW, steps)], steps
 
 
 # --- G7 -----------------------------------------------------------------------------
@@ -713,17 +852,83 @@ def _scope_check(ctx: Context, fetched: Step) -> list[Step]:
     return [ctx.lint_step("G7", "hosting scope check", "hosting_scope", argv)]
 
 
+def _host_patterns(catalog: str | None) -> list[re.Pattern[str]]:
+    """The compiled globs of the components whose proof list names ``G7-host``."""
+    path = catalog or str(component_catalog.CATALOG)
+    try:
+        rows = component_catalog._components(path)
+        return [
+            component_catalog.glob_regex(glob)
+            for row in rows
+            if HOST_ROW in (row.get("proof") or [])
+            for glob in row["globs"]
+        ]
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise devops.Invalid(f"cannot read the component catalog: {error}") from error
+
+
+def _repo_files(root: Path) -> Iterator[str]:
+    """Yield the repository-relative paths of the files, skipping VCS and build dirs."""
+    for here, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in REPO_SKIP_DIRS]
+        base = Path(here).relative_to(root)
+        for name in names:
+            yield (base / name).as_posix()
+
+
+def _host_files(ctx: Context) -> tuple[Path | None, list[Path]]:
+    """Return the rendered k3s flag file (or ``None``) and the rendered nft rules."""
+    directory = _inside(ctx.root, HOST_DIR)
+    flags = directory / HOST_FLAGS
+    return (flags if flags.is_file() else None), sorted(directory.glob(HOST_NFT))
+
+
+def _host_steps(ctx: Context) -> list[Step]:
+    """The steps of ``G7-host``: the make target, then the offline contract checks.
+
+    ``make.host_static`` renders the host templates to ``target/do-sdlc/host/`` and runs
+    ``cloud-init schema``, the script linter and ``nft -c -f``; a ``not run`` result of
+    that call (capability absent, tool missing, timeout) ends the row. The k3s flag file
+    and the nft rules it rendered are then read by ``host_check.py flags`` and ``nft``,
+    also after a failed make call, so that every finding is reported together.
+    """
+    shutil.rmtree(_inside(ctx.root, HOST_DIR), ignore_errors=True)  # no stale render
+    made = ctx.make_step("G7", "host_static")
+    if made.outcome == NOT_RUN:
+        return [made]
+    flags, rules = _host_files(ctx)
+    if flags is None or not rules:
+        detail = f"{HOST_DIR} needs {HOST_FLAGS} and at least one {HOST_NFT} file"
+        # a failed target did not render: a named failure
+        if made.outcome == FAILED:
+            return [made, Step("G7", "host render", FAILED, "", detail)]
+        return [made, Step("G7", "host render", NOT_RUN, "unsupported input", detail)]
+    steps = [made]
+    steps.append(ctx.lint_step("G7", "host flags", "host_check", ["flags", str(flags)]))
+    steps.extend(
+        ctx.lint_step("G7", f"host nft {rule.name}", "host_check", ["nft", str(rule)])
+        for rule in rules
+    )
+    return steps
+
+
 def _gate7(ctx: Context) -> GateResult:
-    if not ctx.hosting:
-        conftest = ctx.make_step("G7", "conftest")
-        sub = Step("G7", PULUMI_ROW, NOT_RUN, "no hosting layer", "")
-        rows = [_row_of("G7", [conftest]), make_row(PULUMI_ROW, NOT_RUN, sub.reason)]
-        return rows, [conftest, sub]
-    fetch, check = _pulumi_steps(ctx)
+    fetch, check = _pulumi_steps(ctx) if ctx.hosting else ([], [])
     conftest = ctx.make_step("G7", "conftest")
-    pulumi = [*fetch, *check]
-    steps = [*fetch, conftest, *check]
-    return [_row_of("G7", steps), _row_of(PULUMI_ROW, pulumi)], steps
+    host = _host_steps(ctx) if ctx.host_layer else []
+    steps = [*fetch, conftest, *check, *host]
+    rows = [_row_of("G7", steps)]
+    subs = (
+        (PULUMI_ROW, [*fetch, *check], ctx.hosting),
+        (HOST_ROW, host, ctx.host_layer),
+    )
+    for name, own, active in subs:
+        if active:
+            rows.append(_row_of(name, own))
+        else:
+            rows.append(make_row(name, NOT_RUN, NO_LAYER))
+            steps.append(Step("G7", name, NOT_RUN, NO_LAYER, ""))
+    return rows, steps
 
 
 # --- G8 -----------------------------------------------------------------------------
@@ -884,18 +1089,27 @@ def _gate8(ctx: Context) -> GateResult:
 
 GATES: dict[str, Callable[[Context], GateResult]] = {
     **{name: _make_gate(name) for name in MAKE_STEPS},
+    "G2": _gate2,
     "G7": _gate7,
     "G8": _gate8,
+    COST_ROW: _cost_gate,
 }
 
 
 # --- the run and its report ---------------------------------------------------------
 
 
+def _allowed_not_run(name: str, reason: str) -> bool:
+    """The two ``not run`` rows that never end a run: no hosting layer, no sizing."""
+    return (name in SUB_ROWS and reason == NO_LAYER) or (
+        name == COST_ROW and reason == "not applicable"
+    )
+
+
 def _required_not_run(rows: list[dict[str, str]]) -> bool:
-    """Any ``not run`` row ends the run ESCALATED but the no-hosting-layer sub-row."""
+    """Any ``not run`` row ends the run ESCALATED but the allowed ones."""
     return any(
-        row["outcome"] == NOT_RUN and row["reason"] != "no hosting layer"
+        row["outcome"] == NOT_RUN and not _allowed_not_run(row["name"], row["reason"])
         for row in rows
     )
 
@@ -916,7 +1130,7 @@ def _findings(steps: list[Step]) -> list[dict[str, str]]:
             "detail": step.detail,
         }
         for step in steps
-        if step.outcome != PASSED and step.reason != "no hosting layer"
+        if step.outcome != PASSED and not _allowed_not_run(step.label, step.reason)
     ]
 
 
@@ -924,7 +1138,7 @@ def run_static(ctx: Context) -> dict[str, Any]:
     """Run the gates of the scope in order and return the report."""
     rows: list[dict[str, str]] = []
     steps: list[Step] = []
-    for name in DEPLOY_GATES if ctx.deploy else STATIC_GATES:
+    for name in DEPLOY_GATES if ctx.deploy else (*STATIC_GATES, COST_ROW):
         gate_rows, gate_steps = GATES[name](ctx)
         ctx.outcomes[name] = gate_rows[0]["outcome"]
         rows.extend(gate_rows)
@@ -1311,7 +1525,7 @@ def _judge(
 ) -> tuple[dict[str, str], str]:
     """Return the evidence row and the problem that keeps it open ("" when none)."""
     outcome, reason = row["outcome"], row["reason"]
-    if outcome == PASSED or (name == PULUMI_ROW and reason == "no hosting layer"):
+    if outcome == PASSED or _allowed_not_run(name, reason):
         return row, ""
     if outcome == FAILED:
         return row, "the gate failed"
@@ -1342,7 +1556,7 @@ def verdict_of(rows: dict[str, dict[str, str]], ctx: result_record.Context) -> V
     for name in [*EXPECTED_ROWS, *sorted(set(rows) - set(EXPECTED_ROWS))]:
         row, problem = _judge(name, rows[name], ctx, notes)
         judged[name] = row
-        if name != PULUMI_ROW:
+        if name not in SUB_ROWS:
             table.append(row)
         if problem:
             open_rows[name] = problem
@@ -1609,6 +1823,8 @@ def _parser() -> argparse.ArgumentParser:
     static.add_argument("--diff", help="unified diff of the pull request")
     static.add_argument("--body", help="file with the pull request body (deploy)")
     static.add_argument("--checkout", help="head checkout directory (deploy)")
+    static.add_argument("--sizes", help="sizing plan file of the cost row")
+    static.add_argument("--catalog", help="component catalog (default the shipped one)")
     static.add_argument("--post-status", action="store_true")
     static.add_argument("--allow-network", action="store_true")
     runtime = commands.add_parser("runtime", help="run R1 to R4 and RS in k3d")

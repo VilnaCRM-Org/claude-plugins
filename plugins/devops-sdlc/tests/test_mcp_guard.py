@@ -1580,6 +1580,52 @@ class VerifyTests(TempCase):
         self.assertIn("differs from the output of config", out)
         self.assertEqual(code, 1)
 
+    @staticmethod
+    def host_runner(hook: dict, command: list[str] | None = None) -> str:
+        """Apply the documented host rule to one hook of a generated entry."""
+        words = command if command is not None else shlex.split(hook["command"])
+        try:
+            done = subprocess.run(
+                words, input=b"", capture_output=True, timeout=hook["timeout"]
+            )
+            failed = done.returncode not in (0, 2)
+            stopped = done.returncode == 2
+        except (OSError, subprocess.TimeoutExpired):
+            failed, stopped = True, False
+        if stopped or (failed and hook.get("onFailure") == "block"):
+            return "block"
+        return "allow"
+
+    def test_host_rule_blocks_a_hook_that_cannot_start_or_runs_past_timeout(
+        self,
+    ) -> None:
+        settings = self.settings()
+        entry = settings["hooks"]["PreToolUse"][0]["hooks"][0]
+        self.assertEqual(entry["onFailure"], "block")
+        missing = ["/nonexistent/interpreter", *shlex.split(entry["command"])[1:]]
+        sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+        short = {**entry, "timeout": 1}
+        for label, hook, words in (
+            ("cannot start", entry, missing),
+            ("past timeout", short, sleeper),
+        ):
+            with self.subTest(case=label):
+                self.assertEqual(self.host_runner(hook, words), "block")
+                bare = {k: v for k, v in hook.items() if k != "onFailure"}
+                self.assertEqual(self.host_runner(bare, words), "allow")
+                broken = copy.deepcopy(settings)
+                broken["hooks"]["PreToolUse"][0]["hooks"][0].pop("onFailure")
+                code, out, _ = self.verify(settings=broken)
+                self.assertEqual(code, 1)
+                self.assertIn("no onFailure of block", out)
+        failing = [sys.executable, "-c", "raise SystemExit(7)"]
+        self.assertEqual(self.host_runner(entry, failing), "block")
+        self.assertEqual(self.host_runner({"timeout": 5}, failing), "allow")
+        passing = [sys.executable, "-c", "pass"]
+        self.assertEqual(self.host_runner(entry, passing), "allow")
+        denying = [sys.executable, "-c", "raise SystemExit(2)"]
+        self.assertEqual(self.host_runner({"timeout": 5}, denying), "block")
+
     def test_altered_missing_or_incomplete_entries_fail(self) -> None:
         settings = self.settings()
         settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = "true"
@@ -1779,6 +1825,49 @@ class VerifyTests(TempCase):
             "verify", "--contract", str(CONTRACT), "--host-version", "2.1.295"
         )
         self.assertEqual((code, out), (0, ""))
+
+    def availability(self, runtime: object, *extra: str) -> tuple[int, str, str]:
+        report = write_json(self.tmp, "bound.json", runtime)
+        return run(
+            "availability", "--profile", self.profile, "--runtime", report, *extra
+        )
+
+    def test_unbound_credential_makes_the_server_unavailable(self) -> None:
+        names = ("argocd-local", "argocd-rehearsal", "kubernetes-local")
+        bound = {name: {"credential": "bound"} for name in names}
+        code, out, _ = self.availability(bound)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["unavailable"], [])
+        self.assertEqual(json.loads(out)["available"], sorted(names))
+        unset = {**bound, "argocd-rehearsal": {"credential": "unset"}}
+        unset["kubernetes-local"] = {}
+        del unset["argocd-local"]
+        code, out, _ = self.availability(unset)
+        found = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(found["available"], [])
+        reasons = {item["instance"]: item["reason"] for item in found["unavailable"]}
+        self.assertEqual(sorted(reasons), sorted(names))
+        self.assertIn("no such server", reasons["argocd-local"])
+        self.assertIn("credential unset", reasons["argocd-rehearsal"])
+        self.assertTrue(
+            all(note.startswith("D21: ") for note in found["degrade_notes"])
+        )
+        self.assertEqual(len(found["degrade_notes"]), 3)
+
+    def test_availability_skips_argocd_without_an_api_server(self) -> None:
+        code, out, _ = self.availability({}, "--no-api-server")
+        found = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [item["instance"] for item in found["unavailable"]],
+            ["argocd-local", "kubernetes-local"],
+        )
+
+    def test_availability_needs_an_object_report(self) -> None:
+        code, _, err = self.availability([1])
+        self.assertEqual(code, 2)
+        self.assertIn("must be an object", err)
 
     def test_twenty_instance_verify_is_fast(self) -> None:
         started = time.monotonic()

@@ -54,6 +54,13 @@ Commands (the shared options are ``--contract FILE`` and ``--profile FILE``):
   the host version. ``--no-api-server`` marks Argo CD in core mode: its rehearsal and
   ``main`` instances print ``NOT APPLICABLE (no API server)``. ``--max-age-days N``
   warns on an old ``reviewed_on`` and still exits 0.
+* ``availability --runtime F [--no-api-server]`` reads the credential marker of each
+  declared instance in the runtime report (``"credential": "bound"`` is written by the
+  host runtime when its network proxy holds the token of the instance's target). An
+  instance with any other value or no marker, or one that the runtime does not report,
+  is unavailable for the session (degrade D21): the command prints the available and
+  unavailable instances with a degrade note each, exits 0 (the steps use the CLI path)
+  and never reads a credential file as a fallback.
 * ``check --instance I --tool T [--args F] [--kubeconfig P]`` prints ``allow`` or
   ``deny: <reason>``.
 * ``hook`` reads one PreToolUse payload on standard input. A tool outside the guarded
@@ -1516,6 +1523,50 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+CREDENTIAL_BOUND = "bound"
+
+
+def _unavailable_reason(name: str, runtime: dict[str, Any]) -> str | None:
+    info = runtime.get(name)
+    if not isinstance(info, dict):
+        return "the runtime reports no such server"
+    if info.get("credential") != CREDENTIAL_BOUND:
+        return "its credential is not bound by the network proxy (credential unset)"
+    return None
+
+
+def availability_of(
+    profile: ProfileMcp, runtime: dict[str, Any], no_api: bool
+) -> dict[str, Any]:
+    """Split the declared instances into available and unavailable (degrade D21)."""
+    available: list[str] = []
+    unavailable: list[dict[str, str]] = []
+    for name in sorted(profile.instances()):
+        if no_api and name.startswith("argocd-") and not name.endswith("-local"):
+            continue
+        reason = _unavailable_reason(name, runtime)
+        if reason is None:
+            available.append(name)
+        else:
+            unavailable.append({"instance": name, "reason": reason})
+    notes = [
+        f"D21: {item['instance']} is unavailable for the session ({item['reason']});"
+        " steps use the CLI path"
+        for item in unavailable
+    ]
+    return {"available": available, "unavailable": unavailable, "degrade_notes": notes}
+
+
+def _cmd_availability(args: argparse.Namespace) -> int:
+    runtime = _read_json(args.runtime)
+    if not isinstance(runtime, dict):
+        raise GuardError("the runtime report must be an object")
+    profile = load_profile_mcp(args.profile)
+    result = availability_of(profile, runtime, args.no_api_server)
+    print(redact(json.dumps(result, indent=2, sort_keys=True)))
+    return 0
+
+
 def _add_contract(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--contract", default=str(CONTRACT_PATH))
 
@@ -1557,6 +1608,11 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--max-age-days", type=int)
     verify.add_argument("--now")
     verify.set_defaults(func=_cmd_verify)
+    avail = commands.add_parser("availability", help="mark unbound servers unavailable")
+    _add_required_profile(avail)
+    avail.add_argument("--runtime", required=True)
+    avail.add_argument("--no-api-server", action="store_true")
+    avail.set_defaults(func=_cmd_availability)
     check = commands.add_parser("check", help="decide one call")
     for add in (_add_contract, _add_required_profile, _add_call):
         add(check)

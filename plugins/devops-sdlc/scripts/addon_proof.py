@@ -44,8 +44,30 @@ final sweep removes what carries the run label; the clusters, containers, networ
 volumes of the run are then listed and must be none (the cleanup sweep R4). A listing
 that is not empty makes the run ``FAILED``.
 
-Exit codes: 0 every row passed (or no add-on is selected), 1 a row failed or did not
-run, 2 usage or unreadable input.
+``cluster --selection FILE [--mode suc|image] [--repo DIR] [--profile FILE]
+[--run ID] [--static-ledger FILE]`` is the row ``R5-cluster`` (Story 8.17, FR-63). It
+runs only when a selected component holds the proof ``R5-cluster`` (C-05, C-07, C-08).
+One three-server k3d cluster ``qa-<run>-r5c`` takes an etcd snapshot, restores it and
+runs a one-minor upgrade one server at a time. Every step is ``make.addon_proof`` with
+``ADDON=cluster``, ``ADDON_STEP`` (``create``, ``snapshot``, ``restore``, ``upgrade``,
+``state``, ``delete``), ``CLUSTER_MODE`` (``suc``: system-upgrade-controller applies the
+Plan; ``image``: the node image is replaced; identical pass rules, ADR-56) and, on
+``upgrade``, ``CLUSTER_SERVER``. After each step the cluster must hold three Ready
+nodes and exactly one etcd leader; the ``state`` step prints
+``{"leaders": [...], "memory_gb": N}``. A server that goes not-ready fails the row
+after the 10 minute wait. The ledger is ``r5-cluster.json``; the budget is 40 minutes.
+
+``measure --ledger FILE [--ledger FILE ...] [--profile FILE]`` reads the ``timings``
+that ``run`` and ``cluster`` (and the other runtime proofs) write into their ledgers
+and prints the seconds of each step and row, the total against
+``quality.max_qa_minutes`` (150 by default), R7 against its 12 minute budget and the
+runner-fit rule of the three-server cluster (peak memory at most 12 GB, Ready within
+300 s, at most one etcd leader change; AS-5, ADR-56). It exits 1 above any limit. It
+only prints: Story 8.53 writes the figures to ``docs/testing/epic-8-measurements.md``
+(NFR-27, NFR-34).
+
+Exit codes: 0 every row passed (or no add-on is selected), 1 a row failed, 2 usage or
+unreadable input, 3 a row did not run (status ESCALATED).
 """
 
 from __future__ import annotations
@@ -64,7 +86,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeGuard
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -75,7 +97,7 @@ import qa_gates  # noqa: E402
 import redaction  # noqa: E402
 import validate_profile  # noqa: E402
 
-__all__ = ["main", "selected_addons"]
+__all__ = ["cluster_selected", "main", "selected_addons"]
 
 PASSED, FAILED, NOT_RUN = qa_gates.PASSED, qa_gates.FAILED, qa_gates.NOT_RUN
 ExecResult = qa_gates.ExecResult
@@ -87,7 +109,19 @@ CLEANUP_SECONDS = 300
 MAX_CALL_SECONDS = qa_gates.MAX_TIMEOUT
 LEDGER_NAME = "r5.json"
 MAKE_KEY = "addon_proof"
-LIFE_CYCLE = ("create", "install", "upgrade", "delete")
+LIFE_CYCLE = ("create", "install", "upgrade", "delete", "snapshot", "restore", "state")
+CLUSTER_ROW = "R5-cluster"
+CLUSTER_ADDON = "cluster"
+CLUSTER_LEDGER = "r5-cluster.json"
+CLUSTER_BUDGET_SECONDS = component_catalog.FIXED_MINUTES[CLUSTER_ROW] * 60
+R7_BUDGET_SECONDS = component_catalog.FIXED_MINUTES["R7"] * 60
+SERVERS = ("server-0", "server-1", "server-2")
+MODES = ("suc", "image")
+DEFAULT_MODE = "suc"
+FIT_MEMORY_GB = 12
+FIT_READY_SECONDS = 300
+FIT_LEADER_CHANGES = 1
+EXIT_NOT_RUN = 3
 KUBECTL = {
     "health": [
         "kubectl",
@@ -96,6 +130,7 @@ KUBECTL = {
     ]
     + ["-A", "-o", "json"],
     "apps": ["kubectl", "get", "applications.argoproj.io", "-A", "-o", "json"],
+    "nodes": ["kubectl", "get", "nodes", "-o", "json"],
 }
 NO_RESOURCE_TYPE = "doesn't have a resource type"
 CRASH = "crash-looping"
@@ -242,7 +277,28 @@ def _pod(item: dict[str, Any]) -> str:
     return ""
 
 
+def _node(item: dict[str, Any]) -> str:
+    conditions = (item.get("status") or {}).get("conditions") or []
+    ready = any(
+        c.get("type") == "Ready" and c.get("status") == "True" for c in conditions
+    )
+    return "" if ready else "not ready"
+
+
+def _node_count(item: dict[str, Any]) -> str:
+    have = item.get("have")
+    return "" if have == len(SERVERS) else f"{have}/{len(SERVERS)} nodes"
+
+
+def _etcd(item: dict[str, Any]) -> str:
+    leaders = item.get("leaders") or []
+    return "" if len(leaders) == 1 else f"{len(leaders)} etcd leaders"
+
+
 JUDGES: dict[str, Callable[[dict[str, Any]], str]] = {
+    "Node": _node,
+    "NodeCount": _node_count,
+    "EtcdState": _etcd,
     "Deployment": _ready,
     "StatefulSet": _ready,
     "CustomResourceDefinition": _established,
@@ -283,7 +339,18 @@ class Proof:
         self.steps: list[Step] = []
         self.notes: list[str] = []
         self.leftovers: list[str] = []
+        self.timings: list[tuple[str, str, float]] = []
         self.stopping = False
+
+    def record(self, gate: str, label: str, start: float) -> None:
+        """Keep the seconds that the step ``label`` of ``gate`` took since ``start``."""
+        self.timings.append((gate, label, self.adapters.clock() - start))
+
+    def timed(self, gate: str, call: Callable[[], Step]) -> Step:
+        start = self.adapters.clock()
+        step = call()
+        self.record(gate, step.label, start)
+        return step
 
     def op(
         self,
@@ -293,6 +360,7 @@ class Proof:
         version: str,
         deadline: float,
         down: str = "",
+        extra: dict[str, str] | None = None,
     ) -> tuple[Step, ExecResult | None]:
         """Run one call of the adapter inside ``deadline`` and classify it."""
         label = f"{MAKE_KEY} {op}" if op in LIFE_CYCLE else f"kubectl {op}"
@@ -311,6 +379,7 @@ class Proof:
         }
         if down:
             env["QA_DOWN"] = down
+        env.update(extra or {})
         result = self.adapters.runner(op, env, min(left, MAX_CALL_SECONDS))
         outcome, reason, detail = qa_gates.classify_exec(result)
         return Step(gate, label, outcome, reason, detail), result
@@ -393,19 +462,21 @@ def _chain(
         ]
     steps: list[Step] = []
     for call in calls:
-        steps.append(call())
+        steps.append(proof.timed(gate, call))
         if steps[-1].outcome != PASSED:
             return steps
     return steps
 
 
 def _cleanup(proof: Proof, gate: str, addon: str, down: str) -> Step:
-    deadline = proof.adapters.clock() + CLEANUP_SECONDS
+    start = proof.adapters.clock()
+    deadline = start + CLEANUP_SECONDS
     try:
         step, _ = proof.op(gate, "delete", addon, "", deadline, down)
     except Exception as error:  # the sweep must still run
         text = redaction.redact(f"unexpected error: {error}")
-        return Step(gate, f"{MAKE_KEY} delete", FAILED, "", text)
+        step = Step(gate, f"{MAKE_KEY} delete", FAILED, "", text)
+    proof.record(gate, step.label, start)
     return step
 
 
@@ -441,9 +512,20 @@ def _prove(proof: Proof, addon: str) -> bool:
         proof.lines.append(f"R5-{addon}: failed ({pins.problem})")
         return False
     deadline = proof.adapters.clock() + BUDGET_SECONDS
+    steps, done, stopped = _guarded(
+        proof, gate, addon, lambda: _chain(proof, gate, addon, pins, deadline)
+    )
+    proof.lines.append(_summary(addon, steps, pins.base is None, done))
+    return stopped
+
+
+def _guarded(
+    proof: Proof, gate: str, addon: str, chain: Callable[[], list[Step]]
+) -> tuple[list[Step], Step, bool]:
+    """Run ``chain``, then always delete the cluster; a signal ends it as ``failed``."""
     stopped = False
     try:
-        steps = _chain(proof, gate, addon, pins, deadline)
+        steps = chain()
     except qa_gates.Terminated:
         stopped, proof.stopping = True, True
         text = "ended by a termination signal"
@@ -453,8 +535,7 @@ def _prove(proof: Proof, addon: str) -> bool:
     proof.stopping = stopped
     proof.steps.extend([*steps, done])
     proof.rows.append(qa_gates._row_of(gate, [*steps, done]))
-    proof.lines.append(_summary(addon, steps, pins.base is None, done))
-    return stopped
+    return steps, done, stopped
 
 
 def _sweep(proof: Proof) -> None:
@@ -532,7 +613,330 @@ def report_of(proof: Proof) -> dict[str, Any]:
         "findings": qa_gates._findings(proof.steps),
         "degrade_notes": proof.notes,
         "cleanup": {"leftovers": proof.leftovers},
+        "timings": timings_of(proof.timings),
     }
+
+
+def timings_of(timings: list[tuple[str, str, float]]) -> dict[str, Any]:
+    """The seconds of each step and, summed by gate, of each row (NFR-27)."""
+    rows: dict[str, float] = {}
+    steps = []
+    for gate, label, seconds in timings:
+        rows[gate] = round(rows.get(gate, 0.0) + seconds, 1)
+        steps.append({"row": gate, "step": label, "seconds": round(seconds, 1)})
+    return {"steps": steps, "rows": rows}
+
+
+# --- R5-cluster ---------------------------------------------------------------------
+
+
+def cluster_selected(selection: Any) -> bool:
+    """True when a selected component holds the proof ``R5-cluster``."""
+    if not isinstance(selection, dict) or not isinstance(
+        selection.get("components"), list
+    ):
+        raise ValueError("the selection must be the output of component_catalog select")
+    return any(CLUSTER_ROW in _proof_tokens(item) for item in selection["components"])
+
+
+class ClusterProof(Proof):
+    """Inputs, adapters and progress of one ``R5-cluster`` run."""
+
+    def __init__(self, run: str, adapters: Adapters, mode: str) -> None:
+        super().__init__(run, adapters, [], ("", ""))
+        self.cluster = f"qa-{run}-r5c"
+        self.mode = mode
+        self.leader = ""
+        self.reading = ""
+        self.leader_changes = 0
+        self.peak_memory_gb = 0.0
+        self.ready_seconds: float | None = None
+
+    def snapshot(
+        self, gate: str, addon: str, deadline: float
+    ) -> tuple[Step, list[dict[str, Any]]]:
+        """Nodes of the cluster plus its etcd state; the wait judges both."""
+        step, nodes = self.listing(gate, "nodes", addon, deadline)
+        if step.outcome != PASSED:
+            return step, []
+        state, result = self.op(
+            gate, "state", addon, "", deadline, extra=self.variables()
+        )
+        if state.outcome != PASSED or result is None:
+            return state, []
+        try:
+            data = json.loads(qa_gates._stdout_of(result))
+            leaders = [str(name) for name in data["leaders"]]
+            memory = float(data["memory_gb"])
+            if not math.isfinite(memory):
+                raise ValueError("memory_gb")
+        except (ValueError, KeyError, TypeError):
+            text = "state output is not {leaders, memory_gb} JSON"
+            return Step(gate, state.label, FAILED, "", text), []
+        self.note(leaders, memory)
+        extra = [{"kind": "NodeCount", "have": len(nodes)}]
+        return step, nodes + extra + [{"kind": "EtcdState", "leaders": leaders}]
+
+    def variables(self, server: str = "") -> dict[str, str]:
+        found = {"CLUSTER_MODE": self.mode}
+        if server:
+            found["CLUSTER_SERVER"] = server
+        return found
+
+    def note(self, leaders: list[str], memory: float) -> None:
+        """Keep the peak memory and the latest single-leader reading of a poll."""
+        self.peak_memory_gb = max(self.peak_memory_gb, memory)
+        if len(leaders) == 1:
+            self.reading = leaders[0]
+
+    def settle(self) -> None:
+        """Count a leader change only at the settled reading after a step."""
+        if self.reading:
+            if self.leader and self.reading != self.leader:
+                self.leader_changes += 1
+            self.leader = self.reading
+
+    def fit(self) -> dict[str, Any]:
+        return {
+            "peak_memory_gb": round(self.peak_memory_gb, 2),
+            "ready_seconds": self.ready_seconds,
+            "leader_changes": self.leader_changes,
+        }
+
+
+def _cluster_chain(proof: ClusterProof, deadline: float) -> list[Step]:
+    """Create, snapshot, restore, then upgrade one server at a time, checking each."""
+    gate = CLUSTER_ROW
+    add = CLUSTER_ADDON
+    ready = proof.adapters.clock()
+
+    def act(op: str, server: str = "") -> Callable[[], Step]:
+        extra = proof.variables(server)
+        return lambda: proof.op(gate, op, add, "", deadline, extra=extra)[0]
+
+    def check(stage: str) -> Callable[[], Step]:
+        def run() -> Step:
+            step = proof.wait(gate, add, stage, deadline)
+            if step.outcome == PASSED:
+                proof.settle()
+            return step
+
+        return run
+
+    calls = [
+        lambda: proof.coexist(gate),
+        act("create"),
+        check("create"),
+        act("snapshot"),
+        check("snapshot"),
+        act("restore"),
+        check("restore"),
+    ]
+    for server in SERVERS:
+        calls += [act("upgrade", server), check(f"upgrade {server}")]
+    steps: list[Step] = []
+    for index, call in enumerate(calls):
+        steps.append(proof.timed(gate, call))
+        if steps[-1].outcome != PASSED:
+            return steps
+        if index == 2:  # the first Ready after create is the Ready time of the rule
+            proof.ready_seconds = round(proof.adapters.clock() - ready, 1)
+    return steps
+
+
+def _cluster_line(steps: list[Step], cleanup: Step, mode: str) -> str:
+    bad = next((step for step in steps if step.outcome != PASSED), None)
+    if bad is None:
+        line = (
+            f"{CLUSTER_ROW}: snapshot passed, restore passed, upgrade passed ({mode})"
+        )
+    elif bad.outcome == NOT_RUN:
+        line = f"{CLUSTER_ROW}: not run ({bad.reason})"
+    elif bad.label == "signal":
+        line = f"{CLUSTER_ROW}: failed (ended by a termination signal)"
+    else:
+        line = f"{CLUSTER_ROW}: failed at {bad.label}"
+    return line if cleanup.outcome == PASSED else f"{line}, cleanup failed"
+
+
+def run_cluster(proof: ClusterProof, selected: bool, upstream_failed: bool) -> None:
+    """Prove the three-server cluster once and sweep on every path."""
+    if not selected:
+        proof.notes.append(
+            "R5-cluster is not selected: C-05, C-07 and C-08 are untouched"
+        )
+        proof.lines.append(f"{CLUSTER_ROW}: not run (not applicable)")
+        return
+    reason = ""
+    if upstream_failed:
+        reason, note = (
+            "upstream gate failed",
+            "a static gate failed; R5-cluster did not start",
+        )
+    elif not proof.adapters.engine():
+        reason, note = "no container engine", "no container engine answers on this host"
+    if reason:
+        proof.notes.append(note)
+        proof.rows.append(qa_gates.make_row(CLUSTER_ROW, NOT_RUN, reason))
+        proof.lines.append(f"{CLUSTER_ROW}: not run ({reason})")
+        return
+    try:
+        deadline = proof.adapters.clock() + CLUSTER_BUDGET_SECONDS
+        steps, done, _ = _guarded(
+            proof,
+            CLUSTER_ROW,
+            CLUSTER_ADDON,
+            lambda: _cluster_chain(proof, deadline),
+        )
+        proof.lines.append(_cluster_line(steps, done, proof.mode))
+    finally:
+        proof.stopping = True
+        _sweep(proof)
+
+
+def cluster_report_of(proof: ClusterProof) -> dict[str, Any]:
+    sweep_failed = any(s.gate == "R4" and s.outcome != PASSED for s in proof.steps)
+    rows = proof.rows
+    if proof.leftovers or sweep_failed:
+        rows = [qa_gates.make_row(CLUSTER_ROW, FAILED)]
+    return {
+        "scope": CLUSTER_ROW,
+        "run": proof.run,
+        "mode": proof.mode,
+        "status": qa_gates._runtime_status(rows),
+        "rows": rows,
+        "lines": proof.lines,
+        "findings": qa_gates._findings(proof.steps),
+        "degrade_notes": proof.notes,
+        "cleanup": {"leftovers": proof.leftovers},
+        "timings": timings_of(proof.timings),
+        "fit": proof.fit() if proof.ready_seconds is not None else None,
+    }
+
+
+# --- measure ------------------------------------------------------------------------
+
+
+def exit_code(status: str) -> int:
+    """0 passed, 1 failed, 3 not run (ESCALATED), the runtime proof contract."""
+    return {"PASS": 0, "FAILED": 1}.get(status, EXIT_NOT_RUN)
+
+
+def _finite(value: Any) -> TypeGuard[int | float]:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(value)
+    )
+
+
+def _number(value: Any, what: str) -> float:
+    if not _finite(value) or value < 0:
+        raise ValueError(f"{what} must be a number of seconds, got {value!r}")
+    return float(value)
+
+
+def _ledger_timings(path: str) -> tuple[list[dict[str, Any]], dict[str, Any], Any]:
+    """Read the steps, the rows and the ``fit`` of one runtime ledger."""
+    ledger = json.loads(Path(path).read_text(encoding="utf-8"))
+    timings = ledger.get("timings") if isinstance(ledger, dict) else None
+    if not isinstance(timings, dict) or not isinstance(timings.get("steps"), list):
+        raise ValueError(f"{path} has no timings: it is not a runtime ledger")
+    if not isinstance(timings.get("rows"), dict):
+        raise ValueError(f"{path} has no timings of its rows")
+    steps = []
+    for entry in timings["steps"]:
+        if not isinstance(entry, dict):
+            raise ValueError(f"{path} has a timing step that is not a mapping")
+        steps.append(
+            {
+                "row": str(entry.get("row")),
+                "step": str(entry.get("step")),
+                "seconds": _number(entry.get("seconds"), f"{path}: step seconds"),
+            }
+        )
+    rows = {
+        str(name): _number(seconds, f"{path}: row {name}")
+        for name, seconds in timings["rows"].items()
+    }
+    return steps, rows, ledger.get("fit")
+
+
+def read_timings(paths: list[str]) -> dict[str, Any]:
+    """Merge the ``timings`` (and the ``fit`` of the cluster proof) of the ledgers."""
+    steps: list[dict[str, Any]] = []
+    rows: dict[str, float] = {}
+    fit: dict[str, Any] | None = None
+    seen: set[Path] = set()
+    for path in paths:
+        where = Path(path).resolve()
+        if where in seen:
+            raise ValueError(f"{path} is given twice: its rows would be counted twice")
+        seen.add(where)
+        found_steps, found_rows, found_fit = _ledger_timings(path)
+        steps.extend(found_steps)
+        for name, seconds in found_rows.items():
+            rows[name] = rows.get(name, 0.0) + seconds
+        if isinstance(found_fit, dict):
+            fit = found_fit
+    return {"steps": steps, "rows": rows, "fit": fit}
+
+
+def _fit_over(fit: dict[str, Any]) -> list[str]:
+    over = []
+    memory = fit.get("peak_memory_gb")
+    if not _finite(memory) or memory > FIT_MEMORY_GB:
+        over.append(f"peak memory {memory} GB is above {FIT_MEMORY_GB} GB")
+    ready = fit.get("ready_seconds")
+    if not _finite(ready) or ready > FIT_READY_SECONDS:
+        over.append(
+            "Ready time is not a number"
+            if not _finite(ready)
+            else f"Ready time {ready} s is above {FIT_READY_SECONDS} s"
+        )
+    changes = fit.get("leader_changes")
+    if not isinstance(changes, int) or changes > FIT_LEADER_CHANGES:
+        over.append(f"{changes} etcd leader changes are above {FIT_LEADER_CHANGES}")
+    return over
+
+
+def measure(data: dict[str, Any], limit_minutes: int) -> dict[str, Any]:
+    """Compare the measured seconds with the run limit, R7 and the runner-fit rule."""
+    total = round(sum(data["rows"].values()), 1)
+    over = []
+    if total > limit_minutes * 60:
+        over.append(f"total {total} s is above max_qa_minutes {limit_minutes}")
+    r7 = data["rows"].get("R7")
+    if r7 is not None and r7 > R7_BUDGET_SECONDS:
+        over.append(f"R7 {r7} s is above its {R7_BUDGET_SECONDS // 60} minute budget")
+    if data["fit"] is not None:
+        over += _fit_over(data["fit"])
+    return {
+        "steps": data["steps"],
+        "rows": data["rows"],
+        "total_seconds": total,
+        "limit_seconds": limit_minutes * 60,
+        "r7_seconds": r7,
+        "r7_limit_seconds": R7_BUDGET_SECONDS,
+        "fit": data["fit"],
+        "over": over,
+    }
+
+
+def _measure_lines(result: dict[str, Any]) -> list[str]:
+    lines = [
+        f"{entry['row']} / {entry['step']}: {entry['seconds']} s"
+        for entry in result["steps"]
+    ]
+    lines += [f"row {name}: {sec} s" for name, sec in result["rows"].items()]
+    lines.append(f"total: {result['total_seconds']} s of {result['limit_seconds']} s")
+    r7 = result["r7_seconds"]
+    r7_text = "not measured" if r7 is None else f"{r7} s"
+    lines.append(f"R7: {r7_text} of {result['r7_limit_seconds']} s")
+    if result["fit"] is not None:
+        lines.append("runner fit: " + json.dumps(result["fit"], sort_keys=True))
+    lines += [f"OVER: {text}" for text in result["over"]]
+    return lines
 
 
 # --- the real adapters --------------------------------------------------------------
@@ -639,7 +1043,41 @@ def _cmd_run(args: argparse.Namespace, adapters: Adapters | None) -> int:
     for line in report["lines"]:
         print(line)
     print(json.dumps(report, indent=2))
-    return 0 if report["status"] == "PASS" else 1
+    return exit_code(report["status"])
+
+
+def _cmd_cluster(args: argparse.Namespace, adapters: Adapters | None) -> int:
+    run = args.run or secrets.token_hex(4)
+    if not qa_gates._RUN_ID.fullmatch(run):
+        raise ValueError("--run must be 1 to 23 characters of a-z, 0-9 and -")
+    root = devops.repository(args.repo)
+    profile = (
+        Path(args.profile) if args.profile else root / validate_profile.PROFILE_PATH
+    )
+    selection = json.loads(Path(args.selection).read_text(encoding="utf-8"))
+    selected = cluster_selected(selection)
+    failed = _upstream_failed(args.static_ledger)
+    use = adapters or Adapters(make_runner(root, profile, run))
+    proof = ClusterProof(run, use, args.mode)
+    with _terminable(proof):
+        run_cluster(proof, selected, failed)
+    report = cluster_report_of(proof)
+    qa_gates._write_ledger(root, report, CLUSTER_LEDGER)
+    for line in report["lines"]:
+        print(line)
+    print(json.dumps(report, indent=2))
+    return exit_code(report["status"])
+
+
+def _cmd_measure(args: argparse.Namespace, adapters: Adapters | None) -> int:
+    limit = component_catalog._read_profile(args.profile).max_minutes
+    result = measure(
+        read_timings(args.ledger), limit or component_catalog.DEFAULT_MAX_QA_MINUTES
+    )
+    for line in _measure_lines(result):
+        print(line)
+    print(json.dumps(result, indent=2))
+    return 1 if result["over"] else 0
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -662,6 +1100,24 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--run", help="run id of the cluster name and the label")
     run.add_argument("--static-ledger", help="static ledger; a failed row stops R5")
     run.set_defaults(func=_cmd_run)
+    cluster = commands.add_parser("cluster", help="R5-cluster: three-server proof")
+    cluster.add_argument(
+        "--selection", required=True, help="component_catalog select output"
+    )
+    cluster.add_argument("--mode", choices=MODES, default=DEFAULT_MODE)
+    cluster.add_argument("--repo", default=".", help="repository root")
+    cluster.add_argument("--profile", help="profile file (default the repo profile)")
+    cluster.add_argument("--run", help="run id of the cluster name and the label")
+    cluster.add_argument("--static-ledger", help="static ledger; a failed row stops it")
+    cluster.set_defaults(func=_cmd_cluster)
+    gauge = commands.add_parser(
+        "measure", help="print the seconds of each step and row"
+    )
+    gauge.add_argument(
+        "--ledger", action="append", required=True, help="runtime ledger"
+    )
+    gauge.add_argument("--profile", help="profile file with quality.max_qa_minutes")
+    gauge.set_defaults(func=_cmd_measure)
     return parser
 
 

@@ -47,6 +47,19 @@ The rules follow the Safety Model:
   scripts are readable; a credential file, a kubeconfig and anything under
   ``~/.kube``, ``~/.pulumi`` or ``~/.aws`` never is.
 
+* MCP calls (Story 8.34, ADR-60): ``classify_mcp`` maps the tool name of a declared
+  server instance to the class ``mcp-read`` or ``mcp-write-local`` through
+  ``contract/mcp-servers.yml``; ``decide_mcp`` denies a name that the contract does
+  not list and checks the target before anything else, so the write-path rule
+  (isolated kubeconfig, no manifest of a denied kind) applies to a write call only
+  after the target check. A name outside the contract family gets no decision.
+  Both are the allowlist vocabulary over ``mcp_guard.decide``, the one decision of the
+  contract: the hook entry (``devops_k8s.py mcp-check``) runs ``mcp_guard.run_hook``,
+  which calls the same ``decide``, so the two never differ (a test pins the parity).
+  An unset credential variable is handled by ``mcp_guard.py availability``: the host
+  marks an instance ``credential: bound`` in the runtime report, and any other
+  instance is unavailable (degrade D21) with a note; no file is read as a fallback.
+
 ``allowlist.py check [--context C] [--profile FILE] [--repo DIR] -- ARGV...``
 prints ``{"allowed": bool, "reason": str}``. ``allowlist.py read PATH`` decides
 the read set the same way. Exit codes: 0 allowed, 1 invalid profile, 2 refused
@@ -65,6 +78,7 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import mcp_guard  # noqa: E402
 import validate_profile  # noqa: E402
 
 __all__ = [
@@ -74,7 +88,9 @@ __all__ = [
     "TOOLS",
     "Decision",
     "classify",
+    "classify_mcp",
     "decide",
+    "decide_mcp",
     "main",
     "read_path",
 ]
@@ -1247,6 +1263,41 @@ def decide(
     if tool not in TOOLS:
         return _no(f"{tool} is not on the tool allowlist")
     return _HANDLERS.get(tool, _offline)(argv, context, profile)
+
+
+MCP_CLASSES = {"read": "mcp-read", "write": "mcp-write-local"}
+
+
+def classify_mcp(tool_name: str, contract: dict[str, dict[str, Any]]) -> str | None:
+    """The class of an MCP tool name, or None when the contract does not list it."""
+    if mcp_guard.FAMILY_RE.fullmatch(tool_name) is None:
+        return None
+    instance, tool = mcp_guard.split_tool_name(tool_name)
+    parsed = mcp_guard.parse_instance(instance)
+    if parsed is None:
+        return None
+    entry = contract.get(parsed[0]) or {}
+    spec = (entry.get("tools") or {}).get(tool)
+    return MCP_CLASSES.get(spec["class"]) if spec else None
+
+
+def decide_mcp(
+    tool_name: str,
+    args: Any,
+    contract: dict[str, dict[str, Any]],
+    declared: set[str] | None = None,
+    contexts: dict[str, list[str]] | None = None,
+) -> Decision | None:
+    """Decide one MCP call; None when the name is outside the contract family.
+
+    A tool that the contract does not list is denied. The target is checked before
+    the write-path rules, which only a write call reaches.
+    """
+    if mcp_guard.FAMILY_RE.fullmatch(tool_name) is None:
+        return None
+    instance, tool = mcp_guard.split_tool_name(tool_name)
+    verdict = mcp_guard.decide(contract, instance, tool, args, declared, contexts)
+    return Decision(verdict.allowed, verdict.reason)
 
 
 def _parser() -> argparse.ArgumentParser:

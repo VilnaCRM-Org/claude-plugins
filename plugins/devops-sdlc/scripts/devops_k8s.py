@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Entry script of the Kubernetes flow.
 
-Routes: ``generate-profile``, ``tool``, ``exec`` and ``preflight``.
+Routes: ``generate-profile``, ``tool``, ``exec``, ``preflight`` and ``mcp-check``.
 
 No 0.1.0 command, agent or skill calls this script, and ``devops.py`` imports none
 of the modules it uses (ADR-36, ADR-39). This script imports the contained-path,
@@ -51,6 +51,15 @@ count); it also runs the Makefile lint over every
 checkout. It prints ``PREFLIGHT: ok`` or ``PREFLIGHT: failed`` with one line per
 finding (FR-26, NFR-8).
 
+``mcp-check`` is the command of the PreToolUse entry that setup writes (ADR-60). It
+reads one hook payload on standard input, decides it with ``mcp_guard.run_hook``
+against the ``mcp.servers`` of the profile (``--profile``, else ``$CLAUDE_PROJECT_DIR``
+or ``--repo``, then ``.claude/devops-sdlc.yml``; a repository without that file
+declares no server), appends the call log line and prints the decision in the hook
+format. A tool outside the contract family gets no decision (exit 0, no output, no
+log line). Any input or file that cannot be used ends with exit code 2 and a reason
+on standard error, never 1, so the entry fails closed.
+
 Exit codes: 0 done, 1 the profile is invalid, an existing profile would be replaced
 without ``--force``, a started process failed or preflight failed, 2 usage error,
 unreadable repository, refused vector or refused Makefile.
@@ -81,6 +90,7 @@ import allowlist  # noqa: E402
 import contract_check  # noqa: E402
 import devops  # noqa: E402
 import discovery  # noqa: E402
+import mcp_guard  # noqa: E402
 import miniyaml  # noqa: E402
 import redaction  # noqa: E402
 import validate_profile  # noqa: E402
@@ -276,8 +286,22 @@ def _bind_context(argv: list[str], context: str | None) -> list[str]:
     return [argv[0], flag, context, *argv[1:]]
 
 
-def _plain_environment() -> dict[str, str]:
-    return {**os.environ, "CI": "true", "GIT_TERMINAL_PROMPT": "0"}
+def _mcp_credential_names(profile: dict) -> set[str]:
+    """The credential variables of the declared MCP servers (ADR-60: proxy only)."""
+    mcp = profile.get("mcp")
+    servers = (mcp.get("servers") if isinstance(mcp, dict) else None) or []
+    return {
+        name
+        for server in servers
+        if isinstance(server, dict)
+        for name in server.get("credential_env") or []
+    }
+
+
+def _plain_environment(profile: dict | None = None) -> dict[str, str]:
+    hidden = _mcp_credential_names(profile or {})
+    kept = {name: v for name, v in os.environ.items() if name not in hidden}
+    return {**kept, "CI": "true", "GIT_TERMINAL_PROMPT": "0"}
 
 
 class Route:
@@ -308,7 +332,9 @@ class Route:
             "nonce": secrets.token_hex(4),
         }
         digest = devops.canonical_hash(intention)
-        outcome = _launch(bound, self.root, env or _plain_environment(), self.timeout)
+        outcome = _launch(
+            bound, self.root, env or _plain_environment(self.profile), self.timeout
+        )
         record = {
             "intention": intention,
             "intention_sha256": digest,
@@ -374,11 +400,12 @@ def _fresh_directory(root: Path, name: str) -> Path:
     return path
 
 
-def _isolated_environment(root: Path) -> dict[str, str]:
+def _isolated_environment(root: Path, profile: dict) -> dict[str, str]:
+    hidden = {*SCRUBBED_NAMES, *_mcp_credential_names(profile)}
     kept = {
         name: value
         for name, value in os.environ.items()
-        if name not in SCRUBBED_NAMES and not name.startswith(SCRUBBED_PREFIXES)
+        if name not in hidden and not name.startswith(SCRUBBED_PREFIXES)
     }
     home = _fresh_directory(root, "home")
     pulumi_home = _fresh_directory(root, "pulumi-home")
@@ -482,7 +509,7 @@ def _run_exec(args: argparse.Namespace) -> int:
             print(f"LINT: {line}", file=sys.stderr)
         return 2
     route = Route(root, profile, args.timeout)
-    env = _isolated_environment(root)
+    env = _isolated_environment(root, profile)
     try:
         _write_kubeconfig(route, env)
         outcome, record = route.run("exec", ["make", target], env=env)
@@ -646,6 +673,36 @@ def _run_preflight(args: argparse.Namespace) -> int:
     return 1 if findings else 0
 
 
+# --- MCP hook ---------------------------------------------------------------------
+
+
+def _mcp_profile(args: argparse.Namespace, project: Path) -> mcp_guard.ProfileMcp:
+    path = (
+        Path(args.profile) if args.profile else project / validate_profile.PROFILE_PATH
+    )
+    if not path.exists():
+        return mcp_guard.ProfileMcp([], {})
+    return mcp_guard.load_profile_mcp(path)
+
+
+def _run_mcp_check(args: argparse.Namespace) -> int:
+    """Decide one PreToolUse payload; every failure is exit code 2 (ADR-60)."""
+    project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or args.repo)
+    log = args.log or str(project / mcp_guard.LOG_PATH)
+    run_id = args.run_id or os.environ.get("DO_SDLC_RUN_ID")
+    try:
+        text = sys.stdin.read()
+        contract = mcp_guard.load_contract(args.contract)
+        profile = _mcp_profile(args, project)
+        code, out, err = mcp_guard.run_hook(text, contract, profile, log, run_id)
+    except (mcp_guard.GuardError, OSError, ValueError) as error:
+        print(redaction.redact(f"mcp-guard: {error}"), file=sys.stderr)
+        return 2
+    sys.stdout.write(out)
+    sys.stderr.write(redaction.redact(err))
+    return code
+
+
 # --- command line -----------------------------------------------------------------
 
 
@@ -668,10 +725,21 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--make-key", required=True, help="a key of the profile make map")
     check = commands.add_parser("preflight", parents=[guarded], help="prove read-only")
     check.add_argument("--checkout", action="append", default=[], help="extra checkout")
+    hook = commands.add_parser("mcp-check", help="decide one PreToolUse payload")
+    hook.add_argument("--repo", default=".", help="project root")
+    hook.add_argument("--profile", help="profile file (default the project profile)")
+    hook.add_argument("--contract", default=str(mcp_guard.CONTRACT_PATH))
+    hook.add_argument("--log", help="call log (default target/do-sdlc/mcp-calls.jsonl)")
+    hook.add_argument("--run-id")
     return parser
 
 
-_ROUTES = {"tool": _run_tool, "exec": _run_exec, "preflight": _run_preflight}
+_ROUTES = {
+    "tool": _run_tool,
+    "exec": _run_exec,
+    "preflight": _run_preflight,
+    "mcp-check": _run_mcp_check,
+}
 
 
 def main(argv: list[str] | None = None) -> int:

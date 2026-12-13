@@ -1,0 +1,47 @@
+{
+  "kind": "List",
+  "items": [
+    {
+      "kind": "Node",
+      "metadata": {
+        "name": "k3d-qa-r1-r5c-server-0"
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Ready",
+            "status": "True"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "Node",
+      "metadata": {
+        "name": "k3d-qa-r1-r5c-server-1"
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Ready",
+            "status": "True"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "Node",
+      "metadata": {
+        "name": "k3d-qa-r1-r5c-server-2"
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Ready",
+            "status": "True"
+          }
+        ]
+      }
+    }
+  ]
+}

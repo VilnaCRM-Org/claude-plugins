@@ -21,9 +21,11 @@ from unittest import mock
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "scripts"))
 
+import agent_cli  # noqa: E402
 import allowlist  # noqa: E402
 import devops  # noqa: E402
 import devops_k8s  # noqa: E402
+import mcp_guard  # noqa: E402
 import validate_profile  # noqa: E402
 
 PROFILE = (PLUGIN / "tests" / "fixtures" / "profiles" / "valid.yml").read_text(
@@ -739,6 +741,242 @@ class PreflightTests(Base):
         self.passing()
         self.assertEqual(self.preflight()[0], 0)
         self.assertNotIn("kubectl", [e["tool"] for e in self.launched()])
+
+
+MCP_FIXTURES = PLUGIN / "tests" / "fixtures" / "profiles" / "mcp"
+CREDENTIAL_VALUE = "cred-" + "fixture" * 4
+
+
+def hook_payload(instance: str, tool: str, args: dict | None = None) -> str:
+    return json.dumps(
+        {"tool_name": f"mcp__{instance}__{tool}", "tool_input": args or {}}
+    )
+
+
+class McpCheckTests(Base):
+    """The ``mcp-check`` route over recorded PreToolUse payloads (Story 8.34)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.profile((MCP_FIXTURES / "valid.yml").read_text(encoding="utf-8"))
+        patcher = mock.patch.dict(
+            os.environ,
+            {
+                "CLAUDE_PROJECT_DIR": str(self.root),
+                "ARGOCD_AUTH_TOKEN": CREDENTIAL_VALUE,
+            },
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.calls = self.root / mcp_guard.LOG_PATH
+
+    def check(self, text: str, *extra: str) -> tuple[int, str, str]:
+        argv = ["mcp-check", "--contract", str(MCP_FIXTURES / "contract.yml"), *extra]
+        with mock.patch("sys.stdin", io.StringIO(text)):
+            return self.run_cli(*argv)
+
+    def lines(self) -> list[dict]:
+        text = self.calls.read_text(encoding="utf-8")
+        return [json.loads(line) for line in text.splitlines()]
+
+    def test_recorded_payloads_are_decided_and_logged(self) -> None:
+        cases = (
+            ("kubernetes-main", "apply_manifest", {"namespace": "prod"}, 2),
+            ("argocd-main", "sync_application", {"name": "app"}, 2),
+            ("kubernetes-prod", "get_resources", {}, 2),
+            ("kubernetes-local", "get_resources", {}, 0),
+        )
+        for instance, tool, args, expected in cases:
+            with self.subTest(instance=instance, tool=tool):
+                code, out, err = self.check(hook_payload(instance, tool, args))
+                self.assertEqual(code, expected)
+                if expected:
+                    decision = json.loads(out)["hookSpecificOutput"]
+                    self.assertEqual(decision["permissionDecision"], "deny")
+                    self.assertIn(decision["permissionDecisionReason"], err)
+                else:
+                    self.assertEqual((out, err), ("", ""))
+        verdicts = [line["verdict"] for line in self.lines()]
+        self.assertEqual(verdicts, ["denied", "denied", "denied", "allowed"])
+
+    def test_unrelated_tools_and_a_profile_without_servers_get_no_decision(
+        self,
+    ) -> None:
+        self.profile(PROFILE)
+        for name in ("mcp__docs__search", "mcp__memory__read", "Bash"):
+            body = json.dumps({"tool_name": name, "tool_input": {}})
+            self.assertEqual(self.check(body), (0, "", ""))
+        self.assertFalse(self.calls.exists())
+        code, _, err = self.check(hook_payload("kubernetes-local", "get_resources"))
+        self.assertEqual(code, 2)
+        self.assertIn("not declared", err)
+
+    def test_a_repository_without_a_profile_denies_the_family_only(self) -> None:
+        (self.root / ".claude" / "devops-sdlc.yml").unlink()
+        self.assertEqual(self.check(json.dumps({"tool_name": "Bash"})), (0, "", ""))
+        code, _, _ = self.check(hook_payload("argocd-local", "list_applications"))
+        self.assertEqual(code, 2)
+
+    def test_every_unusable_input_exits_two_with_a_reason(self) -> None:
+        broken = self.root / "broken.yml"
+        broken.write_text("{[", encoding="utf-8")
+        cases = (
+            ("not json", ()),
+            ("[]", ()),
+            ("", ()),
+            (
+                hook_payload("argocd-local", "list_applications"),
+                ("--profile", str(broken)),
+            ),
+            (
+                hook_payload("argocd-local", "list_applications"),
+                ("--contract", str(self.root / "missing.yml")),
+            ),
+        )
+        for text, extra in cases:
+            with self.subTest(text=text[:20], extra=extra):
+                code, _, err = self.check(text, *extra)
+                self.assertEqual(code, 2)
+                self.assertIn("mcp-guard:", err)
+
+    def test_an_unreadable_standard_input_exits_two(self) -> None:
+        class Broken(io.StringIO):
+            def read(self, *args: object) -> str:
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")
+
+        with mock.patch("sys.stdin", Broken()):
+            code, _, err = self.run_cli("mcp-check")
+        self.assertEqual(code, 2)
+        self.assertIn("mcp-guard:", err)
+
+    def test_an_unwritable_log_exits_two(self) -> None:
+        self.calls.parent.mkdir(parents=True)
+        self.calls.write_text("", encoding="utf-8")
+        blocker = self.root / "blocker"
+        blocker.write_text("file", encoding="utf-8")
+        code, _, err = self.check(
+            hook_payload("argocd-local", "list_applications"),
+            "--log",
+            str(blocker / "calls.jsonl"),
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("cannot be written", err)
+
+    def test_the_run_id_comes_from_the_option_or_the_environment(self) -> None:
+        body = hook_payload("argocd-local", "list_applications")
+        self.check(body, "--run-id", "from-option")
+        with mock.patch.dict(os.environ, {"DO_SDLC_RUN_ID": "from-env"}):
+            self.check(body)
+        self.assertEqual(
+            [x["run_id"] for x in self.lines()], ["from-option", "from-env"]
+        )
+
+    def test_project_directory_falls_back_to_the_repo_option(self) -> None:
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_PROJECT_DIR")
+            code, _, _ = self.check(
+                hook_payload("argocd-local", "list_applications"),
+                "--repo",
+                str(self.root),
+            )
+        self.assertEqual(code, 0)
+        self.assertTrue(self.calls.exists())
+
+    def test_no_credential_value_reaches_an_output_a_log_or_a_child_environment(
+        self,
+    ) -> None:
+        args = {"name": "x", "token": CREDENTIAL_VALUE}
+        code, out, err = self.check(
+            hook_payload("argocd-main", "sync_application", args)
+        )
+        self.assertEqual(code, 2)
+        seen = [out, err, self.calls.read_text(encoding="utf-8")]
+        document = mcp_guard.build_config(
+            mcp_guard.load_contract(MCP_FIXTURES / "contract.yml"),
+            mcp_guard.load_profile_mcp(self.root / ".claude" / "devops-sdlc.yml"),
+            sys.executable,
+            str(PLUGIN),
+            "/etc/devops-sdlc/sha256sums",
+        )
+        seen.append(json.dumps(document))
+        for text in seen:
+            self.assertNotIn(CREDENTIAL_VALUE, text)
+        profile = {
+            "mcp": {
+                "servers": [{"id": "argocd", "credential_env": ["ARGOCD_AUTH_TOKEN"]}]
+            }
+        }
+        child = devops_k8s._plain_environment(profile)
+        self.assertNotIn("ARGOCD_AUTH_TOKEN", child)
+        self.assertNotIn(CREDENTIAL_VALUE, json.dumps(child))
+
+    def declared(self) -> dict:
+        return {
+            "mcp": {"servers": [{"id": "argocd", "credential_env": ["KUBE_TOKEN"]}]}
+        }
+
+    def test_environment_filters_hide_the_declared_credential_variables(self) -> None:
+        with mock.patch.dict(os.environ, {"KUBE_TOKEN": CREDENTIAL_VALUE}):
+            self.assertNotIn(
+                "KUBE_TOKEN", devops_k8s._plain_environment(self.declared())
+            )
+            self.assertIn("KUBE_TOKEN", devops_k8s._plain_environment())
+            self.assertIn("KUBE_TOKEN", devops_k8s._plain_environment({"mcp": 1}))
+            env = devops_k8s._isolated_environment(self.root, self.declared())
+            self.assertNotIn("KUBE_TOKEN", env)
+            odd = {"mcp": {"servers": ["x", {"id": "y"}]}}
+            self.assertEqual(devops_k8s._mcp_credential_names(odd), set())
+
+
+class McpWiringTests(unittest.TestCase):
+    """The plugin tree stays loadable and the explicit-context backend has no MCP."""
+
+    def test_the_tree_holds_no_hook_no_mcp_file_and_loads(self) -> None:
+        for name in ("hooks", ".mcp.json", ".lsp.json", "monitors"):
+            self.assertFalse((PLUGIN / name).exists(), name)
+        root, _, components = agent_cli.plugin_context(PLUGIN, judge_snapshot=True)
+        self.assertEqual(root, PLUGIN)
+        self.assertTrue(components)
+
+    def test_the_hook_command_runs_the_mcp_check_route(self) -> None:
+        command = mcp_guard.hook_command("/usr/bin/python3", "/p", "/h")
+        self.assertIn('scripts/devops_k8s.py" mcp-check', command)
+
+    def test_the_explicit_context_backend_has_no_mcp_tools(self) -> None:
+        with mock.patch("shutil.which", return_value="/bin/codex"):
+            argv = agent_cli.evaluation_argv(
+                "codex", {}, Path("/tmp"), Path("/tmp"), None, PLUGIN
+            )
+        self.assertIn("--ignore-user-config", argv)
+        self.assertFalse([word for word in argv if "mcp" in word.lower()])
+        with mock.patch("shutil.which", return_value="/bin/claude"):
+            native = agent_cli.evaluation_argv(
+                "claude", {}, Path("/tmp"), Path("/tmp"), None, None
+            )
+        self.assertEqual(native[native.index("--mcp-config") + 1], '{"mcpServers":{}}')
+        self.assertIn("--strict-mcp-config", native)
+
+    def test_no_skill_step_depends_on_an_mcp_result(self) -> None:
+        for path in (PLUGIN / "skills").rglob("*.md"):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("mcp__", text, path.name)
+
+    def test_fixture_run_records_no_write_call_to_a_non_local_target(self) -> None:
+        contract = mcp_guard.load_contract(MCP_FIXTURES / "contract.yml")
+        declared = {
+            mcp_guard.instance_name(server_id, target)
+            for server_id, targets in mcp_guard.ID_TARGETS.items()
+            for target in targets
+        }
+        writes = 0
+        for server_id, entry in contract.items():
+            for tool, spec in entry["tools"].items():
+                for target in mcp_guard.ID_TARGETS[server_id]:
+                    instance = mcp_guard.instance_name(server_id, target)
+                    verdict = mcp_guard.decide(contract, instance, tool, {}, declared)
+                    if spec["class"] == "write" and target != "local":
+                        writes += int(verdict.allowed)
+        self.assertEqual(writes, 0)
 
 
 class MainTests(Base):

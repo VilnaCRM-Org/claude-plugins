@@ -215,12 +215,18 @@ class OrderTests(Case):
         names = [row["name"] for row in report["rows"]]
         self.assertEqual(
             names,
-            ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G7-pulumi", "G8"],
+            list(qa_gates.STATIC_ROWS),
+        )
+        self.assertEqual(
+            list(qa_gates.STATIC_ROWS),
+            [*qa_gates.STATIC_GATES[:7], "G7-pulumi", "G7-host", "G8", "cost"],
         )
         outcomes = self.outcomes(report)
         for gate in ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"):
             self.assertEqual(outcomes[gate], ("passed", ""))
         self.assertEqual(outcomes["G7-pulumi"], ("not run", "no hosting layer"))
+        self.assertEqual(outcomes["G7-host"], ("not run", "no hosting layer"))
+        self.assertEqual(outcomes["cost"], ("not run", "not applicable"))
         self.assertEqual(report["findings"], [])
         ledger = self.root / qa_gates.LEDGER_DIR / "static-service.json"
         self.assertEqual(json.loads(ledger.read_text("utf-8")), report)
@@ -1258,6 +1264,8 @@ class FixtureChartTests(Case):
         return {
             name: outcome if not reason else f"{outcome} ({reason})"
             for name, (outcome, reason) in self.outcomes(report).items()
+            # the chart fixtures predate the host and cost rows (see HostRowTests)
+            if name not in (qa_gates.HOST_ROW, qa_gates.COST_ROW)
         }
 
     def test_expected_json_names_every_fixture_and_closed_outcomes(self) -> None:
@@ -2715,6 +2723,481 @@ class ReportEntrypointTests(ReportCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout.splitlines()[-1])["verdict"], "PASS")
+
+
+HOST_PATHS = ["pulumi/clusters/cloud-init/user-data.yaml"]
+HOST_FLAGS_GOOD = """\
+secrets-encryption: true
+disable:
+  - servicelb
+  - traefik
+etcd-s3: true
+etcd-s3-bucket: "example-bucket"
+etcd-snapshot-schedule-cron: "0 */6 * * *"
+"""
+HOST_NFT_GOOD = """\
+table inet filter {
+  set peers {
+    type ipv4_addr
+    elements = { 10.8.0.2, 10.8.0.3 }
+  }
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ip saddr @peers udp dport 51820 accept
+    ip saddr { 10.8.0.2, 10.8.0.3 } tcp dport 22 accept
+    counter drop
+  }
+}
+"""
+HOST_NFT_OPEN_SSH = HOST_NFT_GOOD.replace(
+    "ip saddr { 10.8.0.2, 10.8.0.3 } tcp dport 22 accept", "tcp dport 22 accept"
+)
+HOST_PLUGINS = ("host_check", "cost_check")
+
+
+class HostCase(Case):
+    """Static runs whose host and cost lints are the real ones."""
+
+    def adapters(self) -> qa_gates.Adapters:
+        def plugin(name: str, argv: list[str]) -> qa_gates.ExecResult:
+            if name in HOST_PLUGINS:
+                self.plugin.calls.append((name, argv))
+                return qa_gates.run_plugin(name, argv)
+            return self.plugin(name, argv)
+
+        return qa_gates.Adapters(self.make.factory, plugin, self.fetch, self.gh)
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.rendered: list[tuple[str, str]] = []
+        original = self.make.factory
+
+        def factory(root: Path, profile: Path, timeout: int):
+            run = original(root, profile, timeout)
+
+            def render(key: str) -> qa_gates.ExecResult:
+                if key == "host_static":
+                    self.write_host(self.rendered)
+                return run(key)
+
+            return render
+
+        self.make.factory = factory  # type: ignore[method-assign]
+
+    def write_host(self, files: list[tuple[str, str]]) -> None:
+        directory = self.root / qa_gates.HOST_DIR
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, text in files:
+            (directory / name).write_text(text, encoding="utf-8")
+
+    def render_host(
+        self, flags: str | None = HOST_FLAGS_GOOD, *rules: tuple[str, str]
+    ) -> None:
+        """Stage what the fake ``make.host_static`` renders."""
+        files = [] if flags is None else [(qa_gates.HOST_FLAGS, flags)]
+        files.extend(rules or (("rules.nft", HOST_NFT_GOOD),))
+        self.rendered = files
+        self.write_host(files)
+
+    def run_host(self, *extra: str) -> tuple[int, dict, str]:
+        return self.run_static(*extra, paths=HOST_PATHS)
+
+    def host_calls(self) -> list[str]:
+        return [c for c in self.plugin.commands() if c.startswith("host_check")]
+
+    def details(self, report: dict, step: str) -> str:
+        return " ".join(f["detail"] for f in report["findings"] if f["step"] == step)
+
+
+class HostRowTests(HostCase):
+    def test_row_order_is_pinned(self) -> None:
+        self.assertEqual(
+            qa_gates.STATIC_ROWS,
+            (*qa_gates.STATIC_GATES[:7], "G7-pulumi", "G7-host", "G8", "cost"),
+        )
+        self.assertEqual(qa_gates.SUB_ROWS, ("G7-pulumi", "G7-host"))
+
+    def test_shipped_host_globs_are_those_of_four_components(self) -> None:
+        patterns = qa_gates._host_patterns(None)
+        self.assertTrue(any(p.fullmatch(HOST_PATHS[0]) for p in patterns))
+        self.assertFalse(any(p.fullmatch(CHART[0]) for p in patterns))
+
+    def test_a_host_change_runs_the_target_and_the_offline_checks(self) -> None:
+        self.render_host()
+        code, report, _ = self.run_host()
+        self.assertEqual(code, 0, report)
+        self.assertEqual(self.make.calls, [*MAKE_ORDER, "host_static"])
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G7-host"], ("passed", ""))
+        self.assertEqual(outcomes["G7"], ("passed", ""))
+        self.assertEqual(outcomes["G7-pulumi"], ("not run", "no hosting layer"))
+        host = [c for c in self.plugin.commands() if c.startswith("host_check")]
+        self.assertEqual(host, ["host_check flags", "host_check nft"])
+
+    def test_a_change_outside_the_host_globs_is_decided_by_conftest(self) -> None:
+        code, report, _ = self.run_static(paths=CHART)
+        self.assertEqual(code, 0)
+        self.assertNotIn("host_static", self.make.calls)
+        self.assertEqual(
+            self.outcomes(report)["G7-host"], ("not run", "no hosting layer")
+        )
+        self.assertEqual(report["findings"], [])
+
+    def test_a_service_repository_without_a_change_list_has_no_host_layer(self) -> None:
+        self.edit_profile('hosting_globs: ["infra/hosting/**"]', "hosting_globs: []")
+        argv = ["static", "--repo", str(self.root)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            qa_gates.main(argv, self.adapters())
+        report = json.loads(out.getvalue())
+        self.assertNotIn("host_static", self.make.calls)
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G7"], ("passed", ""))
+        self.assertEqual(outcomes["G7-host"], ("not run", "no hosting layer"))
+
+    def test_a_host_template_in_the_repository_makes_the_layer_touched(self) -> None:
+        template = self.root / "pulumi" / "clusters" / "k3s" / "flags.yaml"
+        template.parent.mkdir(parents=True)
+        template.write_text("x: 1\n", encoding="utf-8")
+        skipped = self.root / "node_modules" / "pulumi" / "clusters" / "k3s" / "a.yaml"
+        skipped.parent.mkdir(parents=True)
+        skipped.write_text("x: 1\n", encoding="utf-8")
+        self.render_host()
+        argv = ["static", "--repo", str(self.root), "--sha", SHA]
+        with contextlib.redirect_stdout(io.StringIO()):
+            qa_gates.main(argv, self.adapters())
+        self.assertIn("host_static", self.make.calls)
+
+    def test_a_mapped_host_target_makes_the_layer_touched(self) -> None:
+        self.edit_profile(
+            "  helm_lint: helm-lint\n",
+            "  helm_lint: helm-lint\n  host_static: host-static\n",
+        )
+        self.render_host()
+        argv = ["static", "--repo", str(self.root), "--sha", SHA]
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = qa_gates.main(argv, self.adapters())
+        self.assertEqual(code, 1)
+        self.assertIn("host_static", self.make.calls)
+        self.assertIn("pulumi_validate", self.make.calls)
+
+    def test_a_stale_render_is_cleared_before_the_target_runs(self) -> None:
+        self.render_host()
+        self.rendered = []
+        self.make.answers["host_static"] = failed("boom", 1)
+        code, report, _ = self.run_host()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.outcomes(report)["G7-host"], ("failed", ""))
+        self.assertEqual(self.host_calls(), [])
+        self.assertIn(qa_gates.HOST_FLAGS, self.details(report, "host render"))
+
+    def test_each_flag_fault_is_a_named_failure(self) -> None:
+        faults = {
+            "servicelb-not-disabled": ("  - servicelb\n", ""),
+            "secrets-encryption-off": ("secrets-encryption: true\n", ""),
+            "etcd-s3-missing": ("etcd-s3: true\n", ""),
+        }
+        for name, (old, new) in faults.items():
+            with self.subTest(name):
+                self.setUp()
+                self.render_host(HOST_FLAGS_GOOD.replace(old, new))
+                code, report, _ = self.run_host()
+                outcomes = self.outcomes(report)
+                self.assertEqual((code, outcomes["G7-host"]), (1, ("failed", "")))
+                self.assertEqual(outcomes["G7"], ("failed", ""))
+                self.assertEqual(report["status"], "FAILED")
+                self.assertIn(f"finding {name}", self.details(report, "host flags"))
+
+    def test_an_open_ssh_port_is_a_named_failure(self) -> None:
+        self.render_host(HOST_FLAGS_GOOD, ("rules.nft", HOST_NFT_OPEN_SSH))
+        code, report, _ = self.run_host()
+        self.assertEqual(self.outcomes(report)["G7-host"], ("failed", ""))
+        self.assertEqual(code, 1)
+        text = self.details(report, "host nft rules.nft")
+        self.assertIn("SSH", text)
+
+    def test_every_rule_file_is_checked(self) -> None:
+        self.render_host(
+            HOST_FLAGS_GOOD, ("a.nft", HOST_NFT_GOOD), ("b.nft", HOST_NFT_OPEN_SSH)
+        )
+        _, report, _ = self.run_host()
+        steps = {f["step"] for f in report["findings"]}
+        self.assertEqual(steps, {"host nft b.nft"})
+
+    def test_a_tool_error_of_the_target_is_named_and_the_checks_still_run(self) -> None:
+        for text in (
+            "nft: syntax error, unexpected end of file",
+            "cloud-init schema: 1",
+        ):
+            with self.subTest(text):
+                self.setUp()
+                self.render_host(HOST_FLAGS_GOOD.replace("etcd-s3: true\n", ""))
+                self.make.answers["host_static"] = failed(text, 1)
+                _, report, _ = self.run_host()
+                self.assertEqual(self.outcomes(report)["G7-host"], ("failed", ""))
+                self.assertIn(text, self.details(report, "make.host_static"))
+                self.assertIn("etcd-s3-missing", self.details(report, "host flags"))
+
+    def test_a_null_mapping_is_capability_absent_and_escalates(self) -> None:
+        self.make.answers["host_static"] = with_status("CAPABILITY_ABSENT")
+        code, report, _ = self.run_host()
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G7-host"], ("not run", "capability absent"))
+        self.assertEqual(outcomes["G7"], ("not run", "capability absent"))
+        self.assertEqual((code, report["status"]), (1, "ESCALATED"))
+        self.assertEqual(self.host_calls(), [])
+
+    def test_a_missing_tool_is_not_run_tool_missing(self) -> None:
+        self.render_host()
+        self.make.answers["host_static"] = failed("make: *** Error 127", 127)
+        code, report, _ = self.run_host()
+        self.assertEqual(self.outcomes(report)["G7-host"], ("not run", "tool missing"))
+        self.assertEqual((code, report["status"]), (1, "ESCALATED"))
+        self.assertEqual(self.host_calls(), [])
+
+    def test_a_missing_render_is_unsupported_input(self) -> None:
+        for flags, rules in ((None, ()), (HOST_FLAGS_GOOD, None)):
+            with self.subTest(flags=flags is None):
+                self.setUp()
+                directory = self.root / qa_gates.HOST_DIR
+                directory.mkdir(parents=True)
+                if flags:
+                    (directory / qa_gates.HOST_FLAGS).write_text(flags, "utf-8")
+                if rules is not None:
+                    (directory / "rules.nft").write_text(HOST_NFT_GOOD, "utf-8")
+                code, report, _ = self.run_host()
+                self.assertEqual(
+                    self.outcomes(report)["G7-host"], ("not run", "unsupported input")
+                )
+                self.assertEqual((code, report["status"]), (1, "ESCALATED"))
+
+    def test_a_failed_make_target_with_no_render_is_a_named_failure(self) -> None:
+        self.make.answers["host_static"] = failed("cloud-init: schema error", 1)
+        code, report, _ = self.run_host()
+        self.assertEqual(self.outcomes(report)["G7-host"], ("failed", ""))
+        self.assertEqual((code, report["status"]), (1, "FAILED"))
+        self.assertIn("host render", {f["step"] for f in report["findings"]})
+
+    def test_an_unreadable_catalog_is_a_usage_error(self) -> None:
+        bad = self.root / "catalog.yml"
+        bad.write_text("components: 3\n", encoding="utf-8")
+        code, _, err = self.run_host("--catalog", str(bad))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read the component catalog", err)
+        code, _, err = self.run_host("--catalog", str(self.root / "none.yml"))
+        self.assertEqual(code, 2)
+
+    def test_host_and_pulumi_layers_can_both_be_touched(self) -> None:
+        self.render_host()
+        code, report, _ = self.run_static("--sha", SHA, paths=[*HOSTING, *HOST_PATHS])
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G7-host"], ("passed", ""))
+        self.assertEqual(outcomes["G7-pulumi"], ("passed", ""))
+        self.assertEqual(code, 0, report)
+
+    def test_the_deploy_scope_has_no_host_or_cost_row(self) -> None:
+        body = self.root / "body.md"
+        body.write_text("x\n", encoding="utf-8")
+        diff = self.root / "d.diff"
+        diff.write_text("", encoding="utf-8")
+        _, report, _ = self.run_static(
+            *("--scope", "deploy", "--author", "dev", "--diff", str(diff)),
+            *("--body", str(body)),
+        )
+        self.assertEqual(
+            [r["name"] for r in report["rows"]], ["G1", "G2", "G3", "G4", "G8"]
+        )
+
+
+def families(directory: str = "schemas") -> str:
+    entries = []
+    for name in (
+        "rollouts gateway-api servicemonitor prometheusrule clusterimagepolicy "
+        "cloudnativepg sealedsecret argo-cd cert-manager system-upgrade-controller "
+        "victoria-metrics-operator perses"
+    ).split():
+        entries.append(
+            f"    - {{name: {name}, group: {name}.example.io, kinds: [Kind],"
+            f" schema_dir: {directory}/{name}, date: 2026-12-01}}"
+        )
+    return "  crd_families:\n" + "\n".join(entries) + "\n"
+
+
+class SchemaFamilyTests(Case):
+    def setUp(self) -> None:
+        super().setUp()
+        self.seen: list[str | None] = []
+        answers = self.make
+        original = answers.factory
+
+        def factory(root: Path, profile: Path, timeout: int):
+            run = original(root, profile, timeout)
+
+            def spy(key: str) -> qa_gates.ExecResult:
+                if key == "kubeconform":
+                    self.seen.append(os.environ.get(qa_gates.SCHEMA_ENV))
+                return run(key)
+
+            return spy
+
+        self.make.factory = factory  # type: ignore[method-assign]
+
+    def with_families(self, create: bool = True) -> list[str]:
+        self.edit_profile(
+            "  max_policy_failures: 0\n", "  max_policy_failures: 0\n" + families()
+        )
+        names = [
+            f"schemas/{n}"
+            for n in re.findall(r"schema_dir: schemas/(\S+),", families())
+        ]
+        if create:
+            for name in names:
+                (self.root / name).mkdir(parents=True)
+        return names
+
+    def test_the_pinned_schema_dirs_reach_kubeconform(self) -> None:
+        names = self.with_families()
+        code, report, _ = self.run_static()
+        self.assertEqual(code, 0, report)
+        self.assertEqual(self.seen, [",".join(names)])
+        self.assertNotIn(qa_gates.SCHEMA_ENV, os.environ)
+
+    def test_a_repeated_schema_dir_is_passed_once(self) -> None:
+        self.with_families()
+        self.edit_profile("schemas/perses,", "schemas/rollouts,")
+        _, _, _ = self.run_static()
+        self.assertEqual(self.seen[0].count("schemas/rollouts"), 1)
+
+    def test_a_missing_schema_dir_is_unsupported_input_and_never_passes(self) -> None:
+        self.with_families(create=False)
+        code, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["G2"], ("not run", "unsupported input"))
+        self.assertEqual((code, report["status"]), (1, "ESCALATED"))
+        self.assertEqual(self.seen, [])
+        self.assertNotIn("kubeconform", self.make.calls)
+
+    def test_a_profile_without_families_runs_the_plain_target(self) -> None:
+        self.run_static()
+        self.assertEqual(self.seen, [None])
+
+    def test_a_variable_that_was_set_is_restored(self) -> None:
+        self.with_families()
+        with unittest.mock.patch.dict(os.environ, {qa_gates.SCHEMA_ENV: "keep"}):
+            self.run_static()
+            self.assertEqual(os.environ[qa_gates.SCHEMA_ENV], "keep")
+
+
+COST_BLOCK = """\
+cost:
+  cap_usd_incl_vat: 125
+  vat_percent: 20
+  scenario: worst
+  price_table:
+    server_price_eur: 15.5
+    second_region_fee_eur: 5
+    usd_per_eur: 1.3
+"""
+
+
+def node_sizes(count: int, **over: int) -> str:
+    lines = [f"main_nodes: {count}", "nodes:"]
+    for index in range(count):
+        figures = {
+            "name": f"n{index}",
+            "memory_gb": 24,
+            "cpu": 8,
+            "memory_requests_gb": 8,
+            "cpu_requests": 3,
+            "disk_gb": 100,
+            "disk_used_gb": 50,
+            **(over if index == 0 else {}),
+        }
+        lines.append("  - {" + ", ".join(f"{k}: {v}" for k, v in figures.items()) + "}")
+    return "\n".join(lines) + "\n"
+
+
+class CostRowTests(HostCase):
+    def setUp(self) -> None:
+        super().setUp()
+        text = (self.root / ".claude" / "devops-sdlc.yml").read_text("utf-8")
+        self.profile(text + COST_BLOCK)
+
+    def sizes(self, text: str) -> str:
+        target = self.root / "sizes.yaml"
+        target.write_text(text, encoding="utf-8")
+        return str(target)
+
+    def test_without_a_sizing_file_the_cap_check_still_runs(self) -> None:
+        code, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["cost"], ("passed", ""))
+        self.assertEqual((code, report["status"], report["findings"]), (0, "PASS", []))
+        calls = [c for c in self.plugin.commands() if c.startswith("cost_check")]
+        self.assertEqual(calls, ["cost_check money"])
+
+    def test_a_profile_without_a_cost_block_is_not_applicable_and_allowed(self) -> None:
+        text = (self.root / ".claude" / "devops-sdlc.yml").read_text("utf-8")
+        self.profile(text.replace(COST_BLOCK, ""))
+        code, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["cost"], ("not run", "not applicable"))
+        self.assertEqual((code, report["status"], report["findings"]), (0, "PASS", []))
+
+    def test_a_plan_within_the_cap_and_the_limits_passes(self) -> None:
+        code, report, _ = self.run_static("--sizes", self.sizes(node_sizes(3)))
+        self.assertEqual(code, 0, report)
+        self.assertEqual(self.outcomes(report)["cost"], ("passed", ""))
+        calls = [c for c in self.plugin.commands() if c.startswith("cost_check")]
+        self.assertEqual(calls, ["cost_check money", "cost_check capacity"])
+
+    def test_a_fourth_server_is_above_the_cap_and_fails(self) -> None:
+        code, report, _ = self.run_static("--sizes", self.sizes(node_sizes(4)))
+        self.assertEqual((code, report["status"]), (1, "FAILED"))
+        self.assertEqual(self.outcomes(report)["cost"], ("failed", ""))
+        self.assertIn("cost money", {f["step"] for f in report["findings"]})
+
+    def test_a_node_above_a_capacity_limit_fails(self) -> None:
+        sizes = self.sizes(node_sizes(3, disk_used_gb=90))
+        code, report, _ = self.run_static("--sizes", sizes)
+        self.assertEqual(self.outcomes(report)["cost"], ("failed", ""))
+        self.assertEqual(code, 1)
+        steps = {f["step"] for f in report["findings"]}
+        self.assertEqual(steps, {"cost capacity"})
+
+    def test_a_sizing_file_without_nodes_cannot_pass(self) -> None:
+        code, report, _ = self.run_static("--sizes", self.sizes("main_nodes: 3\n"))
+        self.assertEqual(
+            self.outcomes(report)["cost"], ("not run", "unsupported input")
+        )
+        self.assertEqual((code, report["status"]), (1, "ESCALATED"))
+
+
+class AllowedNotRunTests(Case):
+    def test_only_the_two_exempt_rows_are_allowed(self) -> None:
+        allowed = qa_gates._allowed_not_run
+        self.assertTrue(allowed("G7-host", "no hosting layer"))
+        self.assertTrue(allowed("G7-pulumi", "no hosting layer"))
+        self.assertTrue(allowed("cost", "not applicable"))
+        self.assertFalse(allowed("G7-host", "capability absent"))
+        self.assertFalse(allowed("G7", "no hosting layer"))
+        self.assertFalse(allowed("cost", "timeout"))
+
+    def test_the_verdict_accepts_them_and_keeps_the_sub_row_out_of_the_table(
+        self,
+    ) -> None:
+        rows = {n: qa_gates.make_row(n, "passed") for n in qa_gates.EXPECTED_ROWS}
+        rows["G7-host"] = qa_gates.make_row("G7-host", "not run", "no hosting layer")
+        rows["cost"] = qa_gates.make_row("cost", "not run", "not applicable")
+        context = result_record.Context(None, None, {})
+        verdict = qa_gates.verdict_of(rows, context)
+        self.assertEqual(verdict.status, "PASS")
+        names = [row["name"] for row in verdict.rows]
+        self.assertNotIn("G7-host", names)
+        self.assertEqual(names[-1], "cost")
+        rows["G7-host"] = qa_gates.make_row("G7-host", "not run", "capability absent")
+        verdict = qa_gates.verdict_of(rows, context)
+        self.assertEqual(verdict.status, "ESCALATED")
+        self.assertIn("G7-host", verdict.open_rows)
 
 
 if __name__ == "__main__":

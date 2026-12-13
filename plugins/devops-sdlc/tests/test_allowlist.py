@@ -17,6 +17,7 @@ PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "scripts"))
 
 import allowlist as al  # noqa: E402
+import mcp_guard  # noqa: E402
 
 VALID = PLUGIN / "tests" / "fixtures" / "profiles" / "valid.yml"
 PROFILE = {
@@ -1027,6 +1028,69 @@ class ReadSetTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(json.loads(out)["allowed"])
         self.assertEqual(run(["read"])[0], 2)
+
+
+class McpClassTests(unittest.TestCase):
+    """The MCP classes of the allowlist (Story 8.34, ADR-60)."""
+
+    def setUp(self) -> None:
+        self.contract = mcp_guard.load_contract(
+            PLUGIN / "tests" / "fixtures" / "profiles" / "mcp" / "contract.yml"
+        )
+
+    def test_classes_follow_the_contract(self) -> None:
+        cases = {
+            "mcp__kubernetes-local__get_resources": "mcp-read",
+            "mcp__kubernetes-local__apply_manifest": "mcp-write-local",
+            "mcp__cloudflare-account__list_zones": "mcp-read",
+            "mcp__kubernetes-local__not_a_tool": None,
+            "mcp__kubernetes-prod__get_resources": None,
+            "mcp__memory__read": None,
+            "Bash": None,
+        }
+        for name, expected in cases.items():
+            self.assertEqual(al.classify_mcp(name, self.contract), expected, name)
+        self.assertIsNone(al.classify_mcp("mcp__argocd-local__x", {}))
+        self.assertIsNone(
+            al.classify_mcp("mcp__argocd-local__x", {"argocd": {"tools": None}})
+        )
+
+    def test_a_tool_off_the_allowlist_is_denied(self) -> None:
+        verdict = al.decide_mcp("mcp__kubernetes-local__not_a_tool", {}, self.contract)
+        self.assertFalse(verdict.allowed)
+        self.assertIn("unknown tool", verdict.reason)
+
+    def test_decide_mcp_equals_the_decision_of_the_hook_path(self) -> None:
+        for name in (
+            "mcp__kubernetes-local__get_resources",
+            "mcp__kubernetes-local__not_a_tool",
+            "mcp__kubernetes-main__apply_manifest",
+        ):
+            instance, tool = al.mcp_guard.split_tool_name(name)
+            hook = al.mcp_guard.decide(self.contract, instance, tool, {})
+            wrapped = al.decide_mcp(name, {}, self.contract)
+            self.assertEqual(wrapped, al.Decision(hook.allowed, hook.reason), name)
+
+    def test_names_outside_the_family_get_no_decision(self) -> None:
+        for name in ("mcp__docs__search", "mcp__memory__read", "Bash"):
+            self.assertIsNone(al.decide_mcp(name, {}, self.contract))
+
+    def test_the_target_is_checked_before_the_write_path_rules(self) -> None:
+        args = {"namespace": "prod", "kubeconfig": "/home/u/.kube/config"}
+        shared = al.decide_mcp(
+            "mcp__kubernetes-main__apply_manifest", args, self.contract
+        )
+        self.assertFalse(shared.allowed)
+        self.assertIn("local only", shared.reason)
+        local = al.decide_mcp(
+            "mcp__kubernetes-local__apply_manifest",
+            {"kubeconfig": "/home/u/.kube/config"},
+            self.contract,
+        )
+        self.assertFalse(local.allowed)
+        self.assertNotIn("local only", local.reason)
+        read = al.decide_mcp("mcp__kubernetes-local__get_resources", {}, self.contract)
+        self.assertEqual(read, al.Decision(True, ""))
 
 
 class CommandLineTests(unittest.TestCase):

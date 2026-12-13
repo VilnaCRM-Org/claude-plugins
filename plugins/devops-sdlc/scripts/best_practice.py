@@ -14,7 +14,8 @@ the previous release) a rule id that the earlier file holds and this one does no
 finding too: a rule is never deleted.
 
 ``best_practice.py select (--components IDS | --diff BASE..HEAD | --changes FILE)``
-prints one sorted line for each applicable rule: ``ID | severity | owner | check |
+prints one sorted line for each applicable rule (all lines together stay under
+``SELECTION_BUDGET`` bytes, or the command fails): ``ID | severity | owner | check |
 title | statement``. An ``applies_to`` entry is a component id (``C-08``), a layer
 (``L3``) or a glob; ids and layers are matched against the components that own the
 changed paths (``--catalog-components`` is the component catalog, ``--root`` the
@@ -107,6 +108,7 @@ RULE_KEYS = (
 OPTIONAL_KEYS = ("reason",)
 SOURCE_KEYS = ("name", "version", "url")
 ROW_LIMIT = 280
+SELECTION_BUDGET = 20000
 FR_NFR = "fr-nfr-reviewer"
 _ID = re.compile(r"BP-([A-Z0-9]+)-[0-9]{2}")
 _COMPONENT = re.compile(r"C-[0-9]{2}")
@@ -395,13 +397,21 @@ def _select(args: argparse.Namespace) -> list[dict[str, Any]]:
     return sorted(chosen, key=lambda r: r["id"])
 
 
+def check_selection_budget(rows: list[str]) -> None:
+    """Refuse a selection of ``SELECTION_BUDGET`` bytes or more (NFR-36)."""
+    size = sum(len(row.encode()) + 1 for row in rows)
+    if size >= SELECTION_BUDGET:
+        raise ValueError(f"selection is {size} bytes, not under {SELECTION_BUDGET}")
+
+
 def _cmd_select(args: argparse.Namespace) -> int:
     try:
-        chosen = _select(args)
+        rows = [_row(rule) for rule in _select(args)]
+        check_selection_budget(rows)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise UsageError(f"cannot select: {error}") from error
-    for rule in chosen:
-        print(_row(rule))
+    for row in rows:
+        print(row)
     return 0
 
 
