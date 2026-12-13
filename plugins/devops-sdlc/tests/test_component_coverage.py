@@ -20,9 +20,9 @@ the next need, ``Apply owner:``, ``Proof:`` or ``Data entry:`` line. An optional
 entry is a restricted-YAML mapping of ``N1`` to ``N10`` to text, relative to the skill
 folder; the test appends it to the need line before it checks the statements.
 
-Before Story 8.53 a skill of the roster that is not on disk is skipped by name and a
+Until Story 8.53 a skill of the roster that is not on disk is skipped by name and a
 component whose section is not there yet is reported as pending by id, so each skill
-story proves its own sections in its own V1. Story 8.53 sets ``REQUIRE_ALL_SECTIONS``.
+story proves its own sections in its own V1. Story 8.53 set ``REQUIRE_ALL_SECTIONS``.
 """
 
 from __future__ import annotations
@@ -48,9 +48,9 @@ CATALOG = PLUGIN / "contract" / "component-catalog.yml"
 MANIFEST = PLUGIN / "tests" / "component_manifest.json"
 SKILLS = PLUGIN / "skills"
 
-# Story 8.53 (the landing story) sets this to True: all sixteen owning skills and a
+# Story 8.53 (the landing story) set this to True: all sixteen owning skills and a
 # section for each of the 37 components must then be on disk.
-REQUIRE_ALL_SECTIONS = False
+REQUIRE_ALL_SECTIONS = True
 # The sixteen skills that own components: ten new Epic 8 skills and six extended Epic 4
 # skills (architecture, "Skill additions").
 COMPONENT_SKILLS = (

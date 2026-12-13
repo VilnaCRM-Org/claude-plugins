@@ -13,6 +13,7 @@ base resolves the test fails instead of skipping.
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import re
@@ -364,6 +365,69 @@ class ReleasePointTests(unittest.TestCase):
         write(root, {"skills/delta/SKILL.md": "delta\n"})
         self.assertEqual(release_problems(root, 4, manifest=self.MANIFEST), [])
         self.assertEqual(release_problems(root, 3, manifest=self.MANIFEST), [])
+
+
+class EpicEightPointTests(unittest.TestCase):
+    """Story 8.53: the Epic 8 point sits between Epic 4 and Epic 5 (NFR-26)."""
+
+    MANIFEST = {
+        "additions": [
+            {
+                "path": "skills/delta/SKILL.md",
+                "kind": "skill",
+                "story": "4.9",
+                "epic": 4,
+            },
+            {
+                "path": "skills/omega/SKILL.md",
+                "kind": "skill",
+                "story": "8.9",
+                "epic": 8,
+            },
+            {
+                "path": "skills/later/SKILL.md",
+                "kind": "skill",
+                "story": "5.1",
+                "epic": 5,
+            },
+        ],
+        "retiring": [],
+    }
+
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop(component_state.BASE_ENV, None)
+        self.root = make_repository(BASE_FILES)
+        self.addCleanup(__import__("shutil").rmtree, self.root, True)
+        write(
+            self.root,
+            {"skills/delta/SKILL.md": "d\n", "skills/omega/SKILL.md": "o\n"},
+        )
+
+    def test_epic_8_is_accepted_and_a_lower_epic_tolerates_the_epic_8_skill(self):
+        trimmed = {**self.MANIFEST, "additions": self.MANIFEST["additions"][:2]}
+        for epic in (1, 4, 8):
+            self.assertEqual(release_problems(self.root, epic, manifest=trimmed), [])
+
+    def test_an_epic_5_skill_on_disk_fails_the_epic_8_point(self):
+        write(self.root, {"skills/later/SKILL.md": "l\n"})
+        self.assertEqual(
+            release_problems(self.root, 8, manifest=self.MANIFEST),
+            ["component of epic 5 on disk at epic 8: skills/later/SKILL.md"],
+        )
+
+    def test_the_real_plugin_stays_at_0_1_0_through_the_additive_line(self):
+        later = [
+            entry
+            for entry in component_state.load_manifest()["additions"]
+            if entry["epic"] >= 5 and (PLUGIN / entry["path"]).exists()
+        ]
+        if later:
+            self.skipTest("an Epic 5, 6 or 7 component is on disk; the release owns it")
+        data = json.loads(
+            (PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(data["version"], "0.1.0")
 
 
 class EnvironmentIsolationTests(unittest.TestCase):

@@ -51,6 +51,12 @@ BASE_SKILL_BOUND = 12_500
 # Fixture economy of the Epic 8 stored fixtures (NFR-29).
 MAX_FIXTURE_FILES = 120
 MAX_FIXTURE_BYTES = 600_000
+# What the landing story of Epic 8 finds on disk (Story 8.53, FR-72, NFR-22).
+LANDING_SKILLS = {"total": 35, "retained": 14, "epic4": 10, "epic8": 11}
+LANDING_DELIVERABLES = {"script": 10, "test": 14}
+LANDING_COMPONENTS = 37
+SECTION_HEAD = re.compile(r"^### (C-[0-9]{2})\b", re.M)
+CATALOG = PLUGIN / "contract" / "component-catalog.yml"
 SCRIPTS = PLUGIN / "scripts"
 TESTS = Path(__file__).resolve().parent
 
@@ -512,6 +518,108 @@ def budget_main(args: argparse.Namespace) -> int:
     return 0
 
 
+def landing_skill_problems(root: Path, manifest: Mapping[str, list[dict]]) -> list[str]:
+    """Count the skill folders: retained, Epic 4 and Epic 8 (Story 8.53)."""
+    names = {path.split("/")[1] for path in skill_sizes(root)}
+    added = {
+        epic: {
+            e["path"].split("/")[1]
+            for e in manifest["additions"]
+            if e["epic"] == epic and e["path"].startswith("skills/")
+        }
+        for epic in (4, 8)
+    }
+    counts = {
+        "total": len(names),
+        "retained": len(names - added[4] - added[8]),
+        "epic4": len(names & added[4]),
+        "epic8": len(names & added[8]),
+    }
+    return [
+        f"landing: {counts[key]} skill folders counted for {key}, expected {want}"
+        for key, want in LANDING_SKILLS.items()
+        if counts[key] != want
+    ]
+
+
+def landing_deliverable_problems(
+    root: Path, manifest: Mapping[str, list[dict]]
+) -> list[str]:
+    """The ten Epic 8 scripts and the fourteen Epic 8 test modules are on disk."""
+    found = []
+    for kind, want in LANDING_DELIVERABLES.items():
+        paths = [e["path"] for e in manifest["deliverables"] if e["kind"] == kind]
+        found += [
+            f"landing: missing Epic 8 {kind}: {path}"
+            for path in paths
+            if not (root / path).is_file()
+        ]
+        if len(paths) != want:
+            found.append(
+                f"landing: the manifest declares {len(paths)} Epic 8 {kind} "
+                f"files, expected {want}"
+            )
+    return found
+
+
+def landing_coverage(root: Path) -> tuple[int, int, list[str]]:
+    """Components of the catalog with exactly one section in their owning skill."""
+    miniyaml = load_module("miniyaml", SCRIPTS)
+    try:
+        text = (root / CATALOG.relative_to(PLUGIN)).read_text(encoding="utf-8")
+        entries = miniyaml.loads(text)["components"]
+        pairs = [(entry["id"], entry["owning_skill"]) for entry in entries]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return 0, 0, [f"landing: the component catalog cannot be read: {error}"]
+    found, covered = [], 0
+    for cid, skill in pairs:
+        try:
+            body = (root / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+        except OSError:
+            found.append(f"landing: {cid} has no owning skill file {skill}")
+            continue
+        sections = SECTION_HEAD.findall(body).count(cid)
+        if sections == 1:
+            covered += 1
+        else:
+            found.append(f"landing: {cid} has {sections} sections in {skill}")
+    return covered, len(pairs), found
+
+
+def landing_present(root: Path, manifest: Mapping[str, list[dict]]) -> dict[str, int]:
+    """How many declared Epic 8 scripts and test modules exist on disk."""
+    return {
+        kind: sum(
+            (root / entry["path"]).is_file()
+            for entry in manifest["deliverables"]
+            if entry["kind"] == kind
+        )
+        for kind in LANDING_DELIVERABLES
+    }
+
+
+def landing_report(
+    root: Path, manifest: Mapping[str, list[dict]]
+) -> tuple[str, list[str]]:
+    """The LANDING line of check --epic 8 and its problems (Story 8.53)."""
+    covered, total, found = landing_coverage(root)
+    if total != LANDING_COMPONENTS:
+        found.append(
+            f"landing: the catalog lists {total} components, expected "
+            f"{LANDING_COMPONENTS}"
+        )
+    found += landing_skill_problems(root, manifest)
+    found += landing_deliverable_problems(root, manifest)
+    names = {path.split("/")[1] for path in skill_sizes(root)}
+    present = landing_present(root, manifest)
+    line = (
+        f"LANDING: {len(names)} skill folders, {covered} of {total} components "
+        f"covered, {present['script']} scripts and "
+        f"{present['test']} test modules of Epic 8"
+    )
+    return line, found
+
+
 def epic8_report(
     root: Path, manifest: Mapping[str, list[dict]], size: int
 ) -> tuple[list[str], list[str]]:
@@ -523,7 +631,11 @@ def epic8_report(
         for path, bytes_ in skill_sizes(root).items()
     ]
     fixture_line, found = fixture_check(root, manifest)
-    return [*lines, token_line(size), fixture_line], found
+    landing_line, landing_found = landing_report(root, manifest)
+    return [*lines, token_line(size), fixture_line, landing_line], [
+        *found,
+        *landing_found,
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:

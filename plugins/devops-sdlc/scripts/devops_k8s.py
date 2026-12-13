@@ -179,6 +179,10 @@ CONTEXT_FLAG = {"kubectl": "--context", "helm": "--kube-context"}
 CONTEXT_FLAG["argocd"] = "--argocd-context"
 EMPTY_KUBECONFIG = "apiVersion: v1\nkind: Config\ncontexts: []\n"
 MAX_OUTPUT = 200_000
+# Largest capture redacted whole; a bigger one is replaced by a note (fail closed).
+REDACT_LIMIT = 4_000_000
+OVERSIZE_NOTE = "[output over the redaction limit was withheld]\n"
+CONTINUATION_BYTES = bytes(range(0x80, 0xC0))
 RULESET_PAGE = 100
 DEFAULT_TIMEOUT = 600
 # Only these verbs are read-only; any other verb (a write verb, an unusual one such as
@@ -215,7 +219,19 @@ def _names(profile: dict, kind: str) -> list[str]:
 
 
 def _text(raw: bytes) -> str:
-    return redaction.redact(raw[:MAX_OUTPUT].decode("utf-8", "replace"))
+    """Redact the whole capture, then keep its last MAX_OUTPUT encoded bytes.
+
+    Redaction runs before the cut, so a multi-line secret context (a Secret data block,
+    a PEM block) is masked with its header line in view. A capture above REDACT_LIMIT is
+    never emitted; a fixed note replaces it. A partial character at the cut is dropped.
+    """
+    if len(raw) > REDACT_LIMIT:
+        return OVERSIZE_NOTE
+    redacted = redaction.redact(raw.decode("utf-8", "replace")).encode("utf-8")
+    cut = redacted[-MAX_OUTPUT:]
+    if len(redacted) > len(cut):
+        cut = cut.lstrip(CONTINUATION_BYTES)
+    return cut.decode("utf-8", "ignore")
 
 
 @contextmanager

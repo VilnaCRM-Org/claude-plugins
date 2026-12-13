@@ -79,6 +79,8 @@ elif name == "make":
         subprocess.run(["kubectl", "config", "current-context"], check=False)
     elif args[0] == "pulumi-validate":
         subprocess.run(["pulumi", "preview"], check=False)
+    if os.environ.get("FAKE_MAKE_BIG"):
+        sys.stdout.write("x" * 300000 + "\\n" + '{{"ok": true}}\\n')
     sys.exit(int(os.environ.get("FAKE_MAKE_EXIT", "0")))
 elif name == "pulumi":
     credentials = os.path.join(os.environ["HOME"], ".pulumi", "credentials.json")
@@ -340,6 +342,90 @@ class ExecRouteTests(Base):
         self.assertEqual([m["args"] for m in makes], [["helm-lint"]])
         (kubeconfig,) = [e for e in self.evidence() if "kubeconfig" in e.name]
         self.assertNotIn("admin", kubeconfig.read_text(encoding="utf-8"))
+
+    def test_output_above_the_cap_keeps_the_tail_with_the_last_json_line(self) -> None:
+        self.put("k3d.yaml", K3D_DEMO)
+        with mock.patch.dict(os.environ, {"FAKE_MAKE_BIG": "1"}):
+            code, out, _ = self.exec_key("stack_test")
+        self.assertEqual(code, 0)
+        stdout = json.loads(out)["stdout"]
+        self.assertLessEqual(len(stdout), devops_k8s.MAX_OUTPUT)
+        self.assertEqual(json.loads(stdout.splitlines()[-1]), {"ok": True})
+
+    def test_the_text_cut_keeps_the_end_and_not_the_start(self) -> None:
+        raw = b"head\n" + b"x" * devops_k8s.MAX_OUTPUT + b"\ntail\n"
+        cut = devops_k8s._text(raw)
+        self.assertTrue(cut.endswith("tail\n"))
+        self.assertNotIn("head", cut)
+
+    def test_a_token_straddling_the_cut_point_is_redacted_whole(self) -> None:
+        token = "ghp_" + "A" * 36
+        raw = b"head " + token.encode() + b" " + b"y" * (devops_k8s.MAX_OUTPUT - 10)
+        cut = devops_k8s._text(raw)
+        self.assertNotIn("AAAAAAAAAA", cut)
+        self.assertLessEqual(len(cut), devops_k8s.MAX_OUTPUT)
+        self.assertNotIn(token, devops_k8s._text(b"tok " + token.encode()))
+
+    def test_a_secret_data_block_whose_header_precedes_the_cut_is_masked(self) -> None:
+        entries = "".join(f"  tls{i}.key: TEFLWVNFQ1JFVF{i:04d}\n" for i in range(200))
+        secrets = "".join(
+            f"---\napiVersion: v1\nkind: Secret\ndata:\n  k: {'A' * 4000}\n"
+            for _ in range(43)
+        )
+        body = "kind: Secret\ndata:\n" + entries + secrets + "x" * 30 + "\n"
+        raw = (body * 1).encode() + b"filler line\n" * 5000 + b'{"ok": true}\n'
+        out = devops_k8s._text(raw)
+        self.assertNotIn("TEFLWVNFQ1JFVF", out)
+        self.assertTrue(out.endswith('{"ok": true}\n'))
+        self.assertLessEqual(len(out.encode()), devops_k8s.MAX_OUTPUT)
+
+    def test_a_pem_block_before_the_window_is_masked(self) -> None:
+        pem = (
+            "-----BEGIN PRIVATE KEY-----\n"
+            + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n" * 20
+            + "-----END PRIVATE KEY-----\n"
+        ).encode()
+        raw = b"a\n" * 10 + pem + b"filler line\n" * 20000 + b"end\n"
+        out = devops_k8s._text(raw)
+        self.assertNotIn("MIIEvQIBADANBgkq", out)
+        self.assertTrue(out.endswith("end\n"))
+
+    def test_a_pem_block_inside_the_window_is_masked(self) -> None:
+        pem = (
+            "-----BEGIN PRIVATE KEY-----\n"
+            + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n" * 20
+            + "-----END PRIVATE KEY-----\n"
+        ).encode()
+        out = devops_k8s._text(b"a\n" + pem + b"end\n")
+        self.assertNotIn("MIIEvQIBADANBgkq", out)
+
+    def test_a_single_long_line_with_shrinking_redactions_leaks_nothing(self) -> None:
+        token = "ghp_" + "C" * 36
+        raw = (" ".join([token] * 20000) + " tail\n").encode()
+        out = devops_k8s._text(raw)
+        self.assertNotIn("CCCCCCCC", out)
+        self.assertNotIn("ghp_", out)
+        self.assertTrue(out.endswith("tail\n"))
+
+    def test_a_cut_text_never_starts_with_a_partial_character(self) -> None:
+        raw = b"x" + "é".encode() * devops_k8s.MAX_OUTPUT
+        out = devops_k8s._text(raw)
+        self.assertNotIn("�", out)
+        self.assertLessEqual(len(out.encode()), devops_k8s.MAX_OUTPUT)
+
+    def test_the_cap_counts_encoded_bytes_and_drops_a_split_character(self) -> None:
+        raw = ("é" * devops_k8s.MAX_OUTPUT).encode("utf-8") + b"\nend\n"
+        cut = devops_k8s._text(raw)
+        self.assertLessEqual(len(cut.encode("utf-8")), devops_k8s.MAX_OUTPUT)
+        self.assertNotIn("�", cut)
+        self.assertTrue(cut.endswith("end\n"))
+
+    def test_a_capture_above_the_redaction_limit_is_withheld(self) -> None:
+        raw = b"z" * (devops_k8s.REDACT_LIMIT + 1)
+        with mock.patch.object(devops_k8s.redaction, "redact") as redact:
+            out = devops_k8s._text(raw)
+        redact.assert_not_called()
+        self.assertEqual(out, devops_k8s.OVERSIZE_NOTE)
 
     def test_null_mapping_reports_capability_absent(self) -> None:
         code, out, _ = self.exec_key("contract_lint")

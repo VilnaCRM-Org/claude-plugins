@@ -9,6 +9,7 @@ import json
 import os
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,8 @@ import test_prompt_contracts as contracts  # noqa: E402
 PLUGIN = TESTS.parent
 REPOSITORY = PLUGIN.parents[1]
 SCRIPT = TESTS / "component_state.py"
+# The commit that first added the 0.2.0 plan (the release tag predates the plan).
+PLAN_COMMIT = "0d7da7350218906a22c16dda53e8ec46842a4135"
 WORKFLOW = REPOSITORY / ".github/workflows/devops-quality.yml"
 FIXTURES_WORKFLOW = REPOSITORY / ".github/workflows/devops-k8s-fixtures.yml"
 PREFIX = "plugins/devops-sdlc"
@@ -1167,6 +1170,7 @@ class Epic8CheckTests(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with (
             mock.patch.object(subject, "MANIFEST", fixture_manifest(self, fixture)),
+            mock.patch.object(subject, "landing_report", return_value=("", [])),
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):
@@ -1279,6 +1283,126 @@ class Epic8CheckTests(unittest.TestCase):
         code, _, err = self.run_main(fixture, "check", "--epic", "8")
         self.assertEqual(code, 1)
         self.assertIn("FIXTURES: 600001 bytes in 1 files", err)
+
+
+class LandingTests(unittest.TestCase):
+    """Story 8.53: the landing counts of ``check --epic 8`` (FR-72, FR-42, NFR-22)."""
+
+    def test_the_real_tree_lands_with_35_skills_and_37_of_37_components(self):
+        data = subject.load_manifest()
+        line, found = subject.landing_report(subject.PLUGIN, data)
+        self.assertEqual(found, [])
+        self.assertEqual(
+            line,
+            "LANDING: 35 skill folders, 37 of 37 components covered, "
+            "10 scripts and 14 test modules of Epic 8",
+        )
+        code = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "check", "--epic", "8"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual((code.returncode, code.stderr), (0, ""))
+        self.assertIn(line, code.stdout)
+
+    def test_the_71_story_ids_of_the_0_2_0_plan_are_all_present_and_unique(self):
+        text = (
+            subject.PLUGIN.parents[1]
+            / "specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/epics.md"
+        ).read_text(encoding="utf-8")
+        ids = re.findall(r"^### Story ([0-9]+\.[0-9]+):", text, re.M)
+        self.assertEqual(len(ids), 71)
+        self.assertEqual(len(set(ids)), 71)
+        for epic in range(1, 8):
+            self.assertTrue(any(i.startswith(f"{epic}.") for i in ids), epic)
+
+    def test_no_0_2_0_story_id_changed_or_vanished_against_the_plan_commit(self):
+        # The first plan commit holds the 0.2.0 epics.md; the release tag predates it.
+        rel = "specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/epics.md"
+        pattern = r"^### Story ([0-9]+\.[0-9]+):"
+        repo = subject.PLUGIN.parents[1]
+        try:
+            old = subject.git(repo, "show", f"{PLAN_COMMIT}:{rel}")
+        except subject.ComponentStateError:
+            if os.environ.get("CI"):
+                raise
+            self.skipTest("the plan commit is not in this clone (shallow or archive)")
+        now = (repo / rel).read_text(encoding="utf-8")
+        before = set(re.findall(pattern, old, re.M))
+        self.assertEqual(len(before), 71)
+        self.assertLessEqual(before, set(re.findall(pattern, now, re.M)))
+
+    def test_the_manifest_splits_the_skills_as_the_plan_says(self):
+        data = subject.load_manifest()
+        by_epic = {4: 0, 8: 0}
+        for entry in data["additions"]:
+            if entry["path"].startswith("skills/") and entry["epic"] in by_epic:
+                by_epic[entry["epic"]] += 1
+        self.assertEqual(by_epic, {4: 10, 8: 11})
+
+    def test_a_missing_skill_script_or_test_module_fails_naming_it(self):
+        data = copy.deepcopy(subject.load_manifest())
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            shutil.copytree(subject.PLUGIN / "skills", root / "skills")
+            shutil.copytree(subject.PLUGIN / "contract", root / "contract")
+            found = subject.landing_deliverable_problems(root, data)
+            self.assertIn("landing: missing Epic 8 script: scripts/mcp_guard.py", found)
+            self.assertIn(
+                "landing: missing Epic 8 test: tests/test_mcp_guard.py", found
+            )
+            shutil.rmtree(root / "skills" / "k3s-cluster")
+            found = subject.landing_skill_problems(root, data)
+            self.assertEqual(
+                found,
+                [
+                    "landing: 34 skill folders counted for total, expected 35",
+                    "landing: 10 skill folders counted for epic8, expected 11",
+                ],
+            )
+            covered, total, found = subject.landing_coverage(root)
+            self.assertEqual((covered, total), (37 - len(found), 37))
+            self.assertTrue(found)
+            self.assertTrue(all(line.startswith("landing: C-") for line in found))
+
+    def test_a_declared_count_that_differs_from_the_plan_fails(self):
+        data = copy.deepcopy(subject.load_manifest())
+        data["deliverables"] = [e for e in data["deliverables"] if e["kind"] != "test"]
+        found = subject.landing_deliverable_problems(subject.PLUGIN, data)
+        self.assertEqual(
+            found, ["landing: the manifest declares 0 Epic 8 test files, expected 14"]
+        )
+
+    def test_a_catalog_that_cannot_be_read_or_has_a_wrong_count_fails(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            self.assertEqual(subject.landing_coverage(root)[:2], (0, 0))
+            (root / "contract").mkdir()
+            (root / "contract" / "component-catalog.yml").write_text(
+                "components:\n- id: C-01\n  owning_skill: ghost\n", encoding="utf-8"
+            )
+            covered, total, found = subject.landing_coverage(root)
+            self.assertEqual((covered, total), (0, 1))
+            self.assertEqual(found, ["landing: C-01 has no owning skill file ghost"])
+            line, found = subject.landing_report(root, subject.load_manifest())
+            self.assertIn("landing: the catalog lists 1 components, expected 37", found)
+            self.assertIn("0 of 1 components covered", line)
+            self.assertIn("0 scripts and 0 test modules of Epic 8", line)
+
+    def test_a_component_with_two_sections_in_its_skill_fails(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            (root / "contract").mkdir()
+            (root / "contract" / "component-catalog.yml").write_text(
+                "components:\n- id: C-01\n  owning_skill: a\n", encoding="utf-8"
+            )
+            (root / "skills" / "a").mkdir(parents=True)
+            (root / "skills" / "a" / "SKILL.md").write_text(
+                "### C-01 x\n### C-01 x\n", encoding="utf-8"
+            )
+            found = subject.landing_coverage(root)[2]
+            self.assertEqual(found, ["landing: C-01 has 2 sections in a"])
 
 
 class BudgetTests(unittest.TestCase):
