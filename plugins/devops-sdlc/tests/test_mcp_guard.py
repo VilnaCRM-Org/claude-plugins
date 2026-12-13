@@ -442,7 +442,7 @@ class DecisionTests(unittest.TestCase):
             ("kubernetes-main", {"context": "local"}),
             ("kubernetes-local", {"context": "main"}),
             ("kubernetes-main", {"nested": [{"cluster": "k3d-dev"}]}),
-            ("argocd-rehearsal", {"server": "main"}),
+            ("argocd-rehearsal", {"target": "main"}),
             ("kubernetes-main", {"Context": "rehearsal"}),
         ]
         for instance, args in cases:
@@ -503,8 +503,8 @@ class DecisionTests(unittest.TestCase):
             ("kubernetes-rehearsal", {"context": "kind-other"}),
             ("kubernetes-main", {"cluster": "unlisted-name"}),
             ("kubernetes-main", {"nested": {"kube_context": "x"}}),
-            ("argocd-local", {"server": "argocd.example.test"}),
-            ("argocd-main", {"server": "argocd.example.test"}),
+            ("argocd-local", {"target": "argocd.example.test"}),
+            ("argocd-main", {"target": "argocd.example.test"}),
         ):
             with self.subTest(instance=instance, args=args):
                 result = self.decide(instance, READ_OF[instance.split("-")[0]], args)
@@ -1750,6 +1750,456 @@ class VerifyTests(TempCase):
         started = time.monotonic()
         self.assertEqual(self.good()[0], 0)
         self.assertLess(time.monotonic() - started, 2.0)
+
+
+REAL_CONTRACT = PLUGIN / "contract" / "mcp-servers.yml"
+ARGOCD_READ = (
+    "get_application",
+    "get_application_events",
+    "get_application_managed_resources",
+    "get_application_resource_tree",
+    "get_application_workload_logs",
+    "get_appproject",
+    "get_resource_actions",
+    "get_resource_events",
+    "get_resources",
+    "list_applications",
+    "list_clusters",
+)
+ARGOCD_WRITE = (
+    "create_application",
+    "delete_application",
+    "run_resource_action",
+    "sync_application",
+    "update_application",
+)
+
+
+ARGOCD_URLS = {
+    "local": "http://argocd.k3d.test:8080",
+    "rehearsal": "https://argocd.rehearsal.example.test",
+    "main": "https://argocd.main.example.test",
+}
+
+
+class ArgocdPinTests(TempCase):
+    """The shipped entry of the Argo CD server (Story 8.31, X-25)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.entry = next(
+            e for e in mcp_guard.load_servers(REAL_CONTRACT) if e["id"] == "argocd"
+        )
+        self.contract = {"argocd": self.entry}
+
+    def decide(self, instance: str, tool: str, args=None) -> mcp_guard.Decision:
+        return mcp_guard.decide(self.contract, instance, tool, args or {})
+
+    def profile(self) -> str:
+        servers = [
+            {
+                "id": "argocd",
+                "context": ["local", "rehearsal", "main"],
+                "credential_env": ["ARGOCD_API_TOKEN"],
+                "credential_path": "proxy",
+                "endpoint": dict(ARGOCD_URLS),
+            }
+        ]
+        return self.profile_file(servers, contexts={"local": ["k3d-*"]})
+
+    def test_shipped_contract_validates(self) -> None:
+        code, out, err = run("validate", "--contract", str(REAL_CONTRACT))
+        self.assertEqual((code, out, err), (0, "VALID\n", ""))
+        self.assertEqual(mcp_guard.validate_contract([self.entry]), [])
+
+    def test_pins_licence_and_credential_path(self) -> None:
+        entry = self.entry
+        self.assertRegex(entry["commit"], r"[0-9a-f]{40}")
+        self.assertRegex(entry["image"], r"@sha256:[0-9a-f]{64}$")
+        self.assertIn(entry["licence"], mcp_guard.LICENCE_ALLOW)
+        self.assertEqual(
+            (entry["state"], entry["credential_path"]), ("active", "proxy")
+        )
+        self.assertEqual(entry["deny_args"], [{"arg": "kind", "deny": ["Secret"]}])
+
+    def test_every_tool_is_classified(self) -> None:
+        self.assertEqual(tools_of(self.entry, "read"), sorted(ARGOCD_READ))
+        self.assertEqual(tools_of(self.entry, "write"), sorted(ARGOCD_WRITE))
+        for name, spec in self.entry["tools"].items():
+            expected = ["local"] if spec["class"] == "write" else TARGETS_OF["argocd"]
+            self.assertEqual(list(spec["targets"]), list(expected), name)
+
+    def test_whole_table_over_each_instance(self) -> None:
+        for target in TARGETS_OF["argocd"]:
+            instance = mcp_guard.instance_name("argocd", target)
+            for tool in ARGOCD_READ:
+                result = self.decide(instance, tool)
+                self.assertTrue(result.allowed, (instance, tool, result.reason))
+            for tool in ARGOCD_WRITE:
+                result = self.decide(instance, tool, {"namespace": "test"})
+                self.assertEqual(result.allowed, target == "local", (instance, tool))
+
+    def test_secret_kind_and_unknown_tools_are_denied(self) -> None:
+        result = self.decide("argocd-main", "get_application_managed_resources")
+        self.assertTrue(result.allowed)
+        for kind in ("Secret", "secret"):
+            result = self.decide("argocd-main", "get_application", {"kind": kind})
+            self.assertFalse(result.allowed, kind)
+        for tool in ("rollback_application", "format_disk"):
+            result = self.decide("argocd-local", tool)
+            self.assertFalse(result.allowed, tool)
+
+    def test_launch_is_read_only_on_shared_instances_only(self) -> None:
+        code, out, _ = run(
+            "config",
+            "--contract",
+            str(REAL_CONTRACT),
+            "--profile",
+            self.profile(),
+            "--python",
+            sys.executable,
+            "--plugin-root",
+            "/opt/plugin",
+            "--hash-list",
+            "/etc/h/sums",
+        )
+        self.assertEqual(code, 0)
+        servers = json.loads(out)["mcp_json"]["mcpServers"]
+        self.assertEqual(
+            list(servers), ["argocd-local", "argocd-main", "argocd-rehearsal"]
+        )
+        for name in ("argocd-main", "argocd-rehearsal"):
+            args = servers[name]["args"]
+            self.assertEqual(
+                args,
+                ["run", "--rm", "-i", "-e", "ARGOCD_API_TOKEN=held-by-network-proxy"]
+                + ["-e", f"ARGOCD_BASE_URL={ARGOCD_URLS[name.split('-')[1]]}"]
+                + ["-e", "MCP_READ_ONLY=true", self.entry["image"], "stdio"],
+            )
+        local = servers["argocd-local"]["args"]
+        self.assertNotIn("MCP_READ_ONLY=true", local)
+        self.assertEqual(local[-2:], [self.entry["image"], "stdio"])
+        self.assertNotIn("-v", servers["argocd-main"]["args"])
+
+    def instance_args(self, profile: str) -> dict[str, list[str]]:
+        code, out, err = run(
+            "config",
+            "--contract",
+            str(REAL_CONTRACT),
+            "--profile",
+            profile,
+            "--python",
+            sys.executable,
+            "--plugin-root",
+            "/opt/plugin",
+            "--hash-list",
+            "/etc/h/sums",
+        )
+        self.assertEqual(code, 0, err)
+        return {
+            n: s["args"] for n, s in json.loads(out)["mcp_json"]["mcpServers"].items()
+        }
+
+    def test_each_instance_talks_to_its_own_target(self) -> None:
+        args = self.instance_args(self.profile())
+        urls = {}
+        for name, words in args.items():
+            found = [w for w in words if w.startswith("ARGOCD_BASE_URL=")]
+            self.assertEqual(len(found), 1, name)
+            urls[name] = found[0]
+        self.assertEqual(len(set(urls.values())), 3)
+        self.assertEqual(
+            urls["argocd-local"], f"ARGOCD_BASE_URL={ARGOCD_URLS['local']}"
+        )
+        for words in args.values():
+            self.assertFalse(
+                [
+                    w
+                    for w in words
+                    if "ARGOCD_API_TOKEN=" in w and mcp_guard.PROXY_PLACEHOLDER not in w
+                ]
+            )
+
+    def test_a_declared_target_with_no_url_is_refused(self) -> None:
+        for missing in ARGOCD_URLS:
+            urls = {k: v for k, v in ARGOCD_URLS.items() if k != missing}
+            servers = [
+                {
+                    "id": "argocd",
+                    "context": ["local", "rehearsal", "main"],
+                    "credential_env": ["ARGOCD_API_TOKEN"],
+                    "endpoint": urls,
+                }
+            ]
+            profile = self.profile_file(servers, contexts={"local": ["k3d-*"]})
+            code, _, err = run(
+                "config",
+                "--contract",
+                str(REAL_CONTRACT),
+                "--profile",
+                profile,
+                "--python",
+                sys.executable,
+                "--plugin-root",
+                "/opt/plugin",
+                "--hash-list",
+                "/etc/h/sums",
+            )
+            self.assertEqual(code, 2, missing)
+            self.assertIn(f"endpoint URL for the target {missing}", err)
+
+    def test_malformed_endpoint_declaration_is_refused(self) -> None:
+        for bad in ("https://a.test", {"main": 3}):
+            servers = [{"id": "argocd", "context": ["main"], "endpoint": bad}]
+            with self.assertRaises(mcp_guard.GuardError):
+                mcp_guard.load_profile_mcp(self.profile_file(servers))
+        declaration = {"id": "argocd", "context": ["main"], "endpoint": {3: "u"}}
+        self.assertFalse(mcp_guard._declarations_ok([declaration]))
+
+    def test_base_url_argument_is_denied_on_every_instance_and_tool(self) -> None:
+        for target in TARGETS_OF["argocd"]:
+            instance = mcp_guard.instance_name("argocd", target)
+            for tool in (*ARGOCD_READ, *ARGOCD_WRITE):
+                for name in ("argocdBaseUrl", "argocdbaseurl"):
+                    for value in (ARGOCD_URLS["main"], ARGOCD_URLS[target], ""):
+                        result = self.decide(instance, tool, {name: value})
+                        self.assertFalse(result.allowed, (instance, tool, value))
+        nested = self.decide(
+            "argocd-main", "get_application", {"a": {"argocdBaseUrl": "x"}}
+        )
+        self.assertFalse(nested.allowed)
+
+    def application_body(self) -> dict:
+        return {
+            "application": {
+                "metadata": {"name": "demo"},
+                "spec": {
+                    "project": "default",
+                    "source": {"repoURL": "https://git.example.test/r.git"},
+                    "destination": {
+                        "server": "https://kubernetes.default.svc",
+                        "namespace": "demo",
+                    },
+                },
+            }
+        }
+
+    def test_server_argument_naming_another_target_is_still_denied(self) -> None:
+        cases = [
+            ("argocd-rehearsal", {"server": "main"}),
+            ("argocd-local", {"server": "argocd.example.test"}),
+            ("argocd-main", {"server": "argocd.example.test"}),
+            ("argocd-main", {"a": {"server": "https://kubernetes.default.svc.x"}}),
+        ]
+        for instance, args in cases:
+            with self.subTest(instance=instance, args=args):
+                result = self.decide(instance, "get_application", args)
+                self.assertFalse(result.allowed)
+
+    def test_server_argument_naming_another_target_is_denied_by_name(self) -> None:
+        result = self.decide("argocd-rehearsal", "get_application", {"server": "main"})
+        self.assertIn("names another target", result.reason)
+
+    def test_in_cluster_server_is_read_as_the_own_target(self) -> None:
+        for value in (
+            "https://kubernetes.default.svc",
+            "https://kubernetes.default.svc/",
+            " In-Cluster ",
+        ):
+            for target in ("local", "rehearsal", "main"):
+                args = {"server": value, "nested": [{"Server": value}]}
+                result = self.decide(f"argocd-{target}", "get_application", args)
+                self.assertTrue(result.allowed, (value, target))
+        other = self.decide(
+            "kubernetes-main",
+            "get_resources",
+            {"server": "https://kubernetes.default.svc"},
+        )
+        self.assertFalse(other.allowed)
+
+    def test_a_normal_application_body_is_allowed_on_local_only(self) -> None:
+        for tool in ("create_application", "update_application"):
+            body = self.application_body()
+            self.assertTrue(self.decide("argocd-local", tool, body).allowed, tool)
+            for target in ("rehearsal", "main"):
+                result = self.decide(f"argocd-{target}", tool, body)
+                self.assertFalse(result.allowed, (tool, target))
+                self.assertIn("local only", result.reason)
+
+    def test_every_instance_gets_a_placeholder_and_never_a_token_value(self) -> None:
+        self.assertEqual(self.entry["credential_placeholder_env"], "ARGOCD_API_TOKEN")
+        args = self.instance_args(self.profile())
+        self.assertIn(
+            f"ARGOCD_API_TOKEN={mcp_guard.PROXY_PLACEHOLDER}", args["argocd-local"]
+        )
+        for name, words in args.items():
+            self.assertFalse([w for w in words if "_LOCAL" in w or "${ARGO" in w], name)
+        for name in ("argocd-rehearsal", "argocd-main"):
+            placeholder = f"ARGOCD_API_TOKEN={mcp_guard.PROXY_PLACEHOLDER}"
+            self.assertEqual(args[name].count(placeholder), 1, name)
+            self.assertNotIn("ARGOCD_API_TOKEN", args[name])
+            self.assertFalse([w for w in args[name] if "PLACEHOLDER" in w], name)
+
+    def test_a_bare_credential_name_equal_to_the_placeholder_is_not_repeated(
+        self,
+    ) -> None:
+        server = {
+            "id": "argocd",
+            "credential_env": ["ARGOCD_API_TOKEN", "OTHER_NAME"],
+            "endpoint": ARGOCD_URLS,
+        }
+        words = mcp_guard._launch(self.entry, "main", server)["args"]
+        self.assertNotIn("ARGOCD_API_TOKEN", words)
+        self.assertIn("OTHER_NAME", words)
+        self.assertIn(f"ARGOCD_API_TOKEN={mcp_guard.PROXY_PLACEHOLDER}", words)
+
+    def test_local_instance_reaches_the_host_and_shared_ones_do_not(self) -> None:
+        args = self.instance_args(self.profile())
+        local = args["argocd-local"]
+        index = local.index("--add-host")
+        self.assertEqual(local[index + 1], "host.docker.internal:host-gateway")
+        for name in ("argocd-rehearsal", "argocd-main"):
+            self.assertNotIn("--add-host", args[name])
+            self.assertNotIn("host", args[name])
+
+    def test_loopback_local_endpoint_is_refused_at_launch(self) -> None:
+        for url in (
+            "http://localhost:8080",
+            "http://127.0.0.1:8080",
+            "http://argocd.localhost",
+        ):
+            server = {"id": "argocd", "endpoint": {**ARGOCD_URLS, "local": url}}
+            with self.assertRaises(mcp_guard.GuardError, msg=url) as caught:
+                mcp_guard._launch(self.entry, "local", server)
+            self.assertIn("host.docker.internal", str(caught.exception))
+        gateway = {"local": "http://host.docker.internal:8080"}
+        server = {"id": "argocd", "endpoint": {**ARGOCD_URLS, **gateway}}
+        args = mcp_guard._launch(self.entry, "local", server)["args"]
+        self.assertIn("ARGOCD_BASE_URL=http://host.docker.internal:8080", args)
+
+    def test_launch_applies_the_endpoint_rule_of_the_profile(self) -> None:
+        bad = {
+            "rehearsal": "http://argocd.rehearsal.example.test",
+            "main": "https://a.test/${ARGOCD_API_TOKEN}",
+            "local": "http://127.999.0.1",
+        }
+        for target, url in bad.items():
+            server = {"id": "argocd", "endpoint": {**ARGOCD_URLS, target: url}}
+            with self.assertRaises(mcp_guard.GuardError, msg=url) as caught:
+                mcp_guard._launch(self.entry, target, server)
+            self.assertIn("is refused", str(caught.exception))
+
+    def test_destination_name_is_a_target(self) -> None:
+        def body(name: str) -> dict:
+            return {"application": {"spec": {"destination": {"name": name}}}}
+
+        for value in ("acme-main", "main", "rehearsal", "elsewhere"):
+            result = self.decide("argocd-local", "create_application", body(value))
+            self.assertFalse(result.allowed, value)
+            self.assertIn("destination.name", result.reason)
+        for value in ("in-cluster", "k3d-dev", "local"):
+            result = self.decide("argocd-local", "create_application", body(value))
+            self.assertTrue(result.allowed, value)
+        listed = {"items": [{"destination": {"name": "main", "x": 1}}, {"a": 1}]}
+        self.assertFalse(
+            self.decide("argocd-local", "sync_application", listed).allowed
+        )
+        plain = {"metadata": {"name": "main"}, "destination": "main"}
+        self.assertTrue(self.decide("argocd-local", "sync_application", plain).allowed)
+        own = self.decide("argocd-main", "get_application", body("main"))
+        self.assertTrue(own.allowed)
+
+    def test_credential_placeholder_env_is_validated(self) -> None:
+        for value in ("argocd_token", "", 3):
+            entry = copy.deepcopy(self.entry)
+            entry["credential_placeholder_env"] = value
+            keys = [name for name, _ in mcp_guard.validate_contract([entry])]
+            self.assertEqual(keys, ["argocd.credential_placeholder_env"], value)
+
+    def test_read_roles_in_the_credential_comment_cover_every_read_tool(self) -> None:
+        text = REAL_CONTRACT.read_text(encoding="utf-8")
+        for resource in ("applications", "projects", "logs", "clusters"):
+            self.assertIn(f"`{resource}`", text)
+
+    def test_readonly_env_cannot_be_a_credential(self) -> None:
+        entry = copy.deepcopy(self.entry)
+        entry["readonly_env"] = "ARGOCD_API_TOKEN=x"
+        keys = [name for name, _ in mcp_guard.validate_contract([entry])]
+        self.assertEqual(keys, ["argocd.readonly_env"])
+        entry["readonly_env"] = "MCP_READ_ONLY=true"
+        server = {
+            "id": "argocd",
+            "credential_env": ["MCP_READ_ONLY"],
+            "endpoint": ARGOCD_URLS,
+        }
+        with self.assertRaises(mcp_guard.GuardError):
+            mcp_guard._launch(entry, "main", server)
+
+    def test_endpoint_env_is_validated(self) -> None:
+        for value in ("argocd_base_url", "", 3, "A-B"):
+            entry = copy.deepcopy(self.entry)
+            entry["endpoint_env"] = value
+            keys = [name for name, _ in mcp_guard.validate_contract([entry])]
+            self.assertEqual(keys, ["argocd.endpoint_env"], value)
+
+    def test_readonly_flag_skips_local_like_readonly_env(self) -> None:
+        entry = copy.deepcopy(self.entry)
+        entry["readonly_flag"] = "--read-only"
+        server = {"id": "argocd", "endpoint": ARGOCD_URLS}
+        self.assertNotIn(
+            "--read-only", mcp_guard._launch(entry, "local", server)["args"]
+        )
+        self.assertIn("--read-only", mcp_guard._launch(entry, "main", server)["args"])
+
+    def test_core_mode_with_no_api_server_records_not_applicable(self) -> None:
+        profile = self.profile()
+        options = ["--python", sys.executable, "--plugin-root", "/opt/plugin"]
+        options += ["--hash-list", "/etc/h/sums"]
+        code, out, _ = run(
+            "config", "--contract", str(REAL_CONTRACT), "--profile", profile, *options
+        )
+        settings = write_json(self.tmp, "s.json", json.loads(out)["settings_local"])
+        digest = self.entry["image"].split("@", 1)[1]
+        report = {
+            "argocd-local": {"digest": digest, "tools": sorted(self.entry["tools"])}
+        }
+        code, out, _ = run(
+            "verify",
+            "--contract",
+            str(REAL_CONTRACT),
+            "--profile",
+            profile,
+            *options,
+            "--runtime",
+            write_json(self.tmp, "r.json", report),
+            "--settings",
+            settings,
+            "--host-version",
+            "2.1.295",
+            "--no-api-server",
+        )
+        self.assertEqual(code, 0, out)
+        for name in ("argocd-main", "argocd-rehearsal"):
+            self.assertIn(f"NOT APPLICABLE (no API server): {name}", out)
+        self.assertIn("PASS argocd-local", out)
+
+    def test_launch_keys_are_validated(self) -> None:
+        for key, value in (
+            ("readonly_env", "MCP_READ_ONLY"),
+            ("readonly_env", "mcp_read_only=true"),
+            ("readonly_env", ["x"]),
+            ("launch_args", []),
+            ("launch_args", "stdio"),
+            ("launch_args", ["--x"]),
+            ("launch_args", [1]),
+        ):
+            entry = copy.deepcopy(self.entry)
+            entry[key] = value
+            keys = [name for name, _ in mcp_guard.validate_contract([entry])]
+            self.assertEqual(keys, [f"argocd.{key}"], (key, value))
+        entry = copy.deepcopy(self.entry)
+        del entry["readonly_env"], entry["launch_args"]
+        self.assertEqual(mcp_guard.validate_contract([entry]), [])
 
 
 class EntryPointTests(unittest.TestCase):

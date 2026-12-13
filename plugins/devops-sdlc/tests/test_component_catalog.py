@@ -6,6 +6,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import runpy
 import sys
 import tempfile
@@ -21,6 +22,7 @@ import component_catalog  # noqa: E402
 import miniyaml  # noqa: E402
 
 SCRIPT = PLUGIN / "scripts" / "component_catalog.py"
+ORG_IDS = PLUGIN / "tests" / "fixtures" / "org-plan-ids.txt"
 SKILLS = ("alpha", "beta")
 Mutator = Callable[[dict[str, Any]], None]
 
@@ -207,6 +209,16 @@ CASES: list[tuple[str, Mutator, str]] = [
         "glob hits non-component",
         glob_hits_docs,
         "C-08: glob 'docs/**' matches the non-comp",
+    ),
+    (
+        "tentative glob not in globs",
+        set_key(3, "tentative_globs", ["elsewhere/**"]),
+        "C-03: tentative glob 'elsewhere/**' is not one of globs",
+    ),
+    (
+        "tentative globs empty",
+        set_key(3, "tentative_globs", []),
+        "C-03: tentative_globs must be a non-empty list",
     ),
     ("kind in no family", set_key(11, "kinds", ["Nope"]), "C-11: kind Nope"),
     ("unknown proof", set_key(12, "proof", ["G1", "G9"]), "C-12: proof 'G9'"),
@@ -546,6 +558,235 @@ class Usage(unittest.TestCase):
         ):
             self.assertIn(name, component_catalog.PROOFS)
         self.assertIn("pitr-restore", component_catalog.PROOFS)
+
+
+# The need matrix of research.md, one row for each of C-01 to C-37, cells N1 to N10.
+MATRIX = (
+    "HYYHYHYYYY",
+    "HY-HY-YYYY",
+    "HY-HYHYYYY",
+    "HYYHY-YYYY",
+    "HYYHYHYYYY",
+    "HYYHYHYYYY",
+    "HY-HYHYYYY",
+    "HYYHYHYYYY",
+    "HYYHY-YYYY",
+    "HY-HYHYYYY",
+    "HYYHY-YYYY",
+    "HY-HY-YYYY",
+    "HYYHYHYYYY",
+    "HYYHY-YYYY",
+    "HY-HY-YYYY",
+    "HYYHY-YYYY",
+    "HY-HY-YYYY",
+    "YYYYY-YYYY",
+    "HYYHY-YYYY",
+    "HY-HYHYYYY",
+    "HY-HY-YYYY",
+    "YY-YY-YYYY",
+    "HYYHY-YYYY",
+    "HYYHY-YYYY",
+    "HYYHY-YYYY",
+    "HYYHYHYYYY",
+    "HY-HY-Y-YY",
+    "HYYHY-YYYY",
+    "HYYHYHYYYY",
+    "HYYHY-YYYY",
+    "HYYHYHYYYY",
+    "HYYHYHYYYY",
+    "HYYHY-YYYY",
+    "YYYYY-YYYY",
+    "HY-HY-YYYY",
+    "HY-HY-YYYY",
+    "HY-HY-YYYY",
+)
+
+
+def shipped() -> dict[str, Any]:
+    return miniyaml.loads(component_catalog.CATALOG.read_text(encoding="utf-8"))
+
+
+class ShippedCatalog(unittest.TestCase):
+    """The shipped contract/component-catalog.yml against the plan (Story 8.6)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.data = shipped()
+        cls.rows = cls.data["components"]
+
+    def test_validates_with_the_plan_counts(self) -> None:
+        code, out, err = run_cli("validate", "--org-export", str(ORG_IDS))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.strip(), "VALID: 37 components, 8 layers")
+
+    def test_best_reading_globs_are_marked_one_by_one(self) -> None:
+        """R-27: a best-reading glob (a name below a fixed parent) is marked."""
+        for row in self.rows:
+            marked = set(row.get("tentative_globs", []))
+            best = {
+                g
+                for g in row["globs"]
+                if re.match(r"(pulumi/clusters|platform/addons)/[^*/]", g)
+            }
+            self.assertEqual(marked, best, row["id"])
+
+    def test_positional_catalog_path_is_accepted(self) -> None:
+        path = str(component_catalog.CATALOG)
+        code, out, err = run_cli("validate", path, "--org-export", str(ORG_IDS))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.strip(), "VALID: 37 components, 8 layers")
+        code, _, _ = run_cli("validate", path, "--catalog", path)
+        self.assertEqual(code, 0)
+
+    def test_two_different_catalogs_are_refused(self) -> None:
+        code, _, err = run_cli("validate", "a.yml", "--catalog", "b.yml")
+        self.assertEqual(code, 2)
+        self.assertIn("once", err)
+
+    def test_layer_sizes(self) -> None:
+        sizes = {}
+        for row in self.rows:
+            sizes[row["layer"]] = sizes.get(row["layer"], 0) + 1
+        self.assertEqual(
+            sizes,
+            {"L1": 4, "L2": 5, "L3": 6, "L4": 4, "L5": 3, "L6": 6, "L7": 5, "L8": 4},
+        )
+
+    def test_ids_are_each_once_and_in_order(self) -> None:
+        self.assertEqual(
+            [row["id"] for row in self.rows], [f"C-{n:02d}" for n in range(1, 38)]
+        )
+
+    def test_no_version_literal_and_one_owning_skill(self) -> None:
+        text = component_catalog.CATALOG.read_text(encoding="utf-8")
+        self.assertIsNone(component_catalog._VERSION.search(text))
+        for row in self.rows:
+            self.assertIsInstance(row["owning_skill"], str)
+            self.assertTrue(row["owning_skill"])
+
+    def test_needs_equal_the_research_matrix_cell_for_cell(self) -> None:
+        applicable, dashes = 0, {}
+        for row, expected in zip(self.rows, MATRIX, strict=True):
+            for number, cell in enumerate(expected, start=1):
+                need = f"N{number}"
+                actual = row["needs"][need]
+                if cell == "-":
+                    self.assertEqual(actual["value"], "-", (row["id"], need))
+                    self.assertTrue(actual["reason"].strip(), (row["id"], need))
+                    dashes[need] = dashes.get(need, 0) + 1
+                else:
+                    self.assertEqual(actual, cell, (row["id"], need))
+                    applicable += 1
+        self.assertEqual(applicable, 331)
+        self.assertEqual(dashes, {"N3": 14, "N6": 24, "N8": 1})
+        self.assertEqual(sum(dashes.values()), 39)
+
+    def test_matrix_difference_is_detected(self) -> None:
+        mutated = copy.deepcopy(self.rows[0])
+        mutated["needs"]["N1"] = "Y"
+        self.assertNotEqual(mutated["needs"]["N1"], MATRIX[0][0])
+
+    def test_every_h_need_has_an_owner_from_the_set(self) -> None:
+        for row in self.rows:
+            h_needs = {n for n, v in row["needs"].items() if v == "H"}
+            self.assertEqual(set(row["apply_owner"]), h_needs, row["id"])
+            for owner in row["apply_owner"].values():
+                self.assertIn(owner, ("ci", "argo-cd", "org-app", "human", "local"))
+
+    def test_proof_equals_the_architecture_table(self) -> None:
+        by_id = {row["id"]: row for row in self.rows}
+        self.assertEqual(
+            by_id["C-08"]["proof"], ["G7-host", "R5-cluster", "DE etcd-restore"]
+        )
+        self.assertEqual(by_id["C-15"]["proof"], ["G2", "R5"])
+        self.assertEqual(by_id["C-17"]["proof"], ["G8", "R5"])
+        self.assertEqual(by_id["C-31"]["proof"], ["G6", "R6", "DE pitr-restore"])
+        self.assertEqual(by_id["C-34"]["proof"], ["R3"])
+
+    def test_drills_map_to_their_components(self) -> None:
+        expected = {
+            "C-03": ["full-rebuild", "state-export-restore"],
+            "C-05": ["node-loss"],
+            "C-06": ["destroy-and-recreate"],
+            "C-08": ["etcd-restore"],
+            "C-29": ["pitr-restore"],
+            "C-31": ["pitr-restore"],
+        }
+        for row in self.rows:
+            self.assertEqual(row["drills"], expected.get(row["id"], []), row["id"])
+            tied = [p.split()[1] for p in row["proof"] if p.startswith("DE ")]
+            self.assertEqual(tied, row["drills"], row["id"])
+
+    def test_addons_select_r5(self) -> None:
+        with_addons = {11, 14, 15, 16, 17, 19, 20, 21, 23, 25, 26, 27}
+        for row in self.rows:
+            number = int(row["id"][2:])
+            self.assertEqual(bool(row["addons"]), number in with_addons, row["id"])
+            self.assertEqual("R5" in row["proof"], number in with_addons, row["id"])
+        for number in (*range(1, 7), 8, 10, 12, 13, 22):
+            self.assertEqual(self.rows[number - 1]["addons"], [])
+        for number in range(29, 34):
+            self.assertIn(
+                "R6", self.rows[number - 1]["proof"], f"C-{number} uses R6, not R5"
+            )
+
+    def test_undecided_components_and_data_state(self) -> None:
+        spikes = {"C-14": "E26", "C-31": "E31", "C-03": "S39.4", "C-04": "S39.5"}
+        for row in self.rows:
+            if row["id"] in (*spikes, "C-23"):
+                self.assertEqual(row["state"], "after-spike", row["id"])
+                self.assertTrue(row["after_spike"], row["id"])
+            else:
+                self.assertEqual(row["state"], "defined", row["id"])
+                self.assertEqual(row["after_spike"], "", row["id"])
+        for cid, record in spikes.items():
+            self.assertEqual(self.rows[int(cid[2:]) - 1]["after_spike"], record)
+        for row in self.rows:
+            backed = row["needs"]["N6"] == "H"
+            self.assertEqual(row["data_state"] == "backed-up", backed, row["id"])
+            if row["data_state"] == "rebuilt-from-git":
+                self.assertEqual(row["needs"]["N6"]["value"], "-", row["id"])
+        self.assertEqual(self.rows[32]["data_state"], "accepted-loss")
+
+    def test_crd_families_and_non_component_globs(self) -> None:
+        names = [family["name"] for family in self.data["crd_families"]]
+        self.assertEqual(
+            names,
+            [
+                "rollouts",
+                "gateway-api",
+                "servicemonitor",
+                "prometheusrule",
+                "clusterimagepolicy",
+                "cloudnativepg",
+                "sealedsecret",
+                "argo-cd",
+                "cert-manager",
+                "system-upgrade-controller",
+                "victoria-metrics-operator",
+                "perses",
+            ],
+        )
+        globs = self.data["non_component_globs"]
+        for glob in ("docs/**", "tests/**"):
+            self.assertIn(glob, globs)
+        self.assertTrue(any(g.startswith(".github/workflows/") for g in globs))
+
+    def test_cert_manager_diff_path_belongs_to_c15_only(self) -> None:
+        path = "platform/addons/cert-manager/values.yaml"
+        owners = [
+            row["id"]
+            for row in self.rows
+            if any(
+                component_catalog.glob_regex(g).fullmatch(path) for g in row["globs"]
+            )
+        ]
+        self.assertEqual(owners, ["C-15"])
+
+    def test_show_prints_the_fields_without_procedure_text(self) -> None:
+        code, out, _ = run_cli("show", "C-15")
+        self.assertEqual(code, 0)
+        self.assertIn("owning_skill: edge-gateway", out)
 
 
 if __name__ == "__main__":

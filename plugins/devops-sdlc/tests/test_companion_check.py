@@ -395,6 +395,49 @@ class PerformanceTests(unittest.TestCase):
             self.assertEqual(out.count("OK comp"), 20)
 
 
+class CompanionDocumentTests(unittest.TestCase):
+    """The companion document and the pin rules of Story 8.29."""
+
+    DOC = PLUGIN / "docs/companions.md"
+    PROFILES = PLUGIN / "tests/fixtures/profiles/companions"
+
+    def test_document_explains_the_pin_and_its_limits(self) -> None:
+        text = self.DOC.read_text(encoding="utf-8")
+        for needle in (
+            "## The pin",
+            "## Refresh by pull request",
+            "## The 90-day review",
+            "never gets a write path",
+            "never becomes a gate",
+            "interactive sessions only",
+            "needs network access",
+        ):
+            self.assertIn(needle, text)
+
+    def test_document_records_the_rubric_result_without_a_pin(self) -> None:
+        text = self.DOC.read_text(encoding="utf-8")
+        self.assertIn("| X-17 kubernetes-skill |", text)
+        self.assertIn("REFERENCE (gate M), no pin", text)
+        self.assertIn("2026-12-13", text)
+        for entry in self.PROFILES.glob("*.yml"):
+            self.assertNotIn("kubernetes-skill", entry.read_text(encoding="utf-8"))
+
+    def test_branch_name_instead_of_commit_is_refused(self) -> None:
+        import validate_profile
+
+        text = (self.PROFILES / "valid.yml").read_text(encoding="utf-8")
+        pin = "commit: 0123456789abcdef0123456789abcdef01234567"
+        self.assertIn(pin, text)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "profile.yml"
+            path.write_text(text.replace(pin, "commit: release-next"), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = validate_profile.main(["--profile", str(path)])
+        self.assertEqual(code, 1)
+        self.assertIn("commit", out.getvalue())
+
+
 class EntrypointTests(unittest.TestCase):
     def test_main_guard(self) -> None:
         with self.assertRaises(SystemExit) as caught:

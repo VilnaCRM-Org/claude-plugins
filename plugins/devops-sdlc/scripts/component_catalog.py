@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Read and validate the infrastructure component catalog (Story 8.5, ADR-47).
 
-``component_catalog.py validate [--catalog PATH] [--manifest PATH] [--skills-dir DIR]
-[--require-skills] [--layout FILE] [--org-export FILE]`` checks
+``component_catalog.py validate [CATALOG] [--catalog PATH] [--manifest PATH]
+[--skills-dir DIR] [--require-skills] [--layout FILE] [--org-export FILE]`` checks
 ``contract/component-catalog.yml`` against the schema of ADR-47 and prints
 ``VALID: <n> components, <m> layers``. The catalog is read with the restricted YAML
 reader of the plugin (``miniyaml``), so no parser and no dependency is added.
@@ -88,6 +88,7 @@ ENTRY_KEYS = (
     "after_spike",
     "human_steps",
 )
+OPTIONAL_KEYS = ("tentative_globs",)
 PROOFS = frozenset(
     {f"G{n}" for n in range(1, 9)}
     | {"G7-pulumi", "G7-host", "R1", "R2", "R3", "R4", "RS", "R5", "R5-cluster"}
@@ -205,6 +206,22 @@ def _check_globs(cid: str, entry: dict[str, Any], env: Env, out: list[str]) -> N
             out.append(f"{cid}: glob {glob!r}: {error}")
             continue
         _check_glob_reach(cid, glob, pattern, env, out)
+    _check_tentative(cid, entry, out)
+
+
+def _check_tentative(cid: str, entry: dict[str, Any], out: list[str]) -> None:
+    """``tentative_globs`` lists best-reading globs (R-27), each one of ``globs``."""
+    tentative = entry.get("tentative_globs")
+    if tentative is None:
+        return
+    if not _is_list_of_str(tentative, allow_empty=False):
+        out.append(f"{cid}: tentative_globs must be a non-empty list of globs")
+        return
+    out.extend(
+        f"{cid}: tentative glob {glob!r} is not one of globs"
+        for glob in tentative
+        if glob not in entry["globs"]
+    )
 
 
 def _check_glob_reach(
@@ -330,7 +347,7 @@ def _check_spike(cid: str, entry: dict[str, Any], out: list[str]) -> None:
 
 def _check_keys(cid: str, entry: dict[str, Any], out: list[str]) -> bool:
     """Check the key set and the id shape; True when every key is there."""
-    extra = sorted(set(entry) - set(ENTRY_KEYS))
+    extra = sorted(set(entry) - set(ENTRY_KEYS) - set(OPTIONAL_KEYS))
     missing = [key for key in ENTRY_KEYS if key not in entry]
     out.extend(f"{cid}: unknown key {key}" for key in extra)
     out.extend(f"{cid}: missing key {key}" for key in missing)
@@ -494,6 +511,10 @@ def _env(args: argparse.Namespace) -> Env:
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
+    if args.path is not None:
+        if args.catalog != str(CATALOG) and args.catalog != args.path:
+            return _usage_error("give the catalog once, as a path or as --catalog")
+        args.catalog = args.path
     try:
         env = _env(args)
         text = _read_text(args.catalog)
@@ -568,6 +589,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("validate", help="validate the catalog")
+    check.add_argument("path", nargs="?", help="the catalog, same as --catalog")
     check.add_argument("--catalog", default=str(CATALOG))
     check.add_argument("--manifest", default=str(MANIFEST))
     check.add_argument("--skills-dir", default=str(SKILLS))

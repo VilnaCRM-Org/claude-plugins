@@ -91,6 +91,9 @@ mcp:
       context: [local, rehearsal]
       credential_env: [ARGOCD_AUTH_TOKEN]
       credential_path: proxy
+      endpoint:
+        local: http://host.docker.internal:8080
+        rehearsal: https://argocd.rehearsal.example.test
     - id: kubernetes
       context: [local]
       credential_env: [KUBE_TOKEN, KUBE_SERVER]

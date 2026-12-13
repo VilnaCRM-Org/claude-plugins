@@ -28,6 +28,7 @@ import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -892,7 +893,19 @@ MCP_ID_CONTEXTS = {
     "cloudflare": ("cloudflare-account",),
 }
 MCP_SERVER_FIELDS = frozenset({"id", "context", "credential_env", "credential_path"})
-MCP_SERVER_OPTIONAL = frozenset({"pin"})
+MCP_SERVER_OPTIONAL = frozenset({"pin", "endpoint"})
+# No `$`, `{` or `}` in the path: the host expands `${...}` in .mcp.json.
+_MCP_ENDPOINT = re.compile(
+    r"https?://(?P<host>[A-Za-z0-9.-]+)(?::(?P<port>[0-9]{1,5}))?(?:/[^\s@?#${}]*)?"
+)
+# A `local` host: localhost, a loopback address with octets of 0-255, a `.test` or
+# `.localhost` name, or `host.docker.internal`, the name by which an instance that runs
+# in a container reaches the host (the guard adds it to the `-local` launch).
+_LOOPBACK_OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
+_LOCAL_ENDPOINT_HOST = re.compile(
+    rf"localhost|127(?:\.{_LOOPBACK_OCTET}){{3}}|host\.docker\.internal"
+    r"|[A-Za-z0-9.-]+\.(?:test|localhost)"
+)
 MCP_CREDENTIAL_PATH = "proxy"
 MCP_CONTRACT = Path(__file__).resolve().parents[1] / "contract" / "mcp-servers.yml"
 
@@ -1078,8 +1091,43 @@ def _context_hint(server_id: Any) -> str:
     return f"must be a non-empty subset of {allowed} without repeats"
 
 
+def endpoint_url_ok(target: Any, url: Any) -> bool:
+    """A base URL with a port of 1-65535; `https` unless the target is `local`.
+
+    The `local` target names a local host only and may use plain `http`; every shared
+    target needs `https`, so the read-only token never travels in cleartext.
+    """
+    found = _MCP_ENDPOINT.fullmatch(url) if isinstance(url, str) else None
+    if found is None:
+        return False
+    port = found.group("port")
+    if port is not None and not 1 <= int(port) <= 65535:
+        return False
+    if target != "local":
+        return url.startswith("https://")
+    return _LOCAL_ENDPOINT_HOST.fullmatch(found.group("host")) is not None
+
+
+def _endpoint_ok(value: Any, context: Any) -> bool:
+    """A map of declared target to a base URL without credentials, query or fragment."""
+    names = context if isinstance(context, list) else []
+    return (
+        isinstance(value, dict)
+        and bool(value)
+        and all(
+            key in names and endpoint_url_ok(key, url) for key, url in value.items()
+        )
+    )
+
+
 def _mcp_server_reasons(entry: dict) -> list[tuple[str, str]]:
     rules = (
+        (
+            "endpoint",
+            _endpoint_ok(entry.get("endpoint"), entry.get("context")),
+            "must map declared contexts to base URLs without credentials, `${` or a "
+            "port outside 1-65535; https for a shared target; local names a local host",
+        ),
         ("id", entry.get("id") in MCP_IDS, f"must be one of {', '.join(MCP_IDS)}"),
         (
             "context",
@@ -1127,8 +1175,8 @@ def _check_mcp(node: Any, out: list[Finding]) -> None:
             seen.add(server_id)
 
 
-def _deferred_ids(path: Path) -> set[str] | None:
-    """Ids of the deferred entries of the MCP contract; None when it is unusable."""
+def _contract_states(path: Path) -> dict[str, dict] | None:
+    """Entries of the MCP contract by id; None when the contract is unusable."""
     try:
         doc = miniyaml.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1137,30 +1185,66 @@ def _deferred_ids(path: Path) -> set[str] | None:
     if not isinstance(entries, list):
         return None
     return {
-        entry["id"]
+        entry["id"]: entry
         for entry in entries
-        if isinstance(entry, dict)
-        and entry.get("state") == "deferred"
-        and isinstance(entry.get("id"), str)
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str)
     }
+
+
+def loopback_host(url: str) -> bool:
+    """True for a loopback host: inside a container it is the container itself."""
+    host = (urlsplit(url).hostname or "").casefold()
+    return host == "localhost" or host.endswith(".localhost") or host.startswith("127.")
+
+
+def _check_mcp_url(path: str, context: str, url: Any, out: list[Finding]) -> None:
+    if not isinstance(url, str) or not url.strip():
+        _add(out, path, f"needs a base URL for the context {context}")
+    elif context == "local" and loopback_host(url):
+        reason = "the local URL must not be a loopback host: use host.docker.internal"
+        _add(out, path, reason)
+
+
+def _check_mcp_endpoints(
+    index: int, server: dict, entry: dict, out: list[Finding]
+) -> None:
+    """A server whose contract entry has `endpoint_env` needs a URL per context."""
+    prefix = f"mcp.servers[{index}]."
+    if not entry.get("endpoint_env") or any(p.startswith(prefix) for p, _ in out):
+        return
+    endpoint = server.get("endpoint")
+    urls = endpoint if isinstance(endpoint, dict) else {}
+    for context in server.get("context") or []:
+        _check_mcp_url(f"{prefix}endpoint", context, urls.get(context), out)
 
 
 def _check_mcp_deferred(
     node: Any, contract: str | Path | None, out: list[Finding]
 ) -> None:
-    """Refuse a profile that enables a server whose contract entry is deferred."""
+    """Refuse a deferred server and a server without the endpoints its entry needs."""
     servers = node.get("servers") if isinstance(node, dict) else None
     path = Path(contract) if contract else MCP_CONTRACT
     if not isinstance(servers, list) or not path.is_file():
         return
-    deferred = _deferred_ids(path)
-    if deferred is None:
+    states = _contract_states(path)
+    if states is None:
         _add(out, "mcp", "the MCP contract cannot be read")
         return
     for index, server in enumerate(servers):
-        server_id = server.get("id") if isinstance(server, dict) else None
-        if isinstance(server_id, str) and server_id in deferred:
-            _add(out, f"mcp.servers[{index}].id", "the contract entry is deferred")
+        _check_mcp_entry(index, server, states, out)
+
+
+def _check_mcp_entry(
+    index: int, server: Any, states: dict[str, dict], out: list[Finding]
+) -> None:
+    server_id = server.get("id") if isinstance(server, dict) else None
+    entry = states.get(server_id) if isinstance(server_id, str) else None
+    if entry is None:
+        return
+    if entry.get("state") == "deferred":
+        _add(out, f"mcp.servers[{index}].id", "the contract entry is deferred")
+    else:
+        _check_mcp_endpoints(index, server, entry, out)
 
 
 def _check_wait_value(node: dict, key: str, low: int, high: int, out: list[Finding]):

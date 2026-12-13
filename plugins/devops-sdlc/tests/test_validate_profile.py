@@ -1252,6 +1252,13 @@ def with_companion(**changes) -> dict:
     return profile
 
 
+MCP_URLS = {
+    "local": "http://host.docker.internal:8080",
+    "rehearsal": "https://argocd.rehearsal.example.test",
+    "main": "https://argocd.main.example.test",
+}
+
+
 def with_mcp(**changes) -> dict:
     profile = valid()
     server = {
@@ -1261,6 +1268,12 @@ def with_mcp(**changes) -> dict:
         "credential_path": "proxy",
     }
     server.update(changes)
+    if "endpoint" not in changes:
+        context = server["context"]
+        context = context if isinstance(context, list) else []
+        urls = {name: url for name, url in MCP_URLS.items() if name in context}
+        if urls:
+            server["endpoint"] = urls
     profile["mcp"] = {"servers": [server]}
     return profile
 
@@ -1426,6 +1439,68 @@ class McpTests(unittest.TestCase):
         self.assertEqual(validate_profile.validate(profile), [])
         self.assertEqual(validate_profile.validate(with_mcp(pin="argocd-mcp-pin")), [])
 
+    def test_endpoint_with_credentials_is_refused(self):
+        found = keys(with_mcp(endpoint={"local": "https://user:pw@a.test"}))
+        self.assertIn("mcp.servers[0].endpoint", found)
+
+    def test_endpoint_per_declared_target_passes(self):
+        endpoint = {
+            "local": "http://argocd.k3d.test:8080",
+            "rehearsal": "https://a.test/x",
+        }
+        self.assertEqual(validate_profile.validate(with_mcp(endpoint=endpoint)), [])
+
+    def test_endpoint_hosts_and_ports_at_the_limits_pass(self):
+        for local in (
+            "http://localhost:1",
+            "http://127.0.0.1:65535",
+            "https://argocd.localhost",
+        ):
+            with self.subTest(local=local):
+                self.assertTrue(validate_profile.endpoint_url_ok("local", local))
+        shared = {"local": "http://a.test", "rehearsal": "https://argocd.example.com"}
+        self.assertEqual(validate_profile.validate(with_mcp(endpoint=shared)), [])
+
+    def test_every_declared_context_needs_an_endpoint_the_contract_asks_for(self):
+        missing = keys(with_mcp(endpoint={"local": MCP_URLS["local"]}))
+        self.assertEqual(missing, ["mcp.servers[0].endpoint"])
+        profile = with_mcp()
+        del profile["mcp"]["servers"][0]["endpoint"]
+        self.assertEqual(len(keys(profile)), 2)
+        for server_id, context in (
+            ("kubernetes", ["local"]),
+            ("cloudflare", ["cloudflare-account"]),
+        ):
+            server = with_mcp(id=server_id, context=context, endpoint=None)
+            del server["mcp"]["servers"][0]["endpoint"]
+            self.assertEqual(keys(server), [], server_id)
+
+    def test_the_local_endpoint_may_not_be_a_loopback_host_at_launch(self):
+        for local in (
+            "http://localhost:8080",
+            "http://127.0.0.1:8080",
+            "http://argocd.localhost",
+        ):
+            with self.subTest(local=local):
+                endpoint = {"rehearsal": MCP_URLS["rehearsal"], "local": local}
+                found = validate_profile.validate(with_mcp(endpoint=endpoint))
+                self.assertEqual([p for p, _ in found], ["mcp.servers[0].endpoint"])
+                self.assertIn("host.docker.internal", found[0][1])
+
+    def test_endpoint_scheme_and_loopback_octets_are_bounded(self):
+        for endpoint in (
+            {"local": "http://a.test", "rehearsal": "http://a.example.com"},
+            {"local": "http://127.999.0.1"},
+            {"local": "http://127.0.0.256"},
+        ):
+            with self.subTest(endpoint=endpoint):
+                self.assertIn(
+                    "mcp.servers[0].endpoint", keys(with_mcp(endpoint=endpoint))
+                )
+        for local in ("http://127.255.0.0", "http://host.docker.internal:8080"):
+            with self.subTest(local=local):
+                self.assertTrue(validate_profile.endpoint_url_ok("local", local))
+
     def test_field_violations_name_the_key(self):
         cases = {
             "id": ["grafana", "", 3],
@@ -1433,6 +1508,21 @@ class McpTests(unittest.TestCase):
             "credential_env": [["lower_case"], ["1ABC"], "TOKEN", [3], ["A-B"], []],
             "credential_path": ["launcher", "file", "", None],
             "pin": ["", 3],
+            "endpoint": [
+                {},
+                "https://a.test",
+                {"main": "https://a.test"},
+                {"local": "ftp://a.test"},
+                {"local": "https://a.test/?x=1"},
+                {"local": 3},
+                {"local": "https://x.test/${ARGOCD_API_TOKEN_LOCAL}"},
+                {"local": "http://a.test/{x}"},
+                {"local": "http://a.test:99999999"},
+                {"local": "http://a.test:0"},
+                {"local": "http://a.test:65536"},
+                {"local": "https://evil.example.com"},
+                {"local": "http://10.0.0.5:8080"},
+            ],
         }
         for key, values in cases.items():
             for value in values:
@@ -1461,7 +1551,11 @@ class McpTests(unittest.TestCase):
     def test_a_server_id_is_declared_once(self):
         profile = with_mcp()
         profile["mcp"]["servers"].append(
-            {**profile["mcp"]["servers"][0], "context": ["main"]}
+            {
+                **profile["mcp"]["servers"][0],
+                "context": ["main"],
+                "endpoint": {"main": MCP_URLS["main"]},
+            }
         )
         self.assertEqual(keys(profile), ["mcp.servers[1].id"])
         profile["mcp"]["servers"][1]["id"] = "kubernetes"

@@ -426,12 +426,12 @@ So that the machine-readable form of the research matrix exists and cannot drift
 - **Given** the five components with an undecided choice, **When** their entries are read, **Then** C-14 (edge spike E26), C-31 (backup plugin E31), C-03 (state home S39.4), C-04 (mail relay S39.5) and C-23 (flag relay P0 decision) have `state: after-spike` and a decision record id, and every other
   component is `defined`; the PRD data-state meaning (`none`, `rebuilt-from-git`, `backed-up`, `accepted-loss`) is held in the field `data_state` because the architecture uses `state` for the lifecycle (FR-70, FR-49)
 - **Given** `crd_families` and `non_component_globs`, **When** they are read, **Then** the twelve default G2 families (the seven 0.2.0 families, widened, and Argo CD, cert-manager, system-upgrade-controller, the VictoriaMetrics operator and Perses) and the docs, tests and workflow globs that belong
-  to no component are present, and the globs follow the repository layout of the org plan with a `?` where the layout is not yet fixed (R-27) (FR-61, FR-41)
+  to no component are present, and the globs follow the repository layout of the org plan with `tentative_globs` where the layout is not yet fixed (R-27; see the build amendment of Story 8.6) (FR-61, FR-41)
 - **Given** `tests/fixtures/org-plan-ids.txt` copied from the org plan export recorded in `research.md`, **When** `validate --org-export` runs on the catalog, **Then** it exits 0 with no unknown id (FR, ADR, epic and story ids), and a copy of the catalog with one invented story id exits 1 naming it
   (NFR-22)
 - **Given** `tests/test_component_catalog.py` and `tests/test_org_findings.py`, **When** the V1 gate runs, **Then** the shipped-file tests, the matrix equality test and the org id test pass (NFR-22)
 
-**Files:** `contract/component-catalog.yml`, `tests/fixtures/org-plan-ids.txt`, `tests/test_component_catalog.py`, `tests/test_org_findings.py`
+**Files:** `contract/component-catalog.yml`, `scripts/component_catalog.py` (amendment), `tests/fixtures/org-plan-ids.txt`, `tests/test_component_catalog.py`, `tests/test_org_findings.py`
 
 **Traces:** FR-41, FR-43, FR-49, FR-61, FR-63, FR-66, FR-70, NFR-22, NFR-24
 
@@ -1011,7 +1011,8 @@ So that no write-class call can reach a shared target, every call is logged and 
 - **Given** `log`, **When** it runs for an allowed and a denied call, **Then** each adds one JSON line to `target/do-sdlc/mcp-calls.jsonl` with time, run id, server, tool, class, target, verdict, an argument hash and the argument size in bytes; it holds no argument value and no result content or result size (a PreToolUse decision cannot know it, AM-66);
   an unwritable log denies the call; it is the only writer of that file (FR-82)
 - **Given** the profile validator, **When** a literal token, a credential file path, a value in `credential_env`, a `credential_path` other than `proxy`, or an enabled server whose contract entry is `deferred` is given, **Then** each exits 1 with the key named and a variable name passes (FR-79, FR-81, NFR-38)
-- **Given** `config --profile <file>` and fixture profiles, **When** it runs, **Then** it prints, deterministically, the `mcpServers` object (one entry per declared instance with the image reference and digest, the read-only flag where one exists, variable names and never values, the isolated kubeconfig for `-local` only), the PreToolUse entry (the matcher of the declared
+- **Given** `config --profile <file>` and fixture profiles, **When** it runs, **Then** it prints, deterministically, the `mcpServers` object (one entry per declared instance with the image reference and digest, the read-only flag where one exists on a shared instance (see the build amendments of Story 8.31), variable names and never values, the isolated kubeconfig for `-local`
+  only), the PreToolUse entry (the matcher of the declared
   instances and the family `mcp__(argocd|kubernetes|cloudflare)-.*`,
   the fixed command line with the recorded interpreter path, the hash check and exit code 2 on every failure, `"onFailure": "block"` and `"timeout": 30`) and the `permissions.deny` entries for `env`, `printenv`, `set`, `ps e`, `ps eww`, `docker inspect`, `docker exec` and `/proc/*/environ` (each asserted by name); a profile with no `mcp.servers` prints nothing; a fixture
   variable value never appears in the output
@@ -1021,7 +1022,7 @@ So that no write-class call can reach a shared target, every call is logged and 
   the unrelated tool gets no decision, the scenario covers every write tool for the five shared targets, and deleting a write tool from the deny table makes it fail (FR-80, FR-83)
 - **Given** `tests/test_mcp_guard.py`, **When** the V1 gate runs, **Then** line and branch coverage of the script is 100% (NFR-32)
 
-**Files:** `scripts/mcp_guard.py`, `tests/test_mcp_guard.py`
+**Files:** `scripts/mcp_guard.py`, `tests/test_mcp_guard.py`; later changes by Story 8.31 are listed in the build amendments
 
 **Traces:** FR-79, FR-80, FR-81, FR-82, FR-83, FR-84, NFR-22, NFR-32, NFR-35, NFR-38
 
@@ -1865,6 +1866,24 @@ Epic 8 lands after the Epic 4 stories that it extends (4.1 to 4.5) and before St
 The 0.2.0 wave table keeps W1 to W12. The 11 Epic 8 waves become W13 to W23 as listed in the Wave Plan above.
 
 The 0.2.0 waves W13 to W30 are renumbered after them, and Story 8.54 is placed in merged wave W38 (inside the Epic 7 line, after the Epic 6 release point of W37). Wave names inside 0.2.0 stories (for example "W14") need no edit if the merged table of this file is the single wave list; a maintainer who keeps the old numbers must add a column "merged wave".
+
+### Build amendments recorded by the waves
+
+These amendments were made while building and are the schema that later stories build on.
+
+- Story 8.31 (Argo CD MCP): the contract keys `readonly_env`, `endpoint_env`, `launch_args` and `credential_placeholder_env` are added to `contract/mcp-servers.yml` (Story 8.30 schema) and the profile key `mcp.servers[].endpoint` to the profile schema.
+- Story 8.31 and Story 8.30: `readonly_flag` and `readonly_env` apply to the shared instances only, not to `-local`, because the write tools exist on `-local` only. The same rule holds for the Kubernetes server of Story 8.32.
+- Story 8.31: the credential rule of AC3 is unchanged: no variable of the agent's shell carries a value. Every instance, shared or `-local`, gets the placeholder `held-by-network-proxy` in `ARGOCD_API_TOKEN`, because the server refuses every call without a token. The network proxy holds the token of each target (a read-only project role for rehearsal and main, a local account of the throwaway k3d Argo CD for `-local`, a separate credential) and replaces the placeholder. The container reaches the proxy through the proxy settings of the container runtime or a transparent proxy; the launch passes no proxy variable.
+- Story 8.31: the read role of AC2 is a project role with the get action on `applications` and `logs`; `clusters` is a global RBAC resource that a project role cannot grant, so `list_clusters` needs a separate global policy line. `get_resources` with no refs can return Secret objects past the `kind` deny; the accepted risk rests on Argo CD secret masking and RBAC.
+- Story 8.31: the `-local` launch adds `host.docker.internal:host-gateway`, so the container reaches the k3d Argo CD on the host. The local endpoint is `http://host.docker.internal:PORT`, and `config` refuses a loopback host there.
+- Story 8.31: endpoint URLs refuse `$`, `{`, `}` and ports outside 1-65535; a shared target needs `https`; the `local` URL names a local host only, with loopback octets of 0-255. `mcp_guard.py config` applies the same rule as the profile validator.
+- Story 8.31: upstream has no rollback tool (16 tools in all), so the contract has none; the rollback is a sync of an earlier revision, and a test asserts the call is denied. `reviewed_by` has no contract key and sits in a contract comment.
+- Story 8.31: the in-cluster values of the `server` argument (`https://kubernetes.default.svc`, `in-cluster`) are read as the target of the instance itself, because `spec.destination.server` of an Application body is a cluster. Any other `server` value is still checked as a target (AC of Story 8.30 holds). The `name` of a `destination` object of an Argo CD body is checked the same way.
+- Story 8.6: the not-yet-fixed catalog globs (R-27) are marked by the optional key `tentative_globs` of a catalog entry (ADR-47 schema), not by a `?` in a glob, because a `?` in a glob is a wildcard. Stories 8.7 and 8.14 read that key.
+- Story 8.6: the amendment changes `scripts/component_catalog.py` of Story 8.5: it accepts the key, and `validate` also takes the catalog as a positional argument; it exits 2 when that differs from `--catalog`.
+
+- Owner review needed (Stories 8.30, 8.31, 8.6): the in-cluster `server` exemption above relaxes the Story 8.30 rule that a `server` argument naming another target is denied, and is security-relevant. Original wording of Story 8.6 AC: a `?` marked a glob not yet fixed (amended to `tentative_globs`). Original wording of Story 8.30 AC: the read-only flag applies on every instance (amended: shared instances only). Original wording of Story 8.31: a rollback tool (amended: none exists upstream).
+- Story 8.6 completion note, corrected: the amendment did change `scripts/component_catalog.py` and this plan file, as the two bullets above state. Story 8.31 also changed `scripts/mcp_guard.py`, `scripts/validate_profile.py` and `docs/profile-schema-v2.md`, which its Files list does not name.
 
 ## Validation
 

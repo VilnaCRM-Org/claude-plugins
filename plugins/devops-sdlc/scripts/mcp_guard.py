@@ -8,13 +8,28 @@ digest), ``licence``, ``state`` (``active`` or ``deferred``), ``credential_path`
 (``proxy`` only), ``reviewed_on``, ``tools`` (a map of tool name to
 ``{class: read|write, targets: [...]}``), ``deny_args`` (a list of
 ``{arg: NAME, deny: [TEXT...]}`` or ``{arg: NAME, allow_only: [TEXT...]}``), the
-optional ``readonly_flag`` of the server and, for a deferred entry, ``degrade_notes``.
+optional ``readonly_flag`` of the server, the optional ``readonly_env`` (``NAME=value``,
+set on every instance but ``-local`` for a server whose read-only mode is an environment
+variable; its name must not look like a secret and a profile may not also list it in
+``credential_env``), the optional ``endpoint_env`` (the NAME of the variable in which a
+server reads the base URL of its target; the profile gives one ``endpoint`` URL per
+declared target and ``config`` passes ``-e NAME=url`` on each instance, so the instance
+talks to the target it is named after), the optional ``launch_args`` (plain words placed
+after the image, such as the transport), the optional ``credential_placeholder_env``
+(the NAME of the variable in which a
+server reads its token; every instance, shared or ``-local``, gets it as
+``-e NAME=held-by-network-proxy``: a non-empty placeholder, because the server refuses
+every call without a token, while the network proxy holds the real token of the
+target and replaces the placeholder on the wire, so no variable of the agent's shell
+carries a credential value and ``verify`` does not read it)
+and, for a deferred entry, ``degrade_notes``.
 
 Each enabled server runs as one instance per target, named ``<id>-<target>``. The host
 sends a tool as ``mcp__<instance>__<tool>``, so the target is read from the instance
 segment and never from an argument. A write tool exists only on a ``-local`` instance.
 An unknown tool, an undeclared instance, a call with no derivable target, an argument
-that names another target, a ``kubeconfig`` that is not the isolated k3d one, a read of
+that names another target (the in-cluster ``server`` of an Argo CD Application body is
+the instance's own target), a ``kubeconfig`` that is not the isolated k3d one, a read of
 the kind ``Secret`` and a Cloudflare method other than GET are all denied.
 
 Commands (the shared options are ``--contract FILE`` and ``--profile FILE``):
@@ -60,7 +75,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import miniyaml  # noqa: E402
 from redaction import redact  # noqa: E402
-from validate_profile import LICENCE_ALLOW  # noqa: E402
+from validate_profile import LICENCE_ALLOW, endpoint_url_ok, loopback_host  # noqa: E402
 
 __all__ = [
     "Decision",
@@ -107,11 +122,28 @@ ENTRY_KEYS = frozenset(
         "tools",
         "deny_args",
         "readonly_flag",
+        "readonly_env",
+        "endpoint_env",
+        "launch_args",
+        "credential_placeholder_env",
         "degrade_notes",
     }
 )
+OPTIONAL_PINS = frozenset(
+    {
+        "readonly_flag",
+        "readonly_env",
+        "endpoint_env",
+        "launch_args",
+        "credential_placeholder_env",
+    }
+)
+ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|AUTH", re.I)
 STATES = ("active", "deferred")
 CLASSES = ("read", "write")
+READONLY_ENV = re.compile(r"[A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]+")
+LAUNCH_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 HEX40 = re.compile(r"[0-9a-f]{40}")
 IMAGE = re.compile(r"[A-Za-z0-9][^\s@]*@sha256:[0-9a-f]{64}")
 TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}")
@@ -139,6 +171,12 @@ WRITE_WORDS = frozenset(
 )
 CONTEXT_KEYS = frozenset({"context", "cluster", "kube_context", "kubecontext"})
 TARGET_KEYS = frozenset({"server", "account", "target"})
+# Values of the ``server`` key that name the cluster Argo CD runs in, not another
+# target: the ``spec.destination.server`` of an Argo CD Application body. Such a value
+# is read as the target of the instance itself; any other ``server`` value is checked.
+IN_CLUSTER_SERVER = {
+    "argocd": frozenset({"https://kubernetes.default.svc", "in-cluster"})
+}
 FLOOR_RULES = {
     "kubernetes": tuple(
         {"arg": name, "deny": ["Secret"]}
@@ -153,6 +191,9 @@ FLOOR_RULES = {
         )
     ),
     "cloudflare": ({"arg": "method", "allow_only": ["GET"]},),
+    # Every Argo CD tool takes ``argocdBaseUrl``, which redirects the call to another
+    # Argo CD; the target is the instance, so the argument is refused outright.
+    "argocd": ({"arg": "argocdbaseurl", "deny": [""]},),
 }
 # A call of a tool named like this must carry the argument, or the rule cannot hold.
 REQUIRED_ARGS = {"cloudflare": {"method": "request"}}
@@ -285,7 +326,14 @@ def _declarations_ok(servers: Any) -> bool:
         and isinstance(item.get("context"), list)
         and all(isinstance(name, str) for name in item["context"])
         and isinstance(item.get("credential_env", []), list)
+        and _endpoint_ok(item.get("endpoint", {}))
         for item in servers
+    )
+
+
+def _endpoint_ok(value: Any) -> bool:
+    return isinstance(value, dict) and all(
+        isinstance(key, str) and isinstance(url, str) for key, url in value.items()
     )
 
 
@@ -312,6 +360,24 @@ def _date_ok(value: Any) -> bool:
     return True
 
 
+def _words_ok(value: Any) -> bool:
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(w, str) and LAUNCH_WORD.fullmatch(w) for w in value)
+    )
+
+
+def _env_name_ok(value: Any) -> bool:
+    return isinstance(value, str) and ENV_NAME.fullmatch(value) is not None
+
+
+def _readonly_env_ok(value: Any) -> bool:
+    if not isinstance(value, str) or READONLY_ENV.fullmatch(value) is None:
+        return False
+    return SECRET_NAME.search(value.split("=", 1)[0]) is None
+
+
 def _pin_rules(entry: dict[str, Any], required: bool) -> list[Finding]:
     spec = (
         ("source", _text, "must be a repository URL"),
@@ -333,11 +399,27 @@ def _pin_rules(entry: dict[str, Any], required: bool) -> list[Finding]:
             "must be proxy (launcher is deferred)",
         ),
         ("readonly_flag", lambda v: _text(v) and v.startswith("--"), "must be a flag"),
+        (
+            "readonly_env",
+            _readonly_env_ok,
+            "must be NAME=value with no secret",
+        ),
+        (
+            "endpoint_env",
+            _env_name_ok,
+            "must be a variable name",
+        ),
+        ("launch_args", _words_ok, "must be a list of plain words"),
+        (
+            "credential_placeholder_env",
+            _env_name_ok,
+            "must be a variable name",
+        ),
     )
     out: list[Finding] = []
     for key, ok, reason in spec:
         if key not in entry:
-            if required and key != "readonly_flag":
+            if required and key not in OPTIONAL_PINS:
                 out.append((key, "missing"))
         elif not ok(entry[key]):
             out.append((key, reason))
@@ -530,12 +612,45 @@ def _check_target(call: Call) -> str | None:
 
 
 def _check_context(call: Call) -> str | None:
+    in_cluster = IN_CLUSTER_SERVER.get(call.server, frozenset())
     for key, value in _arg_values(call.args, CONTEXT_KEYS | TARGET_KEYS):
+        if key.casefold() == "server" and value.strip().rstrip("/").casefold() in (
+            in_cluster
+        ):
+            continue
         named = _target_of(value, call.contexts)
         if named is None:
             return f"the argument {key} does not name the target of the instance"
         if named != call.target:
             return f"the argument {key} names another target than the instance"
+    return None
+
+
+def _destination_names(node: Any) -> Iterator[str]:
+    """The ``name`` of every ``destination`` object of an Argo CD body."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if str(key).casefold() == "destination" and isinstance(value, dict):
+                for inner, name in value.items():
+                    if str(inner).casefold() == "name":
+                        yield str(name)
+            yield from _destination_names(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _destination_names(item)
+
+
+def _check_destination(call: Call) -> str | None:
+    """The cluster name of a destination is a target like the ``server`` key."""
+    if call.server != "argocd":
+        return None
+    for value in _destination_names(call.args):
+        text = value.strip().casefold()
+        if text in IN_CLUSTER_SERVER["argocd"]:
+            continue
+        named = _target_of(value, call.contexts)
+        if named is None or named != call.target:
+            return "destination.name does not name the target of the instance"
     return None
 
 
@@ -586,6 +701,7 @@ CHECKS = (
     _check_tool,
     _check_target,
     _check_context,
+    _check_destination,
     _check_kubeconfig,
     _check_deny_args,
 )
@@ -785,17 +901,73 @@ def hook_command(python: str, root: str, hash_list: str) -> str:
     return f"sh -c {shlex.quote(HOOK_SCRIPT)} mcp-guard {quoted}"
 
 
-def _launch(entry: dict[str, Any], target: str, variables: list[str]) -> dict[str, Any]:
-    """A ``-local`` instance gets the isolated kubeconfig and no credential variable."""
+LOCAL_HOST_NAME = "host.docker.internal"
+PROXY_PLACEHOLDER = "held-by-network-proxy"
+
+
+def _endpoint_args(
+    entry: dict[str, Any], server: dict[str, Any], target: str
+) -> list[str]:
+    """``-e NAME=url``: the base URL of the target an instance is named after."""
+    name = entry.get("endpoint_env")
+    if not name:
+        return []
+    url = server.get("endpoint", {}).get(target)
+    if not isinstance(url, str) or not url.strip():
+        raise GuardError(
+            f"the server {server['id']} needs an endpoint URL for the target {target}"
+        )
+    url = url.strip()
+    if not endpoint_url_ok(target, url):
+        raise GuardError(
+            f"the endpoint URL of {server['id']} for the target {target} is refused: "
+            "https for a shared target, a local host for local, no `${`, `{` or `}`"
+        )
+    if target == "local" and loopback_host(url):
+        raise GuardError(
+            f"the local endpoint of {server['id']} is a loopback host that the "
+            f"container cannot reach: use {LOCAL_HOST_NAME}"
+        )
+    return ["-e", f"{name}={url}"]
+
+
+def _local_args() -> list[str]:
+    """The isolated kubeconfig and the host name of the local instance."""
+    mount = f"${{CLAUDE_PROJECT_DIR}}/{ISOLATED_KUBECONFIG}:/kubeconfig:ro"
+    args = ["--add-host", f"{LOCAL_HOST_NAME}:host-gateway"]
+    return args + ["-v", mount, "-e", "KUBECONFIG=/kubeconfig"]
+
+
+def _check_launch_variables(
+    entry: dict[str, Any], server_id: str, variables: list[str]
+) -> None:
+    """The read-only variable may not be a credential."""
+    readonly = entry.get("readonly_env")
+    if readonly and readonly.split("=", 1)[0] in variables:
+        raise GuardError(f"the read-only variable of {server_id} is a credential")
+
+
+def _launch(
+    entry: dict[str, Any], target: str, server: dict[str, Any]
+) -> dict[str, Any]:
+    """``-local`` gets the isolated kubeconfig; every instance a token placeholder."""
+    variables = list(server.get("credential_env", []))
+    _check_launch_variables(entry, server["id"], variables)
+    placeholder = entry.get("credential_placeholder_env")
+    readonly = entry.get("readonly_env")
     args = ["run", "--rm", "-i"]
     if target != "local":
-        for name in variables:
-            args += ["-e", name]
+        args += [w for name in variables if name != placeholder for w in ("-e", name)]
     else:
-        mount = f"${{CLAUDE_PROJECT_DIR}}/{ISOLATED_KUBECONFIG}:/kubeconfig:ro"
-        args += ["-v", mount, "-e", "KUBECONFIG=/kubeconfig"]
+        args += _local_args()
+    if placeholder:
+        args += ["-e", f"{placeholder}={PROXY_PLACEHOLDER}"]
+    args += _endpoint_args(entry, server, target)
+    if readonly and target != "local":
+        args += ["-e", readonly]
     args.append(entry["image"])
-    if entry.get("readonly_flag"):
+    args += entry.get("launch_args", [])
+    if entry.get("readonly_flag") and target != "local":
         args.append(entry["readonly_flag"])
     return {"command": "docker", "args": args}
 
@@ -815,7 +987,7 @@ def build_config(
             raise GuardError(f"the server {server['id']} cannot be enabled")
         for target in server["context"]:
             mcp_servers[instance_name(server["id"], target)] = _launch(
-                entry, target, list(server.get("credential_env", []))
+                entry, target, server
             )
     names = sorted(mcp_servers)
     matcher = "|".join([*(f"mcp__{name}__.*" for name in names), FAMILY])

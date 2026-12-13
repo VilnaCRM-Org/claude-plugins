@@ -1,0 +1,80 @@
+# Contract of the MCP servers allowed under the guard (ADR-59, ADR-60, FR-79 to FR-84).
+# One entry per server, pinned by commit and image digest, every tool classified.
+# A write tool names `local` only; the shared targets get read tools.
+schema_version: 1
+servers:
+  # X-25 argoproj-labs/mcp-for-argocd, release 0.9.1 (tag v0.9.1, image index digest).
+  # Rubric re-run 2026-12-13, reviewed_by vilnacrm-org (the key is not in the schema):
+  #   L licence Apache-2.0 (allow-list) pass; P publisher is the Argo project labs
+  #   organisation, release image built by its own workflow pass; M last commit 2026-12-10
+  #   and release 0.9.1 pass; F fits the rehearsal and main read path pass; Q lockfile,
+  #   tests and a security policy present pass; E and S are replaced by the guard
+  #   conditions: tier T2 accepted, every tool classified below, writes on -local only,
+  #   MCP_READ_ONLY=true on the shared instances. Result: ALLOWED UNDER GUARDS.
+  # Credential (rehearsal, main): an Argo CD project role with the get action on
+  # `applications` and `logs` (the project-scoped resources; logs serves
+  # get_application_workload_logs), held as ARGOCD_API_TOKEN by the network proxy, never in
+  # a file or the agent shell. `clusters` and `projects` are global RBAC resources that a
+  # project role cannot grant, so list_clusters and get_appproject work on a shared target
+  # only when separate global policy lines (`p, role:..., clusters, get, *, allow` and
+  # `p, role:..., projects, get, <project>, allow`) are added for the same token; without
+  # them those two tools return a permission error and the other read tools are unaffected.
+  # The server refuses every call without a token (upstream src/server/transport.ts and
+  # server.ts at the pinned commit), so EVERY instance gets the placeholder
+  # held-by-network-proxy in ARGOCD_API_TOKEN and the network proxy replaces it on the wire
+  # with the token of that target: the shared read-only token for rehearsal and main, and
+  # for -local the token of a local account of the k3d Argo CD (role admin of that cluster
+  # only), a credential separate from the shared one. No variable of the agent's shell
+  # carries a value (Story 8.31 AC3 holds).
+  # Egress: the container reaches the proxy through the proxy settings of the container
+  # runtime (the HTTPS_PROXY variables and the CA bundle of the docker client
+  # configuration, or a transparent proxy of the host); the launch passes no proxy variable
+  # and no CA mount of its own, so a host without one of the two cannot serve a shared call.
+  # Accepted risk: get_resources with no refs returns every managed resource of an
+  # application, Secret objects included, past the `kind` deny_arg (which sees only an
+  # explicit kind). It is accepted because Argo CD masks Secret data in its API and the
+  # project role limits the applications that the token can read.
+  # Reaching the local Argo CD: the -local launch adds host.docker.internal:host-gateway, so
+  # the local endpoint is http://host.docker.internal:PORT; a loopback host is refused.
+  # Endpoint: the server reads its target from ARGOCD_BASE_URL, so the profile gives one
+  # base URL per declared target (mcp.servers[].endpoint) and every instance gets its own.
+  # The per-call argocdBaseUrl argument is refused outright by the guard (floor rule).
+  # Plan amendment (Story 8.31, listed in epics.md of the infra components plan): the contract keys readonly_env,
+  # endpoint_env, launch_args and credential_placeholder_env; the profile key mcp.servers[].endpoint;
+  # readonly_flag and readonly_env apply to the non-local instances only; the in-cluster values
+  # of the `server` key of an Argo CD Application body (spec.destination.server: the
+  # kubernetes.default.svc URL and in-cluster) are read as the target of the instance itself,
+  # any other `server` value is still checked as a target. Upstream has no rollback tool
+  # (deviation from the story, which asked for one; 16 tools in all); the rollback is a sync
+  # of an earlier revision. reviewed_by has no contract key, so it is recorded in this comment.
+  - id: argocd
+    source: https://github.com/argoproj-labs/mcp-for-argocd
+    commit: 13fec7ff11c9aadd5b879e1a51592e51da7fd7f6
+    image: ghcr.io/argoproj-labs/mcp-for-argocd@sha256:93dd25194e0d34c4364deda3c907e39049d2023f84f262005359d529e46e0ff9
+    licence: Apache-2.0
+    state: active
+    credential_path: proxy
+    reviewed_on: 2026-12-13
+    readonly_env: MCP_READ_ONLY=true
+    endpoint_env: ARGOCD_BASE_URL
+    launch_args: [stdio]
+    credential_placeholder_env: ARGOCD_API_TOKEN
+    tools:
+      list_applications: {class: read, targets: [local, rehearsal, main]}
+      list_clusters: {class: read, targets: [local, rehearsal, main]}
+      get_application: {class: read, targets: [local, rehearsal, main]}
+      get_appproject: {class: read, targets: [local, rehearsal, main]}
+      get_application_resource_tree: {class: read, targets: [local, rehearsal, main]}
+      get_application_managed_resources: {class: read, targets: [local, rehearsal, main]}
+      get_application_workload_logs: {class: read, targets: [local, rehearsal, main]}
+      get_application_events: {class: read, targets: [local, rehearsal, main]}
+      get_resource_events: {class: read, targets: [local, rehearsal, main]}
+      get_resources: {class: read, targets: [local, rehearsal, main]}
+      get_resource_actions: {class: read, targets: [local, rehearsal, main]}
+      create_application: {class: write, targets: [local]}
+      update_application: {class: write, targets: [local]}
+      delete_application: {class: write, targets: [local]}
+      sync_application: {class: write, targets: [local]}
+      run_resource_action: {class: write, targets: [local]}
+    deny_args:
+      - {arg: kind, deny: [Secret]}

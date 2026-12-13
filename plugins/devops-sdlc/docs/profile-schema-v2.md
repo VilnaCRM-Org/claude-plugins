@@ -119,7 +119,7 @@ All three blocks are optional and start nothing: a profile that lists no compani
 
 | Key | Rule |
 | --- | --- |
-| `companions` | A list of pinned companion plugins with unique names; an empty list is valid. |
+| `companions` | A list of pinned companion plugins with unique names; an empty list is valid. How a companion is pinned, refreshed and reviewed is in [companions.md](companions.md). |
 | `companions[]` | Exactly `name`, `source` (an HTTPS repository URL without credentials), `commit` (a full 40-hex commit; a tag, a branch or a short hash is refused), `tree_sha256` (64 hex), `licence`, `skills_allow` (a non-empty list of skill names), `tier`, `reviewed_on` (a date) and `reviewed_by`; `licence_reason` is the only optional key. |
 | `companions[].tier` | Only `T0` (Markdown only); `T1` and `T2` are refused. |
 | `companions[].licence` | `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause` or `ISC`; `MPL-2.0` and `CC-BY-4.0` pass only with a written `licence_reason`; any other licence is refused. |
@@ -132,6 +132,13 @@ All three blocks are optional and start nothing: a profile that lists no compani
 | `mcp.servers[].context` | A non-empty subset of `local`, `rehearsal`, `main` and `cloudflare-account`. |
 | `mcp.servers[].credential_env` | A list of variable names matching `^[A-Z][A-Z0-9_]*$`; the name of a variable, never its value. |
 | `mcp.servers[].credential_path` | Only `proxy`. `launcher` is refused as deferred and a path to a credential file is refused. |
+| `mcp.servers[].endpoint` | Optional; a map from a declared context to the base URL of that target, with no credentials, query, fragment, `$`, `{` or `}`, and a port of 1 to 65535. |
+| `mcp.servers[].endpoint` (scheme) | A shared target needs `https`; the `local` URL may use `http`. |
+| `mcp.servers[].endpoint` (local host) | The `local` URL names a local host only: `host.docker.internal`, `localhost`, a loopback address, or a name ending in `.test` or `.localhost`. The profile validator refuses a loopback host or a `.localhost` name for `local`, because the instance runs in a container and `host.docker.internal` is the name that the `-local` launch maps to the host. |
+| `mcp.servers[].endpoint` (required) | A server whose contract entry has `endpoint_env` (Argo CD: `ARGOCD_BASE_URL`) needs one URL for every declared context; the profile validator and `mcp_guard.py config` both refuse a profile that lacks one, and each URL passes the same rule again at launch. |
+| Credential placeholder | Every instance of a server whose contract entry has `credential_placeholder_env` (Argo CD: `ARGOCD_API_TOKEN`) gets `-e NAME=held-by-network-proxy`, shared instances included, because the server refuses a call without a token. |
+| Credential holder | The network proxy holds the real token of each target (a read-only project role for rehearsal and main, a local k3d account for `-local`) and replaces the placeholder on the wire; no agent variable carries a value and `mcp_guard.py verify` does not read it. |
+| Container egress | The launch passes no proxy variable and no CA mount: the container reaches the network proxy through the proxy settings of the container runtime (the docker client proxy configuration and CA bundle) or a transparent proxy of the host. |
 | `mcp.servers[].pin` | Optional; a non-empty pin reference for the server image. |
 | any `mcp` key | A string that has the shape of a token (a cloud access key, a source-host token, a JWT, a bearer value or a prefixed API key) is refused. |
 
