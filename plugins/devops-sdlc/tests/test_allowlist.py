@@ -481,6 +481,276 @@ class GhApiTests(unittest.TestCase):
         self.assertIn("not allowed", self.api("repos/o/r", "--method").reason)
 
 
+ALL_CONTEXTS = (MAIN, REHEARSAL, "acme-test", "acme-prod", "unknown-ctx")
+SCRIPTS = str(Path(al.__file__).resolve().parent)
+
+
+class CheckOnlyFormTests(unittest.TestCase):
+    def test_allowed_check_only_forms(self):
+        for argv in (
+            ("cloud-init", "schema", "--config-file", "target/do-sdlc/host/user-data"),
+            ("cloud-init", "schema", "--config-file=x.yaml", "--annotate"),
+            ("nft", "-c", "-f", "target/do-sdlc/host/rules.nft"),
+            ("nft", "-cf", "rules.nft"),
+            ("nft", "--check", "--file", "rules.nft"),
+            ("nft", "--check", "--file=rules.nft"),
+            ("shellcheck", "-s", "bash", "target/do-sdlc/host/setup.sh"),
+            ("kubeconform", "-strict", "-summary", "x.yaml"),
+            ("yq", ".components", "plugins/devops-sdlc/contract/catalog.yml"),
+            ("yq", "-o=json", ".a", "contract/mcp-servers.yml"),
+            ("yq", "-o", "json", "-r", ".a.env", "contract/mcp-servers.yml"),
+            ("yq", "eval", "-P", ".a", "contract/mcp-servers.yml"),
+            ("yq", "--security-disable-file-ops", ".a", "contract/x.yml"),
+            ("python3", f"{SCRIPTS}/component_catalog.py", "list"),
+            ("python3", "-I", f"{SCRIPTS}/best_practice.py", "select"),
+            ("python3", f"{SCRIPTS}/companion_check.py", "check"),
+            ("python3", f"{SCRIPTS}/drill_evidence.py", "check", "record.json"),
+            ("python3", f"{SCRIPTS}/drill_evidence.py", "fetch", "--allow-network"),
+        ):
+            for context in (None, *ALL_CONTEXTS):
+                with self.subTest(argv=argv, context=context):
+                    self.assertTrue(al.decide(list(argv), context, PROFILE).allowed)
+
+    def test_nft_value_flags_and_clusters(self):
+        for argv in (
+            ("nft", "-c", "-Dx=1", "-f", "r.nft"),
+            ("nft", "-c", "-I", "inc", "-f", "r.nft"),
+            ("nft", "-cf", "r.nft"),
+            ("nft", "-c", "--file", "r.nft"),
+            ("nft", "-c", "-fr.nft"),
+        ):
+            with self.subTest(argv=argv):
+                self.assertTrue(al.decide(list(argv), None, PROFILE).allowed)
+
+    def test_refused_forms_of_the_same_tools(self):
+        for argv in (
+            ("nft", "list", "ruleset"),
+            ("nft", "-f", "rules.nft"),
+            ("nft", "-c", "list", "ruleset"),
+            ("nft", "-c", "-i", "-f", "rules.nft"),
+            ("nft", "--interactive", "--check", "--file", "x"),
+            ("nft", "--other", "-f", "x"),
+            ("nft", "-c", "-f", "/root/.kube/config"),
+            ("cloud-init", "init"),
+            ("cloud-init", "clean"),
+            ("cloud-init", "status"),
+            ("cloud-init",),
+            ("cloud-init", "--debug", "schema", "--config-file", "x"),
+            ("cloud-init", "schema", "--system"),
+            ("cloud-init", "schema", "--system=1", "--config-file", "x"),
+            ("cloud-init", "schema"),
+            ("cloud-init", "schema", "--config-file", "kubeconfig"),
+            ("shellcheck", "/home/u/.aws/credentials"),
+            ("shellcheck", "../x.sh"),
+            ("yq", "-i", ".a = 1", "contract/x.yml"),
+            ("yq", "--inplace", ".a = 1", "contract/x.yml"),
+            ("yq", "-s", ".a", "contract/x.yml"),
+            ("yq", "--split-exp=.a", "contract/x.yml"),
+            ("yq", "-o=json"),
+            ("yq", ".a", "/home/u/.kube/config"),
+            ("yq", ".a", "other/file.yml"),
+            ("yq", ".", "/home/u/.aws/credentials", "contract/platform-contract.yml"),
+            ("yq", ".", "/home/u/.ssh/id_rsa", "contract/platform-contract.yml"),
+            ("yq", 'load("/home/u/.kube/config")', "contract/platform-contract.yml"),
+            ("yq", "env(AWS_SECRET_ACCESS_KEY)", "contract/platform-contract.yml"),
+            ("yq", ".a | strenv(X)", "contract/platform-contract.yml"),
+            ("yq", "--from-file", "/home/u/.aws/credentials", "contract/x.yml"),
+            ("yq", "-f", "x.expr", "contract/x.yml"),
+            ("yq", "-o", "json", ".a", "contract/x.yml", "contract/y.yml"),
+            ("yq", "eval", "contract/x.yml"),
+            ("shellcheck", "~/.ssh/id_rsa"),
+            ("shellcheck", "/etc/passwd"),
+            ("nft", "-c", "-f", "~/.netrc"),
+            ("nft", "-c", "-f/etc/shadow"),
+            ("nft", "-c", "--file=/etc/shadow"),
+            ("nft", "-c", "-f", "a/.config/gh/hosts.yml"),
+            ("nft", "-c", "-f", "a/.docker/config.json"),
+            ("nft", "-c", "-f", "a/.npmrc"),
+            ("nft", "-fcheck.nft"),
+            ("nft", "-fc.nft"),
+            ("nft", "-fcache.nft"),
+            ("nft", "-Dc", "-f", "r.nft"),
+            ("nft", "-f", "rules.nft", "--check=no"),
+            ("nft", "-c", "-f"),
+            ("nft", "-c", "-f", "a.nft", "-f", "b.nft"),
+            ("nft", "-c", "-f", "a.nft", "list"),
+            ("nft", "-c", "-I", "dir", "-D"),
+            ("yq", "$ENV.GH_TOKEN", "contract/c.yml"),
+            ("yq", 'eval("lo" + "ad(\\"x\\")")', "contract/c.yml"),
+            ("yq", 'eval("en"+"v(GH_TOKEN)")', "contract/c.yml"),
+            ("yq", ".a", "/tmp/contract/x.yml"),
+            ("cloud-init", "schema", "--config-file=/home/u/.aws/credentials"),
+            ("python3",),
+            ("python3", "-I"),
+            ("python3", "-c", "print(1)"),
+            ("python3", "-m", "http.server"),
+            ("python3", "setup.py"),
+            ("python3", "component_catalog.py"),
+            ("python3", "other/component_catalog.py"),
+            ("python3", "/tmp/x/scripts/component_catalog.py"),
+            ("python3", "scripts/component_catalog.py"),
+            ("python3", "${CLAUDE_PLUGIN_ROOT}/scripts/component_catalog.py"),
+            ("python3", f"{SCRIPTS}/drill_evidence.py", "check", "--fetch"),
+            ("nft", "-ca", "-f", "r.nft"),
+            ("nft", "-c", "-n", "-f", "r.nft"),
+            ("python3", "${CLAUDE_PLUGIN_ROOT}/scripts/other.py"),
+            ("python3", "${CLAUDE_PLUGIN_ROOT}/x/scripts/component_catalog.py"),
+            ("python3", f"{SCRIPTS}/../scripts/component_catalog.py"),
+            ("python3", f"{SCRIPTS}/devops_k8s.py", "apply"),
+            ("python3", f"{SCRIPTS}/drill_evidence.py", "fetch"),
+            ("python3", f"{SCRIPTS}/drill_evidence.py", "dispatch"),
+            ("python3", f"{SCRIPTS}/drill_evidence.py"),
+            ("python3", f"{SCRIPTS}/component_catalog.py", "/root/.pulumi/credentials"),
+        ):
+            with self.subTest(argv=argv):
+                verdict = al.decide(list(argv), LOCAL, PROFILE)
+                self.assertFalse(verdict.allowed)
+                self.assertTrue(verdict.reason)
+
+    def test_kubeseal_is_refused_everywhere(self):
+        self.assertIn("kubeseal", al.DENIED_TOOLS)
+        for context in (None, LOCAL, *ALL_CONTEXTS):
+            for argv in (["kubeseal"], ["kubeseal", "--cert", "c.pem", "-o", "yaml"]):
+                with self.subTest(argv=argv, context=context):
+                    verdict = al.decide(argv, context, PROFILE)
+                    self.assertFalse(verdict.allowed)
+                    self.assertIn("applied by CI", verdict.reason)
+
+
+class ExtendedMatrixTests(unittest.TestCase):
+    def test_argocd_writes_are_refused_on_every_non_local_context(self):
+        for group, verb in (
+            ("appset", "create"),
+            ("appset", "delete"),
+            ("cluster", "add"),
+            ("cluster", "rm"),
+            ("cluster", "set"),
+            ("cluster", "rotate-auth"),
+            ("repo", "add"),
+            ("repo", "rm"),
+            ("account", "update-password"),
+            ("account", "generate-token"),
+            ("account", "delete-token"),
+            ("account", "bcrypt"),
+        ):
+            self.assertIn((group, verb), al.DENIED_VERBS["argocd"])
+            for context in ALL_CONTEXTS:
+                with self.subTest(verb=(group, verb), context=context):
+                    verdict = decide(
+                        "argocd", "--argocd-context", context, group, verb, "x"
+                    )
+                    self.assertFalse(verdict.allowed)
+                    self.assertTrue(verdict.reason)
+
+    def test_matching_read_verbs_stay_allowed(self):
+        for verb in (("app", "get"), ("app", "list"), ("app", "diff")):
+            for context in READ_CONTEXTS:
+                argv = ["argocd", "--argocd-context", context, *verb, "x"]
+                self.assertTrue(al.decide(argv, None, PROFILE).allowed)
+
+    def test_drill_workflow_dispatch_is_refused(self):
+        for context in ALL_CONTEXTS:
+            for argv in (
+                ("gh", "workflow", "run", "drill-etcd-restore.yml"),
+                ("gh", "-R", "o/r", "workflow", "run", "drill-node-loss.yml"),
+                ("gh", "api", "-X", "POST",
+                 "repos/o/r/actions/workflows/drill-pitr-restore.yml/dispatches"),
+                ("gh", "api", "repos/o/r/actions/workflows/drill.yml/dispatches",
+                 "-f", "ref=main"),
+                ("gh", "api", "-X", "POST", "repos/o/r/dispatches"),
+            ):  # fmt: skip
+                with self.subTest(argv=argv, context=context):
+                    verdict = al.decide(list(argv), context, PROFILE)
+                    self.assertFalse(verdict.allowed)
+                    self.assertTrue(verdict.reason)
+        self.assertTrue(decide("gh", "workflow", "list").allowed)
+        self.assertTrue(
+            decide("gh", "api", "repos/o/r/actions/runs/1/artifacts").allowed
+        )
+
+
+class ReadSetTests(unittest.TestCase):
+    def test_catalog_scripts_outside_the_plugin_are_refused(self):
+        for path in (
+            "/tmp/evil/scripts/component_catalog.py",
+            "~/scripts/drill_evidence.py",
+            f"{SCRIPTS}/../x/scripts/companion_check.py",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(al.read_path(path).allowed)
+
+    def test_python_catalog_script_arguments_stay_in_the_repository(self):
+        for arg in ("/etc/passwd", "~/x"):
+            with self.subTest(arg=arg):
+                verdict = decide(
+                    "python3", f"{SCRIPTS}/companion_check.py", "--write", arg
+                )
+                self.assertFalse(verdict.allowed)
+
+    def test_contract_files_and_catalog_scripts_are_readable(self):
+        for path in (
+            "contract/component-catalog.yml",
+            "plugins/devops-sdlc/contract/best-practices.yml",
+            "${CLAUDE_PLUGIN_ROOT}/contract/mcp-servers.yml",
+            f"{al.PLUGIN_CONTRACT_DIR}/catalog.yml",
+            f"{SCRIPTS}/component_catalog.py",
+            f"{SCRIPTS}/best_practice.py",
+            f"{SCRIPTS}/companion_check.py",
+            f"{SCRIPTS}/drill_evidence.py",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(al.read_path(path).allowed)
+
+    def test_credentials_kubeconfigs_and_other_paths_are_not(self):
+        for path in (
+            "",
+            "/",
+            "~/.kube/config",
+            "/root/.kube/cache/x.yml",
+            "~/.pulumi/credentials.json",
+            "/home/u/.aws/credentials",
+            "contract/.aws/x.yml",
+            "kubeconfig",
+            "contract/kubeconfig-local.yml",
+            "target/do-sdlc/kubeconfig-local.yaml",
+            "credentials",
+            "contract/token.yml",
+            "contract/secret.yml",
+            ".env",
+            ".env.local",
+            "deploy/server.pem",
+            "deploy/server.key",
+            "terraform.tfstate",
+            "pulumi.dev.yaml",
+            "contract/../.kube/config",
+            "/tmp/contract/x.yml",
+            "/home/u/repo/contract/x.yml",
+            "contract/%2e%2e/x.yml",
+            "contract/notes.md",
+            "contract.yml",
+            "src/main.py",
+            f"{SCRIPTS}/devops_k8s.py",
+            "other/component_catalog.py",
+            "component_catalog.py",
+        ):
+            with self.subTest(path=path):
+                verdict = al.read_path(path)
+                self.assertFalse(verdict.allowed)
+                self.assertTrue(verdict.reason)
+
+    def test_backslash_paths_are_normalised_for_credentials(self):
+        self.assertFalse(al.read_path("C:\\u\\.kube\\config").allowed)
+
+    def test_read_entry_point(self):
+        code, out, _ = run(["read", "contract/x.yml"])
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out)["allowed"])
+        code, out, _ = run(["read", "/home/u/.kube/config"])
+        self.assertEqual(code, 2)
+        self.assertFalse(json.loads(out)["allowed"])
+        self.assertEqual(run(["read"])[0], 2)
+
+
 class CommandLineTests(unittest.TestCase):
     def test_usage_errors(self):
         self.assertEqual(run([])[0], 2)

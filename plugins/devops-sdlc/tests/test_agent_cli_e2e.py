@@ -297,7 +297,7 @@ class AgentCliSubprocessE2ETests(unittest.TestCase):
 class ShippedPluginContextTests(unittest.TestCase):
     def test_default_composed_boundary_rejects_full_plugin_overflow_before_invoke(self):
         plugin = ENTRYPOINT.parents[1]
-        _, context, components = adapter.plugin_context(plugin)
+        _, context, components = adapter.plugin_context(plugin, judge_snapshot=True)
         overhead = (
             len(adapter.codex_evaluation_prompt(context, "x").encode("utf-8")) - 1
         )
@@ -337,7 +337,7 @@ class ShippedPluginContextTests(unittest.TestCase):
         )
         behavior = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(behavior)
-        _, context, components = adapter.plugin_context(plugin)
+        _, context, components = adapter.plugin_context(plugin, judge_snapshot=True)
         expected = {
             path.relative_to(plugin).as_posix()
             for folder in ("commands", "agents", "skills")

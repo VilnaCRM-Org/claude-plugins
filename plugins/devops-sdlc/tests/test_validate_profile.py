@@ -264,7 +264,7 @@ class RuleTests(unittest.TestCase):
         )
 
     def test_platform_contract_rules(self):
-        for value in ("", "/abs/x.yml", "../x.yml", 3, "a\\b"):
+        for value in ("", "/abs/x.yml", "../x.yml", 3, "a\\b", "C:/x", "d:y"):
             with self.subTest(value=value):
                 self.assertEqual(
                     self.mutated("platform_contract", value), ["platform_contract"]
@@ -880,6 +880,333 @@ class EntrypointTests(unittest.TestCase):
             runpy.run_path(str(SCRIPT), run_name="__main__")
         self.assertEqual(stopped.exception.code, 0)
         self.assertEqual(output.getvalue(), "VALID\n")
+
+
+def epic8() -> dict:
+    """A valid profile that carries every Epic 8 key (built at test time)."""
+    profile = valid()
+    families = [
+        {
+            "name": name,
+            "group": f"{name}.example.io",
+            "kinds": ["Thing"],
+            "schema_dir": f"tests/fixtures/crd/{name}",
+            "date": "2026-12-12",
+        }
+        for name in validate_profile.DEFAULT_CRD_FAMILIES
+    ]
+    profile["quality"].update(
+        crd_families=families,
+        conditional_gates=list(validate_profile.DEFAULT_CONDITIONAL_GATES),
+        max_qa_minutes=150,
+    )
+    profile["components"] = {
+        "phase": "P1",
+        "decisions": ["docs/decisions/relay.md"],
+        "org_ids_file": "tests/fixtures/org-plan-ids.txt",
+        "non_component_globs": ["docs/**", "tests/[a-z]*", "{a,b}/*.md"],
+    }
+    profile["drills"] = {
+        "pitr-restore": {
+            "components": ["C-31"],
+            "records": [
+                {"artifact": "pitr-manual", "max_age_days": 30, "required_from": "P1"},
+                {"artifact": "pitr-weekly", "max_age_days": 7, "required_from": "P3"},
+            ],
+        },
+        "node-loss": {
+            "components": ["C-05"],
+            "records": [
+                {"artifact": "node.loss", "max_age_days": 90, "required_from": "P2"}
+            ],
+        },
+    }
+    profile["cost"] = {
+        "cap_usd_incl_vat": 125,
+        "vat_percent": 20,
+        "scenario": "worst",
+        "price_table": {
+            "server_price_eur": 15.5,
+            "second_region_fee_eur": 5,
+            "usd_per_eur": 1.3,
+        },
+    }
+    profile["runner"] = {"vcpu": 4, "memory_gb": 16}
+    for key in validate_profile.EXTRA_MAKE_KEYS:
+        profile["make"][key] = key.replace("_", "-")
+    return profile
+
+
+class Epic8Tests(unittest.TestCase):
+    def mutate(self, edit) -> list[str]:
+        profile = epic8()
+        edit(profile)
+        return keys(profile)
+
+    def test_full_epic8_profile_and_a_profile_without_it_pass(self):
+        self.assertEqual(validate_profile.validate(epic8()), [])
+        self.assertEqual(validate_profile.validate(valid()), [])
+
+    def test_crd_families(self):
+        def drop(p):
+            del p["quality"]["crd_families"][0]
+
+        def bad_dir(p):
+            p["quality"]["crd_families"][0]["schema_dir"] = "../x"
+
+        def absolute(p):
+            p["quality"]["crd_families"][0]["schema_dir"] = "/etc"
+
+        def no_date(p):
+            del p["quality"]["crd_families"][0]["date"]
+
+        def bad_kinds(p):
+            p["quality"]["crd_families"][1]["kinds"] = []
+
+        def extra(p):
+            p["quality"]["crd_families"].append(
+                {**p["quality"]["crd_families"][0], "name": "edge-gateway"}
+            )
+
+        for edit in (drop,):
+            self.assertEqual(self.mutate(edit), ["quality.crd_families"])
+        # A malformed entry does not count as its family, so the default is missing.
+        both = ["quality.crd_families[0]", "quality.crd_families"]
+        for edit in (bad_dir, absolute, no_date):
+            self.assertEqual(self.mutate(edit), both)
+        self.assertEqual(
+            self.mutate(bad_kinds), ["quality.crd_families[1]", "quality.crd_families"]
+        )
+        self.assertEqual(self.mutate(extra), [])
+
+        def twice(p):
+            p["quality"]["crd_families"].append(dict(p["quality"]["crd_families"][0]))
+
+        self.assertEqual(self.mutate(twice), ["quality.crd_families[12]"])
+        out = self.mutate(lambda p: p["quality"].update(crd_families="x"))
+        self.assertEqual(out, ["quality.crd_families"])
+        self.assertEqual(
+            self.mutate(lambda p: p["quality"].update(crd_families=[1])),
+            ["quality.crd_families[0]"] + ["quality.crd_families"] * 12,
+        )
+
+    def test_conditional_gates_and_qa_minutes(self):
+        self.assertEqual(
+            self.mutate(lambda p: p["quality"]["conditional_gates"].remove("DE")),
+            ["quality.conditional_gates"],
+        )
+        self.assertEqual(
+            self.mutate(lambda p: p["quality"]["conditional_gates"].append("X1")), []
+        )
+        self.assertEqual(
+            self.mutate(lambda p: p["quality"]["conditional_gates"].append("DE")),
+            ["quality.conditional_gates"],
+        )
+        self.assertEqual(
+            self.mutate(lambda p: p["quality"].update(conditional_gates="DE")),
+            ["quality.conditional_gates"],
+        )
+        for value in (151, 0, -1, True, "150"):
+            with self.subTest(value=value):
+                out = self.mutate(lambda p: p["quality"].update(max_qa_minutes=value))
+                self.assertEqual(out[:1], ["quality.max_qa_minutes"])
+        self.assertEqual(
+            self.mutate(lambda p: p["quality"].update(max_qa_minutes=60)), []
+        )
+
+    def test_components_block(self):
+        cases = {
+            "phase": ["P5", "p1", 1],
+            "decisions": [["../x.md"], ["/abs.md"], "x", [""], [3]],
+            "org_ids_file": ["../ids.txt", "/ids.txt", "C:/ids.txt", "", 5],
+            "non_component_globs": [
+                "x",
+                [""],
+                ["a[b"],
+                ["{a"],
+                ["/abs/*"],
+                ["a\x00b"],
+                [4],
+            ],
+        }
+        for key, values in cases.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    out = self.mutate(lambda p: p["components"].update({key: value}))
+                    self.assertEqual(out, [f"components.{key}"])
+        self.assertEqual(self.mutate(lambda p: p.update(components=[])), ["components"])
+        self.assertEqual(
+            self.mutate(lambda p: p["components"].update(other=1)),
+            ["components.other"],
+        )
+        self.assertEqual(self.mutate(lambda p: p.update(components={})), [])
+
+    def test_globs_follow_fnmatch_classes(self):
+        for glob in ("a[]]b", "a[!]]b", "a[]x]b", "[]", "a}b", "}"):
+            with self.subTest(glob=glob):
+                out = self.mutate(
+                    lambda p: p["components"].update(non_component_globs=[glob])
+                )
+                self.assertEqual(out, [])
+
+    def test_drills_need_the_weekly_pitr_restore(self):
+        self.assertEqual(
+            self.mutate(lambda p: p["drills"].pop("pitr-restore")),
+            ["drills.pitr-restore"],
+        )
+        self.assertEqual(
+            self.mutate(
+                lambda p: p["drills"]["pitr-restore"].update(
+                    records=[p["drills"]["pitr-restore"]["records"][0]]
+                )
+            ),
+            ["drills.pitr-restore.records"],
+        )
+
+    def test_drills(self):
+        def record(p, **change):
+            p["drills"]["pitr-restore"]["records"][1].update(change)
+
+        for change in (
+            {"artifact": "a/b"},
+            {"artifact": ".."},
+            {"artifact": 3},
+            {"max_age_days": 0},
+            {"max_age_days": True},
+            {"max_age_days": 8},
+            {"required_from": "P9"},
+        ):
+            with self.subTest(change=change):
+                out = self.mutate(lambda p: record(p, **change))
+                self.assertEqual(out, ["drills.pitr-restore.records[1]"])
+        self.assertEqual(self.mutate(lambda p: record(p, required_from="P4")), [])
+        self.assertEqual(
+            self.mutate(
+                lambda p: p["drills"]["pitr-restore"]["records"][0].update(
+                    max_age_days=400
+                )
+            ),
+            [],
+        )
+        self.assertEqual(
+            self.mutate(
+                lambda p: p["drills"]["node-loss"]["records"][0].update(
+                    max_age_days=400, required_from="P3"
+                )
+            ),
+            [],
+        )
+        self.assertEqual(
+            self.mutate(
+                lambda p: p["drills"]["pitr-restore"]["records"].__setitem__(1, [])
+            ),
+            ["drills.pitr-restore.records[1]"],
+        )
+        self.assertEqual(
+            self.mutate(lambda p: p["drills"].update(unknown={})), ["drills.unknown"]
+        )
+        self.assertEqual(self.mutate(lambda p: p.update(drills=[])), ["drills"])
+        self.assertEqual(self.mutate(lambda p: p.update(drills={})), [])
+        for value in ([], ["C-38"], ["C-00"], ["x"], "C-05", [5]):
+            with self.subTest(value=value):
+                out = self.mutate(
+                    lambda p: p["drills"]["node-loss"].update(components=value)
+                )
+                self.assertEqual(out, ["drills.node-loss.components"])
+        for value in ([], "x"):
+            out = self.mutate(lambda p: p["drills"]["node-loss"].update(records=value))
+            self.assertEqual(out, ["drills.node-loss.records"])
+        self.assertEqual(
+            self.mutate(lambda p: p["drills"].update({"node-loss": 5})),
+            ["drills.node-loss"],
+        )
+        self.assertEqual(
+            self.mutate(lambda p: p["drills"]["node-loss"].pop("records")),
+            ["drills.node-loss.records"],
+        )
+
+    def test_cost_block(self):
+        for value in (125.01, 126, 0, -1, True, "125"):
+            with self.subTest(value=value):
+                out = self.mutate(lambda p: p["cost"].update(cap_usd_incl_vat=value))
+                self.assertEqual(out, ["cost.cap_usd_incl_vat"])
+        self.assertEqual(
+            self.mutate(lambda p: p["cost"].update(cap_usd_incl_vat=100)), []
+        )
+        for value in ("displayed", "list", None):
+            out = self.mutate(lambda p: p["cost"].update(scenario=value))
+            self.assertEqual(out, ["cost.scenario"])
+        for value in (-1, 0, 19, 19.99, 101, "x", True):
+            out = self.mutate(lambda p: p["cost"].update(vat_percent=value))
+            self.assertEqual(out, ["cost.vat_percent"])
+        for field in validate_profile.PRICE_FIELDS:
+            out = self.mutate(lambda p: p["cost"]["price_table"].pop(field))
+            self.assertEqual(out, [f"cost.price_table.{field}"])
+            out = self.mutate(lambda p: p["cost"]["price_table"].update({field: 0}))
+            self.assertEqual(out, [f"cost.price_table.{field}"])
+        self.assertEqual(
+            self.mutate(lambda p: p["cost"].update(price_table=[])),
+            ["cost.price_table"],
+        )
+        self.assertEqual(
+            self.mutate(lambda p: p["cost"].pop("scenario")), ["cost.scenario"]
+        )
+        self.assertEqual(self.mutate(lambda p: p.update(cost=[])), ["cost"])
+        for key in ("cap_usd_incl_vat", "price_table"):
+            self.assertEqual(self.mutate(lambda p: p["cost"].pop(key)), [f"cost.{key}"])
+
+    def test_runner_block(self):
+        for key in ("vcpu", "memory_gb"):
+            for value in (0, -2, True, "4"):
+                with self.subTest(key=key, value=value):
+                    out = self.mutate(lambda p: p["runner"].update({key: value}))
+                    self.assertEqual(out, [f"runner.{key}"])
+            out = self.mutate(lambda p: p["runner"].pop(key))
+            self.assertEqual(out, [f"runner.{key}"])
+        self.assertEqual(self.mutate(lambda p: p["runner"].update(vcpu=2.5)), [])
+        for key in ("vcpu", "memory_gb"):
+            for value in (float("inf"), float("-inf"), float("nan")):
+                with self.subTest(key=key, value=value):
+                    out = self.mutate(lambda p: p["runner"].update({key: value}))
+                    self.assertEqual(out, [f"runner.{key}"])
+        self.assertEqual(self.mutate(lambda p: p.update(runner=3)), ["runner"])
+
+    def test_new_make_keys(self):
+        for key in validate_profile.EXTRA_MAKE_KEYS:
+            for value in ("make drill", "a;b", "a&&b", "a|b", "$x", "scripts/x", 3):
+                with self.subTest(key=key, value=value):
+                    out = self.mutate(lambda p: p["make"].update({key: value}))
+                    self.assertEqual(out, [f"make.{key}"])
+            self.assertEqual(self.mutate(lambda p: p["make"].update({key: None})), [])
+        self.assertEqual(
+            self.mutate(lambda p: [p["make"].pop(k) for k in ("host_static",)]), []
+        )
+        self.assertEqual(
+            self.mutate(lambda p: p["make"].update(other="x")), ["make.other"]
+        )
+        self.assertEqual(epic8()["schema_version"], 2)
+
+    def test_doc_names_every_new_key(self):
+        text = (PLUGIN / "docs" / "profile-schema-v2.md").read_text(encoding="utf-8")
+        for key in validate_profile.EXTRA_MAKE_KEYS:
+            self.assertIn(f"`{key}`", text)
+        for name in (
+            "quality.crd_families",
+            "quality.conditional_gates",
+            "quality.max_qa_minutes",
+            "components.phase",
+            "components.decisions",
+            "components.org_ids_file",
+            "components.non_component_globs",
+            "drills.<name>",
+            "cost.cap_usd_incl_vat",
+            "cost.price_table",
+            "runner.vcpu",
+            "runner.memory_gb",
+        ):
+            self.assertIn(f"`{name}`", text)
+        for name in (*validate_profile.DRILL_NAMES, *validate_profile.PRICE_FIELDS):
+            self.assertIn(f"`{name}`", text)
 
 
 class ProfileSchemaDocTests(unittest.TestCase):

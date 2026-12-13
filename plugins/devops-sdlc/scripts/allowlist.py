@@ -29,9 +29,25 @@ The rules follow the Safety Model:
   A default branch is recognised by name (``main``, ``master``, ``trunk``,
   ``develop``) because the function holds no repository state.
 
+* Check-only forms (Story 8.10, ADR-53): ``cloud-init schema --config-file``,
+  ``nft -c -f``, ``shellcheck``, ``kubeconform``, ``yq`` reads of a readable
+  file, and ``python3`` running only ``component_catalog.py``,
+  ``best_practice.py``, ``companion_check.py`` or ``drill_evidence.py``
+  (``fetch`` only with ``--allow-network``, ``check``). Every other form of
+  these tools is refused.
+* ``kubeseal`` is refused outright, and ``argocd`` appset, cluster, repository
+  and account writes join the denied matrix. No form dispatches a drill
+  workflow: ``gh workflow run`` and a ``gh api`` call to a dispatches path
+  stay refused.
+* ``read_path`` is the non-local read set: ``contract/*.yml`` (relative, or in the
+  plugin's own contract directory) and the catalog
+  scripts are readable; a credential file, a kubeconfig and anything under
+  ``~/.kube``, ``~/.pulumi`` or ``~/.aws`` never is.
+
 ``allowlist.py check [--context C] [--profile FILE] [--repo DIR] -- ARGV...``
-prints ``{"allowed": bool, "reason": str}``. Exit codes: 0 allowed, 1 invalid
-profile, 2 refused or usage error.
+prints ``{"allowed": bool, "reason": str}``. ``allowlist.py read PATH`` decides
+the read set the same way. Exit codes: 0 allowed, 1 invalid profile, 2 refused
+or usage error.
 """
 
 from __future__ import annotations
@@ -50,12 +66,14 @@ import validate_profile  # noqa: E402
 
 __all__ = [
     "DENIED_VERBS",
+    "DENIED_TOOLS",
     "READ_VERBS",
     "TOOLS",
     "Decision",
     "classify",
     "decide",
     "main",
+    "read_path",
 ]
 
 TOOLS = (
@@ -74,7 +92,19 @@ TOOLS = (
     "make",
     "git",
     "gh",
+    "cloud-init",
+    "nft",
+    "shellcheck",
+    "yq",
+    "python3",
 )
+
+DENIED_TOOLS = {
+    "kubeseal": (
+        "kubeseal is refused: sealing a secret for a shared cluster is applied by"
+        " CI, never by the agent (FR-44)"
+    ),
+}
 
 CONTEXT_FLAGS = ("--context", "--kube-context", "--argocd-context")
 PRE_VALUE = frozenset(
@@ -124,7 +154,17 @@ DENIED_VERBS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("app", verb)
         for verb in "sync rollback delete set patch terminate-op create".split()
     )
-    + (("app", "actions", "run"), ("proj",)),
+    + (("app", "actions", "run"), ("proj",))
+    + tuple(
+        (group, verb)
+        for group, verbs in {
+            "appset": "create delete",
+            "cluster": "add rm set rotate-auth",
+            "repo": "add rm",
+            "account": "update-password generate-token delete-token bcrypt",
+        }.items()
+        for verb in verbs.split()
+    ),
     "pulumi": tuple(
         (verb,) for verb in "up destroy import refresh cancel login".split()
     )
@@ -221,6 +261,46 @@ REDIRECT_FLAGS = frozenset(
         "--auth-token",
         "--config",
     )
+)
+CATALOG_SCRIPTS = frozenset(
+    (
+        "component_catalog.py",
+        "best_practice.py",
+        "companion_check.py",
+        "drill_evidence.py",
+    )
+)
+PYTHON_FLAGS = frozenset(("-I", "-B", "-E", "-s", "-S", "-u"))
+CREDENTIAL_DIRS = frozenset((".kube", ".pulumi", ".aws", ".ssh", ".gnupg", ".docker"))
+CREDENTIAL_DIR_PAIRS = ((".config", "gh"),)
+CREDENTIAL_NAMES = frozenset((".netrc", ".npmrc", ".pypirc", ".git-credentials"))
+CREDENTIAL_WORDS = ("credential", "secret", "token", "kubeconfig")
+CREDENTIAL_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".tfstate", ".tfstate.backup")
+YQ_WRITE_FLAGS = frozenset(("-i", "--inplace", "-s", "--split-exp"))
+YQ_VALUE_FLAGS = frozenset(
+    ("-o", "-p", "-I", "--output-format", "--input-format", "--indent")
+)
+YQ_PLAIN_FLAGS = frozenset(
+    (
+        "-P",
+        "--prettyPrint",
+        "-r",
+        "--unwrapScalar",
+        "-N",
+        "--no-doc",
+        "-C",
+        "-M",
+        "--colors",
+        "--no-colors",
+        "-e",
+        "--exit-status",
+        "--security-disable-file-ops",
+        "--security-disable-env-ops",
+    )
+)
+YQ_COMMANDS = frozenset(("e", "eval", "ea", "eval-all"))
+YQ_FILE_OPERATORS = re.compile(
+    r"(?<![.\w])(load\w*|strload|env\w*|strenv|eval\w*)\b|\$ENV\b"
 )
 BARE_TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 SHORT_FLAGS = re.compile(r"-[A-Za-z]+\Z")
@@ -355,6 +435,274 @@ def _cluster(argv: list[str], context: str | None, profile: Any) -> Decision:
             )
         return _yes(f"{tool} against the local context {chosen}")
     return _read_only(tool, words, chosen, kind)
+
+
+def _credential_name(name: str) -> bool:
+    return (
+        name.startswith((".env", "id_"))
+        or name in CREDENTIAL_NAMES
+        or name.endswith(CREDENTIAL_SUFFIXES)
+        or any(word in name for word in CREDENTIAL_WORDS)
+        or (name.startswith("pulumi.") and name.endswith((".yaml", ".yml")))
+    )
+
+
+def _credential_dir(parts: list[str]) -> str | None:
+    if any(part in CREDENTIAL_DIRS for part in parts):
+        return "(.kube, .aws, .ssh, ...)"
+    if any(pair in CREDENTIAL_DIR_PAIRS for pair in zip(parts, parts[1:])):
+        return "(.config/gh)"
+    return None
+
+
+def _credential_path(path: str) -> str | None:
+    """Return the reason a path is never readable, or ``None``."""
+    parts = [part for part in path.replace("\\", "/").split("/") if part]
+    if not parts:
+        return "an empty path is refused"
+    if ".." in parts or "%" in path:
+        return f"path {path} is not canonical"
+    directory = _credential_dir(parts)
+    if directory:
+        return f"path {path} is under a credential directory {directory}"
+    if _credential_name(parts[-1].lower()):
+        return f"path {path} is a credential file or a kubeconfig"
+    return None
+
+
+PLUGIN_SCRIPTS_DIR = Path(__file__).resolve().parent
+PLUGIN_CONTRACT_DIR = PLUGIN_SCRIPTS_DIR.parent / "contract"
+
+
+def _in_plugin_contract(path: str) -> bool:
+    """Whether an absolute path names a file directly in the plugin's contract."""
+    return Path(path).parent == PLUGIN_CONTRACT_DIR
+
+
+def _contract_file(path: str) -> Decision:
+    if path.startswith("/") and not _in_plugin_contract(path):
+        return _no(f"{path} is an absolute path outside the plugin contract directory")
+    return _yes(f"{path} is a contract file")
+
+
+def _catalog_script(path: str) -> Decision:
+    """Allow a catalog script only inside the plugin's own scripts directory.
+
+    The literal ``${CLAUDE_PLUGIN_ROOT}`` form is kept: callers build argv
+    without a shell, so it is never expanded and names no real location.
+    """
+    if path.startswith("~"):
+        return _no(f"{path} is a home path outside the plugin scripts directory")
+    if path.startswith("/") and Path(path).parent != PLUGIN_SCRIPTS_DIR:
+        return _no(f"{path} is an absolute path outside the plugin scripts directory")
+    return _yes(f"{path} is a catalog script")
+
+
+def read_path(path: str) -> Decision:
+    """Decide the non-local read set: contract files and the catalog scripts."""
+    reason = _credential_path(path)
+    if reason:
+        return _no(reason)
+    parts = [part for part in path.split("/") if part]
+    if len(parts) >= 2 and parts[-2] == "contract" and parts[-1].endswith(".yml"):
+        return _contract_file(path)
+    if len(parts) >= 2 and parts[-2] == "scripts" and parts[-1] in CATALOG_SCRIPTS:
+        return _catalog_script(path)
+    return _no(
+        f"{path} is not in the read set (contract/*.yml and the catalog scripts)"
+    )
+
+
+def _flag_value(token: str) -> str | None:
+    """Return the path-like value glued to a flag token, or ``None``."""
+    if "=" in token:
+        return token.partition("=")[2]
+    if not token.startswith("--") and "/" in token:
+        return token[token.index("/") :]
+    return None
+
+
+def _paths_clean(args: list[str], repo_only: bool = False) -> Decision | None:
+    for token in args:
+        path = _flag_value(token) if token.startswith("-") else token
+        if not path:
+            continue
+        reason = _credential_path(path)
+        if reason:
+            return _no(reason)
+        if repo_only and path.startswith(("/", "~")):
+            return _no(f"path {path} is outside the repository; use a relative path")
+    return None
+
+
+def _cloud_init(argv: list[str], _context: str | None, _profile: Any) -> Decision:
+    if argv[1:2] != ["schema"]:
+        return _no("only cloud-init schema is allowed; every other verb is refused")
+    args = argv[2:]
+    if any(token.partition("=")[0] == "--system" for token in args):
+        return _no("cloud-init schema --system reads the live host and is refused")
+    if not any(token.partition("=")[0] == "--config-file" for token in args):
+        return _no("cloud-init schema needs --config-file")
+    return _paths_clean(args, True) or _yes("cloud-init schema --config-file")
+
+
+NFT_LONG_FLAGS = {"--check": "c", "--file": "f"}
+NFT_VALUE_LETTERS = frozenset("fID")
+NFT_SAFE_LETTERS = frozenset("cfID")
+
+
+def _nft_short(token: str, following: list[str]) -> tuple[set[str], list[str], int]:
+    """Scan a short-flag cluster; stop at the first letter that takes a value.
+
+    Return the flag letters seen, the values consumed and how many following
+    tokens were consumed.
+    """
+    letters: set[str] = set()
+    cluster = token[1:]
+    for index, letter in enumerate(cluster):
+        letters.add(letter)
+        if letter in NFT_VALUE_LETTERS:
+            glued = cluster[index + 1 :]
+            if glued:
+                return letters, [glued], 0
+            return letters, following[:1], 1
+    return letters, [], 0
+
+
+def _nft_long(token: str, following: list[str]) -> tuple[str, list[str], int] | str:
+    """Scan one long flag; return (letter, values, consumed) or a refusal."""
+    name, equals, value = token.partition("=")
+    letter = NFT_LONG_FLAGS.get(name)
+    if letter is None or (equals and letter != "f"):
+        return f"nft flag {token} is not allowed"
+    if letter != "f":
+        return letter, [], 0
+    return letter, ([value] if equals else following[:1]), 0 if equals else 1
+
+
+def _nft_scan(args: list[str]) -> tuple[set[str], list[str], str | None]:
+    """Return the nft flags, the values of -f/--file and a refusal, if any."""
+    flags: set[str] = set()
+    files: list[str] = []
+    skip = 0
+    for position, token in enumerate(args):
+        if skip:
+            skip -= 1
+            continue
+        following = args[position + 1 :]
+        if token.startswith("--"):
+            scanned = _nft_long(token, following)
+            if isinstance(scanned, str):
+                return flags, files, scanned
+            letter, values, skip = scanned
+            letters = {letter}
+        elif token.startswith("-") and len(token) > 1:
+            letters, values, skip = _nft_short(token, following)
+        else:
+            return flags, files, f"nft operand {token} is not allowed"
+        flags |= letters
+        if "f" in letters:
+            files.extend(values)
+    return flags, files, None
+
+
+def _nft(argv: list[str], _context: str | None, _profile: Any) -> Decision:
+    args = argv[1:]
+    flags, files, refusal = _nft_scan(args)
+    if refusal:
+        return _no(refusal)
+    if "c" not in flags or flags - NFT_SAFE_LETTERS or len(files) != 1 or not files[0]:
+        return _no("nft is allowed only as nft -c -f FILE (check, never apply)")
+    return _paths_clean(args, True) or _yes("nft -c -f checks a rule file")
+
+
+def _shellcheck(argv: list[str], _context: str | None, _profile: Any) -> Decision:
+    return _paths_clean(argv[1:], True) or _yes("shellcheck lints a script")
+
+
+def _yq_operands(args: list[str]) -> tuple[list[str], str | None]:
+    """Split yq arguments into positionals; the second item is a refusal."""
+    positionals: list[str] = []
+    skip = False
+    for token in args:
+        name = token.partition("=")[0]
+        if skip:
+            skip = False
+        elif name in YQ_WRITE_FLAGS:
+            return [], f"yq {token} writes files and is refused"
+        elif name in YQ_VALUE_FLAGS:
+            skip = "=" not in token
+        elif token.startswith("-"):
+            if name not in YQ_PLAIN_FLAGS:
+                return [], f"yq flag {token} is not in the safe flag set"
+        else:
+            positionals.append(token)
+    return positionals, None
+
+
+def _yq(argv: list[str], _context: str | None, _profile: Any) -> Decision:
+    positionals, refusal = _yq_operands(argv[1:])
+    if refusal:
+        return _no(refusal)
+    if positionals[:1] and positionals[0] in YQ_COMMANDS:
+        positionals = positionals[1:]
+    if len(positionals) != 2:
+        return _no("yq takes exactly one expression and one contract file")
+    if YQ_FILE_OPERATORS.search(positionals[0]):
+        return _no("yq expressions with load or env operators are refused")
+    verdict = read_path(positionals[1])
+    if not verdict.allowed:
+        return _no(f"yq reads only the read set: {verdict.reason}")
+    return _yes("yq reads a contract file")
+
+
+def _script_name(path: str) -> str | None:
+    """Return the catalog script name only for this plugin's own script.
+
+    Only an absolute path directly inside the plugin scripts directory counts:
+    a relative path would resolve against the deciding process, not against
+    the root the command later runs in, and the literal plugin-root variable
+    is never expanded because argv runs without a shell.
+    """
+    candidate = Path(path)
+    if not candidate.is_absolute() or ".." in candidate.parts:
+        return None
+    name = candidate.name
+    if name not in CATALOG_SCRIPTS:
+        return None
+    return name if candidate.resolve() == PLUGIN_SCRIPTS_DIR / name else None
+
+
+def _drill_evidence(args: list[str]) -> Decision:
+    if args[:1] == ["check"]:
+        if any(arg.startswith("-") for arg in args[1:]):
+            return _no("drill_evidence.py check takes no flags")
+        return _yes("drill_evidence.py check reads a record")
+    if args[:1] == ["fetch"]:
+        if "--allow-network" in args:
+            return _yes("drill_evidence.py fetch with --allow-network")
+        return _no("drill_evidence.py fetch needs --allow-network")
+    return _no("only drill_evidence.py fetch and check are allowed")
+
+
+def _python(argv: list[str], _context: str | None, _profile: Any) -> Decision:
+    index = 1
+    while index < len(argv) and argv[index] in PYTHON_FLAGS:
+        index += 1
+    if index >= len(argv):
+        return _no("python3 runs only a catalog script")
+    name = _script_name(argv[index])
+    if name is None:
+        return _no(
+            "python3 runs only component_catalog.py, best_practice.py,"
+            " companion_check.py or drill_evidence.py from a scripts directory"
+        )
+    args = argv[index + 1 :]
+    if name == "drill_evidence.py":
+        verdict = _drill_evidence(args)
+        if not verdict.allowed:
+            return verdict
+    return _paths_clean(args, True) or _yes(f"python3 {name}")
 
 
 def _tilt(argv: list[str], context: str | None, profile: Any) -> Decision:
@@ -557,6 +905,11 @@ _HANDLERS = {
     "cosign": _cosign,
     "git": _git,
     "gh": _gh,
+    "cloud-init": _cloud_init,
+    "nft": _nft,
+    "shellcheck": _shellcheck,
+    "yq": _yq,
+    "python3": _python,
 }
 
 
@@ -572,6 +925,8 @@ def decide(
             "pulumi is refused: the agent holds no Pulumi Cloud or provider"
             " credential (org ADR-49)"
         )
+    if tool in DENIED_TOOLS:
+        return _no(DENIED_TOOLS[tool])
     if tool not in TOOLS:
         return _no(f"{tool} is not on the tool allowlist")
     return _HANDLERS.get(tool, _offline)(argv, context, profile)
@@ -589,8 +944,15 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["read"] and len(args) == 2:
+        verdict = read_path(args[1])
+        print(json.dumps({"allowed": verdict.allowed, "reason": verdict.reason}))
+        return 0 if verdict.allowed else 2
     if args[:1] != ["check"] or "--" not in args:
-        print("usage: allowlist.py check [options] -- ARGV...", file=sys.stderr)
+        print(
+            "usage: allowlist.py check [options] -- ARGV... | allowlist.py read PATH",
+            file=sys.stderr,
+        )
         return 2
     split = args.index("--")
     options = _parser().parse_args(args[1:split])

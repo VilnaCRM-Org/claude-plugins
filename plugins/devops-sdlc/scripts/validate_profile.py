@@ -6,7 +6,10 @@ target names, exact ``versions`` with a resolution date, the context lists, the
 engine list, unique target ids and the ``models.*`` patterns. Story 1.16 adds
 the rollout, bootstrap, hosting scope, wait, platform repository, flag file,
 local registry and business guardrail rules. ``observability`` and
-``verification`` are known keys without value rules.
+``verification`` are known keys without value rules. Story 8.3 adds the Epic 8
+rules: ``quality.crd_families``, ``conditional_gates`` and ``max_qa_minutes``,
+the ``components``, ``drills``, ``cost`` and ``runner`` blocks and five more
+optional ``make.*`` keys.
 
 Exit 0 prints ``VALID``. Exit 1 prints one ``VIOLATION: <key>: <reason>`` line
 for each finding. ``load_profile()`` returns the parsed profile or raises
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import math
 import re
 import sys
 from datetime import date
@@ -62,6 +66,10 @@ OPTIONAL_KEYS = frozenset(
         "bootstrap",
         "capabilities",
         "versions_unverified",
+        "components",
+        "drills",
+        "cost",
+        "runner",
     }
 )
 TARGET_KINDS = frozenset(
@@ -91,6 +99,14 @@ MAKE_KEYS = (
     "ci_list",
     "pulumi_validate",
 )
+# Epic 8 make keys: optional, so a version 2 profile of an earlier story stays valid.
+EXTRA_MAKE_KEYS = (
+    "host_static",
+    "addon_proof",
+    "datatier_proof",
+    "pipeline_proof",
+    "drill_evidence",
+)
 QUALITY_CEILINGS = {
     "max_trivy_high_critical": 0,
     "max_kube_linter_findings": 0,
@@ -112,6 +128,38 @@ DEFAULT_GATES = (
     "R4",
     "fr-nfr-gate",
 )
+DEFAULT_CRD_FAMILIES = (
+    "rollouts",
+    "gateway-api",
+    "servicemonitor",
+    "prometheusrule",
+    "clusterimagepolicy",
+    "cloudnativepg",
+    "sealedsecret",
+    "argo-cd",
+    "cert-manager",
+    "system-upgrade-controller",
+    "victoria-metrics-operator",
+    "perses",
+)
+CRD_FAMILY_FIELDS = frozenset({"name", "group", "kinds", "schema_dir", "date"})
+DEFAULT_CONDITIONAL_GATES = ("G7-host", "R5", "R5-cluster", "R6", "R7", "DE")
+MAX_QA_MINUTES = 150
+PHASES = ("P0", "P1", "P2", "P3", "P4")
+DRILL_NAMES = (
+    "pitr-restore",
+    "node-loss",
+    "etcd-restore",
+    "state-export-restore",
+    "destroy-and-recreate",
+    "full-rebuild",
+)
+DRILL_RECORD_FIELDS = frozenset({"artifact", "max_age_days", "required_from"})
+# The org plan runs the point-in-time restore drill weekly from phase P3.
+PITR_WEEKLY_PHASE = "P3"
+PITR_WEEKLY_MAX_AGE_DAYS = 7
+COST_CAP_USD = 125
+PRICE_FIELDS = ("server_price_eur", "second_region_fee_eur", "usd_per_eur")
 SCALE_CEILINGS = {"quick_max_lines": 200, "enterprise_min_services": 3}
 SCALE_LISTS = (
     "service_roots",
@@ -144,6 +192,7 @@ _REPO = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
 _EXACT_VERSION = re.compile(r"v?[0-9]+(?:\.[0-9]+)*(?:[-+][0-9A-Za-z.+-]+)?")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _ARTIFACT_NAME = re.compile(r"[A-Za-z0-9._-]+")
+_CATALOG_ID = re.compile(r"C-(?:0[1-9]|[12][0-9]|3[0-7])")
 _PROVIDER_PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*")
 
 Finding = tuple[str, str]
@@ -175,7 +224,12 @@ def _is_text(value: Any) -> bool:
 
 def _safe_relative(value: str) -> bool:
     parts = value.replace("\\", "/").split("/")
-    return not value.startswith(("/", "~")) and ".." not in parts and "\\" not in value
+    return (
+        not value.startswith(("/", "~"))
+        and ".." not in parts
+        and "\\" not in value
+        and re.match(r"[A-Za-z]:", value) is None
+    )
 
 
 def _check_mapping(
@@ -276,8 +330,8 @@ def _check_make_value(key: str, value: Any, out: list[Finding]) -> None:
 
 
 def _check_make(node: Any, out: list[Finding]) -> None:
-    if _check_mapping(node, "make", set(MAKE_KEYS), set(), out):
-        for key in MAKE_KEYS:
+    if _check_mapping(node, "make", set(MAKE_KEYS), set(EXTRA_MAKE_KEYS), out):
+        for key in (*MAKE_KEYS, *EXTRA_MAKE_KEYS):
             if key in node:
                 _check_make_value(key, node[key], out)
 
@@ -293,12 +347,80 @@ def _check_gates(node: dict, out: list[Finding]) -> None:
 
 def _check_quality(node: Any, out: list[Finding]) -> None:
     keys = {*QUALITY_CEILINGS, "required_gates"}
-    if not _check_mapping(node, "quality", keys, set(), out):
+    extra = {"crd_families", "conditional_gates", "max_qa_minutes"}
+    if not _check_mapping(node, "quality", keys, extra, out):
         return
     for key, ceiling in QUALITY_CEILINGS.items():
         _check_ceiling(node, "quality", key, ceiling, out)
     if "required_gates" in node:
         _check_gates(node, out)
+    _check_epic8_quality(node, out)
+
+
+def _check_epic8_quality(node: dict, out: list[Finding]) -> None:
+    """The Epic 8 ``quality`` keys: CRD families, conditional gates, QA minutes."""
+    _check_ceiling(node, "quality", "max_qa_minutes", MAX_QA_MINUTES, out)
+    if node.get("max_qa_minutes") == 0:
+        _add(out, "quality.max_qa_minutes", "must be a positive integer")
+    if "conditional_gates" in node:
+        _check_conditional_gates(node["conditional_gates"], out)
+    if "crd_families" in node:
+        _check_crd_families(node["crd_families"], out)
+
+
+def _check_conditional_gates(node: Any, out: list[Finding]) -> None:
+    path = "quality.conditional_gates"
+    gates = _check_text_list(node, path, out)
+    if gates is None:
+        return
+    for gate in DEFAULT_CONDITIONAL_GATES:
+        if gate not in gates:
+            _add(out, path, f"looser than the gate: {gate} is required")
+    if len(set(gates)) != len(gates):
+        _add(out, path, "lists a gate twice")
+
+
+def _text_list_ok(value: Any) -> bool:
+    return isinstance(value, list) and bool(value) and all(map(_is_text, value))
+
+
+def _rel_path_ok(value: Any) -> bool:
+    return isinstance(value, str) and bool(value) and _safe_relative(value)
+
+
+def _family_reason(entry: Any) -> str | None:
+    """Return why one CRD family entry is wrong, or ``None`` when it is sound."""
+    if not isinstance(entry, dict) or set(entry) != CRD_FAMILY_FIELDS:
+        return "entry must hold exactly name, group, kinds, schema_dir and date"
+    checks = (
+        (_is_text(entry["name"]), "name must be a non-empty string"),
+        (_is_text(entry["group"]), "group must be a non-empty string"),
+        (_text_list_ok(entry["kinds"]), "kinds must list kind names"),
+        (_rel_path_ok(entry["schema_dir"]), "schema_dir must be a relative path"),
+        (_valid_date(entry["date"]), "date must be a YYYY-MM-DD resolution date"),
+    )
+    return next((reason for ok, reason in checks if not ok), None)
+
+
+def _check_crd_families(node: Any, out: list[Finding]) -> None:
+    path = "quality.crd_families"
+    if not isinstance(node, list):
+        _add(out, path, "must be a list")
+        return
+    names: set[Any] = set()
+    for index, entry in enumerate(node):
+        reason = _family_reason(entry)
+        if reason is not None:
+            _add(out, f"{path}[{index}]", reason)
+        elif entry["name"] in names:
+            _add(out, f"{path}[{index}]", f"family {entry['name']} is listed twice")
+        else:
+            names.add(entry["name"])
+    for family in DEFAULT_CRD_FAMILIES:
+        if family not in names:
+            _add(
+                out, path, f"looser than the gate: default family {family} is required"
+            )
 
 
 def _check_scale(node: Any, out: list[Finding]) -> None:
@@ -462,7 +584,11 @@ _SECTION_CHECKS = {
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def _check_rollout_floor(node: dict, key: str, floor: int, out: list[Finding]):
@@ -527,6 +653,176 @@ def _check_rollout(node: Any, out: list[Finding]) -> None:
             _check_rollout_ceiling(node, key, top, out)
     if "business_guardrails" in node:
         _check_guardrails(node["business_guardrails"], out)
+
+
+def _glob_reason(value: Any) -> str | None:
+    """Return why a path glob does not compile, or ``None`` when it does."""
+    if not (isinstance(value, str) and value.strip() and "\x00" not in value):
+        return "must be a non-empty glob"
+    if not _safe_relative(value):
+        return "must be a repository-relative glob"
+    bare = re.sub(r"\[!?\]?[^\]]*\]", "", value)
+    braces = re.sub(r"\{[^{}]*\}", "", value)
+    if "[" in bare or "{" in braces:
+        return "glob does not compile (unbalanced bracket or brace)"
+    return None
+
+
+def _check_components_paths(node: dict, out: list[Finding]) -> None:
+    decisions = node.get("decisions")
+    if "decisions" in node and not (
+        isinstance(decisions, list) and all(map(_rel_path_ok, decisions))
+    ):
+        _add(out, "components.decisions", "must be repository-relative paths")
+    if "org_ids_file" in node and not _rel_path_ok(node["org_ids_file"]):
+        _add(out, "components.org_ids_file", "must be a path inside the repository")
+
+
+def _check_components(node: Any, out: list[Finding]) -> None:
+    keys = {"phase", "decisions", "org_ids_file", "non_component_globs"}
+    if not _check_mapping(node, "components", set(), keys, out):
+        return
+    if "phase" in node and node["phase"] not in PHASES:
+        _add(out, "components.phase", f"must be one of {', '.join(PHASES)}")
+    _check_components_paths(node, out)
+    globs = node.get("non_component_globs", [])
+    if not isinstance(globs, list):
+        _add(out, "components.non_component_globs", "must be a list of globs")
+        return
+    for glob in globs:
+        reason = _glob_reason(glob)
+        if reason is not None:
+            _add(out, "components.non_component_globs", reason)
+
+
+def _record_reason(name: str, entry: Any) -> str | None:
+    """Return why one drill record is wrong, or ``None`` when it is sound."""
+    if not isinstance(entry, dict) or set(entry) != DRILL_RECORD_FIELDS:
+        return "record must hold exactly artifact, max_age_days and required_from"
+    artifact, age = entry["artifact"], entry["max_age_days"]
+    bare = isinstance(artifact, str) and bool(_ARTIFACT_NAME.fullmatch(artifact))
+    checks = (
+        (bare and ".." not in artifact, "artifact must be a bare name"),
+        (_is_int(age) and age > 0, "max_age_days must be a positive integer"),
+        (entry["required_from"] in PHASES, "required_from must be a phase P0 to P4"),
+    )
+    failed = next((reason for ok, reason in checks if not ok), None)
+    if failed is None and _weekly_pitr_loosened(name, entry):
+        floor = PITR_WEEKLY_MAX_AGE_DAYS
+        failed = f"max_age_days is looser than the org plan floor ({floor})"
+    return failed
+
+
+def _weekly_pitr_loosened(name: str, entry: dict) -> bool:
+    weekly = entry["required_from"] >= PITR_WEEKLY_PHASE
+    return (
+        name == "pitr-restore"
+        and weekly
+        and entry["max_age_days"] > PITR_WEEKLY_MAX_AGE_DAYS
+    )
+
+
+def _is_weekly_pitr(entry: dict) -> bool:
+    """Whether a sound record is the weekly restore record the org plan requires."""
+    return entry["max_age_days"] <= PITR_WEEKLY_MAX_AGE_DAYS
+
+
+def _check_drill_components(node: dict, path: str, out: list[Finding]) -> None:
+    components = node.get("components")
+    if "components" in node and not (
+        isinstance(components, list)
+        and components
+        and all(isinstance(c, str) and _CATALOG_ID.fullmatch(c) for c in components)
+    ):
+        _add(out, f"{path}.components", "must list catalog ids C-01 to C-37")
+
+
+def _check_drill(name: str, node: Any, out: list[Finding]) -> None:
+    path = f"drills.{name}"
+    if not _check_mapping(node, path, {"components", "records"}, set(), out):
+        return
+    _check_drill_components(node, path, out)
+    records = node.get("records")
+    if "records" in node and not (isinstance(records, list) and records):
+        _add(out, f"{path}.records", "must be a non-empty list of records")
+        return
+    _check_records(name, path, records or [], out)
+
+
+def _check_records(name: str, path: str, records: list, out: list[Finding]) -> None:
+    sound = True
+    for index, entry in enumerate(records):
+        reason = _record_reason(name, entry)
+        if reason is not None:
+            sound = False
+            _add(out, f"{path}.records[{index}]", reason)
+    weekly = any(_is_weekly_pitr(entry) for entry in records) if sound else True
+    if name == "pitr-restore" and not weekly:
+        _add(out, f"{path}.records", "needs a weekly record (7 days at most)")
+
+
+def _check_drills(node: Any, out: list[Finding]) -> None:
+    if not isinstance(node, dict):
+        _add(out, "drills", "must be a mapping")
+        return
+    if node and "pitr-restore" not in node:
+        _add(out, "drills.pitr-restore", "the weekly pitr-restore drill is required")
+    for name, entry in node.items():
+        if name in DRILL_NAMES:
+            _check_drill(name, entry, out)
+        else:
+            _add(out, f"drills.{name}", f"unknown drill, one of {list(DRILL_NAMES)}")
+
+
+def _positive_number(value: Any) -> bool:
+    return _is_number(value) and value > 0
+
+
+def _check_price_table(node: Any, out: list[Finding]) -> None:
+    path = "cost.price_table"
+    if not _check_mapping(node, path, set(PRICE_FIELDS), set(), out):
+        return
+    for key in PRICE_FIELDS:
+        if key in node and not _positive_number(node[key]):
+            _add(out, f"{path}.{key}", "must be a positive number")
+
+
+MIN_VAT_PERCENT = 20
+
+
+def _check_cap(node: dict, out: list[Finding]) -> None:
+    cap = node["cap_usd_incl_vat"]
+    if not _positive_number(cap):
+        _add(out, "cost.cap_usd_incl_vat", "must be a positive number")
+    elif cap > COST_CAP_USD:
+        _add(out, "cost.cap_usd_incl_vat", f"looser than the cap ({COST_CAP_USD})")
+
+
+def _check_cost(node: Any, out: list[Finding]) -> None:
+    required = {"cap_usd_incl_vat", "vat_percent", "scenario", "price_table"}
+    if not _check_mapping(node, "cost", required, set(), out):
+        return
+    if "cap_usd_incl_vat" in node:
+        _check_cap(node, out)
+    vat = node.get("vat_percent", 0)
+    if not (_is_number(vat) and MIN_VAT_PERCENT <= vat <= 100):
+        _add(
+            out,
+            "cost.vat_percent",
+            f"must be a number from {MIN_VAT_PERCENT} to 100, lower loosens the cap",
+        )
+    if node.get("scenario", "worst") != "worst":
+        _add(out, "cost.scenario", "must be worst, a displayed price is refused")
+    if "price_table" in node:
+        _check_price_table(node["price_table"], out)
+
+
+def _check_runner(node: Any, out: list[Finding]) -> None:
+    if not _check_mapping(node, "runner", {"vcpu", "memory_gb"}, set(), out):
+        return
+    for key in ("vcpu", "memory_gb"):
+        if key in node and not _positive_number(node[key]):
+            _add(out, f"runner.{key}", "must be a positive number")
 
 
 def _check_wait_value(node: dict, key: str, low: int, high: int, out: list[Finding]):
@@ -741,6 +1037,10 @@ def _check_rules_of_story_1_16(
         "wait": _check_wait,
         "images": _check_images,
         "flags": _check_flags,
+        "components": _check_components,
+        "drills": _check_drills,
+        "cost": _check_cost,
+        "runner": _check_runner,
     }
     for key, check in simple.items():
         if key in profile:

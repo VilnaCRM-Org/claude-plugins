@@ -749,10 +749,14 @@ class CorpusCeilingTests(unittest.TestCase):
         self.assertIn("Plugin context exceeds the evaluation limit", found[0])
         self.assertIn("ADR-38", found[0])
 
+    def test_the_loader_cap_is_the_adr_46_constant(self):
+        self.assertEqual(self.adapter.MAX_CONTEXT, 890_000)
+
     def test_the_real_corpus_loads_through_the_plugin_context_within_the_cap(self):
-        _, context, components = self.adapter.plugin_context(PLUGIN)
+        _, context, components = self.adapter.plugin_context(
+            PLUGIN, judge_snapshot=True
+        )
         self.assertLessEqual(len(context.encode("utf-8")), self.adapter.MAX_CONTEXT)
-        self.assertEqual(self.adapter.MAX_CONTEXT, 600_000)
         self.assertGreaterEqual(len(components), 31)
 
 

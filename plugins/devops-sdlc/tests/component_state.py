@@ -30,8 +30,10 @@ RANK = {1: 1, 2: 2, 3: 3, 4: 4, 8: 5, 5: 6, 6: 7, 7: 8}
 ADDITIVE = (1, 2, 3, 4, 8)
 UNCHANGED, REWRITTEN, ADDED, RETIRED = "unchanged", "rewritten", "added", "retired"
 # Prompt-corpus ceilings per release point (ADR-38, ADR-42): the measured 0.1.0 corpus,
-# that corpus plus ten skills, the peak of Epics 5 and 6 (the 600,000-byte cap minus an
-# 8,000-byte request allowance) and the final corpus after the seven retirements.
+# that corpus plus ten skills, the peak of Epics 5 and 6 (the 600,000-byte cap of
+# ADR-38 minus an 8,000-byte request allowance; the loader cap is the ADR-46
+# 890,000-byte MAX_CONTEXT of agent_cli) and the final corpus after the seven
+# retirements.
 BASE_CORPUS = 326_104
 ADDITIVE_CORPUS = 460_000
 PEAK_CORPUS = 592_000

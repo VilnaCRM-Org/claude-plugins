@@ -28,6 +28,7 @@ Every key below is allowed, any other key is a violation named after the key. Th
 | `models` | yes | The four model-routing keys. |
 | `versions` | yes | Exact versions with a resolution date; may be empty. |
 | `platform_repo`, `org_app`, `observability`, `flags`, `images`, `rollout`, `wait`, `hosting_scope`, `verification`, `bootstrap`, `capabilities`, `versions_unverified` | no | Known keys. The rules of each are in the section Rollout, bootstrap, hosting scope and wait below; `observability` and `verification` have no value rules. |
+| `components`, `drills`, `cost`, `runner` | no | Known keys of the infrastructure component work. The rules are in the section Components, drills, cost and runner below. |
 
 ## Targets
 
@@ -40,6 +41,8 @@ Every key below is allowed, any other key is a violation named after the key. Th
 ## Make targets
 
 The `make` mapping holds exactly these keys: `helm_lint`, `helm_template`, `kubeconform`, `kube_linter`, `policy_test`, `trivy_config`, `trivy_image`, `trivy_fs`, `promtool`, `conftest`, `contract_lint`, `k3d_up`, `deploy_local`, `rollout_dryrun`, `shadow_e2e`, `stack_up`, `stack_test`, `stack_logs`, `stack_down`, `k3d_down`, `ci_list` and `pulumi_validate`.
+
+Five more keys are optional and follow the same value rule: `host_static`, `addon_proof`, `datatier_proof`, `pipeline_proof` and `drill_evidence`. A target name passes. A raw command (a space, a shell metacharacter or a path) exits 1 naming the key. The schema version stays 2.
 
 - A value is a bare make target name: letters, digits, dots, underscores and hyphens, starting alphanumeric.
 - A value with a space, `;`, `&&`, `|` or `$` is a raw command and is refused.
@@ -54,9 +57,14 @@ A profile may equal or tighten these values and never loosen them.
 | --- | --- |
 | `quality.max_trivy_high_critical`, `quality.max_kube_linter_findings`, `quality.max_policy_failures` | Non-negative integers, at most `0`. |
 | `quality.required_gates` | A list that contains every default gate: `G1` to `G8`, `R1`, `R2`, `RS`, `R3`, `R4` and `fr-nfr-gate`. Extra entries are allowed. |
+| `quality.crd_families` | Optional list of `{name, group, kinds, schema_dir, date}`. It must list every default family, listed in the sentence below the table; a family may be added and never removed. `kinds` is a non-empty list, `schema_dir` a repository-relative path (no `..`, no absolute path) and `date` a `YYYY-MM-DD` resolution date. |
+| `quality.conditional_gates` | Optional list that contains `G7-host`, `R5`, `R5-cluster`, `R6`, `R7` and `DE`. A gate may be added and never removed. |
+| `quality.max_qa_minutes` | Optional positive integer, at most `150`. A higher value is looser. |
 | `scale.quick_max_lines` | A non-negative integer, at most `200`. |
 | `scale.enterprise_min_services` | A non-negative integer, at most `3`. |
 | `scale.service_roots`, `migration_globs`, `hosting_globs`, `protected_globs`, `shared_globs` | Optional lists of non-empty strings. |
+
+The twelve default CRD families are `rollouts`, `gateway-api`, `servicemonitor`, `prometheusrule`, `clusterimagepolicy`, `cloudnativepg`, `sealedsecret`, `argo-cd`, `cert-manager`, `system-upgrade-controller`, `victoria-metrics-operator` and `perses`.
 
 ## Rollout, bootstrap, hosting scope and wait
 
@@ -83,6 +91,26 @@ A `bootstrap` entry holds `waive`, `repositories`, `until`, `approved_by` and `a
 - It exits 1 when the contract says `stack.status: available`, or when the contract version is above `contract_version_ceiling`. A contract that is missing or unreadable under `--repo` is not a finding of this validator; the result-record validator reads its own `--contract`.
 - The contract is read under the `--repo` directory (default `.`). `validate(profile, repo, today)` takes the same two values for tests.
 - `bootstrap` is a protected-config entry that only a maintainer sets.
+
+## Components, drills, cost and runner
+
+Every key of this section is optional. A violation names the key.
+
+| Key | Rule |
+| --- | --- |
+| `components.phase` | One of `P0`, `P1`, `P2`, `P3`, `P4`. |
+| `components.decisions` | A list of repository-relative paths; a path with `..` or an absolute path is refused. |
+| `components.org_ids_file` | A repository-relative path; a path outside the repository is refused. |
+| `components.non_component_globs` | A list of repository-relative globs that compile; an empty glob and an unbalanced bracket or opening brace are refused; a `]` right after `[` or `[!` is a literal, as in fnmatch. |
+| `drills.<name>` | `<name>` is `pitr-restore`, `node-loss`, `etcd-restore`, `state-export-restore`, `destroy-and-recreate` or `full-rebuild`. The entry holds `components` (a non-empty list of catalog ids `C-01` to `C-37`) and `records` (a non-empty list). A drill may hold several records, such as the manual `P1` and weekly `P3` records of `pitr-restore`. |
+| `drills.<name>.records[]` | Exactly `artifact` (a bare name matching `^[A-Za-z0-9._-]+$`), `max_age_days` (a positive integer that may only tighten the org plan floor; a `pitr-restore` record required from `P3` is at most 7) and `required_from` (a phase). |
+| `cost.cap_usd_incl_vat` | A positive number, at most `125`. |
+| `cost.vat_percent` | A number from 20 to 100; a value under 20 loosens the cap (ADR-55). |
+| `cost.scenario` | Exactly `worst`; a displayed-price scenario is refused. |
+| `cost.price_table` | Exactly `server_price_eur`, `second_region_fee_eur` and `usd_per_eur`, each a positive number. |
+| `runner.vcpu`, `runner.memory_gb` | Positive finite numbers. |
+
+When a `drills` block is present it must hold `pitr-restore`, and that drill needs at least one record with `max_age_days` of 7 or less.
 
 ## Contexts and engines
 
