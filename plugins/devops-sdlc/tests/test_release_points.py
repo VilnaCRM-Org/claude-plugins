@@ -420,10 +420,14 @@ class EpicEightPointTests(unittest.TestCase):
         later = [
             entry
             for entry in component_state.load_manifest()["additions"]
-            if entry["epic"] >= 5 and (PLUGIN / entry["path"]).exists()
+            if entry["epic"] in (5, 6, 7) and (PLUGIN / entry["path"]).exists()
         ]
         if later:
-            self.skipTest("an Epic 5, 6 or 7 component is on disk; the release owns it")
+            found = sorted({entry["epic"] for entry in later})
+            self.skipTest(
+                f"a component of epic {found} is on disk; the plan sets no version "
+                "for it before Story 7.3, so the release owns the version"
+            )
         data = json.loads(
             (PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
         )

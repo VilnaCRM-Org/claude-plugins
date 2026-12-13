@@ -34,6 +34,7 @@ The boundary is `k3d_down` with `QA_DOWN=cluster`: it deletes the cluster of R1 
 ## Dry-run cases
 
 R2 runs three cases and the target must print them as the last line of JSON: `good` is `Successful`, `bad` is `Failed` and `nodata` is `Inconclusive`.
+A capture above 4,000,000 bytes is replaced whole by a note, so its last line is lost and the last-line check of R2, RS and R3 fails closed; keep the make output short.
 Good traffic completes, bad traffic aborts and rolls back, and missing data is inconclusive, never success. Any other case set makes R2 `failed`. `rollout_dryrun`, `shadow_e2e` and `stack_test` pass only when the last line is a JSON object with `status` `ok`.
 
 RS is `not run (not applicable)` only when no changed path is under `scale.service_roots`. With a service touched and no `shadow_e2e` target it is `not run (capability absent)` and the run is `ESCALATED`. RS is never waived.

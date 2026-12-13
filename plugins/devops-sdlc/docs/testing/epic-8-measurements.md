@@ -109,7 +109,7 @@ The rows R5, R5-cluster, R6 and R7 run only in the dispatch jobs of `repo/.githu
 
 This landing was prepared on a host without a container runtime, so no row was run here and no time is invented; each row reads `not run (no container engine)`, the state the plan gives it.
 
-Recording each measured time is an owner deferral, escalated to the owner: the owner dispatches the jobs and copies the `addon_proof.py measure` times into the table. Story 8.53 is not counted as done, and neither is the epic, until the measured column is filled.
+Story 8.53 is owner-deferred until the `devops-k8s-fixtures` jobs are dispatched and their `addon_proof.py measure` times are copied into this table; the four rows below stay `not run (no container engine)` until then and carry no number. Recording each measured time is an owner deferral, escalated to the owner: the owner dispatches the jobs and copies the `addon_proof.py measure` times into the table. Story 8.53 is not counted as done, and neither is the epic, until the measured column is filled.
 
 | Row | Budget (minutes) | Measured time |
 | --- | --- | --- |

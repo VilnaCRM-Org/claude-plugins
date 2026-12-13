@@ -223,7 +223,10 @@ def _text(raw: bytes) -> str:
 
     Redaction runs before the cut, so a multi-line secret context (a Secret data block,
     a PEM block) is masked with its header line in view. A capture above REDACT_LIMIT is
-    never emitted; a fixed note replaces it. A partial character at the cut is dropped.
+    never emitted; a fixed note replaces it whole, so its last JSON line is lost and the
+    last-line check of R2, RS and R3 fails closed for make output above 4 MB (4,000,000
+    bytes); a target keeps its output well below that. A partial character at the cut
+    is dropped.
     """
     if len(raw) > REDACT_LIMIT:
         return OVERSIZE_NOTE
