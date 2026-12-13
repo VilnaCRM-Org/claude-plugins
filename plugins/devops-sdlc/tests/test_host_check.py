@@ -162,12 +162,12 @@ class FlagsTest(HostCheckCase):
         self.assertEqual(self.flag_names(text), ["etcd-s3-missing"])
 
     def test_values_are_never_printed(self) -> None:
-        secret = "bucket-" + "x" * 12
+        marker = "bucket-" + "x" * 12
         text = (
-            without(GOOD_FLAGS, "etcd-s3: true\n") + f"etcd-s3-secret-key: {secret}\n"
+            without(GOOD_FLAGS, "etcd-s3: true\n") + f"etcd-s3-secret-key: {marker}\n"
         )
         _, out, err = self.run_cli("flags", text)
-        self.assertNotIn(secret, out + err)
+        self.assertNotIn(marker, out + err)
 
 
 class NftTest(HostCheckCase):

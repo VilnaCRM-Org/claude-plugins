@@ -35,7 +35,7 @@ PROFILE = FIXTURES / "valid.yml"
 NO_MCP_PROFILE = PLUGIN / "tests" / "fixtures" / "profiles" / "valid.yml"
 ISOLATED = "target/do-sdlc/kubeconfig-local.yaml"
 # A value that must never appear in any output, log line or configuration.
-SECRET_VALUE = "value-" + "s3cr3t" * 4
+SAMPLE_VALUE = "value-" + "sample" * 4
 TARGETS_OF = {
     "argocd": ("local", "rehearsal", "main"),
     "kubernetes": ("local", "rehearsal", "main"),
@@ -603,12 +603,12 @@ class DecisionTests(unittest.TestCase):
 
     def test_reasons_never_hold_argument_values(self) -> None:
         for args in (
-            {"kind": SECRET_VALUE + "Secret"},
-            {"context": SECRET_VALUE},
-            {"kubeconfig": SECRET_VALUE},
+            {"kind": SAMPLE_VALUE + "Secret"},
+            {"context": SAMPLE_VALUE},
+            {"kubeconfig": SAMPLE_VALUE},
         ):
             result = self.decide("kubernetes-local", "get_resources", args)
-            self.assertNotIn(SECRET_VALUE, result.reason)
+            self.assertNotIn(SAMPLE_VALUE, result.reason)
 
 
 class CheckCommandTests(TempCase):
@@ -861,7 +861,7 @@ class HookTests(TempCase):
         self.assertIn("helm_install", str(caught.exception))
 
     def test_hook_log_line_holds_the_stated_keys_and_no_value(self) -> None:
-        args = {"kind": "Pod", "note": SECRET_VALUE}
+        args = {"kind": "Pod", "note": SAMPLE_VALUE}
         self.hook(payload("kubernetes-main", "get_resources", args, session_id="s-1"))
         (line,) = self.lines()
         self.assertEqual(
@@ -887,7 +887,7 @@ class HookTests(TempCase):
             (line["server"], line["tool"], line["class"], line["target"]),
             ("kubernetes", "get_resources", "read", "main"),
         )
-        self.assertNotIn(SECRET_VALUE, Path(self.log).read_text(encoding="utf-8"))
+        self.assertNotIn(SAMPLE_VALUE, Path(self.log).read_text(encoding="utf-8"))
 
     def test_run_id_sources(self) -> None:
         body = payload("argocd-local", "list_applications", session_id="from-payload")
@@ -1001,7 +1001,7 @@ class LogCommandTests(TempCase):
         return run("log", "--contract", str(CONTRACT), "--log", self.log, *extra)
 
     def test_allowed_and_denied_calls_each_add_one_line(self) -> None:
-        args = write_json(self.tmp, "a.json", {"token": SECRET_VALUE})
+        args = write_json(self.tmp, "a.json", {"token": SAMPLE_VALUE})
         base = [
             "--instance",
             "kubernetes-main",
@@ -1033,7 +1033,7 @@ class LogCommandTests(TempCase):
             (denied["verdict"], denied["class"], denied["reason"], denied["run_id"]),
             ("denied", "write", "write on main", "r-9"),
         )
-        self.assertNotIn(SECRET_VALUE, text)
+        self.assertNotIn(SAMPLE_VALUE, text)
 
     def test_unwritable_log_exits_two(self) -> None:
         blocker = Path(self.tmp, "blocker")
@@ -1106,13 +1106,13 @@ class ConfigTests(TempCase):
         )
 
     def test_output_is_deterministic_and_holds_no_value(self) -> None:
-        env = {"ARGOCD_AUTH_TOKEN": SECRET_VALUE, "KUBE_TOKEN": SECRET_VALUE}
+        env = {"ARGOCD_AUTH_TOKEN": SAMPLE_VALUE, "KUBE_TOKEN": SAMPLE_VALUE}
         with unittest.mock.patch.dict(os.environ, env):
             first = self.config()
             second = self.config()
         self.assertEqual(first, second)
         self.assertEqual(first[0], 0)
-        self.assertNotIn(SECRET_VALUE, first[1])
+        self.assertNotIn(SAMPLE_VALUE, first[1])
 
     def test_mcp_servers_object(self) -> None:
         document = json.loads(self.config()[1])
@@ -1523,11 +1523,11 @@ class VerifyTests(TempCase):
         self.assertEqual(code, 0, out)
 
     def test_credential_variable_set_in_the_environment_fails(self) -> None:
-        with unittest.mock.patch.dict(os.environ, {"KUBE_TOKEN": SECRET_VALUE}):
+        with unittest.mock.patch.dict(os.environ, {"KUBE_TOKEN": SAMPLE_VALUE}):
             code, out, err = self.good()
         self.assertEqual(code, 1)
         self.assertIn("kubernetes: the credential variable KUBE_TOKEN is set", out)
-        self.assertNotIn(SECRET_VALUE, out + err)
+        self.assertNotIn(SAMPLE_VALUE, out + err)
 
     def test_pretooluse_entry_without_a_blocking_failure_mode_fails(self) -> None:
         for change, needle in (
