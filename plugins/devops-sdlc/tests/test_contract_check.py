@@ -497,7 +497,9 @@ class GoodFixtureTests(unittest.TestCase):
                 )
                 code, out = lint(docs)
                 self.assertEqual(code, 1)
-                self.assertIn(f"VIOLATION: workload: {kind} extra", out)
+                self.assertIn(
+                    f"VIOLATION: workload: {kind} 'extra' must be an Argo Rollout", out
+                )
 
     def test_roundtrip_of_untouched_documents_passes(self):
         self.assertEqual(lint(copy.deepcopy(PRISTINE)), (0, "OK\n"))
@@ -625,7 +627,7 @@ class RuleRemovedTests(unittest.TestCase):
         docs.append(second)
         code, out = lint(docs)
         self.assertEqual(code, 1)
-        self.assertIn("ledger: no PodDisruptionBudget named ledger", out)
+        self.assertIn("no PodDisruptionBudget named 'ledger' for that service", out)
 
     def test_rollout_without_name_label_uses_its_name_for_companions(self):
         docs = copy.deepcopy(PRISTINE)
@@ -833,7 +835,7 @@ class ImageRuleTests(unittest.TestCase):
 
     def test_image_finding_names_the_resource(self):
         _, out = lint_env(mutated(with_image("nginx")), "test")
-        self.assertIn("Rollout billing", out)
+        self.assertIn("(in Rollout 'billing')", out)
 
 
 class SecretRuleTests(unittest.TestCase):
@@ -918,7 +920,10 @@ class ReleaseFileTests(unittest.TestCase):
             )
             code, out, _ = run_cli("lint-manifests", tmp, "--env", "test")
         self.assertEqual(code, 1)
-        self.assertIn("VIOLATION: release file: sub/release.yaml", out)
+        self.assertIn(
+            "VIOLATION: release file: 'sub/release.yaml' is an App-owned release file",
+            out,
+        )
 
     def test_findings_without_a_rollout_keep_the_supply_findings(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -942,6 +947,45 @@ class FindingOutputTests(unittest.TestCase):
         self.assertIn("VIOLATION: secret: Secret ", out)
         for value in samples:
             self.assertNotIn(value, out)
+
+    def test_names_that_end_in_a_secret_word_are_printed_unchanged(self):
+        # redact() masks "<secret word>: value"; no finding may put ": " after a name.
+        def rename(docs):
+            find(docs, "Rollout")["metadata"]["name"] = "api-key"
+            docs.append(opaque_kind(data={"k": "v"}))
+            docs[-1]["metadata"]["name"] = "db-password"
+            docs.append(
+                {
+                    "apiVersion": "v1",
+                    "kind": "Deployment",
+                    "metadata": {"name": "token"},
+                }
+            )
+
+        _, out = lint_env(mutated(rename), "test")
+        lines = out.splitlines()
+        for line in (
+            "VIOLATION: secret: Secret 'db-password' carries Secret data in the test"
+            " render set",
+            "VIOLATION: workload: Deployment 'token' must be an Argo Rollout",
+            "VIOLATION: rollout name: Rollout 'api-key' has a name that differs from"
+            " service 'billing'",
+        ):
+            self.assertIn(line, lines)
+        self.assertNotIn("REDACTED", out)
+
+    def test_a_rollout_named_api_key_keeps_its_rule_lines(self):
+        def rename(docs):
+            find(docs, "Rollout")["metadata"]["name"] = "api-key"
+            del canary(docs)["maxUnavailable"]
+
+        _, out = lint_env(mutated(rename), "test")
+        self.assertIn(
+            "VIOLATION: max unavailable: Rollout 'api-key' has maxUnavailable None,"
+            " not 0",
+            out.splitlines(),
+        )
+        self.assertNotIn("REDACTED", out)
 
     def test_findings_pass_through_the_redaction_before_printing(self):
         with (

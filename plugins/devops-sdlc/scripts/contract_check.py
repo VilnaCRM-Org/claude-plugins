@@ -506,10 +506,14 @@ def _documents_of(path: Path, name: str) -> list[dict]:
     try:
         documents = miniyaml.loads_all(path.read_text(encoding="utf-8"))
     except (miniyaml.YamlError, UnicodeDecodeError) as error:
-        raise UnsupportedInput(f"{name}: {error}") from error
+        raise UnsupportedInput(
+            f"file {name!r} cannot be read as resources ({error})"
+        ) from error
     for document in documents:
         if not isinstance(document, dict) or not _text(document.get("kind")):
-            raise UnsupportedInput(f"{name}: a document is not a resource with a kind")
+            raise UnsupportedInput(
+                f"file {name!r} holds a document that is not a resource with a kind"
+            )
     return documents
 
 
@@ -543,7 +547,7 @@ def _check_labels(resource: dict, where: str, out: list[Finding]) -> None:
     labels = labels if isinstance(labels, dict) else {}
     for label in LABELS:
         if not _text(labels.get(label)):
-            out.append(("label", f"{where}: missing label {label}"))
+            out.append(("label", f"{where} is missing label {label}"))
 
 
 def _service_of(rollout: dict) -> str:
@@ -556,25 +560,30 @@ def _check_identity(rollout: dict, where: str, out: list[Finding]) -> None:
     _check_labels(rollout, where, out)
     service = _dig(rollout, "metadata", "labels", SERVICE_LABEL)
     if _text(service) and service != _dig(rollout, "metadata", "name"):
-        out.append(("rollout name", f"{where}: name differs from service {service!r}"))
+        out.append(
+            (
+                "rollout name",
+                f"{where} has a name that differs from service {service!r}",
+            )
+        )
 
 
 def _check_strategy(rollout: dict, where: str, out: list[Finding]) -> dict:
     """Check the canary strategy and return the canary mapping (empty if absent)."""
     canary = _dig(rollout, "spec", "strategy", "canary")
     if not isinstance(canary, dict):
-        out.append(("rollout strategy", f"{where}: strategy is not canary"))
+        out.append(("rollout strategy", f"{where} has a strategy that is not canary"))
         canary = {}
     else:
         surge = canary.get("maxUnavailable")
         if not (_is_int(surge) and surge == 0):
             out.append(
-                ("max unavailable", f"{where}: maxUnavailable is {surge!r}, not 0")
+                ("max unavailable", f"{where} has maxUnavailable {surge!r}, not 0")
             )
     replicas = _dig(rollout, "spec", "replicas")
     if not _at_least(replicas, MIN_REPLICAS):
         out.append(
-            ("replicas", f"{where}: replicas is {replicas!r}, need {MIN_REPLICAS}")
+            ("replicas", f"{where} has replicas {replicas!r}, need {MIN_REPLICAS}")
         )
     return canary
 
@@ -598,11 +607,11 @@ def _check_container(container: Any, where: str, out: list[Finding]) -> int:
     name = container.get("name", "?")
     for rule, key in PROBES:
         if not isinstance(container.get(key), dict):
-            out.append((rule, f"{where}: container {name} has no {key}"))
+            out.append((rule, f"{where} has container {name} with no {key}"))
     hook = _dig(container, "lifecycle", "preStop")
     drain = _sleep_seconds(hook)
     if drain is None:
-        out.append(("prestop", f"{where}: container {name} has no preStop sleep"))
+        out.append(("prestop", f"{where} has container {name} with no preStop sleep"))
         return 0
     return drain
 
@@ -621,7 +630,7 @@ def _check_pod(rollout: dict, where: str, out: list[Finding]) -> None:
     pod = pod if isinstance(pod, dict) else {}
     containers = pod.get("containers")
     if not isinstance(containers, list) or not containers:
-        out.append(("containers", f"{where}: the pod template has no container"))
+        out.append(("containers", f"{where} has a pod template with no container"))
         drains = [0]
     else:
         drains = [_check_container(item, where, out) for item in containers]
@@ -631,7 +640,7 @@ def _check_pod(rollout: dict, where: str, out: list[Finding]) -> None:
         out.append(
             (
                 "grace period",
-                f"{where}: terminationGracePeriodSeconds {grace!r} is not longer"
+                f"{where} has terminationGracePeriodSeconds {grace!r}, not longer"
                 f" than the drain of {drain}s",
             )
         )
@@ -639,7 +648,7 @@ def _check_pod(rollout: dict, where: str, out: list[Finding]) -> None:
         out.append(
             (
                 "topology spread",
-                f"{where}: no {SPREAD_POLICY} spread over {SPREAD_KEY}",
+                f"{where} has no {SPREAD_POLICY} spread over {SPREAD_KEY}",
             )
         )
 
@@ -647,7 +656,7 @@ def _check_pod(rollout: dict, where: str, out: list[Finding]) -> None:
 def _check_companions(service: str, index: Index, out: list[Finding]) -> None:
     for rule, kind in COMPANIONS:
         if (kind, service) not in index:
-            out.append((rule, f"{service}: no {kind} named {service}"))
+            out.append((rule, f"no {kind} named {service!r} for that service"))
 
 
 def _metrics_of(template: dict) -> list[dict]:
@@ -690,7 +699,7 @@ def _check_analysis(canary: dict, where: str, index: Index, out: list[Finding]) 
         else:
             _check_template(name, template, out)
         if name not in referenced:
-            out.append(("analysis template", f"{where}: does not reference {name}"))
+            out.append(("analysis template", f"{where} does not reference {name}"))
 
 
 OTHER_WORKLOADS = frozenset(("Deployment", "StatefulSet", "DaemonSet"))
@@ -698,7 +707,7 @@ OTHER_WORKLOADS = frozenset(("Deployment", "StatefulSet", "DaemonSet"))
 
 def lint_rollout(rollout: dict, index: Index, out: list[Finding]) -> None:
     """Append the findings of one Rollout and its companion resources to ``out``."""
-    where = str(_dig(rollout, "metadata", "name"))
+    where = _where(rollout)
     _check_identity(rollout, where, out)
     canary = _check_strategy(rollout, where, out)
     _check_pod(rollout, where, out)
@@ -734,11 +743,10 @@ def lint_manifests(
 
 def _check_kinds(resources: list[dict], out: list[Finding]) -> None:
     for item in resources:
-        name = _dig(item, "metadata", "name")
         if item["kind"] in OTHER_WORKLOADS:
-            out.append(("workload", f"{item['kind']} {name}: use an Argo Rollout"))
+            out.append(("workload", f"{_where(item)} must be an Argo Rollout"))
         if item["kind"] == "Service":
-            _check_labels(item, f"Service {name}", out)
+            _check_labels(item, _where(item), out)
 
 
 # --- images, Secrets, policy kinds, chart parity (Story 2.3) -----------------------
@@ -756,7 +764,10 @@ _DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
 def _release_files(directory: str | Path) -> list[Finding]:
     root = Path(directory)
     return [
-        ("release file", f"{path.relative_to(root)}: the release file is App-owned")
+        (
+            "release file",
+            f"{str(path.relative_to(root))!r} is an App-owned release file",
+        )
         for path in sorted(root.rglob("*"))
         if path.is_file() and path.name in RELEASE_FILES
     ]
@@ -804,7 +815,7 @@ def _image_finding(image: str, env: str, pattern: str) -> Finding | None:
 
 
 def _where(resource: dict) -> str:
-    return f"{resource['kind']} {_dig(resource, 'metadata', 'name')}"
+    return f"{resource['kind']} {_dig(resource, 'metadata', 'name')!r}"
 
 
 def _secret_finding(resource: dict, env: str) -> Finding | None:
@@ -817,7 +828,7 @@ def _secret_finding(resource: dict, env: str) -> Finding | None:
     label = _dig(resource, "metadata", "labels", DEV_LABEL)
     if env == "local" and label == "true":
         return None
-    return ("secret", f"{_where(resource)}: Secret data in the {env} render set")
+    return ("secret", f"{_where(resource)} carries Secret data in the {env} render set")
 
 
 def _is_kyverno(resource: dict) -> bool:
@@ -834,14 +845,17 @@ def _supply_findings(
         for image in _images_in(resource):
             found = _image_finding(image, env, pattern)
             if found:
-                out.append((found[0], f"{_where(resource)}: {found[1]}"))
+                out.append((found[0], f"{found[1]} (in {_where(resource)})"))
         if resource["kind"] == "Secret":
             found = _secret_finding(resource, env)
             if found:
                 out.append(found)
         if _is_kyverno(resource):
             out.append(
-                ("policy kind", f"{_where(resource)}: Kyverno kinds are refused")
+                (
+                    "policy kind",
+                    f"{_where(resource)} is of a Kyverno kind, which is refused",
+                )
             )
     return out
 
