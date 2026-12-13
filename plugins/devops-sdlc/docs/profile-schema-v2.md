@@ -136,9 +136,14 @@ All three blocks are optional and start nothing: a profile that lists no compani
 | `mcp.servers[].endpoint` (scheme) | A shared target needs `https`; the `local` URL may use `http`. |
 | `mcp.servers[].endpoint` (local host) | The `local` URL names a local host only: `host.docker.internal`, `localhost`, a loopback address, or a name ending in `.test` or `.localhost`. The profile validator refuses a loopback host or a `.localhost` name for `local`, because the instance runs in a container and `host.docker.internal` is the name that the `-local` launch maps to the host. |
 | `mcp.servers[].endpoint` (required) | A server whose contract entry has `endpoint_env` (Argo CD: `ARGOCD_BASE_URL`) needs one URL for every declared context; the profile validator and `mcp_guard.py config` both refuse a profile that lacks one, and each URL passes the same rule again at launch. |
+| `mcp.servers[].endpoint` (kubeconfig) | A server whose contract entry has `kubeconfig_file` (Kubernetes) needs one URL for each shared context (`rehearsal`, `main`); `mcp_guard.py config` writes it into the generated kubeconfig of that instance, next to the token placeholder, and prints the file texts under `files`. The `local` instance mounts the isolated k3d kubeconfig and needs none. |
+| Read-only config file | A shared instance of a server whose contract entry has `readonly_toml` and `config_flag` (Kubernetes) mounts the directory `target/do-sdlc/mcp/<instance>` read-only at `/etc/mcp` and starts with `--config /etc/mcp/config.toml`, which holds `read_only = true`; the server has no runtime flag for it. The setup step writes the files that `config` prints. |
 | Credential placeholder | Every instance of a server whose contract entry has `credential_placeholder_env` (Argo CD: `ARGOCD_API_TOKEN`) gets `-e NAME=held-by-network-proxy`, shared instances included, because the server refuses a call without a token. |
 | Credential holder | The network proxy holds the real token of each target (a read-only project role for rehearsal and main, a local k3d account for `-local`) and replaces the placeholder on the wire; no agent variable carries a value and `mcp_guard.py verify` does not read it. |
 | Container egress | The launch passes no proxy variable and no CA mount: the container reaches the network proxy through the proxy settings of the container runtime (the docker client proxy configuration and CA bundle) or a transparent proxy of the host. |
+| Cluster CA | The generated kubeconfig of a shared instance holds the server URL and the token placeholder and no `certificate-authority` entry, and the launch mounts no CA. A k3s API server presents a certificate of its private cluster CA, so the shared call works only when the network proxy terminates TLS with a CA that the container runtime trusts (the same CA bundle as the egress row), or when the endpoint is served with a publicly trusted certificate. The setup step (Story 5.9, with Story 8.34) must say which of the two applies to each shared target; a per-target CA path is not generated. |
+| Local default config | A server whose contract entry has `default_config_env` (Kubernetes: `MCP_CONFIG_PATH`) names a default config file in its image, and that file sets a port, so the server would serve HTTP and not stdio. The `-local` launch passes no `--config`, so it sets that variable empty with `-e NAME=` and the server uses its built-in defaults (stdio). Shared instances pass `--config` and are not affected. |
+| Manifest argument | The guard reads the `resource` argument (the manifest of `resources_create_or_update`) by its `kind` fields, not by substring, so `secretKeyRef` and `imagePullSecrets` in a Deployment are allowed and a manifest of the kind `Secret` is denied. A value with no `kind` field keeps the substring rule. |
 | `mcp.servers[].pin` | Optional; a non-empty pin reference for the server image. |
 | any `mcp` key | A string that has the shape of a token (a cloud access key, a source-host token, a JWT, a bearer value or a prefixed API key) is refused. |
 
@@ -167,19 +172,26 @@ Each `versions` entry is a mapping named after the tool, with `version`, `date` 
 
 - `version` is a quoted exact version such as `"4.0.0"`, with an optional leading `v` and an optional pre-release suffix. `latest`, `*`, `^`, `~`, `>=` and other ranges are refused.
 - `date` is the resolution date in `YYYY-MM-DD` form; a missing or invalid date is `VIOLATION: versions.<name>.date`.
+  The 14-day rule of `pin_versions.py` measures this date (an entry `date` in the registry, else the registry `date`), not a release date it cannot see. When the version was released earlier than it was resolved, the `date` of its registry entry must be the release date of the version, so the rule measures the age that FR-45 names ("the adopted version is at least 14 days old").
 - The versions block is written by the pin tool, not by hand.
 
-`scripts/pin_versions.py` pins the tools the profile names: `argo_cd`, `argo_rollouts`, `argo_rollouts_gateway_api_plugin`, `helm`, `tilt`, `k3d`, `policy_controller`, `cosign`, `trivy`, `kubeconform`, `kube_linter`, `victoriametrics`, `victorialogs`, `vector`, `cert_manager`, `sealed_secrets`, `go_feature_flag`, `cloudnativepg`, `pulumi` and `kubernetes`.
+`scripts/pin_versions.py` pins the tools the profile names: `argo_cd`, `argo_rollouts`, `argo_rollouts_gateway_api_plugin`, `helm`,
+  `tilt`, `k3d`, `policy_controller`, `cosign`, `trivy`, `kubeconform`, `kube_linter`, `victoriametrics`, `victorialogs`, `vector`, `cert_manager`, `sealed_secrets`, `go_feature_flag`, `cloudnativepg`, `pulumi`, `kubernetes`, `system_upgrade_controller`, `cloudflared`, `valkey`, `kafka` and `seaweedfs` (the local S3 store).
+  The relay choice is a decision record, not a version: the registry lists it under `records` as `{"relay_choice": {"path": "<repository path>"}}` and the script prints `RECORD: relay_choice=<path>` without writing a pin.
 
 ```text
-python3 -I scripts/pin_versions.py --profile .claude/devops-sdlc.yml --registry registry.json
+python3 -I scripts/pin_versions.py --profile .claude/devops-sdlc.yml --registry registry.json --change-date 2026-12-12 --root .
 ```
 
 - The registry is a JSON object `{"date": "YYYY-MM-DD", "tools": {<name>: {"version", "source", "date", "verified"}}}`. An entry date overrides the registry date. An entry with `"verified": false` is written with the source `unverified`.
   A tool the registry does not mention is not written, an earlier entry of it is kept, the line `UNVERIFIED: <name>` is printed and the name is recorded in the optional top-level list `versions_unverified`, which the next run recomputes and removes when empty.
 - The date comes from the registry, never from the clock, and the profile is written with the shared YAML writer after validation, so a second run on the same input leaves identical bytes.
 - A registry URL is read only with `--allow-network` (https, or http on a loopback host). Without the flag the script exits 2 and opens no connection.
-- Exit 0 pinned. Exit 1 a finding: a malformed registry, or a floating range or `latest` that the validator rejects (nothing is written). Exit 2 a usage error, an unreadable input or a refused network read.
+- With `--change-date YYYY-MM-DD` the 14-day rule runs: a candidate resolved less than 14 days before the change date is refused (`REFUSED: <name> <version>: resolved <date>, <n> days before <change date>, minimum 14`); a pin dated 14 days before passes.
+  The flag is required whenever the registry holds a candidate pin: without it the script exits 2 and writes nothing, so the rule cannot be skipped.
+- With `--root DIR` each `records` path must be a file below DIR that holds a `Status: accepted` line, otherwise the run is refused. Without it the script prints `NOT CHECKED: record <name> (no --root)`.
+- A candidate that names an `oci://` `chart` needs a `digest` (`sha256:` and 64 hex characters) or `"presync_digest_check": true`; otherwise it is refused. The digest itself lives in `platform/versions.yaml`, not in the profile.
+- Exit 0 pinned. Exit 1 a finding: a malformed registry, a refused candidate, or a floating range or `latest` that the validator rejects (nothing is written). Exit 2 a usage error, an unknown name (named in the message), an unreadable input or a refused network read.
 
 ## Migrating a version 1 profile
 

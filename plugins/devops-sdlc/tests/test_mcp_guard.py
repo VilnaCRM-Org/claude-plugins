@@ -2202,6 +2202,408 @@ class ArgocdPinTests(TempCase):
         self.assertEqual(mcp_guard.validate_contract([entry]), [])
 
 
+KUBERNETES_READ = (
+    "api_resources_list",
+    "configuration_contexts_list",
+    "configuration_view",
+    "events_list",
+    "namespaces_list",
+    "nodes_log",
+    "nodes_stats_summary",
+    "nodes_top",
+    "pods_get",
+    "pods_list",
+    "pods_list_in_namespace",
+    "pods_log",
+    "pods_top",
+    "projects_list",
+    "resources_get",
+    "resources_list",
+    "targets_list",
+)
+KUBERNETES_WRITE = (
+    "pods_delete",
+    "pods_exec",
+    "pods_run",
+    "resources_create_or_update",
+    "resources_delete",
+    "resources_scale",
+)
+# The one read tool that prints the kubeconfig: it exists on -local only.
+KUBERNETES_LOCAL_ONLY_READ = ("configuration_view",)
+
+
+class KubernetesPinTests(TempCase):
+    """The shipped entry of the Kubernetes server (Story 8.32, X-26)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.entry = next(
+            e for e in mcp_guard.load_servers(REAL_CONTRACT) if e["id"] == "kubernetes"
+        )
+        self.contract = {"kubernetes": self.entry}
+
+    def decide(self, instance: str, tool: str, args=None) -> mcp_guard.Decision:
+        return mcp_guard.decide(self.contract, instance, tool, args or {})
+
+    def test_shipped_contract_validates(self) -> None:
+        code, out, err = run("validate", "--contract", str(REAL_CONTRACT))
+        self.assertEqual((code, out, err), (0, "VALID\n", ""))
+        self.assertEqual(mcp_guard.validate_contract([self.entry]), [])
+
+    def test_pins_licence_and_credential_path(self) -> None:
+        entry = self.entry
+        self.assertRegex(entry["commit"], r"[0-9a-f]{40}")
+        self.assertRegex(entry["image"], r"@sha256:[0-9a-f]{64}$")
+        self.assertIn(entry["licence"], mcp_guard.LICENCE_ALLOW)
+        self.assertEqual(
+            (entry["state"], entry["credential_path"]), ("active", "proxy")
+        )
+        self.assertEqual(entry["deny_args"], [{"arg": "kind", "deny": ["Secret"]}])
+        self.assertNotIn("readonly_flag", entry)
+        self.assertEqual(entry["config_flag"], "--config")
+        self.assertEqual(entry["readonly_toml"], "read_only = true")
+        self.assertIs(entry["kubeconfig_file"], True)
+
+    def test_every_tool_is_classified(self) -> None:
+        self.assertEqual(tools_of(self.entry, "read"), sorted(KUBERNETES_READ))
+        self.assertEqual(tools_of(self.entry, "write"), sorted(KUBERNETES_WRITE))
+        for name, spec in self.entry["tools"].items():
+            if spec["class"] == "write" or name in KUBERNETES_LOCAL_ONLY_READ:
+                expected = ["local"]
+            else:
+                expected = TARGETS_OF["kubernetes"]
+            self.assertEqual(list(spec["targets"]), list(expected), name)
+
+    def test_whole_table_over_each_instance(self) -> None:
+        for target in TARGETS_OF["kubernetes"]:
+            instance = mcp_guard.instance_name("kubernetes", target)
+            for tool in KUBERNETES_READ:
+                result = self.decide(instance, tool, {"namespace": "demo"})
+                expected = target == "local" or tool not in KUBERNETES_LOCAL_ONLY_READ
+                self.assertEqual(result.allowed, expected, (instance, tool))
+            for tool in KUBERNETES_WRITE:
+                result = self.decide(instance, tool, {"namespace": "demo"})
+                self.assertEqual(result.allowed, target == "local", (instance, tool))
+
+    def test_write_tools_are_denied_for_shared_namespaces_and_targets(self) -> None:
+        for tool in KUBERNETES_WRITE:
+            for instance in ("kubernetes-main", "kubernetes-rehearsal"):
+                for namespace in ("test", "prod"):
+                    result = self.decide(instance, tool, {"namespace": namespace})
+                    self.assertFalse(result.allowed, (instance, tool, namespace))
+            result = self.decide("kubernetes-local", tool, {"context": "main"})
+            self.assertFalse(result.allowed, tool)
+
+    def test_read_of_the_kind_secret_is_denied_everywhere(self) -> None:
+        for target in TARGETS_OF["kubernetes"]:
+            instance = mcp_guard.instance_name("kubernetes", target)
+            for tool in ("resources_get", "resources_list"):
+                for kind in ("Secret", "secret", "SECRET"):
+                    args = {"apiVersion": "v1", "kind": kind, "name": "x"}
+                    result = self.decide(instance, tool, args)
+                    self.assertFalse(result.allowed, (instance, tool, kind))
+                allowed = self.decide(
+                    instance, tool, {"apiVersion": "v1", "kind": "Pod"}
+                )
+                self.assertTrue(allowed.allowed, (instance, tool))
+        nested = self.decide(
+            "kubernetes-main", "resources_list", {"a": {"kind": "Secret"}}
+        )
+        self.assertFalse(nested.allowed)
+
+    def test_unknown_and_other_toolset_tools_are_denied(self) -> None:
+        for tool in (
+            "helm_install",
+            "vm_create",
+            "kcp_workspaces_list",
+            "apply_manifest",
+        ):
+            for instance in ("kubernetes-local", "kubernetes-main"):
+                self.assertFalse(self.decide(instance, tool).allowed, (instance, tool))
+        self.assertFalse(self.decide("kubernetes-prod", "pods_list").allowed)
+
+    def test_context_argument_must_name_the_instance_target(self) -> None:
+        self.assertFalse(
+            self.decide(
+                "kubernetes-main", "pods_list", {"context": "rehearsal"}
+            ).allowed
+        )
+        self.assertTrue(
+            self.decide("kubernetes-main", "pods_list", {"context": "main"}).allowed
+        )
+
+    URLS = {
+        "local": "http://k3d.k3d.test:6443",
+        "rehearsal": "https://k8s.rehearsal.example.test:6443",
+        "main": "https://k8s.main.example.test:6443",
+    }
+
+    def profile(self, endpoint: dict | None = None) -> str:
+        servers = [
+            {
+                "id": "kubernetes",
+                "context": ["local", "rehearsal", "main"],
+                "credential_env": ["KUBE_TOKEN"],
+                "credential_path": "proxy",
+                "endpoint": endpoint if endpoint is not None else dict(self.URLS),
+            }
+        ]
+        return self.profile_file(servers, contexts={"local": ["k3d-*"]})
+
+    def config(self, profile: str) -> tuple[int, str, str]:
+        return run(
+            "config",
+            "--contract",
+            str(REAL_CONTRACT),
+            "--profile",
+            profile,
+            "--python",
+            sys.executable,
+            "--plugin-root",
+            "/opt/plugin",
+            "--hash-list",
+            "/etc/h/sums",
+        )
+
+    def test_launch_is_read_only_through_a_config_file_on_shared_instances(
+        self,
+    ) -> None:
+        code, out, err = self.config(self.profile())
+        self.assertEqual(code, 0, err)
+        document = json.loads(out)
+        servers = document["mcp_json"]["mcpServers"]
+        self.assertEqual(
+            list(servers),
+            ["kubernetes-local", "kubernetes-main", "kubernetes-rehearsal"],
+        )
+        for target in ("main", "rehearsal"):
+            name = f"kubernetes-{target}"
+            mount = f"${{CLAUDE_PROJECT_DIR}}/target/do-sdlc/mcp/{name}:/etc/mcp:ro"
+            self.assertEqual(
+                servers[name]["args"],
+                ["run", "--rm", "-i", "-e", "KUBE_TOKEN=held-by-network-proxy"]
+                + [
+                    "-v",
+                    mount,
+                    self.entry["image"],
+                    "--config",
+                    "/etc/mcp/config.toml",
+                ],
+            )
+            self.assertNotIn("--read-only", servers[name]["args"])
+        local = servers["kubernetes-local"]["args"]
+        self.assertNotIn("--config", local)
+        self.assertNotIn("--read-only", local)
+        self.assertIn("KUBECONFIG=/kubeconfig", local)
+        # The image default config sets a port and would serve HTTP: -local clears it.
+        self.assertEqual(local.count("MCP_CONFIG_PATH="), 1)
+        self.assertEqual(local[local.index("MCP_CONFIG_PATH=") - 1], "-e")
+        for name in ("kubernetes-main", "kubernetes-rehearsal"):
+            self.assertNotIn("MCP_CONFIG_PATH=", servers[name]["args"])
+        self.assertEqual(local[-1], self.entry["image"])
+        for words in (s["args"] for s in servers.values()):
+            self.assertEqual(
+                [w for w in words if w.startswith("KUBE_TOKEN=")],
+                ["KUBE_TOKEN=held-by-network-proxy"],
+            )
+
+    def test_the_contract_clears_the_image_default_config_on_local(self) -> None:
+        self.assertEqual(self.entry["default_config_env"], "MCP_CONFIG_PATH")
+        server = {"id": "kubernetes", "endpoint": self.URLS}
+        local = mcp_guard._env_args(self.entry, "local", server)
+        self.assertEqual(local[-2:], ["-e", "MCP_CONFIG_PATH="])
+        plain = copy.deepcopy(self.entry)
+        del plain["default_config_env"]
+        self.assertNotIn(
+            "MCP_CONFIG_PATH=", mcp_guard._env_args(plain, "local", server)
+        )
+
+    def test_a_bad_default_config_variable_is_a_violation(self) -> None:
+        def mutate(entry: dict) -> None:
+            entry["default_config_env"] = "not a name"
+
+        keys = [key for key, _ in self.findings_of(mutate)]
+        self.assertEqual(keys, ["kubernetes.default_config_env"])
+
+    def test_a_manifest_that_only_names_a_secret_field_is_allowed(self) -> None:
+        manifest = (
+            "apiVersion: apps/v1\nkind: Deployment\nspec:\n  template:\n    spec:\n"
+            "      imagePullSecrets:\n        - name: reg\n      containers:\n"
+            "        - env:\n            - valueFrom:\n                secretKeyRef:\n"
+            "                  name: a\n"
+        )
+        result = self.decide(
+            "kubernetes-local", "resources_create_or_update", {"resource": manifest}
+        )
+        self.assertTrue(result.allowed, result.reason)
+
+    def test_a_manifest_of_the_kind_secret_is_denied(self) -> None:
+        for manifest in (
+            "apiVersion: v1\nkind: Secret\nmetadata: {name: a}\n",
+            "kind: ConfigMap\n---\nkind: 'secret'\n",
+            '{"apiVersion": "v1", "kind": "Secret"}',
+            "items:\n  - kind: Secret\n",
+        ):
+            result = self.decide(
+                "kubernetes-local", "resources_create_or_update", {"resource": manifest}
+            )
+            self.assertFalse(result.allowed, manifest)
+
+    def test_a_resource_argument_without_a_kind_field_keeps_the_text_rule(
+        self,
+    ) -> None:
+        for value in ("secrets", "Secret"):
+            result = self.decide(
+                "kubernetes-local", "resources_create_or_update", {"resource": value}
+            )
+            self.assertFalse(result.allowed, value)
+
+    def test_shared_instances_get_a_read_only_config_and_a_kubeconfig(self) -> None:
+        files = json.loads(self.config(self.profile())[1])["files"]
+        base = "target/do-sdlc/mcp"
+        self.assertEqual(
+            list(files),
+            [
+                f"{base}/kubernetes-main/config.toml",
+                f"{base}/kubernetes-main/kubeconfig.yaml",
+                f"{base}/kubernetes-rehearsal/config.toml",
+                f"{base}/kubernetes-rehearsal/kubeconfig.yaml",
+            ],
+        )
+        for target in ("main", "rehearsal"):
+            name = f"{base}/kubernetes-{target}"
+            self.assertEqual(
+                files[f"{name}/config.toml"],
+                'read_only = true\nkubeconfig = "/etc/mcp/kubeconfig.yaml"\n'
+                '[[denied_resources]]\ngroup = ""\nversion = "v1"\nkind = "Secret"\n',
+            )
+            text = files[f"{name}/kubeconfig.yaml"]
+            self.assertIn(f'server: "{self.URLS[target]}"', text)
+            self.assertIn('token: "held-by-network-proxy"', text)
+            self.assertIn(f'current-context: "{target}"', text)
+            self.assertNotIn(self.URLS["local"], text)
+
+    def test_a_kubeconfig_instance_forwards_no_credential_name(self) -> None:
+        entry = copy.deepcopy(self.entry)
+        server = {
+            "id": "kubernetes",
+            "endpoint": self.URLS,
+            "credential_env": ["KUBE_TOKEN", "KUBE_SERVER"],
+        }
+        shared = mcp_guard._env_args(entry, "main", server)
+        self.assertEqual(shared[:2], ["-e", "KUBE_TOKEN=held-by-network-proxy"])
+        self.assertNotIn("KUBE_SERVER", shared)
+        del entry["kubeconfig_file"]
+        self.assertIn("KUBE_SERVER", mcp_guard._env_args(entry, "main", server))
+
+    def test_a_shared_instance_needs_an_endpoint_and_local_does_not(self) -> None:
+        shared = {k: v for k, v in self.URLS.items() if k != "local"}
+        self.assertEqual(self.config(self.profile(shared))[0], 0)
+        for missing in ("main", "rehearsal"):
+            urls = {k: v for k, v in self.URLS.items() if k != missing}
+            code, _, err = self.config(self.profile(urls))
+            self.assertEqual(code, 2, missing)
+            self.assertIn("kubernetes", err)
+
+    def test_the_config_files_hold_no_credential_value(self) -> None:
+        out = self.config(self.profile())[1]
+        document = json.loads(out)
+        text = json.dumps(document["files"])
+        self.assertNotIn(SECRET_VALUE, text)
+        self.assertEqual(text.count("held-by-network-proxy"), 2)
+
+    def test_verify_compares_the_generated_files_with_config(self) -> None:
+        files = json.loads(self.config(self.profile())[1])["files"]
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(mcp_guard._file_failures(None, files), [])
+            self.assertEqual(
+                len(mcp_guard._file_failures(tmp, files)), len(files), "all missing"
+            )
+            for rel, text in files.items():
+                target = Path(tmp) / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            self.assertEqual(mcp_guard._file_failures(tmp, files), [])
+            edited = next(iter(sorted(files)))
+            (Path(tmp) / edited).write_text("read_only = false\n", encoding="utf-8")
+            failures = mcp_guard._file_failures(tmp, files)
+            self.assertEqual(len(failures), 1)
+            self.assertIn(
+                f"{edited}: differs from the file that config prints", failures[0]
+            )
+
+    def test_reviewed_by_is_a_required_text_key(self) -> None:
+        servers = copy.deepcopy(mcp_guard.load_servers(str(REAL_CONTRACT)))
+        for entry in servers:
+            if entry["id"] == "kubernetes":
+                entry["reviewed_by"] = ""
+        keys = [key for key, _ in mcp_guard.validate_contract(servers)]
+        self.assertEqual(keys, ["kubernetes.reviewed_by"])
+        for entry in servers:
+            entry.pop("reviewed_by", None)
+        keys = [key for key, _ in mcp_guard.validate_contract(servers)]
+        self.assertIn("argocd.reviewed_by", keys)
+
+    def test_config_keys_are_validated(self) -> None:
+        def mutate(entry: dict) -> None:
+            entry["readonly_toml"] = "read_only = maybe"
+            entry["kubeconfig_file"] = "yes"
+            entry["config_flag"] = "config"
+
+        keys = [key for key, _ in self.findings_of(mutate)]
+        self.assertEqual(
+            sorted(keys),
+            [
+                "kubernetes.config_flag",
+                "kubernetes.kubeconfig_file",
+                "kubernetes.readonly_toml",
+            ],
+        )
+
+    def test_a_config_file_key_needs_the_config_flag(self) -> None:
+        def mutate(entry: dict) -> None:
+            del entry["config_flag"]
+
+        keys = [key for key, _ in self.findings_of(mutate)]
+        self.assertEqual(keys, ["kubernetes.config_flag"])
+
+    def test_each_config_file_key_works_alone(self) -> None:
+        base = {"id": "kubernetes", "endpoint": self.URLS}
+        only_toml = {**self.entry}
+        del only_toml["kubeconfig_file"]
+        files = mcp_guard._instance_files(only_toml, base, "main")
+        self.assertEqual(
+            list(files.values()),
+            [
+                "read_only = true\n"
+                '[[denied_resources]]\ngroup = ""\nversion = "v1"\nkind = "Secret"\n'
+            ],
+        )
+        only_kube = {**self.entry}
+        del only_kube["readonly_toml"]
+        files = mcp_guard._instance_files(only_kube, base, "main")
+        self.assertEqual(
+            files["target/do-sdlc/mcp/kubernetes-main/config.toml"],
+            'kubeconfig = "/etc/mcp/kubeconfig.yaml"\n'
+            '[[denied_resources]]\ngroup = ""\nversion = "v1"\nkind = "Secret"\n',
+        )
+        self.assertEqual(mcp_guard._instance_files(self.entry, base, "local"), {})
+
+    def findings_of(self, mutate) -> list:
+        entry = copy.deepcopy(self.entry)
+        mutate(entry)
+        return mcp_guard.validate_contract([entry])
+
+    def test_hook_denies_a_secret_read_and_a_shared_write(self) -> None:
+        for instance, tool, args in (
+            ("kubernetes-main", "resources_get", {"kind": "Secret"}),
+            ("kubernetes-rehearsal", "resources_delete", {"namespace": "prod"}),
+        ):
+            result = self.decide(instance, tool, args)
+            self.assertFalse(result.allowed, (instance, tool))
+
+
 class EntryPointTests(unittest.TestCase):
     def test_script_runs_as_main(self) -> None:
         old = sys.argv

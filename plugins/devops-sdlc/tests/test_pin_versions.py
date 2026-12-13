@@ -27,11 +27,17 @@ VALID = FIXTURES / "profiles" / "valid.yml"
 SCRIPT = PLUGIN / "scripts" / "pin_versions.py"
 
 
-def run(*argv: str) -> tuple[int, str, str]:
+def run_bare(*argv: str) -> tuple[int, str, str]:
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
         code = pv.main(list(argv))
     return code, out.getvalue(), err.getvalue()
+
+
+def run(*argv: str) -> tuple[int, str, str]:
+    """Run with a change date long after every fixture date unless one is given."""
+    extra = [] if "--change-date" in argv else ["--change-date", "2027-06-30"]
+    return run_bare(*argv, *extra)
 
 
 class Base(unittest.TestCase):
@@ -57,7 +63,7 @@ class PinTests(Base):
             self.assertTrue(block[name]["source"])
         self.assertEqual(block["helm"]["version"], "4.0.0")
         self.assertEqual(block["helm"]["source"], "recorded fixture")
-        self.assertEqual(len(pv.PINNED_TOOLS), 20)
+        self.assertEqual(len(pv.PINNED_TOOLS), 25)
 
     def test_unverified_marked_and_unrelated_entries_kept(self) -> None:
         run("--profile", str(self.profile), "--registry", str(REGISTRY))
@@ -134,9 +140,27 @@ class RegistryTests(Base):
         self.check("{", 1, "not JSON")
         self.check("[]", 1, "tools mapping")
         self.check('{"tools": 3}', 1, "tools mapping")
-        self.check('{"tools": {"nope": {"version": "1"}}}', 1, "unknown tools: nope")
+        self.check('{"tools": {"nope": {"version": "1"}}}', 2, "unknown tools: nope")
+        self.check('{"tools": {}, "records": {"x": {}}}', 2, "unknown tools: x")
+        self.check('{"tools": {}, "records": []}', 1, "records must be a mapping")
         self.check('{"tools": {"helm": {}}}', 1, "needs a version")
         self.check('{"tools": {"helm": 1}}', 1, "needs a version")
+
+    def test_record_paths(self) -> None:
+        for bad in (
+            "{}",
+            '{"path": ""}',
+            '{"path": "/abs/x.md"}',
+            '{"path": "a/../b"}',
+            '{"path": "a\\\\b"}',
+            '{"path": 3}',
+            "3",
+        ):
+            self.check(
+                '{"tools": {}, "records": {"relay_choice": %s}}' % bad,
+                1,
+                "relay_choice needs a repository path",
+            )
 
     def test_unreadable_registry_and_profile(self) -> None:
         code, _, err = run(
@@ -268,6 +292,149 @@ class EntrypointTests(unittest.TestCase):
         self.assertEqual(
             sorted(json.loads(REGISTRY.read_text())["tools"]), sorted(pv.PINNED_TOOLS)
         )
+
+
+def candidate(**fields: object) -> dict:
+    tool = {"version": "1.2.3", "source": "recorded fixture", "date": "2026-12-12"}
+    tool.update(fields)
+    return {"date": "2026-12-12", "tools": {"valkey": tool}}
+
+
+class ComponentPinTests(Base):
+    def reg(self, registry: dict) -> str:
+        path = self.dir / "c.json"
+        path.write_text(json.dumps(registry), encoding="utf-8")
+        return str(path)
+
+    def go(self, registry: dict, *extra: str) -> tuple[int, str, str]:
+        return run(
+            "--profile", str(self.profile), "--registry", self.reg(registry), *extra
+        )
+
+    def test_component_names_resolve(self) -> None:
+        for name in (
+            "system_upgrade_controller",
+            "cloudflared",
+            "valkey",
+            "kafka",
+            "seaweedfs",
+        ):
+            self.assertIn(name, pv.PINNED_TOOLS)
+        code, _, _ = run("--profile", str(self.profile), "--registry", str(REGISTRY))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.versions()["valkey"]["version"], "8.1.4")
+
+    def test_relay_record_reported_not_pinned(self) -> None:
+        registry = candidate()
+        registry["records"] = {"relay_choice": {"path": "docs/adr/relay.md"}}
+        code, out, _ = self.go(registry)
+        self.assertEqual(code, 0)
+        self.assertIn("RECORD: relay_choice=docs/adr/relay.md", out)
+        self.assertNotIn("relay_choice", self.versions())
+
+    def test_young_version_refused_with_date_recorded(self) -> None:
+        before = self.profile.read_bytes()
+        registry = candidate(date="2026-12-10")
+        code, _, err = self.go(registry, "--change-date", "2026-12-12")
+        self.assertEqual(code, 1)
+        self.assertIn("REFUSED: valkey 1.2.3: resolved 2026-12-10, 2 days before", err)
+        self.assertEqual(before, self.profile.read_bytes())
+
+    def test_age_rule_ten_days_fails_fourteen_passes(self) -> None:
+        code, _, err = self.go(
+            candidate(date="2026-12-02"), "--change-date", "2026-12-12"
+        )
+        self.assertEqual((code, "10 days before" in err), (1, True))
+        code, _, _ = self.go(
+            candidate(date="2026-11-28"), "--change-date", "2026-12-12"
+        )
+        self.assertEqual(code, 0)
+
+    def test_registry_date_used_and_missing_date_refused(self) -> None:
+        registry = candidate()
+        del registry["tools"]["valkey"]["date"]
+        code, _, err = self.go(registry, "--change-date", "2026-12-12")
+        self.assertEqual((code, "0 days before" in err), (1, True))
+        del registry["date"]
+        code, _, err = self.go(registry, "--change-date", "2026-12-12")
+        self.assertEqual((code, "no valid resolution date" in err), (1, True))
+        registry["tools"]["valkey"]["date"] = "2026-13-45"
+        code, _, err = self.go(registry, "--change-date", "2026-12-12")
+        self.assertEqual((code, "no valid resolution date" in err), (1, True))
+
+    def test_change_date_is_required_with_a_candidate(self) -> None:
+        before = self.profile.read_bytes()
+        code, _, err = run_bare(
+            "--profile", str(self.profile), "--registry", self.reg(candidate())
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("--change-date is required", err)
+        self.assertEqual(before, self.profile.read_bytes())
+        code, out, _ = self.go(candidate(), "--change-date", "2026-12-31")
+        self.assertEqual(code, 0)
+        self.assertNotIn("NOT CHECKED: 14-day", out)
+
+    def test_empty_registry_needs_no_change_date(self) -> None:
+        code, out, _ = run_bare(
+            "--profile", str(self.profile), "--registry", self.reg({"tools": {}})
+        )
+        self.assertEqual(code, 0)
+        self.assertNotIn("NOT CHECKED: 14-day", out)
+
+    def test_record_is_checked_with_root(self) -> None:
+        registry = candidate()
+        registry["records"] = {"relay_choice": {"path": "docs/adr/relay.md"}}
+        code, out, _ = self.go(registry)
+        self.assertIn("NOT CHECKED: record relay_choice (no --root)", out)
+        root = self.dir / "repo"
+        code, _, err = self.go(registry, "--root", str(root))
+        self.assertEqual(code, 1)
+        self.assertIn("record relay_choice: docs/adr/relay.md cannot be read", err)
+        record = root / "docs" / "adr" / "relay.md"
+        record.parent.mkdir(parents=True)
+        record.write_text("# Relay\n\nStatus: proposed\n", encoding="utf-8")
+        code, _, err = self.go(registry, "--root", str(root))
+        self.assertEqual(code, 1)
+        self.assertIn("is not Status: accepted", err)
+        record.write_text("# Relay\n\nStatus: accepted\n", encoding="utf-8")
+        code, out, _ = self.go(registry, "--root", str(root))
+        self.assertEqual(code, 0)
+        self.assertNotIn("NOT CHECKED: record", out)
+
+    def test_record_symlink_out_of_root_is_refused(self) -> None:
+        registry = candidate()
+        registry["records"] = {"relay_choice": {"path": "dec/relay.md"}}
+        root = self.dir / "repo"
+        (root / "dec").mkdir(parents=True)
+        outside = self.dir / "outside.md"
+        outside.write_text("Status: accepted\n", encoding="utf-8")
+        (root / "dec" / "relay.md").symlink_to(outside)
+        code, _, err = self.go(registry, "--root", str(root))
+        self.assertEqual(code, 1)
+        self.assertIn("record relay_choice: dec/relay.md leaves --root", err)
+
+    def test_latest_and_ranges_rejected(self) -> None:
+        for bad in ("latest", "^1.2.3", ">=1.0"):
+            code, _, err = self.go(candidate(version=bad))
+            self.assertEqual((code, "VIOLATION" in err), (1, True), bad)
+
+    def test_oci_chart_needs_digest_or_presync_check(self) -> None:
+        chart = "oci://registry.example/chart"
+        code, _, err = self.go(candidate(chart=chart))
+        self.assertEqual((code, "needs a digest" in err), (1, True))
+        code, _, err = self.go(candidate(chart=chart, digest="sha256:short"))
+        self.assertEqual(code, 1)
+        code, _, _ = self.go(candidate(chart=chart, digest="sha256:" + "a" * 64))
+        self.assertEqual(code, 0)
+        code, _, _ = self.go(candidate(chart=chart, presync_digest_check=True))
+        self.assertEqual(code, 0)
+        code, _, _ = self.go(candidate(chart="https://charts.example/x"))
+        self.assertEqual(code, 0)
+
+    def test_bad_change_date_is_usage_error(self) -> None:
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            self.go(candidate(), "--change-date", "yesterday")
+        self.assertEqual(raised.exception.code, 2)
 
 
 if __name__ == "__main__":

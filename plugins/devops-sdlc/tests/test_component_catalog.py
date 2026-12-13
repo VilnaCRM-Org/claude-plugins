@@ -8,12 +8,14 @@ import io
 import json
 import re
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "scripts"))
@@ -719,10 +721,14 @@ class ShippedCatalog(unittest.TestCase):
 
     def test_addons_select_r5(self) -> None:
         with_addons = {11, 14, 15, 16, 17, 19, 20, 21, 23, 25, 26, 27}
+        pin_only = {32: ["kafka"], 33: ["valkey"]}
         for row in self.rows:
             number = int(row["id"][2:])
-            self.assertEqual(bool(row["addons"]), number in with_addons, row["id"])
+            has = bool(row["addons"])
+            self.assertEqual(has, number in with_addons | set(pin_only), row["id"])
             self.assertEqual("R5" in row["proof"], number in with_addons, row["id"])
+            if number in pin_only:
+                self.assertEqual(row["addons"], pin_only[number], row["id"])
         for number in (*range(1, 7), 8, 10, 12, 13, 22):
             self.assertEqual(self.rows[number - 1]["addons"], [])
         for number in range(29, 34):
@@ -787,6 +793,702 @@ class ShippedCatalog(unittest.TestCase):
         code, out, _ = run_cli("show", "C-15")
         self.assertEqual(code, 0)
         self.assertIn("owning_skill: edge-gateway", out)
+
+
+# --- select and budget (Story 8.7) ---
+
+BASE_PINS = "cert-manager:\n  version: 1.0.0\nedge-gateway:\n  version: 2.0.0\n"
+HEAD_ONE = "cert-manager:\n  version: 1.1.0\nedge-gateway:\n  version: 2.0.0\n"
+HEAD_TWO = "cert-manager:\n  version: 1.1.0\nedge-gateway:\n  version: 2.1.0\n"
+CERT_VALUES = "platform/addons/cert-manager/values.yaml"
+EDGE_VALUES = "platform/addons/edge-gateway/values.yaml"
+VERSIONS = "platform/versions.yaml"
+
+
+class Repo:
+    """A temporary git repository whose commits are built from dictionaries."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.git("init", "-q")
+
+    def git(self, *args: str) -> str:
+        done = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.root),
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@x.test",
+            ]
+            + ["-c", "commit.gpgsign=false", *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return done.stdout.strip()
+
+    def commit(self, files: dict[str, str | None]) -> str:
+        for rel, text in files.items():
+            path = self.root / rel
+            if text is None:
+                path.unlink()
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "change")
+        return self.git("rev-parse", "HEAD")
+
+
+def select_json(*arguments: str) -> tuple[int, dict[str, Any], str]:
+    code, out, err = run_cli("select", *arguments)
+    return code, (json.loads(out) if out else {}), err
+
+
+def ids_of(result: dict[str, Any]) -> list[str]:
+    return [item["id"] for item in result["components"]]
+
+
+class SelectFromChanges(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ws = Workspace(self)
+
+    def changes(self, *paths: str) -> str:
+        file = self.ws.root / "changes.txt"
+        file.write_text("# changed\n" + "\n".join(paths) + "\n", encoding="utf-8")
+        return str(file)
+
+    def test_cert_manager_values_select_c15_with_catalog_proofs(self) -> None:
+        code, result, _ = select_json("--changes", self.changes(CERT_VALUES))
+        self.assertEqual(code, 0)
+        self.assertEqual(ids_of(result), ["C-15"])
+        row = result["components"][0]
+        self.assertEqual(row["owning_skill"], "edge-gateway")
+        self.assertEqual(row["proof"], ["G2", "R5"])
+        self.assertEqual(row["source"], "diff")
+        self.assertEqual(row["paths"], [CERT_VALUES])
+        self.assertEqual(row["drills"], [])
+        self.assertEqual(result["unowned"], [])
+        self.assertEqual(result["note"], "")
+        self.assertIn(row["needs"]["N1"], ("Y", "H"))
+        self.assertEqual(
+            set(row["apply_owners"]), {n for n, v in row["needs"].items() if v == "H"}
+        )
+
+    def test_docs_only_selects_nothing(self) -> None:
+        code, result, _ = select_json(
+            "--changes", self.changes("docs/guide.md", "README.md")
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(result["components"], [])
+        self.assertEqual(result["note"], "no component")
+        self.assertEqual(result["unowned"], [])
+
+    def test_output_is_sorted_and_deterministic(self) -> None:
+        args = ["--changes", self.changes(CERT_VALUES, EDGE_VALUES, "docs/a.md")]
+        first = run_cli("select", *args)
+        self.assertEqual(first, run_cli("select", *args))
+        self.assertEqual(ids_of(json.loads(first[1])), ["C-14", "C-15"])
+        self.assertEqual(
+            first[1], json.dumps(json.loads(first[1]), indent=2, sort_keys=True) + "\n"
+        )
+
+    def test_unowned_path_exits_one(self) -> None:
+        code, result, err = select_json(
+            "--changes", self.changes("src/main.rs", CERT_VALUES)
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(result["unowned"], ["src/main.rs"])
+        self.assertEqual(ids_of(result), ["C-15"])
+        self.assertIn("src/main.rs", err)
+
+    def test_profile_adds_to_the_allow_list(self) -> None:
+        profile = self.ws.root / "profile.yml"
+        profile.write_text(
+            miniyaml.dumps({"components": {"non_component_globs": ["tools/**"]}}),
+            encoding="utf-8",
+        )
+        changes = self.changes("tools/x.sh")
+        self.assertEqual(select_json("--changes", changes)[0], 1)
+        self.assertEqual(
+            select_json("--changes", changes, "--profile", str(profile))[0], 0
+        )
+
+    def test_two_components_on_one_path(self) -> None:
+        data = make_catalog()
+        comp(data, 3)["globs"].append("platform/c02/**")
+        self.ws.write(data)
+        code, result, _ = select_json(
+            "--catalog",
+            str(self.ws.catalog),
+            "--changes",
+            self.changes("platform/c02/values.yaml"),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(ids_of(result), ["C-02", "C-03"])
+
+    def test_hints_add_and_the_diff_wins(self) -> None:
+        changes = self.changes("platform/c02/a.yaml")
+        code, result, _ = select_json(
+            "--catalog",
+            str(self.ws.catalog),
+            "--changes",
+            changes,
+            "--hints",
+            "C-02, C-05,,",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(result["hints"], ["C-02", "C-05"])
+        by_id = {item["id"]: item for item in result["components"]}
+        self.assertEqual(by_id["C-02"]["source"], "diff")
+        self.assertEqual(by_id["C-05"]["source"], "hint")
+        self.assertEqual(by_id["C-05"]["paths"], [])
+
+    def test_hint_only_selection_has_no_unowned_path(self) -> None:
+        code, result, _ = select_json(
+            "--catalog",
+            str(self.ws.catalog),
+            "--changes",
+            self.changes("docs/x.md"),
+            "--hints",
+            "C-09",
+        )
+        self.assertEqual((code, ids_of(result)), (0, ["C-09"]))
+
+    def test_unknown_hint_exits_two(self) -> None:
+        code, out, err = run_cli(
+            "select",
+            "--catalog",
+            str(self.ws.catalog),
+            "--changes",
+            self.changes("docs/x"),
+            "--hints",
+            "C-99",
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("C-99", err)
+
+    def test_phase_marker(self) -> None:
+        data = make_catalog()
+        comp(data, 2)["phase"] = ["P2"]
+        self.ws.write(data)
+        changes = self.changes("platform/c02/a", "platform/c03/a")
+        _, result, _ = select_json(
+            "--catalog", str(self.ws.catalog), "--changes", changes, "--phase", "P1"
+        )
+        self.assertEqual(
+            [i["phase_active"] for i in result["components"]], [False, True]
+        )
+        self.assertEqual(result["phase"], "P1")
+        _, plain, _ = select_json(
+            "--catalog", str(self.ws.catalog), "--changes", changes
+        )
+        self.assertNotIn("phase_active", plain["components"][0])
+        self.assertEqual(
+            run_cli(
+                "select",
+                "--catalog",
+                str(self.ws.catalog),
+                "--changes",
+                changes,
+                "--phase",
+                "P9",
+            )[0],
+            2,
+        )
+
+    def test_versions_files_in_changes_mode(self) -> None:
+        data = make_catalog()
+        comp(data, 3)["addons"] = ["alpha-chart"]
+        comp(data, 17)["globs"].append("platform/versions.yaml")
+        self.ws.write(data)
+        base, head = self.ws.root / "base.yaml", self.ws.root / "head.yaml"
+        base.write_text("alpha-chart:\n  version: 1.0.0\nother: 3\n", encoding="utf-8")
+        head.write_text("alpha-chart:\n  version: 1.0.1\nother: 3\n", encoding="utf-8")
+        changes = self.changes("platform/versions.yaml")
+        versions = ["--base-versions", str(base), "--head-versions", str(head)]
+        code, result, _ = select_json(
+            "--catalog", str(self.ws.catalog), "--changes", changes, *versions
+        )
+        self.assertEqual((code, ids_of(result)), (0, ["C-03", "C-17"]))
+        self.assertEqual(result["pins_changed"], ["alpha-chart"])
+        code, _, err = select_json(
+            "--catalog", str(self.ws.catalog), "--changes", changes
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("give --base-versions and --head-versions", err)
+        self.assertEqual(
+            run_cli(
+                "select",
+                "--catalog",
+                str(self.ws.catalog),
+                "--changes",
+                changes,
+                *versions[:2],
+            )[0],
+            2,
+        )
+        head.write_text(base.read_text(encoding="utf-8"), encoding="utf-8")
+        _, same, _ = select_json(
+            "--catalog", str(self.ws.catalog), "--changes", changes, *versions
+        )
+        self.assertEqual(ids_of(same), ["C-17"])
+        base.write_text("pins:\n  - alpha-chart\n", encoding="utf-8")
+        head.write_text("pins:\n  - alpha-chart\n  - other\n", encoding="utf-8")
+        _, listed, _ = select_json(
+            "--catalog", str(self.ws.catalog), "--changes", changes, *versions
+        )
+        self.assertEqual((ids_of(listed), listed["pins_changed"]), (["C-17"], ["pins"]))
+        self.assertEqual(listed["unowned_pins"], ["pins"])
+        base.write_text("a:\n  alpha-chart: 1\n", encoding="utf-8")
+        head.write_text("a:\n  alpha-chart: 2\n", encoding="utf-8")
+        _, nested, _ = select_json(
+            "--catalog", str(self.ws.catalog), "--changes", changes, *versions
+        )
+        self.assertEqual((ids_of(nested), nested["pins_changed"]), (["C-17"], ["a"]))
+        self.assertEqual(nested["unowned_pins"], ["a"])
+        head.write_text("a: [1\n", encoding="utf-8")
+        self.assertEqual(
+            run_cli(
+                "select",
+                "--catalog",
+                str(self.ws.catalog),
+                "--changes",
+                changes,
+                *versions,
+            )[0],
+            2,
+        )
+
+    def test_unreadable_inputs_exit_two(self) -> None:
+        missing = str(self.ws.root / "nope")
+        self.assertEqual(run_cli("select", "--changes", missing)[0], 2)
+        self.assertEqual(
+            run_cli("select", "--changes", self.changes("a"), "--catalog", missing)[0],
+            2,
+        )
+        self.assertEqual(run_cli("select")[0], 2)
+        self.assertEqual(
+            run_cli("select", "--changes", self.changes("a"), "--profile", missing)[0],
+            2,
+        )
+
+
+class SelectSpikes(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ws = Workspace(self)
+        data = make_catalog()
+        comp(data, 3).update(state="after-spike", after_spike="E26")
+        comp(data, 4).update(state="after-spike", after_spike="E2")
+        self.ws.write(data)
+        self.docs = self.ws.root / "docs"
+        self.docs.mkdir()
+        file = self.ws.root / "changes.txt"
+        file.write_text("platform/c03/a.yaml\nplatform/c04/a.yaml\n", encoding="utf-8")
+        self.changes = str(file)
+
+    def run_select(self, *extra: str) -> dict[str, Any]:
+        args = ["--catalog", str(self.ws.catalog), "--changes", self.changes]
+        args += ["--root", str(self.ws.root), *extra]
+        code, result, _ = select_json(*args)
+        self.assertEqual(code, 0)
+        return {item["id"]: item["blocked_by_spike"] for item in result["components"]}
+
+    def test_missing_record_blocks_with_spike_and_owner(self) -> None:
+        blocked = self.run_select("--decisions", "docs/E26-edge.md")
+        self.assertEqual(blocked["C-03"], {"owner": "maintainer", "spike": "E26"})
+        self.assertEqual(blocked["C-04"], {"owner": "maintainer", "spike": "E2"})
+        self.assertEqual(blocked, self.run_select("--decisions", "docs/E26-edge.md"))
+
+    def test_record_without_accepted_status_blocks(self) -> None:
+        (self.docs / "E26-edge.md").write_text("Status: proposed\n", encoding="utf-8")
+        self.assertIsNotNone(self.run_select("--decisions", "docs/E26-edge.md")["C-03"])
+
+    def test_accepted_record_unblocks_only_its_spike(self) -> None:
+        (self.docs / "E26-edge.md").write_text(
+            "# D\n\n  status:  Accepted \n", encoding="utf-8"
+        )
+        blocked = self.run_select("--decisions", "docs/E26-edge.md")
+        self.assertIsNone(blocked["C-03"])
+        self.assertIsNotNone(blocked["C-04"])
+
+    def test_record_named_for_another_spike_does_not_count(self) -> None:
+        (self.docs / "E260-edge.md").write_text("Status: accepted\n", encoding="utf-8")
+        self.assertIsNotNone(
+            self.run_select("--decisions", "docs/E260-edge.md")["C-03"]
+        )
+
+    def test_record_outside_the_root_does_not_count(self) -> None:
+        (self.ws.root.parent / "E26.md").write_text(
+            "Status: accepted\n", encoding="utf-8"
+        )
+        self.addCleanup((self.ws.root.parent / "E26.md").unlink)
+        self.assertIsNotNone(self.run_select("--decisions", "../E26.md")["C-03"])
+
+    def test_unreadable_records_do_not_count(self) -> None:
+        (self.docs / "E26-dir").mkdir()
+        (self.docs / "E26-bad.md").write_bytes(b"\xff\xfe Status: accepted\n")
+        blocked = self.run_select("--decisions", "docs/E26-dir,docs/E26-bad.md")
+        self.assertIsNotNone(blocked["C-03"])
+
+    def test_profile_lists_the_records(self) -> None:
+        (self.docs / "E26.md").write_text("Status: accepted\n", encoding="utf-8")
+        profile = self.ws.root / "profile.yml"
+        profile.write_text(
+            miniyaml.dumps({"components": {"decisions": ["docs/E26.md"]}}),
+            encoding="utf-8",
+        )
+        self.assertIsNone(self.run_select("--profile", str(profile))["C-03"])
+
+    def test_independent_change_is_not_blocked(self) -> None:
+        blocked = self.run_select("--independent", "C-03")
+        self.assertIsNone(blocked["C-03"])
+        self.assertIsNotNone(blocked["C-04"])
+        code, _, err = run_cli(
+            "select",
+            "--catalog",
+            str(self.ws.catalog),
+            "--changes",
+            self.changes,
+            "--independent",
+            "C-77",
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("C-77", err)
+
+    def test_component_without_a_spike_is_never_blocked(self) -> None:
+        data = make_catalog()
+        comp(data, 3)["state"] = "deferred"
+        self.ws.write(data)
+        self.assertIsNone(self.run_select()["C-03"])
+
+
+class SelectProfile(unittest.TestCase):
+    def read(self, data: Any) -> Any:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "p.yml"
+            path.write_text(miniyaml.dumps(data), encoding="utf-8")
+            return component_catalog._read_profile(str(path))
+
+    def test_defaults_and_values(self) -> None:
+        self.assertEqual(component_catalog._read_profile(None), ((), (), None))
+        self.assertEqual(self.read({"schema_version": 2}), ((), (), None))
+        data = {
+            "components": {"decisions": ["a.md"], "non_component_globs": ["x/**"]},
+            "quality": {"max_qa_minutes": 120},
+        }
+        self.assertEqual(self.read(data), (("a.md",), ("x/**",), 120))
+
+    def test_bad_shapes_are_refused(self) -> None:
+        bad = [
+            ["not", "a", "mapping"],
+            {"components": "x"},
+            {"components": {"decisions": "a.md"}},
+            {"components": {"non_component_globs": [1]}},
+            {"quality": {"max_qa_minutes": 0}},
+            {"quality": {"max_qa_minutes": True}},
+            {"quality": {"max_qa_minutes": "150"}},
+        ]
+        for data in bad:
+            with self.subTest(data=data), self.assertRaises(TypeError):
+                self.read(data)
+
+
+class SelectFromGit(unittest.TestCase):
+    def setUp(self) -> None:
+        self.repo = Repo(self)
+        self.base = self.repo.commit(
+            {
+                "platform/versions.yaml": BASE_PINS,
+                CERT_VALUES: "a: 1\n",
+                EDGE_VALUES: "a: 1\n",
+                "docs/a.md": "x\n",
+            }
+        )
+
+    def select(self, head: str, *extra: str) -> tuple[int, dict[str, Any], str]:
+        return select_json(
+            "--diff", f"{self.base}..{head}", "--root", str(self.repo.root), *extra
+        )
+
+    def test_modified_file_selects_its_component(self) -> None:
+        head = self.repo.commit({CERT_VALUES: "a: 2\n"})
+        code, result, _ = self.select(head)
+        self.assertEqual((code, ids_of(result)), (0, ["C-15"]))
+        self.assertEqual(result["components"][0]["proof"], ["G2", "R5"])
+        self.assertEqual(result["pins_changed"], [])
+
+    def test_docs_only_diff(self) -> None:
+        head = self.repo.commit({"docs/a.md": "y\n"})
+        code, result, _ = self.select(head)
+        self.assertEqual((code, result["note"]), (0, "no component"))
+
+    def test_deleted_file_selects_the_component_it_belonged_to(self) -> None:
+        head = self.repo.commit({CERT_VALUES: None})
+        code, result, _ = self.select(head)
+        self.assertEqual((code, ids_of(result)), (0, ["C-15"]))
+        self.assertEqual(result["components"][0]["paths"], [CERT_VALUES])
+
+    def test_rename_keeps_both_paths(self) -> None:
+        self.repo.git("mv", CERT_VALUES, "platform/addons/cert-manager/new.yaml")
+        head = self.repo.commit({})
+        _, result, _ = self.select(head)
+        self.assertEqual(
+            result["components"][0]["paths"],
+            ["platform/addons/cert-manager/new.yaml", CERT_VALUES],
+        )
+
+    def test_unowned_path_exits_one(self) -> None:
+        head = self.repo.commit({"src/lib.rs": "x\n"})
+        code, result, _ = self.select(head)
+        self.assertEqual((code, result["unowned"]), (1, ["src/lib.rs"]))
+
+    def test_one_pin_selects_its_component_and_c17(self) -> None:
+        head = self.repo.commit({"platform/versions.yaml": HEAD_ONE})
+        code, result, _ = self.select(head)
+        self.assertEqual((code, ids_of(result)), (0, ["C-15", "C-17"]))
+        by_id = {item["id"]: item for item in result["components"]}
+        self.assertEqual(by_id["C-15"]["pins"], ["cert-manager"])
+        self.assertEqual(by_id["C-17"]["pins"], [])
+        self.assertEqual(result["pins_changed"], ["cert-manager"])
+
+    def test_two_pins_select_both_components(self) -> None:
+        head = self.repo.commit({"platform/versions.yaml": HEAD_TWO})
+        code, result, _ = self.select(head)
+        self.assertEqual((code, ids_of(result)), (0, ["C-14", "C-15", "C-17"]))
+        self.assertEqual(result["pins_changed"], ["cert-manager", "edge-gateway"])
+
+    def test_new_versions_file_reads_the_base_as_empty(self) -> None:
+        self.repo.commit({"platform/versions.yaml": None})
+        base = self.repo.commit({})
+        head = self.repo.commit({"platform/versions.yaml": HEAD_ONE})
+        code, result, _ = select_json(
+            "--diff", f"{base}..{head}", "--root", str(self.repo.root)
+        )
+        self.assertEqual((code, ids_of(result)), (0, ["C-14", "C-15", "C-17"]))
+
+    def test_removed_versions_file_reads_the_head_as_empty(self) -> None:
+        head = self.repo.commit({"platform/versions.yaml": None})
+        _, result, _ = self.select(head)
+        self.assertEqual(ids_of(result), ["C-14", "C-15", "C-17"])
+
+    def test_edge_change_is_blocked_until_the_decision_record_exists(self) -> None:
+        head = self.repo.commit({EDGE_VALUES: "a: 2\n"})
+        _, result, _ = self.select(head)
+        self.assertEqual(result["components"][0]["blocked_by_spike"]["spike"], "E26")
+        record = "docs/decisions/E26-edge.md"
+        head = self.repo.commit({record: "# Edge\n\nStatus: accepted\n"})
+        _, result, _ = select_json(
+            "--diff",
+            f"{self.base}..{head}",
+            "--root",
+            str(self.repo.root),
+            "--decisions",
+            record,
+        )
+        self.assertEqual(ids_of(result), ["C-14"])
+        self.assertIsNone(result["components"][0]["blocked_by_spike"])
+        _, independent, _ = self.select(head, "--independent", "C-14")
+        self.assertIsNone(independent["components"][0]["blocked_by_spike"])
+
+    def test_bad_ranges_and_refs_exit_two(self) -> None:
+        root = str(self.repo.root)
+        for spec in ("main", "-x..HEAD", "a b..c", f"{self.base}...HEAD", "nope..HEAD"):
+            with self.subTest(spec=spec):
+                self.assertEqual(
+                    run_cli("select", "--diff", spec, "--root", root)[0], 2
+                )
+
+    def test_git_missing_exits_two(self) -> None:
+        with mock.patch.object(component_catalog.shutil, "which", return_value=None):
+            code, _, err = run_cli(
+                "select", "--diff", f"{self.base}..HEAD", "--root", "."
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("git is not installed", err)
+
+
+class Budget(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ws = Workspace(self)
+
+    def selection(self, components: Any) -> str:
+        path = self.ws.root / "selection.json"
+        path.write_text(json.dumps({"components": components}), encoding="utf-8")
+        return str(path)
+
+    def budget(self, components: Any, *extra: str) -> tuple[int, dict[str, Any], str]:
+        code, out, err = run_cli(
+            "budget", "--selection", self.selection(components), *extra
+        )
+        return code, (json.loads(out) if out else {}), err
+
+    def test_worst_case_is_about_202_minutes(self) -> None:
+        self.assertEqual(component_catalog.WORST_CASE_MINUTES, 204)
+        self.assertTrue(200 <= component_catalog.WORST_CASE_MINUTES <= 205)
+
+    def test_table_rows(self) -> None:
+        rows = [
+            {"id": "C-01", "proof": ["G1", "G7-pulumi", "G8"]},
+            {"id": "C-02", "proof": ["R1", "R2", "RS", "R3", "R4", "R7", "R1"]},
+        ]
+        _, result, _ = self.budget(rows)
+        self.assertEqual(
+            result["breakdown"],
+            {"G1-G8": 15, "R1": 20, "R2": 15, "R3": 30, "R4": 5, "R7": 12, "RS": 15},
+        )
+        self.assertEqual(result["minutes"], 112)
+
+    def test_per_addon_per_proof_and_per_drill_rows(self) -> None:
+        rows = [
+            {"id": "C-25", "proof": ["G2", "R5"], "addons": ["a", "b"], "pins": ["a"]},
+            {"id": "C-26", "proof": ["R5", "R6", "R6"], "pins": ["b", "c"]},
+            {"id": "C-27", "proof": ["R5"], "addons": []},
+            {"id": "C-28", "proof": ["R5"], "paths": ["platform/addons/x/v.yaml"]},
+            {"id": "C-31", "proof": ["R6", "DE pitr-restore", "pitr-restore"]},
+            {
+                "id": "C-03",
+                "proof": ["DE full-rebuild", "DE pitr-restore", "R5-cluster"],
+            },
+        ]
+        code, result, _ = self.budget(rows, "--max-minutes", "1000")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            result["breakdown"],
+            {"DE": 4, "G1-G8": 15, "R5": 125, "R5-cluster": 40, "R6": 75},
+        )
+        self.assertEqual(result["minutes"], 259)
+
+    def test_pin_bump_of_one_add_on_costs_one_r5(self) -> None:
+        proof = ["G2", "R1", "R2", "RS", "R3", "R4", "R5"]
+        rows = [
+            {"id": "C-25", "proof": proof, "addons": list("abcd"), "pins": ["a"]},
+            {"id": "C-17", "proof": ["R5"], "addons": ["p"], "paths": [VERSIONS]},
+        ]
+        code, result, _ = self.budget(rows)
+        self.assertEqual(result["breakdown"]["R5"], 25)
+        self.assertEqual(code, 0)
+        diff_only = [{"id": "C-17", "proof": ["R5"], "paths": [], "source": "diff"}]
+        self.assertEqual(self.budget(diff_only)[1]["breakdown"], {})
+        hinted = [{"id": "C-17", "proof": ["R5"], "paths": [], "source": "hint"}]
+        self.assertEqual(self.budget(hinted)[1]["breakdown"], {"R5": 25})
+        mixed = [{"id": "C-17", "proof": ["R5"], "paths": [VERSIONS, "other"]}]
+        self.assertEqual(self.budget(mixed)[1]["breakdown"], {"R5": 25})
+
+    def test_real_pin_bump_stays_within_the_cap(self) -> None:
+        base = self.ws.root / "base.yaml"
+        head = self.ws.root / "head.yaml"
+        changes = self.ws.root / "ch.txt"
+        base.write_text("vmalert:\n  version: 1.0.0\n", encoding="utf-8")
+        head.write_text("vmalert:\n  version: 1.0.1\n", encoding="utf-8")
+        changes.write_text(
+            f"platform/addons/victoria-metrics/values.yaml\n{VERSIONS}\n",
+            encoding="utf-8",
+        )
+        code, out, err = run_cli(
+            "select", "--changes", str(changes),
+            "--base-versions", str(base), "--head-versions", str(head),
+        )  # fmt: skip
+        self.assertEqual(code, 0, err)
+        selection = self.ws.root / "pin.json"
+        selection.write_text(out, encoding="utf-8")
+        code, out, _ = run_cli("budget", "--selection", str(selection))
+        result = json.loads(out)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(result["breakdown"]["R5"], 25)
+        self.assertLessEqual(result["minutes"], 150)
+
+    def test_within_and_over_the_cap(self) -> None:
+        rows = [{"id": "C-01", "proof": ["R3", "R2", "R1"]}]
+        code, result, err = self.budget(rows, "--max-minutes", "65")
+        self.assertEqual((code, result["within"], err), (0, True, ""))
+        code, result, err = self.budget(rows, "--max-minutes", "64")
+        self.assertEqual((code, result["within"]), (1, False))
+        self.assertIn("split the pull request", result["instruction"])
+        self.assertIn("split the pull request", err)
+
+    def test_cap_comes_from_the_profile_then_the_default(self) -> None:
+        profile = self.ws.root / "profile.yml"
+        profile.write_text(
+            miniyaml.dumps({"quality": {"max_qa_minutes": 20}}), encoding="utf-8"
+        )
+        rows = [{"id": "C-01", "proof": ["R1", "R2"]}]
+        code, result, _ = self.budget(rows, "--profile", str(profile))
+        self.assertEqual((code, result["max_minutes"]), (1, 20))
+        self.assertEqual(
+            self.budget(rows, "--profile", str(profile), "--max-minutes", "40")[0], 0
+        )
+        _, result, _ = self.budget(rows)
+        self.assertEqual(result["max_minutes"], 150)
+
+    def test_empty_selection_costs_nothing(self) -> None:
+        code, result, _ = self.budget([])
+        self.assertEqual((code, result["minutes"], result["breakdown"]), (0, 0, {}))
+
+    def test_select_output_feeds_budget(self) -> None:
+        changes = self.ws.root / "changes.txt"
+        changes.write_text(f"{CERT_VALUES}\n{EDGE_VALUES}\n", encoding="utf-8")
+        _, out, _ = run_cli("select", "--changes", str(changes))
+        selection = self.ws.root / "sel.json"
+        selection.write_text(out, encoding="utf-8")
+        code, out, _ = run_cli("budget", "--selection", str(selection))
+        result = json.loads(out)
+        self.assertEqual((code, result["minutes"]), (0, 15 + 25 + 25))
+
+    def test_hinted_components_count_r5_once_each(self) -> None:
+        empty = self.ws.root / "none.txt"
+        empty.write_text("", encoding="utf-8")
+        code, out, err = run_cli(
+            "select", "--changes", str(empty), "--hints", "C-25,C-19,C-20,C-11"
+        )
+        self.assertEqual(code, 0, err)
+        chosen = json.loads(out)["components"]
+        rows = {
+            row["id"]: row
+            for row in component_catalog._components(str(component_catalog.CATALOG))
+        }
+        for item in chosen:
+            self.assertEqual(item["addons"], sorted(rows[item["id"]]["addons"]))
+        with_r5 = [item for item in chosen if "R5" in " ".join(item["proof"]).split()]
+        addons = {item["id"] for item in with_r5}
+        selection = self.ws.root / "real.json"
+        selection.write_text(out, encoding="utf-8")
+        code, out, _ = run_cli("budget", "--selection", str(selection))
+        result = json.loads(out)
+        self.assertEqual(result["breakdown"]["R5"], 25 * len(addons))
+        self.assertGreater(len(addons), 3)
+
+    def test_max_minutes_must_be_positive(self) -> None:
+        for value in ("0", "-5", "x"):
+            with self.subTest(value=value):
+                code, _, _ = self.budget([], "--max-minutes", value)
+                self.assertEqual(code, 2)
+
+    def test_bad_selections_exit_two(self) -> None:
+        bad: list[Any] = [
+            "x",
+            ["x"],
+            [{"id": "C-01"}],
+            [{"id": "C-01", "proof": [1]}],
+            [{"id": 1, "proof": ["G1"]}],
+            [{"id": "C-01", "proof": ["G1"], "addons": "a"}],
+        ]
+        for components in bad:
+            with self.subTest(components=components):
+                self.assertEqual(self.budget(components)[0], 2)
+        missing = str(self.ws.root / "nope.json")
+        self.assertEqual(run_cli("budget", "--selection", missing)[0], 2)
+        broken = self.ws.root / "broken.json"
+        broken.write_text("{", encoding="utf-8")
+        self.assertEqual(run_cli("budget", "--selection", str(broken))[0], 2)
+        broken.write_text("{}", encoding="utf-8")
+        self.assertEqual(run_cli("budget", "--selection", str(broken))[0], 2)
+        self.assertEqual(run_cli("budget")[0], 2)
 
 
 if __name__ == "__main__":

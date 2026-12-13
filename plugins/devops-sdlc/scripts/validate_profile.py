@@ -1208,13 +1208,18 @@ def _check_mcp_url(path: str, context: str, url: Any, out: list[Finding]) -> Non
 def _check_mcp_endpoints(
     index: int, server: dict, entry: dict, out: list[Finding]
 ) -> None:
-    """A server whose contract entry has `endpoint_env` needs a URL per context."""
+    """`endpoint_env` needs a URL per context; `kubeconfig_file`, per shared one."""
     prefix = f"mcp.servers[{index}]."
-    if not entry.get("endpoint_env") or any(p.startswith(prefix) for p, _ in out):
+    if any(p.startswith(prefix) for p, _ in out):
+        return
+    every = bool(entry.get("endpoint_env"))
+    if not (every or entry.get("kubeconfig_file")):
         return
     endpoint = server.get("endpoint")
     urls = endpoint if isinstance(endpoint, dict) else {}
     for context in server.get("context") or []:
+        if not every and context == "local":
+            continue
         _check_mcp_url(f"{prefix}endpoint", context, urls.get(context), out)
 
 

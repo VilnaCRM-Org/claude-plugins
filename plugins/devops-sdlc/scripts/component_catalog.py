@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read and validate the infrastructure component catalog (Story 8.5, ADR-47).
+"""Read, validate and select from the infrastructure component catalog (ADR-47).
 
 ``component_catalog.py validate [CATALOG] [--catalog PATH] [--manifest PATH]
 [--skills-dir DIR] [--require-skills] [--layout FILE] [--org-export FILE]`` checks
@@ -29,8 +29,30 @@ procedure text. ``component_catalog.py guide-rows`` prints one decision-guide tr
 row for each owning skill with its component ids, from the catalog and the skill
 folders, never from a literal count.
 
-Exit codes: 0 valid, 1 invalid (a finding, an unknown id), 2 usage or unreadable
-input. The module is stdlib only, takes an argument vector and runs no command.
+``component_catalog.py select (--diff BASE..HEAD | --changes FILE) [--hints IDS]
+[--independent IDS] [--phase P] [--profile FILE] [--decisions PATHS] [--root DIR]
+[--base-versions FILE --head-versions FILE]`` maps changed paths to components and
+prints sorted JSON (Story 8.7, FR-67): per component its owning skill, applicable
+needs, apply owners, proofs, drills, human steps, ``after_spike`` entry and
+``blocked_by_spike``, plus the changed add-on pins and the ``unowned`` paths (no
+component, not on the allow list, which is ``non_component_globs`` plus the profile
+``components.non_component_globs``). A deleted file keeps its base-ref path, so it
+selects the component it belonged to; a changed ``platform/versions.yaml`` key that a
+component lists in ``addons`` selects that component plus C-17. Hints add components,
+the diff wins when both name one, and an unknown id exits 2. A component in state
+``after-spike`` is ``blocked_by_spike`` (the maintainer owns the decision) until a
+decision record file named for the spike, listed in ``components.decisions`` or
+``--decisions``, holds a ``Status: accepted`` line; a component named in
+``--independent`` does not depend on the choice and is never blocked.
+
+``component_catalog.py budget --selection FILE [--profile FILE] [--max-minutes N]``
+sums the QA budget of the selected proofs (``FIXED_MINUTES`` and the per-add-on,
+per-proof and per-drill rows) and compares it with ``quality.max_qa_minutes`` (150 by
+default); it exits 1 over the cap with the instruction to split the pull request.
+
+Exit codes: 0 valid, 1 invalid (a finding, an unknown id, an unowned path, a budget over
+the cap), 2 usage or unreadable input, an unknown hint id included. The module is stdlib
+only and takes an argument vector; only ``select --diff`` runs a command, ``git diff``.
 """
 
 from __future__ import annotations
@@ -38,6 +60,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
+import subprocess  # nosec B404
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -583,6 +607,514 @@ def _cmd_guide_rows(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- select and budget (Story 8.7) ---------------------------------------------------
+
+VERSIONS_PATH = "platform/versions.yaml"
+PINS_COMPONENT = "C-17"
+MAINTAINER = "maintainer"
+DEFAULT_MAX_QA_MINUTES = 150
+GATE_GROUP_MINUTES = 15
+R5_MINUTES = 25
+R6_MINUTES = 25
+DRILL_EVIDENCE_MINUTES = 2
+FIXED_MINUTES = {
+    "G1-G8": GATE_GROUP_MINUTES,
+    "R1": 20,
+    "R2": 15,
+    "RS": 15,
+    "R3": 30,
+    "R4": 5,
+    "R7": 12,
+    "R5-cluster": 40,
+}
+WORST_CASE_MINUTES = (
+    sum(FIXED_MINUTES.values()) + R5_MINUTES + R6_MINUTES + DRILL_EVIDENCE_MINUTES
+)
+GIT_TIMEOUT_SECONDS = 60
+_GATE = re.compile(r"G[1-8](?:-[a-z]+)?")
+_RANGE_SIDE = r"[\w/~^@{}](?:[\w/~^@{}-]|\.(?!\.))*"
+_RANGE = re.compile(rf"({_RANGE_SIDE})\.\.({_RANGE_SIDE})")
+_ACCEPTED = re.compile(r"^\s*Status:\s*accepted\s*$", re.I | re.M)
+
+
+class Profile(NamedTuple):
+    """The parts of the project profile that ``select`` and ``budget`` read."""
+
+    decisions: tuple[str, ...]
+    allow: tuple[str, ...]
+    max_minutes: int | None
+
+
+class Selectable(NamedTuple):
+    """The catalog rows with their compiled globs and the allow list."""
+
+    rows: list[dict[str, Any]]
+    patterns: list[list[re.Pattern[str]]]
+    allow: list[re.Pattern[str]]
+    index: dict[str, int]
+
+
+def _mapping(data: Any, key: str) -> dict[str, Any]:
+    node = data.get(key, {})
+    if not isinstance(node, dict):
+        raise TypeError(f"{key} must be a mapping")
+    return node
+
+
+def _text_list(node: dict[str, Any], key: str) -> tuple[str, ...]:
+    value = node.get(key, [])
+    if not _is_list_of_str(value):
+        raise TypeError(f"{key} must be a list of text entries")
+    return tuple(value)
+
+
+def _read_profile(path: str | None) -> Profile:
+    if path is None:
+        return Profile((), (), None)
+    data = miniyaml.loads(_read_text(path))
+    if not isinstance(data, dict):
+        raise TypeError("the profile must be a mapping")
+    components = _mapping(data, "components")
+    minutes = _mapping(data, "quality").get("max_qa_minutes")
+    if minutes is not None and (
+        isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1
+    ):
+        raise TypeError("quality.max_qa_minutes must be a positive integer")
+    return Profile(
+        _text_list(components, "decisions"),
+        _text_list(components, "non_component_globs"),
+        minutes,
+    )
+
+
+def _selectable(catalog: str, extra_allow: tuple[str, ...]) -> Selectable:
+    data = _load_catalog(catalog)
+    rows = _components(catalog)
+    patterns = [[glob_regex(glob) for glob in row["globs"]] for row in rows]
+    allow = [
+        glob_regex(g) for g in (*_literals(data["non_component_globs"]), *extra_allow)
+    ]
+    index = {row["id"]: i for i, row in enumerate(rows)}
+    return Selectable(rows, patterns, allow, index)
+
+
+def _split(text: str | None) -> list[str]:
+    return [item.strip() for item in (text or "").split(",") if item.strip()]
+
+
+def _ids(text: str | None, known: dict[str, int] | set[str], label: str) -> list[str]:
+    """Split a comma separated id list; an id outside the catalog is a usage error."""
+    ids = _split(text)
+    unknown = sorted(set(ids) - set(known))
+    if unknown:
+        raise ValueError(f"unknown component in {label}: {', '.join(unknown)}")
+    return ids
+
+
+def _git_run(root: str, args: list[str]) -> subprocess.CompletedProcess[bytes]:
+    git = shutil.which("git")
+    if git is None:
+        raise OSError("git is not installed")
+    return subprocess.run(  # nosec B603
+        [git, "-C", root, *args],
+        capture_output=True,
+        check=False,
+        timeout=GIT_TIMEOUT_SECONDS,
+    )
+
+
+def _diff_sides(spec: str) -> tuple[str, str]:
+    match = _RANGE.fullmatch(spec)
+    if match is None:
+        raise ValueError("--diff must look like BASE..HEAD")
+    return match.group(1), match.group(2)
+
+
+def _diff_paths(root: str, base: str, head: str) -> list[str]:
+    """List the changed paths; a rename is a delete plus an add, so no path is lost."""
+    done = _git_run(
+        root, ["diff", "--name-only", "-z", "--no-renames", f"{base}..{head}", "--"]
+    )
+    if done.returncode != 0:
+        raise ValueError(
+            f"git diff failed: {done.stderr.decode(errors='replace').strip()}"
+        )
+    return sorted(p for p in done.stdout.decode().split("\0") if p)
+
+
+def _git_versions(root: str, rev: str) -> str:
+    """Read ``platform/versions.yaml`` at a ref; a missing file reads as empty."""
+    done = _git_run(root, ["show", f"{rev}:{VERSIONS_PATH}"])
+    return done.stdout.decode() if done.returncode == 0 else ""
+
+
+def _leaves(
+    node: Any, prefix: tuple[str, ...]
+) -> Iterator[tuple[tuple[str, ...], Any]]:
+    if isinstance(node, dict):
+        for key, child in node.items():
+            yield from _leaves(child, (*prefix, str(key)))
+    elif isinstance(node, list):
+        for index, child in enumerate(node):
+            yield from _leaves(child, (*prefix, str(index)))
+    else:
+        yield prefix, node
+
+
+def _pin_map(text: str) -> dict[tuple[str, ...], Any]:
+    return {key: value for key, value in _leaves(miniyaml.loads(text), ()) if key}
+
+
+def _pin_changes(base: str, head: str) -> list[tuple[str, ...]]:
+    """Return the key paths of ``versions.yaml`` that differ, added or removed."""
+    old, new = _pin_map(base), _pin_map(head)
+    missing = object()
+    return sorted(
+        key
+        for key in old.keys() | new.keys()
+        if old.get(key, missing) != new.get(key, missing)
+    )
+
+
+class Hit(NamedTuple):
+    """Why one component is selected."""
+
+    paths: set[str]
+    pins: set[str]
+    hinted: bool
+
+
+def _owners(box: Selectable, path: str) -> list[int]:
+    return [
+        i for i, pats in enumerate(box.patterns) if any(p.fullmatch(path) for p in pats)
+    ]
+
+
+def _classify(
+    box: Selectable, paths: list[str]
+) -> tuple[dict[int, set[str]], list[str]]:
+    """Map each owned path to its components; return the paths no one owns."""
+    owned: dict[int, set[str]] = {}
+    unowned: list[str] = []
+    for path in paths:
+        owners = _owners(box, path)
+        for index in owners:
+            owned.setdefault(index, set()).add(path)
+        if not owners and not any(p.fullmatch(path) for p in box.allow):
+            unowned.append(path)
+    return owned, sorted(unowned)
+
+
+def _pin_keys(base: str, head: str) -> set[str]:
+    """Top-level keys of ``versions.yaml`` that changed (the add-on names)."""
+    return {key[0] for key in _pin_changes(base, head)}
+
+
+def _pin_hits(box: Selectable, keys: set[str]) -> dict[int, set[str]]:
+    """Components of the changed pins, plus the owner of the pin file."""
+    if not keys:
+        return {}
+    hits = {
+        i: keys & set(row["addons"])
+        for i, row in enumerate(box.rows)
+        if keys & set(row["addons"])
+    }
+    hits.setdefault(box.index[PINS_COMPONENT], set())
+    return hits
+
+
+def _records_accepted(root: Path, records: list[str], spike: str) -> bool:
+    """Return whether a decision record file named for the spike says it is accepted."""
+    named = re.compile(rf"{re.escape(spike)}(?:[-_ .].*)?")
+    for rel in records:
+        path = (root / rel).resolve()
+        if not named.fullmatch(Path(rel).name) or not path.is_relative_to(
+            root.resolve()
+        ):
+            continue
+        try:
+            if _ACCEPTED.search(path.read_text(encoding="utf-8")):
+                return True
+        except (OSError, UnicodeDecodeError):
+            continue
+    return False
+
+
+def _blocked(
+    row: dict[str, Any], root: Path, records: list[str], independent: list[str]
+) -> dict[str, str] | None:
+    spike = row["after_spike"]
+    if row["state"] != "after-spike" or not spike or row["id"] in independent:
+        return None
+    if _records_accepted(root, records, spike):
+        return None
+    return {"owner": MAINTAINER, "spike": spike}
+
+
+def _applicable(needs: dict[str, Any]) -> dict[str, str]:
+    return {need: value for need, value in sorted(needs.items()) if value in ("Y", "H")}
+
+
+def _describe(
+    row: dict[str, Any], hit: Hit, blocked: dict[str, str] | None
+) -> dict[str, Any]:
+    steps = sorted(row["human_steps"], key=lambda step: (step["id"], step["owner"]))
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "owning_skill": row["owning_skill"],
+        "source": "hint" if hit.hinted else "diff",
+        "paths": sorted(hit.paths),
+        "pins": sorted(hit.pins),
+        "addons": sorted(row["addons"]),
+        "needs": _applicable(row["needs"]),
+        "apply_owners": dict(sorted(row["apply_owner"].items())),
+        "proof": sorted(row["proof"]),
+        "drills": sorted(row["drills"]),
+        "human_steps": steps,
+        "state": row["state"],
+        "after_spike": row["after_spike"] or "",
+        "blocked_by_spike": blocked,
+    }
+
+
+def _merge_hits(
+    owned: dict[int, set[str]], pinned: dict[int, set[str]], hints: list[int]
+) -> dict[int, Hit]:
+    hits = {i: Hit(set(p), set(), False) for i, p in owned.items()}
+    for index, pins in pinned.items():
+        old = hits.get(index, Hit(set(), set(), False))
+        hits[index] = Hit(old.paths, old.pins | pins, False)
+    for index in hints:
+        hits.setdefault(index, Hit(set(), set(), True))
+    return hits
+
+
+def _phase_active(row: dict[str, Any], phase: str) -> bool:
+    return min(PHASES.index(p) for p in row["phase"]) <= PHASES.index(phase)
+
+
+def _build_selection(
+    box: Selectable,
+    hits: dict[int, Hit],
+    args: argparse.Namespace,
+    records: list[str],
+) -> list[dict[str, Any]]:
+    root = Path(args.root)
+    independent = _ids(args.independent, box.index, "--independent")
+    out = []
+    for index in sorted(hits, key=lambda i: box.rows[i]["id"]):
+        row = box.rows[index]
+        item = _describe(row, hits[index], _blocked(row, root, records, independent))
+        if args.phase:
+            item["phase_active"] = _phase_active(row, args.phase)
+        out.append(item)
+    return out
+
+
+def _pin_texts(args: argparse.Namespace, paths: list[str]) -> tuple[str, str] | None:
+    """Return the base and head ``versions.yaml`` texts when the change carries them."""
+    if args.diff:
+        if VERSIONS_PATH not in paths:
+            return None
+        base, head = _diff_sides(args.diff)
+        return _git_versions(args.root, base), _git_versions(args.root, head)
+    if bool(args.base_versions) != bool(args.head_versions):
+        raise ValueError("give --base-versions and --head-versions together")
+    if args.base_versions:
+        return _read_text(args.base_versions), _read_text(args.head_versions)
+    if VERSIONS_PATH in paths:
+        raise ValueError(
+            f"{VERSIONS_PATH} is in the changes: "
+            "give --base-versions and --head-versions"
+        )
+    return None
+
+
+def _changed_list(args: argparse.Namespace) -> list[str]:
+    if args.diff:
+        return _diff_paths(args.root, *_diff_sides(args.diff))
+    return sorted(set(_lines(args.changes)))
+
+
+def _run_select(args: argparse.Namespace) -> dict[str, Any]:
+    if args.phase and args.phase not in PHASES:
+        raise ValueError(f"--phase must be one of {list(PHASES)}")
+    profile = _read_profile(args.profile)
+    box = _selectable(args.catalog, profile.allow)
+    hints = _ids(args.hints, box.index, "--hints")
+    paths = _changed_list(args)
+    owned, unowned = _classify(box, paths)
+    texts = _pin_texts(args, paths)
+    keys = _pin_keys(*texts) if texts else set()
+    pinned = _pin_hits(box, keys)
+    owned_keys = {addon for row in box.rows for addon in row["addons"]}
+    hits = _merge_hits(owned, pinned, [box.index[h] for h in hints])
+    records = [*profile.decisions, *_split(args.decisions)]
+    components = _build_selection(box, hits, args, records)
+    return {
+        "components": components,
+        "hints": sorted(set(hints)),
+        "note": "" if components else "no component",
+        "phase": args.phase or "",
+        "pins_changed": sorted(keys),
+        "unowned": unowned,
+        "unowned_pins": sorted(keys - owned_keys),
+    }
+
+
+def _cmd_select(args: argparse.Namespace) -> int:
+    try:
+        result = _run_select(args)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as error:
+        return _usage_error(f"cannot select: {error}")
+    print(json.dumps(result, indent=2, sort_keys=True))
+    if result["unowned"]:
+        print(f"unowned paths: {', '.join(result['unowned'])}", file=sys.stderr)
+        return 1
+    return 0
+
+
+class Tally(NamedTuple):
+    """What the selected proofs ask for: once-only rows, add-ons, drills, R6 count."""
+
+    fixed: set[str]
+    addons: set[str]
+    drills: set[str]
+    r6: int
+
+
+def _touched_addons(item: dict[str, Any]) -> set[str]:
+    """Add-ons one selected component makes R5 run for (one add-on per change, FR-45).
+
+    The changed pins decide when the change carries any; a component picked by a path
+    or a hint counts once. The pin file's owner adds none when only that file changed.
+    """
+    pins = set(item.get("pins") or [])
+    paths = set(item.get("paths") or [])
+    if pins:
+        return pins
+    pin_file_only = paths <= {VERSIONS_PATH} and (paths or item.get("source") == "diff")
+    if item["id"] == PINS_COMPONENT and pin_file_only:
+        return set()
+    return {item["id"]}
+
+
+def _tally(components: list[dict[str, Any]]) -> Tally:
+    fixed: set[str] = set()
+    addons: set[str] = set()
+    drills: set[str] = set()
+    r6 = 0
+    for item in components:
+        for entry in item["proof"]:
+            tokens = set(entry.split())
+            fixed |= tokens & FIXED_MINUTES.keys()
+            fixed |= {"G1-G8"} if any(_GATE.fullmatch(t) for t in tokens) else set()
+            drills |= {entry} if "DE" in tokens else set()
+            addons |= _touched_addons(item) if "R5" in tokens else set()
+            r6 += "R6" in tokens
+    return Tally(fixed, addons, drills, r6)
+
+
+def _proof_minutes(components: list[dict[str, Any]]) -> dict[str, int]:
+    """Sum the QA minutes of the selected proofs, keyed by proof."""
+    tally = _tally(components)
+    table = {key: FIXED_MINUTES[key] for key in tally.fixed}
+    table["R5"] = R5_MINUTES * len(tally.addons)
+    table["R6"] = R6_MINUTES * tally.r6
+    table["DE"] = DRILL_EVIDENCE_MINUTES * len(tally.drills)
+    return {key: minutes for key, minutes in sorted(table.items()) if minutes}
+
+
+def _selected_components(data: Any) -> list[dict[str, Any]]:
+    components = data["components"]
+    ok = isinstance(components, list) and all(
+        isinstance(item, dict)
+        and isinstance(item.get("id"), str)
+        and _is_list_of_str(item.get("proof"))
+        and _is_list_of_str(item.get("addons", []))
+        for item in components
+    )
+    if not ok:
+        raise TypeError("components must be mappings with an id and a proof list")
+    return [{"addons": [], **item} for item in components]
+
+
+def _run_budget(args: argparse.Namespace) -> dict[str, Any]:
+    components = _selected_components(json.loads(_read_text(args.selection)))
+    limit = args.max_minutes
+    if limit is None:
+        limit = _read_profile(args.profile).max_minutes or DEFAULT_MAX_QA_MINUTES
+    by_proof = _proof_minutes(components)
+    total = sum(by_proof.values())
+    return {
+        "breakdown": by_proof,
+        "max_minutes": limit,
+        "minutes": total,
+        "within": total <= limit,
+    }
+
+
+def _cmd_budget(args: argparse.Namespace) -> int:
+    try:
+        result = _run_budget(args)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return _usage_error(f"cannot read the selection: {error}")
+    if not result["within"]:
+        result["instruction"] = "split the pull request so each part fits the QA budget"
+    print(json.dumps(result, indent=2, sort_keys=True))
+    if not result["within"]:
+        print(
+            f"over the cap of {result['max_minutes']} minutes: split the pull request",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def _positive_int(text: str) -> int:
+    """An argparse type: an integer of 1 or more (a usage error, exit 2, otherwise)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not an integer") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return value
+
+
+def _add_select_parsers(commands: Any) -> None:
+    select = commands.add_parser("select", help="map a change to components")
+    source = select.add_mutually_exclusive_group(required=True)
+    source.add_argument("--diff", help="a git range BASE..HEAD")
+    source.add_argument("--changes", help="file of changed paths, one per line")
+    select.add_argument("--catalog", default=str(CATALOG))
+    select.add_argument("--hints", help="comma separated component ids to add")
+    select.add_argument(
+        "--independent", help="ids of components the choice never touches"
+    )
+    select.add_argument("--phase", help="phase marker P0 to P4")
+    select.add_argument("--profile", help="the project profile")
+    select.add_argument("--decisions", help="comma separated decision record paths")
+    select.add_argument("--root", default=".", help="the repository root")
+    select.add_argument("--base-versions", help="base platform/versions.yaml")
+    select.add_argument("--head-versions", help="head platform/versions.yaml")
+    select.set_defaults(func=_cmd_select)
+    budget = commands.add_parser("budget", help="sum the QA minutes of a selection")
+    budget.add_argument("--selection", required=True, help="the select output")
+    budget.add_argument("--profile", help="the project profile")
+    budget.add_argument(
+        "--max-minutes", type=_positive_int, help="the cap, default the profile"
+    )
+    budget.set_defaults(func=_cmd_budget)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="The infrastructure component catalog."
@@ -605,7 +1137,17 @@ def _parser() -> argparse.ArgumentParser:
     rows.add_argument("--catalog", default=str(CATALOG))
     rows.add_argument("--skills-dir", default=str(SKILLS))
     rows.set_defaults(func=_cmd_guide_rows)
+    _add_select_parsers(commands)
     return parser
+
+
+# Public names of the helpers that the other scripts of the plugin share.
+components = _components
+diff_sides = _diff_sides
+diff_paths = _diff_paths
+lines = _lines
+selectable = _selectable
+classify = _classify
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1,0 +1,734 @@
+"""Tests for the best-practice catalog script (Story 8.24, FR-76 to FR-78)."""
+
+from __future__ import annotations
+
+import copy
+import io
+import json
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+PLUGIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PLUGIN / "scripts"))
+
+import best_practice as bp  # noqa: E402
+import component_catalog  # noqa: E402
+import miniyaml  # noqa: E402
+
+SHIPPED = PLUGIN / "contract" / "best-practices.yml"
+SOURCE = {
+    "name": "Kubernetes docs",
+    "version": "?",
+    "url": "https://kubernetes.io/docs",
+}
+
+
+def rule(rid: str, **over: Any) -> dict[str, Any]:
+    area = rid.split("-")[1]
+    base: dict[str, Any] = {
+        "id": rid,
+        "area": area,
+        "title": f"title of {rid}",
+        "statement": f"statement of {rid}",
+        "source": dict(SOURCE),
+        "severity": "blocking",
+        "applies_to": ["C-18"],
+        "check": {"kind": "gate", "gate": "G3"},
+        "owner": "k8s-quality-reviewer",
+        "org_ref": "",
+        "status": "active",
+    }
+    base.update(over)
+    return base
+
+
+def review(reviewer: str) -> dict[str, str]:
+    return {"kind": "review", "reviewer": reviewer, "evidence": "a file and line"}
+
+
+def fixture() -> dict[str, Any]:
+    return {
+        "catalog_version": 1,
+        "rules": [
+            rule("BP-K8S-01", applies_to=["C-18", "charts/**"]),
+            rule(
+                "BP-SEC-02",
+                owner="security-reviewer",
+                applies_to=["L5"],
+                check={"kind": "gate", "gate": "G1"},
+            ),
+            rule(
+                "BP-GITOPS-06",
+                owner="rollout-safety-reviewer",
+                applies_to=["C-19"],
+                check=review("rollout-safety-reviewer"),
+            ),
+            rule(
+                "BP-SRE-01",
+                owner="fr-nfr-reviewer",
+                severity="major",
+                applies_to=["L6"],
+                check=review("fr-nfr-reviewer"),
+            ),
+            rule(
+                "BP-SRE-09",
+                owner="fr-nfr-reviewer",
+                applies_to=["platform/**"],
+                check={"kind": "gate", "gate": "cost-check"},
+            ),
+            rule(
+                "BP-SRE-04",
+                owner="fr-nfr-reviewer",
+                severity="advisory",
+                applies_to=["C-18"],
+                check=review("fr-nfr-reviewer"),
+            ),
+            rule(
+                "BP-K8S-09",
+                status="retired",
+                reason="superseded by BP-K8S-01",
+                applies_to=["C-18"],
+            ),
+        ],
+    }
+
+
+def run(argv: list[str]) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = bp.main(argv)
+    return code, out.getvalue(), err.getvalue()
+
+
+class Workspace:
+    def __init__(self, test: unittest.TestCase) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def write(self, name: str, data: Any) -> str:
+        path = self.root / name
+        text = data if isinstance(data, str) else miniyaml.dumps(data)
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def catalog(self, data: dict[str, Any] | None = None) -> str:
+        return self.write("catalog.yml", data or fixture())
+
+
+class Validate(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ws = Workspace(self)
+
+    def mutated(self, change: Any) -> tuple[int, str]:
+        data = fixture()
+        change(data["rules"])
+        code, _, err = run(["validate", "--catalog", self.ws.catalog(data)])
+        return code, err
+
+    def test_fixture_is_valid(self) -> None:
+        code, out, _ = run(["validate", self.ws.catalog()])
+        self.assertEqual((code, out), (0, "VALID: 7 rules, 4 areas\n"))
+
+    def test_each_mutation_names_the_rule(self) -> None:
+        def key(name: str, value: Any) -> Any:
+            return lambda rules: rules[0].__setitem__(name, value)
+
+        def drop(name: str) -> Any:
+            return lambda rules: rules[0].pop(name)
+
+        cases = {
+            "duplicate": lambda rules: rules.append(copy.deepcopy(rules[0])),
+            "owner": key("owner", "somebody"),
+            "gate": key("check", {"kind": "gate", "gate": "G99"}),
+            "gate-list": key("check", {"kind": "gate", "gate": ["G2"]}),
+            "source": drop("source"),
+            "no-url": key("source", {**SOURCE, "url": ""}),
+            "http": key("source", {**SOURCE, "url": "http://x.test"}),
+            "bad-source": key("source", "text"),
+            "no-check": key("check", {"kind": "none"}),
+            "critical": key("severity", "critical"),
+            "active-with-reason": key("reason", "why"),
+            "status": key("status", "gone"),
+            "long-row": key("statement", "x" * 300),
+            "area": key("area", "SEC"),
+            "title": key("title", " "),
+            "org": key("org_ref", 7),
+            "extra": key("surprise", 1),
+            "gate-extra": key("check", {"kind": "gate", "gate": "G1", "x": 1}),
+            "review-extra": key("check", {"kind": "review", "reviewer": "x"}),
+            "reviewer": key("check", review("nobody")),
+            "evidence": key("check", {**review("fr-nfr-reviewer"), "evidence": ""}),
+            "empty-applies": key("applies_to", []),
+            "applies-type": key("applies_to", [3]),
+            "applies-glob": key("applies_to", ["../x"]),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name):
+                code, err = self.mutated(change)
+                self.assertEqual(code, 1)
+                self.assertIn("BP-K8S-01", err)
+
+    def test_retired_rule_without_a_reason(self) -> None:
+        code, err = self.mutated(lambda rules: rules[6].pop("reason"))
+        self.assertEqual(code, 1)
+        self.assertIn("BP-K8S-09: a retired rule needs a reason", err)
+
+    def test_deleted_rule_against_previous_release(self) -> None:
+        previous = self.ws.write("previous.yml", fixture())
+        data = fixture()
+        del data["rules"][1]
+        path = self.ws.write("new.yml", data)
+        code, _, err = run(["validate", path, "--previous", previous])
+        self.assertEqual(code, 1)
+        self.assertIn("BP-SEC-02: deleted since the previous release", err)
+        self.assertEqual(run(["validate", previous, "--previous", previous])[0], 0)
+
+    def test_top_level_problems(self) -> None:
+        cases = {
+            "list": [],
+            "keys": {"rules": []},
+            "version": {"catalog_version": 2, "rules": []},
+            "rules": {"catalog_version": 1, "rules": 5},
+            "rule-type": {"catalog_version": 1, "rules": ["x"]},
+            "id": {"catalog_version": 1, "rules": [{"id": "BP-ZZ-01"}]},
+            "id-type": {"catalog_version": 1, "rules": [{"id": 3}]},
+            "missing": {"catalog_version": 1, "rules": [{"id": "BP-K8S-01"}]},
+        }
+        for name, data in cases.items():
+            with self.subTest(case=name):
+                code, _, err = run(["validate", self.ws.write("x.yml", data)])
+                self.assertEqual(code, 1, err)
+
+    def test_usage_errors(self) -> None:
+        missing = str(self.ws.root / "missing.yml")
+        self.assertEqual(run(["validate", missing])[0], 2)
+        self.assertEqual(run(["validate", self.ws.write("bad.yml", "a: [")])[0], 2)
+        previous = self.ws.write("p.yml", {"x": 1})
+        self.assertEqual(
+            run(["validate", self.ws.catalog(), "--previous", previous])[0], 2
+        )
+        previous = self.ws.write("q.yml", {"rules": [1, {"id": "BP-K8S-01"}]})
+        self.assertEqual(
+            run(["validate", self.ws.catalog(), "--previous", previous])[0], 0
+        )
+        with self.assertRaises(SystemExit) as raised:
+            run([])
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_default_catalog_path(self) -> None:
+        self.assertEqual(bp.CATALOG, SHIPPED)
+        if SHIPPED.exists():
+            self.assertEqual(run(["validate"])[0], 0)
+
+    def test_gates_come_from_the_qa_rows(self) -> None:
+        for gate in ("G1", "G3", "G7-pulumi", "G7-host", "R5-cluster", "cost-check"):
+            self.assertIn(gate, bp.KNOWN_GATES)
+        for name in ("DE", "etcd-restore", "full-rebuild", "pitr-restore"):
+            self.assertNotIn(name, bp.KNOWN_GATES)
+
+    def test_suffixed_gate_reads_its_ledger_row(self) -> None:
+        self.assertEqual(bp._ledger_row("G7-pulumi"), "G7")
+        self.assertEqual(bp._ledger_row("G3"), "G3")
+        self.assertEqual(bp._ledger_row("R5-cluster"), "R5-cluster")
+
+    def test_row_limit(self) -> None:
+        data = fixture()
+        data["rules"][0]["statement"] = "x" * 200
+        self.assertEqual(run(["validate", self.ws.catalog(data)])[0], 0)
+        size = len(bp._row(data["rules"][0]).encode())
+        data["rules"][0]["statement"] = "x" * (200 + bp.ROW_LIMIT - size + 1)
+        self.assertEqual(run(["validate", self.ws.catalog(data)])[0], 1)
+        data["rules"][0]["statement"] = "x" * (200 + bp.ROW_LIMIT - size)
+        self.assertEqual(run(["validate", self.ws.catalog(data)])[0], 0)
+
+
+class Git:
+    def __init__(self, test: unittest.TestCase) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.git("init", "-q")
+
+    def git(self, *args: str) -> str:
+        done = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.root),
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@x.test",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return done.stdout.strip()
+
+    def commit(self, files: dict[str, str]) -> str:
+        for rel, text in files.items():
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "change")
+        return self.git("rev-parse", "HEAD")
+
+
+class Select(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ws = Workspace(self)
+        self.catalog = self.ws.catalog()
+
+    def select(self, *argv: str) -> tuple[int, list[str], str]:
+        code, out, err = run(["select", "--catalog", self.catalog, *argv])
+        return code, [line.split(" ")[0] for line in out.splitlines()], err
+
+    def test_components_select_by_id_and_layer(self) -> None:
+        self.assertEqual(
+            self.select("--components", "C-18"),
+            (0, ["BP-K8S-01", "BP-SRE-04"], ""),
+        )
+        code, ids, _ = self.select("--components", "C-19,C-25")
+        self.assertEqual((code, ids), (0, ["BP-GITOPS-06", "BP-SRE-01"]))
+        self.assertEqual(self.select("--components", "C-21")[1], ["BP-SEC-02"])
+
+    def test_retired_and_unmatched_rules_are_never_selected(self) -> None:
+        self.assertNotIn("BP-K8S-09", self.select("--components", "C-18")[1])
+        self.assertEqual(self.select("--components", "C-34")[1], [])
+        self.assertEqual(self.select("--components", ",")[1], [])
+
+    def test_components_ignore_globs(self) -> None:
+        self.assertNotIn("BP-SRE-09", self.select("--components", "C-17")[1])
+
+    def test_unknown_component_is_a_usage_error(self) -> None:
+        code, _, err = self.select("--components", "C-99")
+        self.assertEqual(code, 2)
+        self.assertIn("C-99", err)
+
+    def test_changes_select_by_component_layer_and_glob(self) -> None:
+        paths = self.ws.write(
+            "changes.txt", "# comment\ncharts/vilna-service/values.yaml\n\n"
+        )
+        self.assertEqual(self.select("--changes", paths)[1], ["BP-K8S-01", "BP-SRE-04"])
+        glob_only = self.ws.write("glob.txt", "charts/other/x.yaml\n")
+        self.assertEqual(self.select("--changes", glob_only)[1], ["BP-K8S-01"])
+        platform = self.ws.write("platform.txt", "platform/versions.yaml\n")
+        self.assertEqual(
+            self.select("--changes", platform)[1],
+            ["BP-SRE-09"],
+        )
+
+    def test_documentation_only_diff_selects_nothing(self) -> None:
+        docs = self.ws.write("docs.txt", "docs/guide.md\nREADME.md\n")
+        code, out, _ = run(["select", "--catalog", self.catalog, "--changes", docs])
+        self.assertEqual((code, out), (0, ""))
+
+    def test_output_is_sorted_and_deterministic(self) -> None:
+        paths = self.ws.write(
+            "a.txt", "platform/versions.yaml\ncharts/vilna-service/a\n"
+        )
+        first = run(["select", "--catalog", self.catalog, "--changes", paths])
+        second = run(["select", "--catalog", self.catalog, "--changes", paths])
+        self.assertEqual(first, second)
+        ids = [line.split(" ")[0] for line in first[1].splitlines()]
+        self.assertEqual(ids, sorted(ids))
+        self.assertIn(" | blocking | k8s-quality-reviewer | gate:G3 | ", first[1])
+
+    def test_diff_range(self) -> None:
+        repo = Git(self)
+        base = repo.commit({"README.md": "x"})
+        head = repo.commit({"charts/vilna-service/values.yaml": "x"})
+        code, ids, _ = self.select(
+            "--diff", f"{base}..{head}", "--root", str(repo.root)
+        )
+        self.assertEqual((code, ids), (0, ["BP-K8S-01", "BP-SRE-04"]))
+        for spec in ("main", "nope..HEAD"):
+            with self.subTest(spec=spec):
+                code = self.select("--diff", spec, "--root", str(repo.root))[0]
+                self.assertEqual(code, 2)
+
+    def test_invalid_catalog_is_refused(self) -> None:
+        data = fixture()
+        data["rules"][0]["owner"] = "x"
+        self.catalog = self.ws.write("bad.yml", data)
+        code, _, err = self.select("--components", "C-18")
+        self.assertEqual(code, 2)
+        self.assertIn("invalid", err)
+
+    def test_unreadable_component_catalog(self) -> None:
+        bad = self.ws.write("components.yml", "components: 3\n")
+        code, _, _ = self.select("--components", "C-18", "--catalog-components", bad)
+        self.assertEqual(code, 2)
+
+    def test_shipped_component_catalog_default(self) -> None:
+        self.assertTrue(Path(component_catalog.CATALOG).exists())
+
+    def test_single_component_selection_stays_small(self) -> None:
+        if not SHIPPED.exists():
+            self.assertFalse(SHIPPED.exists())
+            return
+        for row in component_catalog._components(str(component_catalog.CATALOG)):
+            code, out, _ = run(["select", "--components", row["id"]])
+            self.assertEqual(code, 0)
+            self.assertLessEqual(len(out.splitlines()), 25, row["id"])
+
+
+class Show(unittest.TestCase):
+    def test_show_prints_the_rule(self) -> None:
+        ws = Workspace(self)
+        catalog = ws.catalog()
+        code, out, _ = run(["show", "BP-K8S-01", "--catalog", catalog])
+        self.assertEqual(code, 0)
+        self.assertEqual(miniyaml.loads(out)["id"], "BP-K8S-01")
+        self.assertEqual(run(["show", "BP-K8S-09", "--catalog", catalog])[0], 0)
+        code, _, err = run(["show", "BP-K8S-77", "--catalog", catalog])
+        self.assertEqual(code, 1)
+        self.assertIn("BP-K8S-77", err)
+
+
+def v(rule_id: str, verdict: str = "pass", **fields: str) -> dict[str, str]:
+    row = {"rule": rule_id, "reviewer": "k8s-quality-reviewer", "verdict": verdict}
+    if verdict in ("pass", "fail"):
+        row["evidence"] = "charts/a/values.yaml:3"
+    row.update(fields)
+    return row
+
+
+class Check(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ws = Workspace(self)
+        self.catalog = self.ws.catalog()
+        self.ids = ["BP-K8S-01", "BP-SEC-02", "BP-GITOPS-06", "BP-SRE-01"]
+
+    def selection(self, ids: list[str] | None = None) -> str:
+        return self.ws.write(
+            "selection.txt", "".join(f"{i} | x | y\n" for i in ids or self.ids)
+        )
+
+    def good(self) -> list[dict[str, str]]:
+        return [
+            v("BP-K8S-01"),
+            v("BP-SEC-02", reviewer="security-reviewer"),
+            v("BP-GITOPS-06", reviewer="rollout-safety-reviewer"),
+            v(
+                "BP-SRE-01",
+                "not applicable",
+                reviewer="fr-nfr-reviewer",
+                reason="no service in the diff",
+            ),
+        ]
+
+    def check(
+        self, rows: list[dict[str, str]], *extra: str, ids: list[str] | None = None
+    ) -> tuple[int, str, str]:
+        verdicts = self.ws.write("verdicts.yml", {"verdicts": rows})
+        return run(
+            [
+                "check",
+                "--catalog",
+                self.catalog,
+                "--verdicts",
+                verdicts,
+                "--selection",
+                self.selection(ids),
+                *extra,
+            ]
+        )
+
+    STATUS = (
+        "best-practices: {a} applicable, {p} pass, "
+        "{n} not applicable, {b} blocking fail"
+    )
+
+    def status(self, code: int, out: str, a: int, p: int, n: int, b: int) -> None:
+        self.assertIn(self.STATUS.format(a=a, p=p, n=n, b=b), out)
+        self.assertEqual(out.splitlines()[-1], self.STATUS.format(a=a, p=p, n=n, b=b))
+
+    def test_all_rules_with_verdicts_pass(self) -> None:
+        code, out, err = self.check(self.good())
+        self.assertEqual((code, err), (0, ""))
+        self.status(code, out, 4, 3, 1, 0)
+
+    def test_empty_selection_reads_zero_applicable(self) -> None:
+        verdicts = self.ws.write("v.yml", {"verdicts": []})
+        selection = self.ws.write("s.txt", "# nothing\n")
+        code, out, _ = run(
+            [
+                "check",
+                "--catalog",
+                self.catalog,
+                "--verdicts",
+                verdicts,
+                "--selection",
+                selection,
+            ]
+        )
+        self.assertEqual(code, 0)
+        self.status(code, out, 0, 0, 0, 0)
+
+    def test_silent_skip_exits_one_naming_the_rule(self) -> None:
+        code, out, err = self.check(self.good()[:3])
+        self.assertEqual(code, 1)
+        self.assertIn("BP-SRE-01: no verdict", err)
+        self.status(code, out, 4, 3, 0, 0)
+
+    def test_not_applicable_needs_a_reason(self) -> None:
+        rows = self.good()
+        rows[3]["reason"] = ""
+        code, _, err = self.check(rows)
+        self.assertEqual(code, 1)
+        self.assertIn("BP-SRE-01: a not applicable verdict needs a reason", err)
+
+    def test_blocking_fail_blocks(self) -> None:
+        rows = self.good()
+        rows[0] = v("BP-K8S-01", "fail")
+        code, out, err = self.check(rows)
+        self.assertEqual(code, 1)
+        self.assertIn("BP-K8S-01: blocking fail", err)
+        self.status(code, out, 4, 2, 1, 1)
+
+    def test_major_fail_blocks_unless_escalated(self) -> None:
+        rows = self.good()
+        rows[3] = v("BP-SRE-01", "fail", reviewer="fr-nfr-reviewer")
+        code, out, _ = self.check(rows)
+        self.assertEqual(code, 1)
+        self.status(code, out, 4, 3, 0, 1)
+        rows[3]["escalation"] = "maintainer decision 12"
+        code, out, _ = self.check(rows)
+        self.assertEqual(code, 0)
+        self.assertIn("BP-SRE-01: major fail with a maintainer escalation", out)
+        self.status(code, out, 4, 3, 0, 0)
+
+    def test_advisory_fail_is_reported_only(self) -> None:
+        ids = ["BP-SRE-04"]
+        rows = [v("BP-SRE-04", "fail", reviewer="fr-nfr-reviewer")]
+        code, out, _ = self.check(rows, ids=ids)
+        self.assertEqual(code, 0)
+        self.assertIn("BP-SRE-04: advisory fail, reported only", out)
+        self.status(code, out, 1, 0, 0, 0)
+
+    def test_gate_disagreement_with_the_qa_result(self) -> None:
+        def ledger(*rows: tuple[str, str]) -> str:
+            data = {"rows": [{"name": n, "outcome": o, "reason": ""} for n, o in rows]}
+            return self.ws.write(
+                f"ledger-{len(list(self.ws.root.glob('ledger-*')))}.json",
+                json.dumps(data),
+            )
+
+        agree = ledger(("G3", "passed"), ("G1", "passed"))
+        self.assertEqual(self.check(self.good(), "--qa", agree)[0], 0)
+        failed = ledger(("G3", "failed"), ("G1", "passed"))
+        code, _, err = self.check(self.good(), "--qa", failed)
+        self.assertEqual(code, 1)
+        self.assertIn("BP-K8S-01: pass disagrees with QA gate G3: failed", err)
+        missing = ledger(("G1", "passed"))
+        code, _, err = self.check(self.good(), "--qa", missing)
+        self.assertIn("BP-K8S-01: pass disagrees with QA gate G3: no row", err)
+        rows = self.good()
+        rows[0] = v("BP-K8S-01", "fail")
+        code, _, err = self.check(rows, "--qa", agree)
+        self.assertIn("BP-K8S-01: fail disagrees with QA gate G3: passed", err)
+        code, _, err = self.check(rows, "--qa", failed)
+        self.assertNotIn("disagrees", err)
+
+    def test_qa_ledger_errors(self) -> None:
+        bad = self.ws.write("bad.json", "{")
+        self.assertEqual(self.check(self.good(), "--qa", bad)[0], 2)
+        wrong = self.ws.write("wrong.json", json.dumps({"rows": [1]}))
+        self.assertEqual(self.check(self.good(), "--qa", wrong)[0], 2)
+
+    def test_two_reviewers_one_finding(self) -> None:
+        rows = self.good()
+        rows.insert(0, v("BP-K8S-01", "fail", reviewer="security-reviewer", file="a"))
+        rows[1] = v("BP-K8S-01", "pass", file="a")
+        code, out, _ = self.check(rows)
+        self.assertEqual(code, 0)
+        self.status(code, out, 4, 3, 1, 0)
+        again = self.good()
+        again.append(v("BP-K8S-01", "pass", reviewer="security-reviewer"))
+        code, out, _ = self.check(again)
+        self.assertEqual(code, 0)
+        self.status(code, out, 4, 3, 1, 0)
+
+    def test_non_owner_rows_merge_to_the_worst_outcome_in_any_order(self) -> None:
+        for first, second in (("pass", "fail"), ("fail", "pass")):
+            rows = self.good()
+            rows[0] = v("BP-K8S-01", first, reviewer="security-reviewer", file="a")
+            rows.append(
+                v("BP-K8S-01", second, reviewer="rollout-safety-reviewer", file="a")
+            )
+            code, out, _ = self.check(rows)
+            self.assertEqual(code, 1, (first, second))
+            self.status(code, out, 4, 2, 1, 1)
+
+    def test_not_applicable_never_hides_a_non_owner_pass(self) -> None:
+        for first, second in (("not applicable", "pass"), ("pass", "not applicable")):
+            rows = self.good()
+            rows[0] = v(
+                "BP-K8S-01", first, reviewer="security-reviewer", file="a", reason="r"
+            )
+            rows.append(
+                v(
+                    "BP-K8S-01",
+                    second,
+                    reviewer="rollout-safety-reviewer",
+                    file="a",
+                    reason="r",
+                )
+            )
+            code, out, _ = self.check(rows)
+            self.assertEqual(code, 0)
+            self.status(code, out, 4, 3, 1, 0)
+
+    def test_the_same_finding_raised_twice_counts_once(self) -> None:
+        rows = self.good()
+        rows[0] = v("BP-K8S-01", "fail", file="a")
+        rows.append(v("BP-K8S-01", "fail", file="a", reviewer="security-reviewer"))
+        code, out, err = self.check(rows)
+        self.assertEqual(code, 1)
+        self.assertEqual(err.count("BP-K8S-01: blocking fail"), 1)
+        self.status(code, out, 4, 2, 1, 1)
+
+    def covered(self, owner_verdict: str, **over: str) -> tuple[int, str, str]:
+        rows = self.good()
+        rows[0] = v("BP-K8S-01", owner_verdict, finding="F-1", **over)
+        rows[3] = v("BP-SRE-01", "pass", reviewer="fr-nfr-reviewer")
+        rows.append(
+            v(
+                "BP-K8S-01",
+                "covered",
+                reviewer="fr-nfr-reviewer",
+                file="b",
+                covers="F-1",
+                **over,
+            )
+        )
+        return self.check(rows)
+
+    def test_covered_takes_the_owner_outcome(self) -> None:
+        code, out, _ = self.covered("pass")
+        self.assertEqual(code, 0)
+        self.status(code, out, 4, 4, 0, 0)
+        code, out, _ = self.covered("not applicable", reason="no chart")
+        self.assertEqual(code, 0)
+        self.status(code, out, 4, 3, 1, 0)
+
+    def test_covered_blocking_fail_counts(self) -> None:
+        code, out, err = self.covered("fail")
+        self.assertEqual(code, 1)
+        self.assertIn("BP-K8S-01: blocking fail", err)
+        self.status(code, out, 4, 3, 0, 1)
+
+    def test_covered_with_a_missing_finding_exits_one(self) -> None:
+        rows = self.good()
+        rows[0] = v("BP-K8S-01", "covered", reviewer="fr-nfr-reviewer", covers="F-9")
+        code, _, err = self.check(rows)
+        self.assertEqual(code, 1)
+        self.assertIn("BP-K8S-01: covers 'F-9', which is not a finding", err)
+
+    def test_covered_must_point_at_the_owner_finding(self) -> None:
+        rows = self.good()
+        rows[1] = v("BP-SEC-02", reviewer="security-reviewer", finding="F-2")
+        rows[0] = v("BP-K8S-01", "covered", reviewer="fr-nfr-reviewer", covers="F-2")
+        _, _, err = self.check(rows)
+        self.assertIn("which is not the owner finding", err)
+        rows[0] = v("BP-K8S-01", "pass", reviewer="security-reviewer", finding="F-3")
+        rows.append(
+            v(
+                "BP-K8S-01",
+                "covered",
+                reviewer="fr-nfr-reviewer",
+                file="z",
+                covers="F-3",
+            )
+        )
+        _, _, err = self.check(rows)
+        self.assertIn("which is not the owner finding", err)
+        rows = self.good()
+        rows[0] = v("BP-K8S-01", "covered", finding="F-4", covers="F-4")
+        _, _, err = self.check(rows)
+        self.assertIn("no outcome of its own", err)
+
+    def test_covered_needs_a_reference(self) -> None:
+        rows = self.good()
+        rows[0] = v("BP-K8S-01", "covered", reviewer="fr-nfr-reviewer")
+        self.assertIn("needs the owner finding id", self.check(rows)[2])
+
+    def test_fr_nfr_fail_on_a_foreign_rule_is_rejected(self) -> None:
+        rows = self.good()
+        rows[0] = v("BP-K8S-01", "fail", reviewer="fr-nfr-reviewer")
+        code, _, err = self.check(rows)
+        self.assertEqual(code, 1)
+        self.assertIn("BP-K8S-01: fr-nfr-reviewer may not record fail", err)
+
+    def test_row_problems(self) -> None:
+        cases = {
+            "unselected": (v("BP-SRE-04"), "not selected"),
+            "reviewer": (v("BP-K8S-01", reviewer="nobody"), "not a known reviewer"),
+            "verdict": (v("BP-K8S-01", "maybe"), "is not one of"),
+            "evidence": (v("BP-K8S-01", evidence=""), "needs evidence"),
+        }
+        for name, (row, text) in cases.items():
+            with self.subTest(case=name):
+                rows = [row, *self.good()[1:]]
+                code, _, err = self.check(rows)
+                self.assertEqual(code, 1)
+                self.assertIn(text, err)
+
+    def test_selection_and_verdict_file_errors(self) -> None:
+        verdicts = self.ws.write("v.yml", {"verdicts": []})
+
+        def go(selection: str, verdicts_path: str = verdicts) -> int:
+            return run(
+                [
+                    "check",
+                    "--catalog",
+                    self.catalog,
+                    "--verdicts",
+                    verdicts_path,
+                    "--selection",
+                    self.ws.write("sel.txt", selection),
+                ]
+            )[0]
+
+        self.assertEqual(go("not a rule\n"), 2)
+        self.assertEqual(go("BP-K8S-77 | x\n"), 2)
+        self.assertEqual(go("BP-K8S-09 | x\n"), 2)
+        self.assertEqual(go("BP-K8S-01\n", self.ws.write("l.yml", {"x": 1})), 2)
+        self.assertEqual(
+            go("BP-K8S-01\n", self.ws.write("l.yml", {"verdicts": [1]})), 2
+        )
+        row = {"verdicts": [{"rule": "BP-K8S-01", "evidence": 3}]}
+        self.assertEqual(go("BP-K8S-01\n", self.ws.write("l.yml", row)), 2)
+        row = {"verdicts": [{"rule": "BP-K8S-01", "reviewer": None}]}
+        self.assertEqual(go("BP-K8S-01\n", self.ws.write("l.yml", row)), 1)
+
+
+class Entry(unittest.TestCase):
+    def test_script_runs_as_main(self) -> None:
+        with (
+            mock.patch.object(sys, "argv", ["best_practice.py", "validate", "/nope"]),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            runpy.run_path(
+                str(PLUGIN / "scripts" / "best_practice.py"), run_name="__main__"
+            )
+        self.assertEqual(raised.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

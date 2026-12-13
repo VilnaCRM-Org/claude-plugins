@@ -5,7 +5,8 @@ The Argo CD, Kubernetes and Cloudflare MCP servers are allowed only under this g
 (FR-79 to FR-83, ADR-59, ADR-60). The contract ``contract/mcp-servers.yml`` holds one
 entry per server: ``id``, ``source``, ``commit`` (40 hex), ``image`` (with a ``sha256``
 digest), ``licence``, ``state`` (``active`` or ``deferred``), ``credential_path``
-(``proxy`` only), ``reviewed_on``, ``tools`` (a map of tool name to
+(``proxy`` only), ``reviewed_on``, ``reviewed_by`` (the reviewer, text),
+``tools`` (a map of tool name to
 ``{class: read|write, targets: [...]}``), ``deny_args`` (a list of
 ``{arg: NAME, deny: [TEXT...]}`` or ``{arg: NAME, allow_only: [TEXT...]}``), the
 optional ``readonly_flag`` of the server, the optional ``readonly_env`` (``NAME=value``,
@@ -21,8 +22,20 @@ server reads its token; every instance, shared or ``-local``, gets it as
 ``-e NAME=held-by-network-proxy``: a non-empty placeholder, because the server refuses
 every call without a token, while the network proxy holds the real token of the
 target and replaces the placeholder on the wire, so no variable of the agent's shell
-carries a credential value and ``verify`` does not read it)
-and, for a deferred entry, ``degrade_notes``.
+carries a credential value and ``verify`` does not read it),
+the optional ``config_flag`` with ``readonly_toml`` (one TOML line, such as
+``read_only = true``) and ``kubeconfig_file`` (true: the server reads its target from a
+generated kubeconfig): for a server with no runtime flags, ``config`` generates one
+directory per shared instance, mounts it read-only at ``/etc/mcp`` and passes
+``config_flag /etc/mcp/config.toml``; the config also denies the kind ``Secret`` on
+the server side (``[[denied_resources]]``) and no ``credential_env`` name is forwarded
+to such an instance; the kubeconfig holds the endpoint URL of the
+target and the token placeholder; ``-local`` gets none of this. The optional
+``default_config_env`` is the NAME of the variable in which the image names a default
+config file (the Kubernetes image sets ``MCP_CONFIG_PATH`` to a file with ``port``, so
+the server would serve HTTP): ``-local``, which passes no ``--config``, sets it empty so
+the server falls back to its built-in defaults and speaks stdio. A deferred entry has
+``degrade_notes``.
 
 Each enabled server runs as one instance per target, named ``<id>-<target>``. The host
 sends a tool as ``mcp__<instance>__<tool>``, so the target is read from the instance
@@ -47,8 +60,10 @@ Commands (the shared options are ``--contract FILE`` and ``--profile FILE``):
   family gets no decision (exit 0, no output). An allowed call exits 0 with no output; a
   denied call prints the deny decision, gives the reason on standard error and exits 2.
   Every decided call is logged first, and an unwritable log denies the call.
-* ``config`` prints the project ``.mcp.json`` object, the PreToolUse entry and the
-  ``permissions.deny`` entries; nothing for a profile that declares no ``mcp.servers``.
+* ``config`` prints the project ``.mcp.json`` object, the PreToolUse entry, the
+  ``permissions.deny`` entries and ``files`` (the config and kubeconfig files that the
+  shared instances mount, as relative path to text, for the setup step to write);
+  nothing for a profile that declares no ``mcp.servers``.
 * ``log`` appends one line to ``target/do-sdlc/mcp-calls.jsonl``: it is the only writer
   of that file. A line holds the hash and the size of the arguments, never a value and
   never a result.
@@ -119,6 +134,7 @@ ENTRY_KEYS = frozenset(
         "state",
         "credential_path",
         "reviewed_on",
+        "reviewed_by",
         "tools",
         "deny_args",
         "readonly_flag",
@@ -126,6 +142,10 @@ ENTRY_KEYS = frozenset(
         "endpoint_env",
         "launch_args",
         "credential_placeholder_env",
+        "config_flag",
+        "readonly_toml",
+        "kubeconfig_file",
+        "default_config_env",
         "degrade_notes",
     }
 )
@@ -136,12 +156,18 @@ OPTIONAL_PINS = frozenset(
         "endpoint_env",
         "launch_args",
         "credential_placeholder_env",
+        "config_flag",
+        "readonly_toml",
+        "kubeconfig_file",
+        "default_config_env",
     }
 )
+CONFIG_FILE_KEYS = ("readonly_toml", "kubeconfig_file")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|AUTH", re.I)
 STATES = ("active", "deferred")
 CLASSES = ("read", "write")
+READONLY_TOML = re.compile(r"[a-z][a-z_]*\s=\s(true|false)")
 READONLY_ENV = re.compile(r"[A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]+")
 LAUNCH_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 HEX40 = re.compile(r"[0-9a-f]{40}")
@@ -177,6 +203,10 @@ TARGET_KEYS = frozenset({"server", "account", "target"})
 IN_CLUSTER_SERVER = {
     "argocd": frozenset({"https://kubernetes.default.svc", "in-cluster"})
 }
+# The argument that holds a whole manifest: the rule reads its ``kind`` fields (a
+# substring test would refuse ``secretKeyRef`` and ``imagePullSecrets`` of a
+# Deployment).
+MANIFEST_ARG = "resource"
 FLOOR_RULES = {
     "kubernetes": tuple(
         {"arg": name, "deny": ["Secret"]}
@@ -378,8 +408,8 @@ def _readonly_env_ok(value: Any) -> bool:
     return SECRET_NAME.search(value.split("=", 1)[0]) is None
 
 
-def _pin_rules(entry: dict[str, Any], required: bool) -> list[Finding]:
-    spec = (
+def _pin_spec() -> tuple[tuple[str, Any, str], ...]:
+    return (
         ("source", _text, "must be a repository URL"),
         (
             "commit",
@@ -393,6 +423,7 @@ def _pin_rules(entry: dict[str, Any], required: bool) -> list[Finding]:
         ),
         ("licence", lambda v: v in LICENCE_ALLOW, "must be on the licence allow-list"),
         ("reviewed_on", _date_ok, "must be an ISO date"),
+        ("reviewed_by", _text, "must be the name of the reviewer"),
         (
             "credential_path",
             lambda v: v == "proxy",
@@ -415,7 +446,19 @@ def _pin_rules(entry: dict[str, Any], required: bool) -> list[Finding]:
             _env_name_ok,
             "must be a variable name",
         ),
+        ("config_flag", lambda v: _text(v) and v.startswith("--"), "must be a flag"),
+        (
+            "readonly_toml",
+            lambda v: isinstance(v, str) and READONLY_TOML.fullmatch(v) is not None,
+            "must be one TOML line `key = true`",
+        ),
+        ("kubeconfig_file", lambda v: v is True, "must be true"),
+        ("default_config_env", _env_name_ok, "must be a variable name"),
     )
+
+
+def _pin_rules(entry: dict[str, Any], required: bool) -> list[Finding]:
+    spec = _pin_spec()
     out: list[Finding] = []
     for key, ok, reason in spec:
         if key not in entry:
@@ -423,6 +466,8 @@ def _pin_rules(entry: dict[str, Any], required: bool) -> list[Finding]:
                 out.append((key, "missing"))
         elif not ok(entry[key]):
             out.append((key, reason))
+    if any(key in entry for key in CONFIG_FILE_KEYS) and "config_flag" not in entry:
+        out.append(("config_flag", "is required with readonly_toml or kubeconfig_file"))
     return out
 
 
@@ -667,7 +712,22 @@ def _check_kubeconfig(call: Call) -> str | None:
     return None
 
 
+KIND_FIELD = re.compile(
+    r"""(?:^|[\s{,\-])["']?kind["']?\s*:\s*["']?([A-Za-z0-9_./-]+)""",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _manifest_kinds(value: str) -> set[str]:
+    """The lower-cased values of every ``kind`` field of a manifest text."""
+    return {match.casefold() for match in KIND_FIELD.findall(value)}
+
+
 def _violates(rule: dict[str, Any], value: str) -> bool:
+    if str(rule["arg"]).casefold() == MANIFEST_ARG and "deny" in rule:
+        kinds = _manifest_kinds(value)
+        if kinds:
+            return any(str(item).casefold() in kinds for item in rule["deny"])
     items = [str(item).casefold() for item in rule.get("deny", rule.get("allow_only"))]
     text = value.casefold()
     if "deny" in rule:
@@ -903,15 +963,15 @@ def hook_command(python: str, root: str, hash_list: str) -> str:
 
 LOCAL_HOST_NAME = "host.docker.internal"
 PROXY_PLACEHOLDER = "held-by-network-proxy"
+CONFIG_ROOT = "target/do-sdlc/mcp"
+CONFIG_MOUNT = "/etc/mcp"
+CONFIG_NAME = "config.toml"
+KUBECONFIG_NAME = "kubeconfig.yaml"
+DENIED_KIND_TOML = '[[denied_resources]]\ngroup = ""\nversion = "v1"\nkind = "Secret"'
 
 
-def _endpoint_args(
-    entry: dict[str, Any], server: dict[str, Any], target: str
-) -> list[str]:
-    """``-e NAME=url``: the base URL of the target an instance is named after."""
-    name = entry.get("endpoint_env")
-    if not name:
-        return []
+def _endpoint_url(server: dict[str, Any], target: str) -> str:
+    """The checked base URL of the target an instance is named after."""
     url = server.get("endpoint", {}).get(target)
     if not isinstance(url, str) or not url.strip():
         raise GuardError(
@@ -928,7 +988,65 @@ def _endpoint_args(
             f"the local endpoint of {server['id']} is a loopback host that the "
             f"container cannot reach: use {LOCAL_HOST_NAME}"
         )
-    return ["-e", f"{name}={url}"]
+    return url
+
+
+def _endpoint_args(
+    entry: dict[str, Any], server: dict[str, Any], target: str
+) -> list[str]:
+    """``-e NAME=url``: the base URL of the target an instance is named after."""
+    name = entry.get("endpoint_env")
+    if not name:
+        return []
+    return ["-e", f"{name}={_endpoint_url(server, target)}"]
+
+
+def _config_dir(server_id: str, target: str) -> str:
+    return f"{CONFIG_ROOT}/{instance_name(server_id, target)}"
+
+
+def _kubeconfig_text(url: str, target: str) -> str:
+    """A kubeconfig of one shared target: its URL and the token placeholder only."""
+    name = json.dumps(target)
+    lines = [
+        "apiVersion: v1",
+        "kind: Config",
+        f"current-context: {name}",
+        "clusters:",
+        f"  - name: {name}",
+        f"    cluster: {{server: {json.dumps(url)}}}",
+        "users:",
+        f"  - name: {name}",
+        f"    user: {{token: {json.dumps(PROXY_PLACEHOLDER)}}}",
+        "contexts:",
+        f"  - name: {name}",
+        f"    context: {{cluster: {name}, user: {name}}}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _instance_files(
+    entry: dict[str, Any], server: dict[str, Any], target: str
+) -> dict[str, str]:
+    """The files a shared instance mounts: the server config and its kubeconfig.
+
+    ``-local`` mounts the isolated kubeconfig and runs with the full tool set, so it
+    gets none. Paths are relative to the project directory; the setup step writes them.
+    """
+    if target == "local" or not any(key in entry for key in CONFIG_FILE_KEYS):
+        return {}
+    lines = []
+    if entry.get("readonly_toml"):
+        lines.append(entry["readonly_toml"])
+    out: dict[str, str] = {}
+    base = _config_dir(server["id"], target)
+    if entry.get("kubeconfig_file"):
+        lines.append(f'kubeconfig = "{CONFIG_MOUNT}/{KUBECONFIG_NAME}"')
+        url = _endpoint_url(server, target)
+        out[f"{base}/{KUBECONFIG_NAME}"] = _kubeconfig_text(url, target)
+    lines.append(DENIED_KIND_TOML)
+    out[f"{base}/{CONFIG_NAME}"] = "\n".join(lines) + "\n"
+    return out
 
 
 def _local_args() -> list[str]:
@@ -947,29 +1065,53 @@ def _check_launch_variables(
         raise GuardError(f"the read-only variable of {server_id} is a credential")
 
 
-def _launch(
-    entry: dict[str, Any], target: str, server: dict[str, Any]
-) -> dict[str, Any]:
-    """``-local`` gets the isolated kubeconfig; every instance a token placeholder."""
+def _mode_args(entry: dict[str, Any], target: str) -> list[str]:
+    """The read-only variable of a shared instance, the cleared default of local."""
+    readonly = entry.get("readonly_env")
+    if target != "local":
+        return ["-e", readonly] if readonly else []
+    name = entry.get("default_config_env")
+    return ["-e", f"{name}="] if name else []
+
+
+def _env_args(entry: dict[str, Any], target: str, server: dict[str, Any]) -> list[str]:
+    """The kubeconfig mount or credential names, the placeholder, endpoint and mode."""
     variables = list(server.get("credential_env", []))
     _check_launch_variables(entry, server["id"], variables)
     placeholder = entry.get("credential_placeholder_env")
-    readonly = entry.get("readonly_env")
-    args = ["run", "--rm", "-i"]
+    args: list[str] = []
     if target != "local":
-        args += [w for name in variables if name != placeholder for w in ("-e", name)]
+        forwarded = [] if entry.get("kubeconfig_file") else variables
+        args += [w for name in forwarded if name != placeholder for w in ("-e", name)]
     else:
         args += _local_args()
     if placeholder:
         args += ["-e", f"{placeholder}={PROXY_PLACEHOLDER}"]
     args += _endpoint_args(entry, server, target)
-    if readonly and target != "local":
-        args += ["-e", readonly]
-    args.append(entry["image"])
-    args += entry.get("launch_args", [])
+    return args + _mode_args(entry, target)
+
+
+def _launch(
+    entry: dict[str, Any], target: str, server: dict[str, Any]
+) -> dict[str, Any]:
+    """``-local`` gets the isolated kubeconfig; every instance a token placeholder."""
+    args = ["run", "--rm", "-i", *_env_args(entry, target, server)]
+    files = _instance_files(entry, server, target)
+    if files:
+        mount = f"${{CLAUDE_PROJECT_DIR}}/{_config_dir(server['id'], target)}"
+        args += ["-v", f"{mount}:{CONFIG_MOUNT}:ro"]
+    words = _server_words(entry, target, bool(files))
+    return {"command": "docker", "args": args + words}
+
+
+def _server_words(entry: dict[str, Any], target: str, has_files: bool) -> list[str]:
+    """The image and what follows it: transport words, config file, read-only flag."""
+    words = [entry["image"], *entry.get("launch_args", [])]
+    if has_files:
+        words += [entry["config_flag"], f"{CONFIG_MOUNT}/{CONFIG_NAME}"]
     if entry.get("readonly_flag") and target != "local":
-        args.append(entry["readonly_flag"])
-    return {"command": "docker", "args": args}
+        words.append(entry["readonly_flag"])
+    return words
 
 
 def build_config(
@@ -981,6 +1123,7 @@ def build_config(
 ) -> dict[str, Any]:
     """The three outputs of ``config`` for the servers a profile enables."""
     mcp_servers: dict[str, Any] = {}
+    files: dict[str, str] = {}
     for server in profile.servers:
         entry = contract.get(server["id"])
         if entry is None or entry.get("state") != "active":
@@ -989,6 +1132,7 @@ def build_config(
             mcp_servers[instance_name(server["id"], target)] = _launch(
                 entry, target, server
             )
+            files.update(_instance_files(entry, server, target))
     names = sorted(mcp_servers)
     matcher = "|".join([*(f"mcp__{name}__.*" for name in names), FAMILY])
     entry = {
@@ -1003,6 +1147,7 @@ def build_config(
         ],
     }
     return {
+        "files": dict(sorted(files.items())),
         "mcp_json": {"mcpServers": {name: mcp_servers[name] for name in names}},
         "settings_local": {
             "hooks": {"PreToolUse": [entry]},
@@ -1306,7 +1451,24 @@ def _entry_failures(
         config = build_config(contract, profile, python, root, hash_list)
     except GuardError as error:
         return [f"the launch configuration cannot be built: {error}"]
-    return _settings_failures(_read_json(args.settings), config)
+    failures = _settings_failures(_read_json(args.settings), config)
+    return failures + _file_failures(args.project_dir, config["files"])
+
+
+def _file_failures(project_dir: str | None, files: dict[str, str]) -> list[str]:
+    """Compare the generated files on disk with the texts that ``config`` prints."""
+    if project_dir is None:
+        return []
+    failures = []
+    for rel, text in sorted(files.items()):
+        try:
+            found = (Path(project_dir) / rel).read_bytes()
+        except OSError:
+            failures.append(f"{rel}: the generated file is missing")
+            continue
+        if hashlib.sha256(found).digest() != hashlib.sha256(text.encode()).digest():
+            failures.append(f"{rel}: differs from the file that config prints")
+    return failures
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
@@ -1355,6 +1517,7 @@ def build_parser() -> argparse.ArgumentParser:
         add(verify)
     verify.add_argument("--runtime")
     verify.add_argument("--settings")
+    verify.add_argument("--project-dir", help="check the generated files under it")
     verify.add_argument("--host-version")
     verify.add_argument("--no-api-server", action="store_true")
     verify.add_argument("--max-age-days", type=int)

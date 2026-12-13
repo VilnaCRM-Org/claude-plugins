@@ -23,21 +23,40 @@ target.
 ``build_profile(report, ...)`` turns that report into the version 2 profile, a plain
 mapping in a fixed key order so ``miniyaml.dumps`` writes the same bytes every time
 (NFR-20). Nothing in this module starts a process, opens a socket or writes a file.
+
+Story 8.23 (FR-67, FR-73, FR-81, NFR-33) adds ``platform_blocks(repo)``: when the
+profile of the repository holds the ``components``, ``companions`` or ``mcp`` block,
+it returns the text lines that a platform run starts from (the phase, the hash of the
+component catalog, the count of components whose globs match files of the tree, the
+declared companion names and the declared MCP server ids). A repository without
+those blocks, or without a profile, gives no line. Only names and ids are printed:
+a credential variable name or value never is. ``discovery.py [--repo DIR]`` prints
+the lines and exits 0, or exits 2 when the profile or the tree cannot be read.
 """
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import os
 import re
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import component_catalog  # noqa: E402
+import miniyaml  # noqa: E402
 
 __all__ = [
     "DiscoveryError",
     "build_profile",
     "default_sections",
     "discover",
+    "main",
+    "platform_blocks",
     "project_identity",
 ]
 
@@ -483,3 +502,119 @@ def build_profile(report: dict[str, Any], name: str, slug: str) -> dict[str, Any
         both = all(env in report["flag_files"] for env in FLAG_ENVIRONMENTS)
         profile["capabilities"] = {"flags": both}
     return profile
+
+
+# --- platform blocks (Story 8.23) --------------------------------------------------
+
+PROFILE_FILE = ".claude/devops-sdlc.yml"
+_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_PHASES = frozenset(component_catalog.PHASES)
+
+
+def _read_profile_blocks(root: Path) -> dict[str, Any]:
+    """The profile mapping, empty when the repository has no profile file."""
+    path = root / PROFILE_FILE
+    if path.is_symlink() or not path.is_file():
+        return {}
+    if path.stat().st_size > MAX_FILE_BYTES:
+        raise DiscoveryError("The profile exceeds the discovery size limit.")
+    try:
+        data = miniyaml.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except ValueError as error:
+        raise DiscoveryError("The profile cannot be parsed.") from error
+    if not isinstance(data, dict):
+        raise DiscoveryError("The profile must be a mapping.")
+    return data
+
+
+def _safe(value: Any) -> str:
+    """A name or id for display; anything else is shown as ``?``."""
+    if isinstance(value, str) and _SAFE_NAME.fullmatch(value):
+        return value
+    return "?"
+
+
+def _catalog_rows(catalog: Path) -> tuple[str, list[Any]]:
+    """The sha256 of the catalog file and its component rows."""
+    try:
+        raw = catalog.read_bytes()
+        data = miniyaml.loads(raw.decode("utf-8"))
+    except (OSError, ValueError) as error:
+        raise DiscoveryError("The component catalog cannot be read.") from error
+    rows = data.get("components") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise DiscoveryError("The component catalog has no components list.")
+    return hashlib.sha256(raw).hexdigest(), rows
+
+
+def _row_matches(row: Any, files: list[str]) -> bool:
+    globs = row.get("globs") if isinstance(row, dict) else None
+    if not isinstance(globs, list):
+        return False
+    try:
+        patterns = [component_catalog.glob_regex(g) for g in globs]
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return any(p.fullmatch(f) for p in patterns for f in files)
+
+
+def _component_lines(root: Path, node: Any, catalog: Path) -> list[str]:
+    phase = node.get("phase") if isinstance(node, dict) else None
+    digest, rows = _catalog_rows(catalog)
+    files = [path.relative_to(root).as_posix() for path in _walk(root)]
+    matched = sum(_row_matches(row, files) for row in rows)
+    return [
+        f"components: phase {phase if phase in _PHASES else 'unset'}",
+        f"components: catalog sha256 {digest}",
+        f"components: {matched} matching components",
+    ]
+
+
+def _names(node: Any, key: str) -> list[str]:
+    items = node if isinstance(node, list) else []
+    found = (item.get(key) if isinstance(item, dict) else None for item in items)
+    return sorted({_safe(name) for name in found})
+
+
+def platform_blocks(repo: str | Path, catalog: str | Path | None = None) -> list[str]:
+    """The lines of the ``components``, ``companions`` and ``mcp`` blocks of ``repo``.
+
+    Nothing is printed for a block that the profile does not hold. A companion or a
+    server is shown by its name or id only; its credential keys are never read.
+    """
+    root = Path(repo)
+    profile = _read_profile_blocks(root)
+    lines: list[str] = []
+    if "components" in profile:
+        path = Path(catalog) if catalog else component_catalog.CATALOG
+        lines += _component_lines(root, profile["components"], path)
+    companions = _names(profile.get("companions"), "name")
+    if companions:
+        lines.append(f"companions: {', '.join(companions)}")
+    mcp = profile.get("mcp")
+    servers = _names(mcp.get("servers") if isinstance(mcp, dict) else None, "id")
+    if servers:
+        lines.append(f"mcp: {', '.join(servers)}")
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Print the platform discovery lines.")
+    parser.add_argument("--repo", default=".", help="repository root")
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    if not Path(args.repo).is_dir():
+        print(f"error: {args.repo} is not a directory", file=sys.stderr)
+        return 2
+    if (Path(args.repo) / PROFILE_FILE).is_symlink():
+        print(f"note: {PROFILE_FILE} is a symlink and is ignored", file=sys.stderr)
+    try:
+        for line in platform_blocks(args.repo):
+            print(line)
+    except (DiscoveryError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

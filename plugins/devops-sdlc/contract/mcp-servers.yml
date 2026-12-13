@@ -4,7 +4,7 @@
 schema_version: 1
 servers:
   # X-25 argoproj-labs/mcp-for-argocd, release 0.9.1 (tag v0.9.1, image index digest).
-  # Rubric re-run 2026-12-13, reviewed_by vilnacrm-org (the key is not in the schema):
+  # Rubric re-run 2026-12-13, reviewed_by vilnacrm-org (entry key `reviewed_by`):
   #   L licence Apache-2.0 (allow-list) pass; P publisher is the Argo project labs
   #   organisation, release image built by its own workflow pass; M last commit 2026-12-10
   #   and release 0.9.1 pass; F fits the rehearsal and main read path pass; Q lockfile,
@@ -46,7 +46,7 @@ servers:
   # kubernetes.default.svc URL and in-cluster) are read as the target of the instance itself,
   # any other `server` value is still checked as a target. Upstream has no rollback tool
   # (deviation from the story, which asked for one; 16 tools in all); the rollback is a sync
-  # of an earlier revision. reviewed_by has no contract key, so it is recorded in this comment.
+  # of an earlier revision. reviewed_by is an entry key.
   - id: argocd
     source: https://github.com/argoproj-labs/mcp-for-argocd
     commit: 13fec7ff11c9aadd5b879e1a51592e51da7fd7f6
@@ -55,6 +55,7 @@ servers:
     state: active
     credential_path: proxy
     reviewed_on: 2026-12-13
+    reviewed_by: vilnacrm-org
     readonly_env: MCP_READ_ONLY=true
     endpoint_env: ARGOCD_BASE_URL
     launch_args: [stdio]
@@ -76,5 +77,93 @@ servers:
       delete_application: {class: write, targets: [local]}
       sync_application: {class: write, targets: [local]}
       run_resource_action: {class: write, targets: [local]}
+    deny_args:
+      - {arg: kind, deny: [Secret]}
+  # X-26 containers/kubernetes-mcp-server, release v0.2.0 (published 2026-12-07; the commit
+  # is the one the release page shows, the image is the index digest of the v0.2.0 tag of
+  # quay.io/containers/kubernetes_mcp_server).
+  # Rubric re-run 2026-12-13, reviewed_by vilnacrm-org (entry key `reviewed_by`):
+  #   L licence Apache-2.0 (allow-list) pass; P publisher is the containers organisation,
+  #   image built by its release workflow pass; M last activity 2026-12-11 and release
+  #   v0.2.0 pass; F fits the rehearsal and main read path pass; Q tests and a security
+  #   policy present pass; E and S are replaced by the guard conditions: tier T2
+  #   accepted, every tool of the default toolsets classified below, writes on -local only,
+  #   the read-only flag on the shared instances and a read-only RBAC role for the shared
+  #   credential. Result: ALLOWED UNDER GUARDS. The README calls `read_only` and
+  #   `denied_resources` best-effort guardrails and names Kubernetes RBAC as the real
+  #   control, so the flag is a second layer and never the only one.
+  # Toolsets: only the default ones (`config` and `core`) are pinned and classified; the
+  #   helm, kcp, kiali, kubevirt, netobserv, observability and tekton toolsets are off by
+  #   default and have no entry, so an extra tool reported by the server fails `verify`
+  #   and a call of one is denied as unknown. Enabling one needs its own story.
+  # Credential (rehearsal, main): a ServiceAccount token bound to a read-only ClusterRole
+  #   that grants get, list and watch and no access to `secrets`; the network proxy holds
+  #   it. KUBE_TOKEN is the placeholder variable: every instance gets
+  #   KUBE_TOKEN=held-by-network-proxy and the network proxy replaces it on the wire, so no
+  #   variable of the agent shell carries a value.
+  # Launch (Plan amendment, review of wave W17): v0.2.0 removed every runtime flag, so
+  #   `--read-only` is rejected as unknown. A shared instance gets a generated directory
+  #   mounted read-only at /etc/mcp, holds `read_only = true` and a kubeconfig, and starts
+  #   with `--config /etc/mcp/config.toml` (contract keys config_flag, readonly_toml and
+  #   kubeconfig_file; `mcp_guard.py config` prints the file texts under `files`). The
+  #   kubeconfig holds the server URL of mcp.servers[].endpoint for that target and the
+  #   placeholder token, so the shared targets need an endpoint in the profile. -local
+  #   keeps the isolated kubeconfig and runs without the read-only key.
+  #   Image default (checked at tag v0.2.0, commit 9d0816db): the image sets
+  #   MCP_CONFIG_PATH=/etc/kubernetes-mcp-server/config.toml, which holds port = "8080";
+  #   cmd/root.go uses that path when --config is absent and serves HTTP whenever a port is
+  #   set. The -local launch has no --config, so it passes -e MCP_CONFIG_PATH= (contract key
+  #   default_config_env) and the server falls back to its built-in defaults, which are stdio.
+  #   The shared instances pass --config and are not affected.
+  # Age rule: the 14-day age rule of FR-45 is written for version pins of the platform
+  #   (pin_versions.py). The rubric above is what admits an MCP server pin, and it has no age
+  #   criterion, so v0.2.0 (6 days old when adopted) stands; the review of 0.2.0 re-runs the
+  #   rubric on the next release.
+  # Plan amendment: the story names the write tools apply, delete and patch; upstream has
+  #   no apply or patch tool. The equivalents are resources_create_or_update (create, apply),
+  #   resources_delete, resources_scale, pods_delete, pods_exec and pods_run, all write.
+  #   `configuration_view` prints the kubeconfig and is read on -local only. The read tools
+  #   `resources_get`, `resources_list` and the others never read the kind `Secret`: the
+  #   `kind` deny_arg and the floor rule of the guard refuse it (the argument names `kind`,
+  #   `resource_kind` and `type` among them); the manifest `resource` of the one apply tool
+  #   exists only on -local.
+  - id: kubernetes
+    source: https://github.com/containers/kubernetes-mcp-server
+    commit: 9d0816dbade31431162922a6513c78d78791b559
+    image: quay.io/containers/kubernetes_mcp_server@sha256:2435ffc744a763df4df29369b222ff4dac98a23ac10493ecf464b7ececd483e0
+    licence: Apache-2.0
+    state: active
+    credential_path: proxy
+    reviewed_on: 2026-12-13
+    reviewed_by: vilnacrm-org
+    credential_placeholder_env: KUBE_TOKEN
+    config_flag: --config
+    default_config_env: MCP_CONFIG_PATH
+    readonly_toml: read_only = true
+    kubeconfig_file: true
+    tools:
+      configuration_contexts_list: {class: read, targets: [local, rehearsal, main]}
+      targets_list: {class: read, targets: [local, rehearsal, main]}
+      configuration_view: {class: read, targets: [local]}
+      events_list: {class: read, targets: [local, rehearsal, main]}
+      namespaces_list: {class: read, targets: [local, rehearsal, main]}
+      projects_list: {class: read, targets: [local, rehearsal, main]}
+      nodes_log: {class: read, targets: [local, rehearsal, main]}
+      nodes_stats_summary: {class: read, targets: [local, rehearsal, main]}
+      nodes_top: {class: read, targets: [local, rehearsal, main]}
+      pods_list: {class: read, targets: [local, rehearsal, main]}
+      pods_list_in_namespace: {class: read, targets: [local, rehearsal, main]}
+      pods_get: {class: read, targets: [local, rehearsal, main]}
+      pods_top: {class: read, targets: [local, rehearsal, main]}
+      pods_log: {class: read, targets: [local, rehearsal, main]}
+      resources_list: {class: read, targets: [local, rehearsal, main]}
+      resources_get: {class: read, targets: [local, rehearsal, main]}
+      api_resources_list: {class: read, targets: [local, rehearsal, main]}
+      pods_delete: {class: write, targets: [local]}
+      pods_exec: {class: write, targets: [local]}
+      pods_run: {class: write, targets: [local]}
+      resources_create_or_update: {class: write, targets: [local]}
+      resources_delete: {class: write, targets: [local]}
+      resources_scale: {class: write, targets: [local]}
     deny_args:
       - {arg: kind, deny: [Secret]}

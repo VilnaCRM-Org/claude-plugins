@@ -1,0 +1,20 @@
+# Allow list of the version-literal text test (Story 8.8, FR-45, NFR-24).
+# One entry for each line: the exact matched text, then " -- ", then the reason.
+# A blank line or a line that starts with "#" is a comment. An entry without a reason
+# fails the test, so every literal that a skill, the catalog or a doc keeps is explained.
+# A literal that one file keeps is scoped to it as `path::text` (path below the plugin).
+catalog_version: 1 -- the version of the catalog contract itself, not of a component
+skills/gitops-promotion/SKILL.md::v4.2.2 -- the release label that names the workflow action pin in a workflow template of gitops-promotion
+apps/v1 -- the Kubernetes API group version of a workload kind, not a component version
+batch/v1 -- the Kubernetes API group version of a job kind, not a component version
+policy/v1 -- the Kubernetes API group version of a disruption budget, not a component version
+autoscaling/v2 -- the Kubernetes API group version of an autoscaler, not a component version
+networking.k8s.io/v1 -- the Kubernetes API group version of a network policy, not a component version
+gateway.networking.k8s.io/v1 -- the Gateway API group version, not a component version
+argoproj.io/v1alpha1 -- the API group version of the Argo CD and Argo Rollouts kinds, not a component version
+monitoring.coreos.com/v1 -- the API group version of the monitoring kinds, not a component version
+bitnami.com/v1alpha1 -- the API group version of the sealed secret kind, not a component version
+postgresql.cnpg.io/v1 -- the API group version of the database cluster kinds, not a component version
+cert-manager.io/v1 -- the API group version of the certificate kinds, not a component version
+upgrade.cattle.io/v1 -- the API group version of the upgrade plan kind, not a component version
+operator.victoriametrics.com/v1beta1 -- the API group version of the metrics operator kinds, not a component version

@@ -9,6 +9,7 @@ servers:
     state: active
     credential_path: proxy
     reviewed_on: 2026-12-12
+    reviewed_by: vilnacrm-org
     readonly_flag: --read-only
     tools:
       list_applications: {class: read, targets: [local, rehearsal, main]}
@@ -31,6 +32,7 @@ servers:
     state: active
     credential_path: proxy
     reviewed_on: 2026-12-12
+    reviewed_by: vilnacrm-org
     readonly_flag: --read-only
     tools:
       get_resources: {class: read, targets: [local, rehearsal, main]}
@@ -58,6 +60,7 @@ servers:
     state: active
     credential_path: proxy
     reviewed_on: 2026-12-12
+    reviewed_by: vilnacrm-org
     tools:
       search_docs: {class: read, targets: [cloudflare-account]}
       list_zones: {class: read, targets: [cloudflare-account]}

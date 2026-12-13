@@ -1475,6 +1475,18 @@ class McpTests(unittest.TestCase):
             del server["mcp"]["servers"][0]["endpoint"]
             self.assertEqual(keys(server), [], server_id)
 
+    def test_kubeconfig_servers_need_an_endpoint_for_shared_contexts_only(self):
+        context = ["local", "rehearsal", "main"]
+        bare = with_mcp(id="kubernetes", context=context, endpoint=None)
+        del bare["mcp"]["servers"][0]["endpoint"]
+        self.assertEqual(
+            keys(bare), ["mcp.servers[0].endpoint", "mcp.servers[0].endpoint"]
+        )
+        shared = {k: v for k, v in MCP_URLS.items() if k != "local"}
+        self.assertEqual(
+            keys(with_mcp(id="kubernetes", context=context, endpoint=shared)), []
+        )
+
     def test_the_local_endpoint_may_not_be_a_loopback_host_at_launch(self):
         for local in (
             "http://localhost:8080",

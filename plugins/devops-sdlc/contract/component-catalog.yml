@@ -5,6 +5,10 @@
 # sub-folder or below platform/addons/<name> is listed in tentative_globs of its entry: the
 # org layout fixes the parent folder but not that name, so it is a best reading and the first platform story corrects
 # it (R-27). An unowned path is a finding, never a silent skip.
+# Add-ons: a key of platform/versions.yaml that a component owns is listed in its addons, so a
+# change to the pin selects that component. The key seaweedfs (the local S3 stand-in of the R6
+# proofs) has no owning component: it is a proof tool pinned for the runtime proofs, not a
+# platform add-on, so a change to it selects C-17 (the versions file) only.
 catalog_version: 1
 crd_families:
   - name: rollouts
@@ -2022,7 +2026,8 @@ components:
     tentative_globs:
       - "platform/addons/kafka/**"
     kinds: []
-    addons: []
+    addons:
+      - kafka
     owning_skill: messaging-and-cache
     needs:
       N1: H
@@ -2073,7 +2078,8 @@ components:
     tentative_globs:
       - "platform/addons/valkey/**"
     kinds: []
-    addons: []
+    addons:
+      - valkey
     owning_skill: messaging-and-cache
     needs:
       N1: H

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -648,6 +649,181 @@ class CliTests(TempCase):
             )
         self.assertEqual(raised.exception.code, 0)
         self.assertIn("schema_version: 2", out.getvalue())
+
+
+SECRET = "tok" + "en-value-" + "0" * 12
+
+
+class PlatformBlocksTests(TempCase):
+    def profile(self, text: str) -> None:
+        write(self.root, ".claude/devops-sdlc.yml", text)
+
+    def catalog(self, text: str) -> Path:
+        return write(self.root, "catalog.yml", text)
+
+    def test_no_profile_or_no_block_prints_nothing(self) -> None:
+        self.assertEqual(discovery.platform_blocks(self.root), [])
+        self.profile("schema_version: 2\n")
+        self.assertEqual(discovery.platform_blocks(self.root), [])
+
+    def test_symlinked_profile_is_ignored(self) -> None:
+        real = write(self.root, "real.yml", "components:\n  phase: P1\n")
+        link = self.root / ".claude" / "devops-sdlc.yml"
+        link.parent.mkdir()
+        link.symlink_to(real)
+        self.assertEqual(discovery.platform_blocks(self.root), [])
+
+    def test_components_block_prints_phase_hash_and_count(self) -> None:
+        self.profile("components:\n  phase: P2\n")
+        write(self.root, "a/Chart.yaml")
+        write(self.root, "b.txt")
+        catalog = self.catalog(
+            "components:\n"
+            "  - id: C-01\n    globs:\n      - a/**\n      - zz/**\n"
+            "  - id: C-02\n    globs:\n      - nothing/**\n"
+            "  - id: C-03\n    globs: bad\n"
+            "  - id: C-04\n    globs:\n      - ../x\n"
+            "  - plain\n"
+        )
+        lines = discovery.platform_blocks(self.root, catalog)
+        digest = hashlib.sha256(catalog.read_bytes()).hexdigest()
+        self.assertEqual(
+            lines,
+            [
+                "components: phase P2",
+                f"components: catalog sha256 {digest}",
+                "components: 1 matching components",
+            ],
+        )
+
+    def test_unset_or_unknown_phase_and_plugin_catalog(self) -> None:
+        self.profile("components: {}\n")
+        lines = discovery.platform_blocks(self.root)
+        self.assertEqual(lines[0], "components: phase unset")
+        self.assertRegex(lines[1], r"^components: catalog sha256 [0-9a-f]{64}$")
+        self.assertEqual(lines[2], "components: 0 matching components")
+        self.profile("components: text\n")
+        self.assertEqual(discovery.platform_blocks(self.root)[0], lines[0])
+
+    def test_shipped_catalog_matches_the_tree(self) -> None:
+        self.profile("components:\n  phase: P0\n")
+        write(self.root, "platform/addons/x/values.yaml")
+        write(self.root, "README.md")
+        lines = discovery.platform_blocks(self.root)
+        count = int(lines[2].split()[1])
+        self.assertGreaterEqual(count, 0)
+        self.assertLessEqual(count, 37)
+
+    def test_unreadable_catalog_is_an_error(self) -> None:
+        self.profile("components:\n  phase: P1\n")
+        for text in ("components: x\n", "- a\n", "components: [\n"):
+            with self.subTest(text), self.assertRaises(discovery.DiscoveryError):
+                discovery.platform_blocks(self.root, self.catalog(text))
+        with self.assertRaises(discovery.DiscoveryError):
+            discovery.platform_blocks(self.root, self.root / "missing.yml")
+
+    def test_companions_and_mcp_list_names_without_credentials(self) -> None:
+        self.profile(
+            "companions:\n"
+            "  - name: zeta\n    credential_env: [A_B]\n"
+            "  - name: alpha\n"
+            f"  - name: {SECRET} with space\n"
+            "  - plain\n"
+            "mcp:\n"
+            "  servers:\n"
+            "    - id: kubernetes\n      context: [local]\n"
+            f"      credential_env: [{SECRET}]\n"
+            "    - id: argocd\n      credential_path: proxy\n"
+        )
+        lines = discovery.platform_blocks(self.root)
+        self.assertEqual(
+            lines, ["companions: ?, alpha, zeta", "mcp: argocd, kubernetes"]
+        )
+        self.assertNotIn(SECRET, "\n".join(lines))
+        self.assertNotIn("A_B", "\n".join(lines))
+
+    def test_empty_or_malformed_lists_print_nothing(self) -> None:
+        for text in (
+            "companions: []\nmcp: {}\n",
+            "companions: text\nmcp: text\n",
+            "mcp:\n  servers: text\n",
+        ):
+            with self.subTest(text):
+                self.profile(text)
+                self.assertEqual(discovery.platform_blocks(self.root), [])
+
+    def test_bad_profiles_are_errors(self) -> None:
+        self.profile("- a\n")
+        with self.assertRaises(discovery.DiscoveryError):
+            discovery.platform_blocks(self.root)
+        self.profile("a: [\n")
+        with self.assertRaises(discovery.DiscoveryError):
+            discovery.platform_blocks(self.root)
+        self.profile("x: " + "y" * discovery.MAX_FILE_BYTES + "\n")
+        with self.assertRaises(discovery.DiscoveryError):
+            discovery.platform_blocks(self.root)
+
+    def test_main_prints_lines_and_reports_errors(self) -> None:
+        self.profile("companions:\n  - name: alpha\n")
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = discovery.main(["--repo", str(self.root)])
+        self.assertEqual(
+            (code, out.getvalue(), err.getvalue()), (0, "companions: alpha\n", "")
+        )
+        self.profile("- a\n")
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = discovery.main(["--repo", str(self.root)])
+        self.assertEqual((code, out.getvalue()), (2, ""))
+        self.assertIn("error:", err.getvalue())
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = discovery.main(["--repo", str(self.root / "missing")])
+        self.assertEqual((code, out.getvalue()), (2, ""))
+        self.assertIn("is not a directory", err.getvalue())
+
+    def test_main_notes_a_symlinked_profile(self) -> None:
+        real = write(self.root, "real.yml", "companions:\n  - name: alpha\n")
+        link = self.root / ".claude" / "devops-sdlc.yml"
+        link.parent.mkdir()
+        link.symlink_to(real)
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = discovery.main(["--repo", str(self.root)])
+        self.assertEqual((code, out.getvalue()), (0, ""))
+        self.assertIn("is a symlink and is ignored", err.getvalue())
+
+    def test_main_os_error_and_default_argv(self) -> None:
+        self.profile("companions:\n  - name: alpha\n")
+        err = io.StringIO()
+        with (
+            mock.patch.object(discovery, "platform_blocks", side_effect=OSError("no")),
+            redirect_stderr(err),
+        ):
+            self.assertEqual(discovery.main(["--repo", str(self.root)]), 2)
+        out = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", ["discovery.py", "--repo", str(self.root)]),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(discovery.main(), 0)
+        self.assertEqual(out.getvalue(), "companions: alpha\n")
+
+    def test_script_entrypoint(self) -> None:
+        self.profile("companions:\n  - name: alpha\n")
+        argv = ["discovery.py", "--repo", str(self.root)]
+        out = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", argv),
+            redirect_stdout(out),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            runpy.run_path(
+                str(PLUGIN / "scripts" / "discovery.py"), run_name="__main__"
+            )
+        self.assertEqual(raised.exception.code, 0)
+        self.assertEqual(out.getvalue(), "companions: alpha\n")
 
 
 if __name__ == "__main__":
