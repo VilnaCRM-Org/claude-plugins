@@ -1,4 +1,4 @@
-"""Reader tests for the YAML subset (Stories 1.1 and 1.2)."""
+"""Reader and writer tests for the YAML subset (Stories 1.1, 1.2 and 1.3)."""
 
 from __future__ import annotations
 
@@ -586,3 +586,183 @@ class SpecCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SAMPLE = {
+    "name": "demo",
+    "flags": {"on": True, "off": False, "none": None},
+    "numbers": [7, 0.3, 0.001, -2],
+    "items": [{"id": "a", "tags": ["x", "y"]}, {"id": "b", "tags": []}],
+    "empty": {},
+    "nested": [[1, 2], [3, [4]]],
+}
+
+
+class WriterTests(unittest.TestCase):
+    def test_output_is_byte_identical_and_ordered(self):
+        first = miniyaml.dumps(SAMPLE)
+        self.assertEqual(first, miniyaml.dumps(SAMPLE))
+        self.assertEqual(miniyaml.loads(first), SAMPLE)
+        self.assertEqual(list(miniyaml.loads(first)), list(SAMPLE))
+        self.assertTrue(first.endswith("\n") and not first.endswith("\n\n"))
+        self.assertEqual(
+            first.splitlines()[:5],
+            ["name: demo", "flags:", '  "on": true', '  "off": false', "  none: null"],
+        )
+
+    def test_sequence_of_mappings_starts_on_the_dash_line(self):
+        text = miniyaml.dumps({"a": [{"b": 1, "c": 2}, [1, 2]]})
+        self.assertEqual(text, "a:\n  - b: 1\n    c: 2\n  - - 1\n    - 2\n")
+
+    def test_top_level_shapes(self):
+        for value, text in (
+            ({}, "{}\n"),
+            ([], "[]\n"),
+            ("plain", "plain\n"),
+            (5, "5\n"),
+            (None, "null\n"),
+            ([1, "a"], "- 1\n- a\n"),
+            ((1, 2), "- 1\n- 2\n"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(miniyaml.dumps(value), text)
+        self.assertEqual(miniyaml.loads(miniyaml.dumps({})), {})
+        self.assertEqual(miniyaml.loads(miniyaml.dumps([])), [])
+
+    def test_empty_containers_and_tuples_inline(self):
+        text = miniyaml.dumps({"a": {}, "b": [], "c": (), "d": (1,)})
+        self.assertEqual(text, "a: {}\nb: []\nc: []\nd:\n  - 1\n")
+
+    def test_numbers_dump_unquoted(self):
+        text = miniyaml.dumps([0.001, 0.3, 7, 1.0, 1e-7, 1e22, -0.5])
+        lines = text.splitlines()
+        self.assertEqual(lines[:3], ["- 0.001", "- 0.3", "- 7"])
+        self.assertEqual(lines[3], "- 1.0")
+        self.assertEqual(lines[4], "- 0.0000001")
+        self.assertEqual(lines[5], "- 10000000000000000000000.0")
+        loaded = miniyaml.loads(text)
+        self.assertEqual(loaded, [0.001, 0.3, 7, 1.0, 1e-7, 1e22, -0.5])
+        self.assertIsInstance(loaded[2], int)
+        self.assertIsInstance(loaded[3], float)
+
+    def test_lookalike_strings_are_quoted_and_round_trip(self):
+        values = [
+            "",
+            "a: b",
+            "a:b",
+            "x #y",
+            "#x",
+            "-x",
+            "- x",
+            "yes",
+            "No",
+            "null",
+            "~",
+            "true",
+            "False",
+            "ON",
+            "7",
+            "-7",
+            "+3",
+            "0.3",
+            ".5",
+            "1.",
+            "...",
+            "---",
+            " lead",
+            "trail ",
+            "a\nb",
+            "tab\tx",
+            'q"uote',
+            "it's",
+            "back\\slash",
+            "\x00\x01\x7f\x85",
+            "\u2028\ufeff",
+            "\ud800",
+            "[a]",
+            "{a}",
+            "*a",
+            "&a",
+            "!a",
+            "%YAML",
+            "|",
+            ">",
+            "é",
+        ]
+        text = miniyaml.dumps(values)
+        for line in text.splitlines():
+            self.assertTrue(line.startswith('- "'), line)
+        self.assertEqual(miniyaml.loads(text), values)
+
+    def test_plain_strings_stay_plain(self):
+        values = [
+            "abc",
+            "a b",
+            "a-b",
+            "1.2.3",
+            "1e3",
+            "path/to/x.yml",
+            ".github/x",
+            "k=v",
+        ]
+        text = miniyaml.dumps(values)
+        self.assertEqual(text, "".join(f"- {value}\n" for value in values))
+        self.assertEqual(miniyaml.loads(text), values)
+
+    def test_keys_are_quoted_when_needed(self):
+        data = {"": 1, "true": 2, "7": 3, "a: b": 4, "plain key": 5, "k": {"null": []}}
+        text = miniyaml.dumps(data)
+        self.assertIn('"": 1', text)
+        self.assertIn('"true": 2', text)
+        self.assertIn('"7": 3', text)
+        self.assertIn("plain key: 5", text)
+        self.assertEqual(miniyaml.loads(text), data)
+
+    def test_bool_is_not_written_as_a_number(self):
+        self.assertEqual(
+            miniyaml.dumps([True, 1, False, 0]), "- true\n- 1\n- false\n- 0\n"
+        )
+
+    def test_profile_fixture_round_trips(self):
+        loaded = miniyaml.loads(fixture("profile.yml"))
+        self.assertEqual(miniyaml.loads(miniyaml.dumps(loaded)), loaded)
+        self.assertEqual(
+            miniyaml.dumps(loaded),
+            miniyaml.dumps(miniyaml.loads(miniyaml.dumps(loaded))),
+        )
+
+    def test_unsupported_values_name_their_path(self):
+        cases = (
+            ({"a": {1, 2}}, "$.a", "set"),
+            ({"a": [1, b"x"]}, "$.a[1]", "bytes"),
+            ({"a": {"b": [float("nan")]}}, "$.a.b[0]", "non-finite"),
+            ([float("inf")], "$[0]", "non-finite"),
+            ({"a": -float("inf")}, "$.a", "non-finite"),
+            ({"a": object()}, "$.a", "object"),
+            ({"a": {3: "x"}}, "$.a.3", "not a string"),
+            ({None: 1}, "$.None", "not a string"),
+        )
+        for value, path, word in cases:
+            with self.subTest(path=path):
+                with self.assertRaises(TypeError) as caught:
+                    miniyaml.dumps(value)
+                self.assertIn(path, str(caught.exception))
+                self.assertIn(word, str(caught.exception))
+
+    def test_deep_nesting_is_refused(self):
+        deep_map: object = 1
+        deep_seq: object = 1
+        for _ in range(miniyaml.MAX_DEPTH + 1):
+            deep_map = {"k": deep_map}
+            deep_seq = [deep_seq]
+        for value in (deep_map, deep_seq):
+            with self.assertRaises(ValueError) as caught:
+                miniyaml.dumps(value)
+            self.assertIn("nesting deeper", str(caught.exception))
+        fine: object = 1
+        for _ in range(miniyaml.MAX_DEPTH - 1):
+            fine = {"k": fine}
+        self.assertEqual(miniyaml.loads(miniyaml.dumps(fine)), fine)
+
+    def test_dumps_is_exported(self):
+        self.assertIn("dumps", miniyaml.__all__)

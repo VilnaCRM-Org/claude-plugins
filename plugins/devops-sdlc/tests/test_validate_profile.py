@@ -1,0 +1,427 @@
+"""Tests of the profile v2 validator: core schema and model routing (Story 1.5)."""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import io
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PLUGIN / "scripts"))
+
+import miniyaml  # noqa: E402
+import validate_profile  # noqa: E402
+
+PROFILES = PLUGIN / "tests" / "fixtures" / "profiles"
+SCRIPT = PLUGIN / "scripts" / "validate_profile.py"
+
+
+def valid() -> dict:
+    return miniyaml.loads((PROFILES / "valid.yml").read_text(encoding="utf-8"))
+
+
+def keys(profile) -> list[str]:
+    return [key for key, _ in validate_profile.validate(profile)]
+
+
+def run_cli(*arguments: str) -> tuple[int, str]:
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        code = validate_profile.main(list(arguments))
+    return code, output.getvalue()
+
+
+class ValidProfileTests(unittest.TestCase):
+    def test_valid_fixture_prints_valid_and_exits_zero(self):
+        code, text = run_cli("--profile", str(PROFILES / "valid.yml"))
+        self.assertEqual((code, text), (0, "VALID\n"))
+
+    def test_load_profile_returns_the_parsed_object(self):
+        self.assertEqual(validate_profile.load_profile(PROFILES / "valid.yml"), valid())
+
+    def test_load_profile_reads_the_default_path_under_repo(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / ".claude" / "devops-sdlc.yml"
+            target.parent.mkdir()
+            target.write_text((PROFILES / "valid.yml").read_text(encoding="utf-8"))
+            self.assertEqual(validate_profile.load_profile(repo=directory), valid())
+            self.assertEqual(run_cli("--repo", directory), (0, "VALID\n"))
+
+    def test_null_make_value_is_accepted_and_kept_null(self):
+        profile = valid()
+        self.assertIsNone(profile["make"]["contract_lint"])
+        self.assertEqual(validate_profile.validate(profile), [])
+        self.assertIsNone(
+            validate_profile.load_profile(PROFILES / "valid.yml")["make"][
+                "contract_lint"
+            ]
+        )
+
+    def test_dict_context_entry_without_writable_is_accepted(self):
+        profile = valid()
+        profile["contexts"]["main"] = [{"name": "acme-main"}]
+        self.assertEqual(validate_profile.validate(profile), [])
+
+    def test_local_context_may_be_writable(self):
+        profile = valid()
+        profile["contexts"]["local"] = [{"name": "k3d-dev", "writable": True}]
+        self.assertEqual(validate_profile.validate(profile), [])
+
+    def test_exact_versions_with_prefix_and_suffix_are_accepted(self):
+        profile = valid()
+        profile["versions"]["tool"] = {"version": "v1.2.3-rc.1", "date": "2026-12-02"}
+        self.assertEqual(validate_profile.validate(profile), [])
+
+
+class InvalidFixtureTests(unittest.TestCase):
+    EXPECTED = {
+        "unknown-key": "surprise",
+        "missing-required-key": "platform_contract",
+        "quality-looser": "quality.max_trivy_high_critical",
+        "make-raw-command": "make.helm_lint",
+        "make-path-separator": "make.kubeconform",
+        "versions-latest": "versions.helm.version",
+        "versions-floating-range": "versions.kubectl.version",
+        "context-writable": "contexts.main",
+        "context-in-two-lists": "contexts.rehearsal",
+        "scale-looser": "scale.quick_max_lines",
+        "engine-unknown": "engines",
+        "target-duplicate-id": "targets[1].id",
+        "versions-missing-date": "versions.helm.date",
+        "models-review-sonnet": "models.review",
+        "models-judge-sonnet": "models.judge",
+        "models-implement-opus": "models.implement",
+        "models-plan-other": "models.plan",
+    }
+
+    def test_every_invalid_fixture_is_covered_and_at_least_twelve(self):
+        names = {path.stem for path in (PROFILES / "invalid").glob("*.yml")}
+        self.assertEqual(names, set(self.EXPECTED))
+        self.assertGreaterEqual(len(names), 12)
+
+    def test_each_invalid_fixture_exits_one_with_one_violation_line(self):
+        for name, key in self.EXPECTED.items():
+            with self.subTest(fixture=name):
+                code, text = run_cli(
+                    "--profile", str(PROFILES / "invalid" / f"{name}.yml")
+                )
+                lines = text.splitlines()
+                self.assertEqual(code, 1)
+                self.assertEqual(len(lines), 1)
+                self.assertTrue(lines[0].startswith(f"VIOLATION: {key}: "), lines[0])
+
+    def test_model_routing_accepts_the_right_families(self):
+        profile = valid()
+        profile["models"].update(
+            review="claude-opus-9", judge="claude-opus-x", plan="claude-sonnet-1"
+        )
+        self.assertEqual(validate_profile.validate(profile), [])
+
+
+class RuleTests(unittest.TestCase):
+    def mutated(self, section: str, value) -> list[str]:
+        profile = valid()
+        profile[section] = value
+        return keys(profile)
+
+    def test_root_must_be_a_mapping_and_empty_input_is_refused(self):
+        self.assertEqual(keys([]), ["profile"])
+        self.assertEqual(keys(None), ["profile"])
+
+    def test_schema_version_must_be_the_integer_two(self):
+        for value in (1, True, "2", None):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self.mutated("schema_version", value), ["schema_version"]
+                )
+
+    def test_project_rules(self):
+        self.assertEqual(self.mutated("project", []), ["project"])
+        self.assertEqual(
+            sorted(keys({**valid(), "project": {"name": "", "repo": "nope"}})),
+            ["project.name", "project.repo"],
+        )
+        long_name = {"name": "x" * 161, "repo": "a/b"}
+        self.assertEqual(self.mutated("project", long_name), ["project.name"])
+        self.assertEqual(
+            sorted(self.mutated("project", {})), ["project.name", "project.repo"]
+        )
+
+    def test_target_rules(self):
+        self.assertEqual(self.mutated("targets", []), ["targets"])
+        self.assertEqual(self.mutated("targets", "x"), ["targets"])
+        self.assertEqual(self.mutated("targets", ["x"]), ["targets[0]"])
+        bad = {"id": "-bad", "kind": "terraform", "root": "../out"}
+        self.assertEqual(
+            self.mutated("targets", [bad]),
+            ["targets[0].id", "targets[0].kind", "targets[0].root"],
+        )
+        self.assertEqual(
+            self.mutated("targets", [{"id": 4, "kind": "helm", "root": "/abs"}]),
+            ["targets[0].id", "targets[0].root"],
+        )
+        self.assertEqual(
+            self.mutated("targets", [{"id": "a", "kind": "helm", "root": "."}]), []
+        )
+        self.assertEqual(
+            self.mutated("targets", [{}]),
+            ["targets[0].id", "targets[0].kind", "targets[0].root"],
+        )
+        too_many = [{"id": f"t{n}", "kind": "helm", "root": "."} for n in range(101)]
+        self.assertEqual(self.mutated("targets", too_many), ["targets"])
+
+    def test_make_rules(self):
+        self.assertEqual(self.mutated("make", []), ["make"])
+        profile = valid()
+        profile["make"].update(helm_lint=7, promtool="a;b", conftest="a\\b")
+        profile["make"]["extra"] = "x"
+        del profile["make"]["k3d_up"]
+        self.assertEqual(
+            sorted(keys(profile)),
+            [
+                "make.conftest",
+                "make.extra",
+                "make.helm_lint",
+                "make.k3d_up",
+                "make.promtool",
+            ],
+        )
+
+    def test_make_value_forms(self):
+        for value in ("a b", "a&&b", "a|b", "$X", "a;b", "", "-x"):
+            with self.subTest(value=value):
+                profile = valid()
+                profile["make"]["helm_lint"] = value
+                self.assertEqual(keys(profile), ["make.helm_lint"])
+        for value in ("a/b", "./a", "a\\b"):
+            with self.subTest(value=value):
+                profile = valid()
+                profile["make"]["helm_lint"] = value
+                self.assertEqual(keys(profile), ["make.helm_lint"])
+
+    def test_quality_rules(self):
+        self.assertEqual(self.mutated("quality", []), ["quality"])
+        profile = valid()
+        profile["quality"]["max_kube_linter_findings"] = -1
+        profile["quality"]["max_policy_failures"] = True
+        profile["quality"]["max_trivy_high_critical"] = 1
+        profile["quality"]["required_gates"] = ["G1"]
+        self.assertEqual(
+            sorted(set(keys(profile))),
+            [
+                "quality.max_kube_linter_findings",
+                "quality.max_policy_failures",
+                "quality.max_trivy_high_critical",
+                "quality.required_gates",
+            ],
+        )
+        profile["quality"]["required_gates"] = "G1"
+        self.assertIn("quality.required_gates", keys(profile))
+        profile = valid()
+        profile["quality"]["required_gates"].append("X9")
+        self.assertEqual(keys(profile), [])
+        self.assertEqual(
+            sorted(self.mutated("quality", {})),
+            [
+                "quality.max_kube_linter_findings",
+                "quality.max_policy_failures",
+                "quality.max_trivy_high_critical",
+                "quality.required_gates",
+            ],
+        )
+
+    def test_scale_rules(self):
+        self.assertEqual(self.mutated("scale", []), ["scale"])
+        profile = valid()
+        profile["scale"]["enterprise_min_services"] = 4
+        profile["scale"]["quick_max_lines"] = "many"
+        profile["scale"]["service_roots"] = "charts/"
+        profile["scale"]["shared_globs"] = [""]
+        self.assertEqual(
+            keys(profile),
+            [
+                "scale.quick_max_lines",
+                "scale.enterprise_min_services",
+                "scale.service_roots",
+                "scale.shared_globs",
+            ],
+        )
+        profile = valid()
+        profile["scale"]["quick_max_lines"] = 100
+        profile["scale"]["enterprise_min_services"] = 2
+        self.assertEqual(keys(profile), [])
+        self.assertEqual(
+            sorted(self.mutated("scale", {})),
+            ["scale.enterprise_min_services", "scale.quick_max_lines"],
+        )
+
+    def test_platform_contract_rules(self):
+        for value in ("", "/abs/x.yml", "../x.yml", 3, "a\\b"):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self.mutated("platform_contract", value), ["platform_contract"]
+                )
+
+    def test_context_rules(self):
+        self.assertEqual(self.mutated("contexts", []), ["contexts"])
+        self.assertEqual(
+            self.mutated("contexts", {"local": "k3d-*", "main": [], "rehearsal": []}),
+            ["contexts.local"],
+        )
+        bad = {"local": [3], "main": [{"name": ""}], "rehearsal": [{"x": "y"}]}
+        self.assertEqual(
+            self.mutated("contexts", bad),
+            ["contexts.local", "contexts.main", "contexts.rehearsal"],
+        )
+        mixed = {
+            "local": ["a"],
+            "main": ["a", {"name": "b", "writable": True}],
+            "rehearsal": [{"name": "c", "writable": "yes"}],
+        }
+        self.assertEqual(
+            self.mutated("contexts", mixed),
+            ["contexts.main", "contexts.main", "contexts.rehearsal"],
+        )
+        self.assertEqual(
+            self.mutated("contexts", {"local": [], "main": []}),
+            ["contexts.rehearsal"],
+        )
+        star = {"local": ["*"], "main": ["prod"], "rehearsal": ["reh"]}
+        self.assertEqual(
+            self.mutated("contexts", star), ["contexts.local", "contexts.local"]
+        )
+        self.assertEqual(
+            self.mutated(
+                "contexts", {"local": ["k3d-*"], "main": ["prod"], "rehearsal": []}
+            ),
+            [],
+        )
+        dup = {"local": ["a", "a"], "main": [], "rehearsal": []}
+        self.assertEqual(self.mutated("contexts", dup), ["contexts.local"])
+        extra = {"local": [], "main": [], "rehearsal": [], "prod": []}
+        self.assertEqual(self.mutated("contexts", extra), ["contexts.prod"])
+
+    def test_engine_rules(self):
+        self.assertEqual(self.mutated("engines", "pulumi"), ["engines"])
+        self.assertEqual(self.mutated("engines", ["pulumi", "terraspace"]), ["engines"])
+        self.assertEqual(self.mutated("engines", ["pulumi", "pulumi"]), ["engines"])
+        self.assertEqual(self.mutated("engines", []), [])
+
+    def test_model_rules(self):
+        self.assertEqual(self.mutated("models", []), ["models"])
+        self.assertEqual(
+            sorted(self.mutated("models", {"review": 5, "judge": "claude-opus-1"})),
+            ["models.implement", "models.plan", "models.review"],
+        )
+
+    def test_version_rules(self):
+        self.assertEqual(self.mutated("versions", []), ["versions"])
+        self.assertEqual(self.mutated("versions", {}), [])
+        self.assertEqual(self.mutated("versions", {"a": 3}), ["versions.a"])
+        for value in ("*", "~1.2", ">=1", "1.x", "LATEST", 1.5, ""):
+            with self.subTest(value=value):
+                entry = {"version": value, "date": "2026-12-01"}
+                self.assertEqual(
+                    self.mutated("versions", {"a": entry}), ["versions.a.version"]
+                )
+        self.assertEqual(
+            self.mutated("versions", {"a": {"date": "2026-12-01"}}),
+            ["versions.a.version"],
+        )
+        for date_value in ("2026-13-45", "yesterday", 20261201, None):
+            with self.subTest(date=date_value):
+                entry = {"version": "1.0.0", "date": date_value}
+                self.assertEqual(
+                    self.mutated("versions", {"a": entry}), ["versions.a.date"]
+                )
+        entry = {"version": "1.0.0", "date": "2026-12-01", "source": ""}
+        self.assertEqual(self.mutated("versions", {"a": entry}), ["versions.a.source"])
+        entry = {"version": "1.0.0", "date": "2026-12-01", "extra": 1}
+        self.assertEqual(self.mutated("versions", {"a": entry}), ["versions.a.extra"])
+
+    def test_deferred_keys_are_known_without_value_rules(self):
+        profile = valid()
+        profile["wait"] = {"interval_seconds": 1}
+        profile["bootstrap"] = {"anything": True}
+        self.assertEqual(validate_profile.validate(profile), [])
+
+    def test_profile_error_message_lists_findings(self):
+        error = validate_profile.ProfileError([("a", "b"), ("c", "d")])
+        self.assertEqual(str(error), "a: b; c: d")
+        self.assertEqual(error.findings, [("a", "b"), ("c", "d")])
+
+
+class LoadFailureTests(unittest.TestCase):
+    def test_missing_file_and_bad_yaml_and_bad_bytes_are_violations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing = root / "missing.yml"
+            broken = root / "broken.yml"
+            broken.write_text("a: 1\na: 2\n")
+            binary = root / "binary.yml"
+            binary.write_bytes(b"\xff\xfe\x00")
+            empty = root / "empty.yml"
+            empty.write_text("")
+            for path in (missing, broken, binary, empty):
+                with self.subTest(path=path.name):
+                    code, text = run_cli("--profile", str(path))
+                    self.assertEqual(code, 1)
+                    self.assertTrue(text.startswith("VIOLATION: profile: "), text)
+            self.assertIn("cannot read", run_cli("--profile", str(missing))[1])
+            with self.assertRaises(validate_profile.ProfileError):
+                validate_profile.load_profile(missing)
+
+
+class EntrypointTests(unittest.TestCase):
+    def test_isolated_script_run_prints_valid(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(SCRIPT),
+                "--profile",
+                str(PROFILES / "valid.yml"),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, "VALID\n"))
+
+    def test_main_guard_exits_with_the_status(self):
+        output = io.StringIO()
+        argv = ["validate_profile.py", "--profile", str(PROFILES / "valid.yml")]
+        with (
+            unittest.mock.patch.object(sys, "argv", argv),
+            contextlib.redirect_stdout(output),
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            runpy.run_path(str(SCRIPT), run_name="__main__")
+        self.assertEqual(stopped.exception.code, 0)
+        self.assertEqual(output.getvalue(), "VALID\n")
+
+
+class ProfileSchemaDocTests(unittest.TestCase):
+    def test_v2_schema_is_a_new_file_and_names_every_make_key(self):
+        text = (PLUGIN / "docs" / "profile-schema-v2.md").read_text(encoding="utf-8")
+        for key in validate_profile.MAKE_KEYS:
+            self.assertIn(f"`{key}`", text)
+        for key in validate_profile.REQUIRED_KEYS | validate_profile.DEFERRED_KEYS:
+            self.assertIn(f"`{key}`", text)
+
+    def test_copy_isolation_of_fixture_loader(self):
+        first = valid()
+        second = copy.deepcopy(first)
+        first["project"]["name"] = "changed"
+        self.assertNotEqual(first, second)
+
+
+if __name__ == "__main__":
+    unittest.main()

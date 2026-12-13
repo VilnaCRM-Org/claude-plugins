@@ -480,9 +480,18 @@ class CommandLineTests(unittest.TestCase):
 
     def test_check_prints_ok_and_exits_zero_on_the_real_tree(self):
         code, out, _ = self.run_main("check", "--epic", "1")
-        self.assertEqual(
-            (code, out), (0, "OK epic 1: 31 required components present\n")
+        lines = out.splitlines()
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], "OK epic 1: 31 required components present")
+        self.assertRegex(
+            lines[1],
+            r"^CORPUS: \d+ bytes over 31 components, ceiling 326104, headroom \d+$",
         )
+        self.assertRegex(
+            lines[2],
+            r"^SNAPSHOT: \d+ bytes in \d+ files, limits \d+ and \d+, headroom \d+$",
+        )
+        self.assertEqual(len(lines), 3)
 
     def test_check_exits_one_naming_every_problem(self):
         fixture = Fixture(self)
@@ -523,6 +532,169 @@ class CommandLineTests(unittest.TestCase):
     def test_epic_outside_the_range_is_rejected_by_the_parser(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             subject.main(["check", "--epic", "8"])
+
+
+def pad_body(total, header):
+    """A body that makes one component weigh total bytes as the loader counts."""
+    return "x" * (total - len(header.encode("utf-8")))
+
+
+def corpus_tree(test, size, skill=False):
+    """A temporary plugin tree whose loaded corpus is exactly size bytes."""
+    directory = tempfile.TemporaryDirectory()
+    test.addCleanup(directory.cleanup)
+    root = Path(directory.name)
+    header = "\n--- commands/pad.md ---\n"
+    write(root, "commands/pad.md", pad_body(size, header))
+    if skill:
+        # A tiny Epic 4 skill sits beside the padding; the padding shrinks to fit.
+        skill_header = "\n--- skills/new/SKILL.md ---\n"
+        write(root, "skills/new/SKILL.md", "s")
+        write(root, "commands/pad.md", pad_body(size - len(skill_header) - 1, header))
+    return root
+
+
+class CorpusCeilingTests(unittest.TestCase):
+    def setUp(self):
+        self.adapter = subject.load_module("agent_cli", subject.SCRIPTS)
+
+    def test_ceilings_follow_the_release_points(self):
+        empty = Path(tempfile.mkdtemp())
+        self.addCleanup(empty.rmdir)
+        for epic in (1, 2, 3, 4):
+            self.assertEqual(subject.corpus_ceiling(epic, empty, MANIFEST), 326_104)
+        self.assertEqual(subject.corpus_ceiling(5, empty, MANIFEST), 592_000)
+        self.assertEqual(subject.corpus_ceiling(6, empty, MANIFEST), 592_000)
+        self.assertEqual(subject.corpus_ceiling(7, empty, MANIFEST), 530_000)
+        with self.assertRaises(ValueError):
+            subject.corpus_ceiling(9, empty, MANIFEST)
+
+    def test_an_epic_four_skill_on_disk_lifts_epics_one_to_four(self):
+        root = corpus_tree(self, 400_000, skill=True)
+        for epic in (1, 2, 3, 4):
+            self.assertEqual(subject.corpus_ceiling(epic, root, MANIFEST), 460_000)
+            line, found = subject.corpus_check(epic, root, MANIFEST)
+            self.assertEqual(found, [])
+            self.assertIn("ceiling 460000", line)
+
+    def test_the_same_corpus_without_the_skill_exits_over_the_base_ceiling(self):
+        root = corpus_tree(self, 400_000)
+        line, found = subject.corpus_check(1, root, MANIFEST)
+        self.assertEqual(line, "")
+        self.assertIn(
+            "CORPUS: 400000 bytes over 1 components, ceiling 326104", found[0]
+        )
+        self.assertIn("headroom -73896", found[0])
+
+    def test_corpus_equal_to_the_ceiling_passes_and_one_byte_over_fails(self):
+        exact = corpus_tree(self, 326_104)
+        line, found = subject.corpus_check(1, exact, MANIFEST)
+        self.assertEqual(
+            (line, found),
+            ("CORPUS: 326104 bytes over 1 components, ceiling 326104, headroom 0", []),
+        )
+        over = corpus_tree(self, 326_105)
+        line, found = subject.corpus_check(1, over, MANIFEST)
+        self.assertEqual(line, "")
+        self.assertIn("headroom -1", found[0])
+        self.assertIn("ADR-38", found[0])
+        self.assertIn("new ADR and story", found[0])
+
+    def test_a_corpus_over_the_cap_fails_through_the_loader(self):
+        root = corpus_tree(self, 250_000)
+        write(root, "commands/second.md", "y" * 250_000)
+        self.assertEqual(subject.corpus_check(5, root, MANIFEST)[1], [])
+        with mock.patch.object(self.adapter, "MAX_CONTEXT", 400_000):
+            line, found = subject.corpus_check(5, root, MANIFEST)
+        self.assertEqual(line, "")
+        self.assertIn("ceiling 592000", found[0])
+        self.assertIn("Plugin context exceeds the evaluation limit", found[0])
+        self.assertIn("ADR-38", found[0])
+
+    def test_the_real_corpus_loads_through_the_plugin_context_within_the_cap(self):
+        _, context, components = self.adapter.plugin_context(PLUGIN)
+        self.assertLessEqual(len(context.encode("utf-8")), self.adapter.MAX_CONTEXT)
+        self.assertEqual(self.adapter.MAX_CONTEXT, 600_000)
+        self.assertGreaterEqual(len(components), 31)
+
+
+class SnapshotBoundTests(unittest.TestCase):
+    def setUp(self):
+        self.judge = subject.load_module("prompt_judge", subject.TESTS)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def test_files_exactly_at_the_limit_pass_and_one_more_fails(self):
+        for index in range(self.judge.MAX_FILES):
+            write(self.root, f"docs/{index}.md", "a")
+        line, found = subject.snapshot_check(self.root)
+        self.assertEqual(found, [])
+        self.assertEqual(
+            line,
+            f"SNAPSHOT: {self.judge.MAX_FILES} bytes in {self.judge.MAX_FILES} files, "
+            f"limits {self.judge.MAX_SNAPSHOT_BYTES} and {self.judge.MAX_FILES}, "
+            f"headroom {self.judge.MAX_SNAPSHOT_BYTES - self.judge.MAX_FILES}",
+        )
+        write(self.root, "docs/extra.md", "a")
+        line, found = subject.snapshot_check(self.root)
+        self.assertEqual(line, "")
+        self.assertIn(f"in {self.judge.MAX_FILES + 1} files", found[0])
+        self.assertIn("Plugin inputs exceed assessment bounds.", found[0])
+
+    def test_bytes_exactly_at_the_limit_pass_and_one_byte_more_fails(self):
+        limit = self.judge.MAX_SNAPSHOT_BYTES
+        each = self.judge.MAX_FILE_BYTES
+        (self.root / "a.bin").write_bytes(b"a" * each)
+        (self.root / "b.bin").write_bytes(b"a" * each)
+        (self.root / "c.bin").write_bytes(b"a" * (limit - 2 * each))
+        line, found = subject.snapshot_check(self.root)
+        self.assertEqual(found, [])
+        self.assertIn(f"{limit} bytes in 3 files", line)
+        self.assertTrue(line.endswith("headroom 0"))
+        (self.root / "c.bin").write_bytes(b"a" * (limit - 2 * each + 1))
+        line, found = subject.snapshot_check(self.root)
+        self.assertEqual(line, "")
+        self.assertIn(f"{limit + 1} bytes in 3 files", found[0])
+        self.assertIn(f"limits {limit} and {self.judge.MAX_FILES}", found[0])
+
+    def test_a_symlink_fails_and_caches_are_not_counted(self):
+        write(self.root, "docs/a.md", "a")
+        write(self.root, "__pycache__/skipped.pyc", "zzzz")
+        line, found = subject.snapshot_check(self.root)
+        self.assertEqual(found, [])
+        self.assertIn("1 bytes in 1 files", line)
+        (self.root / "link.md").symlink_to(self.root / "docs/a.md")
+        line, found = subject.snapshot_check(self.root)
+        self.assertEqual(line, "")
+        self.assertIn("Plugin inputs must not contain symlinks.", found[0])
+        self.assertIn("1 files", found[0])
+
+    def test_the_real_plugin_is_inside_the_bounds(self):
+        line, found = subject.snapshot_check(PLUGIN)
+        self.assertEqual(found, [], line)
+
+
+class CheckReportTests(unittest.TestCase):
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = subject.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_corpus_and_snapshot_problems_exit_one_and_print_nothing_on_stdout(self):
+        with (
+            mock.patch.object(
+                subject, "corpus_check", return_value=("", ["CORPUS: 9 bytes over"])
+            ),
+            mock.patch.object(
+                subject, "snapshot_check", return_value=("", ["SNAPSHOT: 9 bytes in"])
+            ),
+        ):
+            code, out, err = self.run_main("check", "--epic", "1")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("CORPUS: 9 bytes over", err)
+        self.assertIn("SNAPSHOT: 9 bytes in", err)
 
 
 def fixture_manifest(test, fixture):

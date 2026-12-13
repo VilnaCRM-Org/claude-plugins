@@ -10,6 +10,7 @@ support and stays on the standard library.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import subprocess
@@ -28,6 +29,15 @@ SKIPPED = {"__pycache__"}
 RANK = {1: 1, 2: 2, 3: 3, 4: 4, 8: 5, 5: 6, 6: 7, 7: 8}
 ADDITIVE = (1, 2, 3, 4, 8)
 UNCHANGED, REWRITTEN, ADDED, RETIRED = "unchanged", "rewritten", "added", "retired"
+# Prompt-corpus ceilings per release point (ADR-38, ADR-42): the measured 0.1.0 corpus,
+# that corpus plus ten skills, the peak of Epics 5 and 6 (the 600,000-byte cap minus an
+# 8,000-byte request allowance) and the final corpus after the seven retirements.
+BASE_CORPUS = 326_104
+ADDITIVE_CORPUS = 460_000
+PEAK_CORPUS = 592_000
+FINAL_CORPUS = 530_000
+SCRIPTS = PLUGIN / "scripts"
+TESTS = Path(__file__).resolve().parent
 
 
 class ComponentStateError(Exception):
@@ -232,6 +242,76 @@ def problems(
     return found
 
 
+def load_module(name: str, folder: Path):
+    """Import a retained module of the plugin; the isolated mode has no script path."""
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+    return importlib.import_module(name)
+
+
+def corpus_ceiling(
+    epic: int,
+    root: Path = PLUGIN,
+    manifest: Mapping[str, list[dict]] | None = None,
+) -> int:
+    """The corpus ceiling of a release point (ADR-38, ADR-42)."""
+    check_epic(epic)
+    if epic > 4:
+        return FINAL_CORPUS if epic == 7 else PEAK_CORPUS
+    data = manifest or load_manifest()
+    if any(e["epic"] == 4 and (root / e["path"]).is_file() for e in data["additions"]):
+        return ADDITIVE_CORPUS
+    return BASE_CORPUS
+
+
+def corpus_check(
+    epic: int,
+    root: Path = PLUGIN,
+    manifest: Mapping[str, list[dict]] | None = None,
+) -> tuple[str, list[str]]:
+    """Measure the corpus that the agent CLI loads; return the line and problems."""
+    adapter = load_module("agent_cli", SCRIPTS)
+    ceiling = corpus_ceiling(epic, root, manifest)
+    fallback = (
+        "; ADR-38 records per-session component selection as the fallback, "
+        "which needs a new ADR and story before the cap is raised"
+    )
+    try:
+        context, loaded = adapter.read_plugin_components(root)
+    except adapter.AdapterError as error:
+        return "", [f"CORPUS: loader failed, ceiling {ceiling}: {error}{fallback}"]
+    size = len(context.encode("utf-8"))
+    line = (
+        f"CORPUS: {size} bytes over {len(loaded)} components, "
+        f"ceiling {ceiling}, headroom {ceiling - size}"
+    )
+    if size > ceiling:
+        return "", [f"{line}, over the ceiling{fallback}"]
+    return line, []
+
+
+def snapshot_check(root: Path = PLUGIN) -> tuple[str, list[str]]:
+    """Measure the plugin snapshot of the prompt judge against its bounds (ADR-40)."""
+    judge = load_module("prompt_judge", TESTS)
+    sizes = [
+        path.stat().st_size
+        for path in root.rglob("*")
+        if path.is_file()
+        and not path.is_symlink()
+        and not judge.SKIPPED_DIRECTORIES.intersection(path.relative_to(root).parts)
+    ]
+    limits = f"limits {judge.MAX_SNAPSHOT_BYTES} and {judge.MAX_FILES}"
+    line = (
+        f"SNAPSHOT: {sum(sizes)} bytes in {len(sizes)} files, {limits}, "
+        f"headroom {judge.MAX_SNAPSHOT_BYTES - sum(sizes)}"
+    )
+    try:
+        judge.plugin_snapshot(root)
+    except judge.AssessmentError as error:
+        return "", [f"{line}: {error}"]
+    return line, []
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -245,6 +325,9 @@ def main(argv: list[str] | None = None) -> int:
         root = args.root.resolve()
         found = problems(args.epic, root)
         count = len(required(args.epic, root))
+        corpus_line, corpus_found = corpus_check(args.epic, root)
+        snapshot_line, snapshot_found = snapshot_check(root)
+        found += corpus_found + snapshot_found
     except ComponentStateError as error:
         print(error, file=sys.stderr)
         return 1
@@ -253,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
     if found:
         return 1
     print(f"OK epic {args.epic}: {count} required components present")
+    print(corpus_line)
+    print(snapshot_line)
     return 0
 
 

@@ -1,0 +1,87 @@
+# Platform contract
+
+The platform contract is the versioned, machine-readable list of the commands, names and rules that every service and the team lead depend on. The file is `contract/platform-contract.yml`. This page is its human form. Read `contract_version` first: any change of a value bumps it, so a reader notices a change instead of discovering it. The current version is `1`.
+
+```text
+python3 -I scripts/contract_check.py validate contract/platform-contract.yml
+```
+
+`validate` prints `VALID` and exits 0, or prints one `VIOLATION: <rule>: <detail>` line for each finding and exits 1. A file that cannot be opened exits 2; a file outside the YAML subset of `scripts/miniyaml.py` is a finding named `unreadable`. The rules it names are listed in the last section.
+
+## Stack commands
+
+The four stack commands are Make targets of a service repository. Each wraps Tilt and k3d, works in host and container modes, and prints a last line of JSON with the keys `command`, `status` and `services`.
+
+| Command | Purpose |
+| --- | --- |
+| `make stack-up` | Create the local cluster and deploy the service. |
+| `make stack-test` | Run `tilt ci`, then the end-to-end suite, in a cluster the command creates and deletes itself. |
+| `make stack-logs SERVICE=<name>` | Print the logs of one service. |
+| `make stack-down` | Delete the local cluster; running it twice is not an error. |
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | success |
+| 1 | failure |
+| 2 | environment missing (no container engine or tool) |
+| 3 | timeout |
+
+The last line has `"status": "ok"` or `"status": "failed"`. `stack.status` is `planned` until the local whole-product stack is delivered and `available` afterwards, which is a version bump. The QA support commands `make k3d-up`, `make deploy-local`, `make rollout-dryrun` and `make k3d-down` print the same last line.
+
+## Environments, URLs and namespaces
+
+- Environments: `local`, `test`, `prod`. Test and prod are namespaces of one main cluster.
+- URLs: local `<service>.localhost`; test and prod `app.<domain>` and `api.<domain>`, where the domain is a profile value per environment.
+- Namespaces: prod `<service>`, test `<service>-test`, ephemeral QA `qa-<run>` in local k3d only. The platform namespaces are listed in the file, and `databases`, `kafka`, `valkey` and `flags` take the `-test` suffix for test.
+
+## Labels, metrics, recording rules and logs
+
+- Labels on every workload and Service: `app.kubernetes.io/name`, `vilna.io/env`, `vilna.io/team`, `vilna.io/flag-set`. The flag-set label is the service name when the service owns flags and `none` otherwise.
+- Metrics: `http_server_requests_total{service,env,status}`, the histogram `http_server_request_duration_seconds{service,env}` and `kube_pod_container_status_restarts_total` joined to `service`. A user or request identifier is never a label.
+- Recording rules, the three series the team lead reads: `service:http_error_ratio:rate5m`, `service:http_server_request_duration_seconds:p95_5m`, `service:container_restarts:increase15m`.
+- Logs: JSON on stdout with `service`, `env`, `trace_id`, `request_id`, `level` and `message`.
+
+## Rollout and analysis
+
+A Rollout is named like its service, uses the canary strategy and sets `maxUnavailable: 0`. The HPA, PDB, ServiceMonitor and NetworkPolicy are named like the service too.
+
+| AnalysisTemplate | Reads |
+| --- | --- |
+| `error-rate` | `service:http_error_ratio:rate5m` |
+| `latency-p95` | `service:http_server_request_duration_seconds:p95_5m` |
+| `restarts` | `service:container_restarts:increase15m` |
+
+Each template reads exactly one recording rule and carries a minimum-traffic condition. Missing data is inconclusive, never a success.
+
+## Images, release and secrets
+
+- Images in test and prod are `ghcr.io/<org>/<service>@sha256:<64 hex>`. Local may use the same form or an image from the profile local registry pattern with a tag.
+- The chart reference and the chart digest are identical in every environment; image digests are not compared across environments.
+- `deploy/chart/release.yaml` is the only file git carries for a release and only the org GitHub App writes it.
+- Test and prod hold `SealedSecret` only. Local may hold a `Secret` with data when it is labelled `vilna.io/dev-secret: "true"`.
+
+## Flags, ladder and health
+
+- A flag key is `<service>.<feature>` and matches `^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$`. `billing.new-invoice-view` is valid; `Billing.New`, `billing.`, `.x` and `a.b.c` are not.
+- Flags are defined in `deploy/flags/test.yaml` and `deploy/flags/prod.yaml`, changed only by pull request, default off, and evaluated fail-closed.
+- The exposure ladder, in this order: `qa-cohort`, `1`, `5`, `25`, `50-ab`, `100`.
+- Health: liveness `/ping`, readiness `/api/health`, startup probe `/ping`.
+
+## Rules named by validate
+
+| Rule | Finding |
+| --- | --- |
+| `unknown key`, `missing key`, `type` | The shape of the file differs from the schema. |
+| `contract version` | The version is not the one this script reads. |
+| `stack command`, `exit code`, `last line`, `stack status` | A stack command, an exit code or a last-line key is missing or extra, or the status is not `planned` or `available`. |
+| `environment`, `label`, `log field`, `health` | A closed list or a health path differs. |
+| `metric`, `metric label` | A metric outside the standard set, or an identifier label. |
+| `recording rule` | A rule outside the three names, a missing rule, or a source outside the standard metrics. |
+| `analysis template` | A missing or extra template, a query outside its pinned rule, or a missing minimum-traffic condition. |
+| `rollout name`, `rollout strategy`, `rollout surge`, `workload name` | The Rollout and workload naming rules differ. |
+| `flag key`, `flag default`, `flag change`, `flag evaluation` | The key pattern or an example violates the rule, or a flag rule differs. |
+| `ladder` | The ladder steps are missing, extra or out of order. |
+| `release`, `images`, `secrets` | The release owner, the registry, the digest rule or the secret rule differs. |
+| `unreadable` | The file is outside the supported YAML subset. |
+
+The manifest, Makefile and deploy-diff checks that read this contract are added to `contract_check.py` by later stories.
