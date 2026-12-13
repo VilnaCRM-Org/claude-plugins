@@ -668,8 +668,8 @@ def _read_json(path: str) -> Any:
         raise RecordError(f"cannot read JSON from {path}: {error}") from error
 
 
-def git_diff_names(base: str, head: str) -> list[str]:
-    """Return ``git diff --name-only base...head`` as a list of paths."""
+def git_diff_names(base: str, head: str, cwd: Path | None = None) -> list[str]:
+    """Return ``git diff --name-only base...head`` run in ``cwd`` as a list of paths."""
     for ref in (base, head):
         if not _REF.fullmatch(ref):
             raise RecordError(f"{ref!r} is not a usable git ref")
@@ -680,6 +680,7 @@ def git_diff_names(base: str, head: str) -> list[str]:
             text=True,
             check=False,
             timeout=gh.DEFAULT_TIMEOUT,
+            cwd=cwd,
         )  # nosec B603 B607
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RecordError(f"git could not run: {error}") from error

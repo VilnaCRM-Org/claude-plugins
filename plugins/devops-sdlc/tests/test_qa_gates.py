@@ -1,0 +1,1176 @@
+"""Tests of the static gate runner (Story 3.1): order, closed reasons, scopes."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PLUGIN / "scripts"))
+
+import gh_comments  # noqa: E402
+import hosting_scope  # noqa: E402
+import qa_gates  # noqa: E402
+import result_record  # noqa: E402
+
+FIXTURES = PLUGIN / "tests" / "fixtures"
+VALID = FIXTURES / "profiles" / "valid.yml"
+SCRIPT = PLUGIN / "scripts" / "qa_gates.py"
+SHA = "0123456789abcdef0123456789abcdef01234567"
+MAKE_ORDER = [
+    "helm_lint",
+    "helm_template",
+    "kubeconform",
+    "kube_linter",
+    "policy_test",
+    "trivy_config",
+    "trivy_image",
+    "trivy_fs",
+    "promtool",
+    "conftest",
+]
+HOSTING = ["infra/hosting/main.py"]
+CHART = ["charts/app/values.yaml"]
+
+
+def completed() -> qa_gates.ExecResult:
+    record = {"status": "COMPLETED", "exit_code": 0, "stdout": "", "stderr": ""}
+    return qa_gates.ExecResult(0, json.dumps(record), "")
+
+
+def failed(stderr: str = "boom", exit_code: int = 2) -> qa_gates.ExecResult:
+    record = {
+        "status": "FAILED",
+        "exit_code": exit_code,
+        "stdout": "",
+        "stderr": stderr,
+    }
+    return qa_gates.ExecResult(1, json.dumps(record), "")
+
+
+def with_status(status: str, code: int = 1) -> qa_gates.ExecResult:
+    return qa_gates.ExecResult(code, json.dumps({"status": status}), "")
+
+
+class FakeMake:
+    """Fake of ``devops_k8s.py exec``: records the keys, answers per key."""
+
+    def __init__(self, answers: dict[str, qa_gates.ExecResult] | None = None) -> None:
+        self.answers = answers or {}
+        self.calls: list[str] = []
+        self.timeouts: list[int] = []
+
+    def factory(self, root: Path, profile: Path, timeout: int):
+        self.timeout = timeout
+        self.timeouts.append(timeout)
+
+        def run(key: str) -> qa_gates.ExecResult:
+            self.calls.append(key)
+            return self.answers.get(key, completed())
+
+        return run
+
+
+class FakePlugin:
+    """Fake of the in-process plugin lints; codes are keyed by name and command."""
+
+    def __init__(self, codes: dict[tuple[str, str], int] | None = None) -> None:
+        self.codes = codes or {}
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def __call__(self, name: str, argv: list[str]) -> qa_gates.ExecResult:
+        self.calls.append((name, argv))
+        code = self.codes.get((name, argv[0]), 0)
+        return qa_gates.ExecResult(code, "VIOLATION: x" if code else "OK", "")
+
+    def commands(self) -> list[str]:
+        return [f"{name} {argv[0]}" for name, argv in self.calls]
+
+
+class FakeFetch:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple] = []
+
+    def __call__(self, repo: str, sha: str, key: str, out: Path) -> list[str]:
+        self.calls.append((repo, sha, key, out))
+        if self.error:
+            raise self.error
+        out.mkdir(parents=True)
+        (out / "preview.json").write_text("{}", encoding="utf-8")
+        return ["preview.json"]
+
+
+class FakeGh:
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], str | None]] = []
+
+    def __call__(self, args: list[str], stdin: str | None = None) -> str:
+        self.calls.append((args, stdin))
+        return "{}"
+
+
+class Case(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.make = FakeMake()
+        self.plugin = FakePlugin()
+        self.fetch = FakeFetch()
+        self.gh = FakeGh()
+        self.profile(VALID.read_text(encoding="utf-8"))
+        (self.root / "Makefile").write_text("all:\n\ttrue\n", encoding="utf-8")
+        self.render()
+
+    def profile(self, text: str) -> None:
+        target = self.root / ".claude" / "devops-sdlc.yml"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def edit_profile(self, old: str, new: str) -> None:
+        path = self.root / ".claude" / "devops-sdlc.yml"
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        self.profile(text.replace(old, new))
+
+    def render(self, *names: str) -> None:
+        for name in names or qa_gates.ENVIRONMENTS:
+            directory = self.root / qa_gates.RENDER_DIR / name
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "all.yaml").write_text("{}\n", encoding="utf-8")
+
+    def flags(self, directory: Path | None = None) -> None:
+        base = directory or self.root
+        target = base / "deploy" / "flags"
+        target.mkdir(parents=True, exist_ok=True)
+        for name in ("test", "prod"):
+            shutil.copy(FIXTURES / "flags" / f"{name}.yaml", target / f"{name}.yaml")
+
+    def adapters(self) -> qa_gates.Adapters:
+        return qa_gates.Adapters(self.make.factory, self.plugin, self.fetch, self.gh)
+
+    def paths_file(self, paths: list[str]) -> str:
+        target = self.root / "changed.txt"
+        target.write_text("\n".join(paths) + "\n", encoding="utf-8")
+        return str(target)
+
+    def run_static(
+        self, *extra: str, paths: list[str] | None = None, adapters=None
+    ) -> tuple[int, dict, str]:
+        argv = ["static", "--repo", str(self.root)]
+        argv += ["--paths", self.paths_file(CHART if paths is None else paths)]
+        argv += list(extra)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = qa_gates.main(argv, adapters or self.adapters())
+        text = out.getvalue()
+        report = json.loads(text) if text.strip() else {}
+        return code, report, err.getvalue()
+
+    def outcomes(self, report: dict) -> dict[str, tuple[str, str]]:
+        return {r["name"]: (r["outcome"], r["reason"]) for r in report["rows"]}
+
+
+class OrderTests(Case):
+    def test_gates_run_in_order_and_all_pass(self) -> None:
+        code, report, _ = self.run_static()
+        self.assertEqual(code, 0)
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(self.make.calls, MAKE_ORDER)
+        names = [row["name"] for row in report["rows"]]
+        self.assertEqual(
+            names,
+            ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G7-pulumi", "G8"],
+        )
+        outcomes = self.outcomes(report)
+        for gate in ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"):
+            self.assertEqual(outcomes[gate], ("passed", ""))
+        self.assertEqual(outcomes["G7-pulumi"], ("not run", "no hosting layer"))
+        self.assertEqual(report["findings"], [])
+        ledger = self.root / qa_gates.LEDGER_DIR / "static-service.json"
+        self.assertEqual(json.loads(ledger.read_text("utf-8")), report)
+        self.assertEqual(self.make.timeout, qa_gates.DEFAULT_TIMEOUT)
+
+    def test_each_step_is_capped_by_what_is_left_of_the_budget(self) -> None:
+        ticks = iter([0.0, 0.0, 100.5, 899.2, 900.0] + [5000.0] * 20)
+        with unittest.mock.patch.object(
+            qa_gates.time, "monotonic", side_effect=lambda: next(ticks)
+        ):
+            code, report, _ = self.run_static("--budget", "900")
+        self.assertEqual(self.make.timeouts, [900, 800, 1])
+        self.assertEqual(self.make.calls, MAKE_ORDER[:3])
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G1"], ("passed", ""))
+        self.assertEqual(outcomes["G2"], ("passed", ""))
+        self.assertEqual(outcomes["G3"], ("not run", "timeout"))
+        self.assertEqual(outcomes["G6"], ("not run", "timeout"))
+        self.assertEqual(report["status"], "ESCALATED")
+        self.assertEqual(code, 1)
+        detail = {f["step"]: f["detail"] for f in report["findings"]}
+        self.assertIn("static budget is spent", detail["make.kube_linter"])
+
+    def test_budget_outside_the_allowed_range_exits_2(self) -> None:
+        for value in ("0", "3601"):
+            with self.subTest(value=value):
+                code, _, err = self.run_static("--budget", value)
+                self.assertEqual(code, 2)
+                self.assertIn("--budget must be between 1 and 3600", err)
+        self.assertEqual(self.make.calls, [])
+
+    def test_g1_runs_lint_before_template_and_g5_has_three_scanners(self) -> None:
+        self.run_static()
+        self.assertEqual(self.make.calls[:2], ["helm_lint", "helm_template"])
+        self.assertEqual(
+            self.make.calls[5:8], ["trivy_config", "trivy_image", "trivy_fs"]
+        )
+
+
+class OutcomeTests(Case):
+    def test_failed_missing_timeout_and_null_are_never_passed(self) -> None:
+        self.make.answers = {
+            "helm_lint": failed(),
+            "kubeconform": failed("make: *** [x] Error 127", 2),
+            "kube_linter": with_status("TIMEOUT"),
+            "policy_test": with_status("CAPABILITY_ABSENT", 0),
+            "trivy_config": with_status("NOT_STARTED", 2),
+        }
+        code, report, _ = self.run_static()
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G1"], ("failed", ""))
+        self.assertEqual(outcomes["G2"], ("not run", "tool missing"))
+        self.assertEqual(outcomes["G3"], ("not run", "timeout"))
+        self.assertEqual(outcomes["G4"], ("not run", "capability absent"))
+        self.assertEqual(outcomes["G5"], ("not run", "tool missing"))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["status"], "FAILED")
+        for row in report["rows"]:
+            if row["name"] in ("G1", "G2", "G3", "G4", "G5"):
+                self.assertNotEqual(row["outcome"], "passed")
+
+    def test_failing_g3_still_runs_g4_to_g8_and_reports_all_findings(self) -> None:
+        self.make.answers = {
+            "kube_linter": failed("lint finding"),
+            "promtool": failed(),
+        }
+        code, report, _ = self.run_static()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.make.calls, MAKE_ORDER)
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G3"][0], "failed")
+        self.assertEqual(outcomes["G4"][0], "passed")
+        self.assertEqual(outcomes["G6"][0], "failed")
+        self.assertEqual(outcomes["G8"][0], "passed")
+        gates = [finding["gate"] for finding in report["findings"]]
+        self.assertEqual(gates, ["G3", "G6"])
+        self.assertIn("lint finding", report["findings"][0]["detail"])
+
+    def test_only_not_run_ends_escalated(self) -> None:
+        self.make.answers = {"promtool": with_status("CAPABILITY_ABSENT", 0)}
+        code, report, _ = self.run_static()
+        self.assertEqual(code, 1)
+        self.assertEqual(report["status"], "ESCALATED")
+
+    def test_failure_wins_over_not_run_inside_one_gate(self) -> None:
+        self.make.answers = {
+            "helm_lint": with_status("TIMEOUT"),
+            "helm_template": failed(),
+        }
+        _, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["G1"], ("failed", ""))
+
+    def test_row_with_a_reason_outside_the_closed_set_raises(self) -> None:
+        with self.assertRaises(qa_gates.LedgerError):
+            qa_gates.make_row("G1", "not run", "flaky")
+        with self.assertRaises(qa_gates.LedgerError):
+            qa_gates.make_row("G1", "not run", "")
+        with self.assertRaises(qa_gates.LedgerError):
+            qa_gates.make_row("G1", "passed", "timeout")
+        with self.assertRaises(qa_gates.LedgerError):
+            qa_gates.make_row("G1", "skipped")
+        for reason in qa_gates.REASONS:
+            row = qa_gates.make_row("G1", "not run", reason)
+            self.assertEqual(row["reason"], reason)
+        self.assertEqual(
+            qa_gates.make_row("G1", "passed"),
+            {"name": "G1", "outcome": "passed", "reason": ""},
+        )
+
+    def test_runner_writes_nothing_when_a_row_is_refused(self) -> None:
+        with (
+            unittest.mock.patch.object(qa_gates, "REASONS", ("capability absent",)),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.make.answers = {"helm_lint": with_status("TIMEOUT")}
+            with self.assertRaises(qa_gates.LedgerError):
+                qa_gates.main(
+                    ["static", "--repo", str(self.root), "--sha", SHA], self.adapters()
+                )
+        self.assertFalse((self.root / qa_gates.LEDGER_DIR).exists())
+
+
+class ClassifyTests(unittest.TestCase):
+    def test_exec_results(self) -> None:
+        cases = [
+            (qa_gates.ExecResult(2, "", "refused"), ("not run", "unsupported input")),
+            (qa_gates.ExecResult(0, "[1]", ""), ("not run", "unsupported input")),
+            (qa_gates.ExecResult(0, "not json", ""), ("not run", "unsupported input")),
+            (with_status("CAPABILITY_ABSENT", 0), ("not run", "capability absent")),
+            (with_status("NOT_STARTED", 2), ("not run", "tool missing")),
+            (with_status("TIMEOUT"), ("not run", "timeout")),
+            (failed(exit_code=127), ("not run", "tool missing")),
+            (failed("sh: helm: command not found"), ("not run", "tool missing")),
+            (
+                failed("/bin/sh: 1: helm: not found\nmake: *** [x] Error 127\n"),
+                ("not run", "tool missing"),
+            ),
+            (
+                failed("FAIL: expected 'sh: x: command not found' in output"),
+                ("failed", ""),
+            ),
+            (failed("make: *** [t] Error 1\nerror 127 items"), ("failed", "")),
+            (failed(), ("failed", "")),
+            (completed(), ("passed", "")),
+            (with_status("COMPLETED", 1), ("not run", "unsupported input")),
+            (with_status("SOMETHING", 0), ("not run", "unsupported input")),
+        ]
+        for result, expected in cases:
+            outcome, reason, _ = qa_gates.classify_exec(result)
+            self.assertEqual((outcome, reason), expected, result)
+
+    def test_long_detail_is_cut_at_a_word_boundary(self) -> None:
+        words = " ".join(f"word{i:03d}" for i in range(200))
+        detail = qa_gates.classify_exec(failed(words))[2]
+        self.assertLessEqual(len(detail), qa_gates.DETAIL_LIMIT)
+        self.assertTrue(detail.startswith("word"))
+        self.assertTrue(words.endswith(detail))
+
+    def test_detail_cut_exactly_at_a_space_is_kept_whole(self) -> None:
+        text = "a " + "b" * qa_gates.DETAIL_LIMIT
+        detail = qa_gates.classify_exec(failed(text))[2]
+        self.assertEqual(detail, "b" * qa_gates.DETAIL_LIMIT)
+        text = "x" + "b" * (qa_gates.DETAIL_LIMIT - 1) + " " + "c" * 5
+        detail = qa_gates.classify_exec(failed(text))[2]
+        self.assertEqual(detail, "c" * 5)
+
+    def test_failed_detail_is_redacted_and_short(self) -> None:
+        detail = qa_gates.classify_exec(failed("x" * 1000))[2]
+        self.assertEqual(len(detail), qa_gates.DETAIL_LIMIT)
+
+    def test_plugin_results(self) -> None:
+        self.assertEqual(
+            qa_gates.classify_plugin(qa_gates.ExecResult(0, "OK", "")),
+            ("passed", "", ""),
+        )
+        self.assertEqual(
+            qa_gates.classify_plugin(qa_gates.ExecResult(1, "VIOLATION: a", ""))[:2],
+            ("failed", ""),
+        )
+        self.assertEqual(
+            qa_gates.classify_plugin(qa_gates.ExecResult(2, "", "bad"))[:2],
+            ("not run", "unsupported input"),
+        )
+
+    def test_combine(self) -> None:
+        self.assertEqual(qa_gates.combine([]), ("passed", ""))
+        self.assertEqual(qa_gates.combine([("passed", "")]), ("passed", ""))
+        parts = [("not run", "timeout"), ("not run", "tool missing")]
+        self.assertEqual(qa_gates.combine(parts), ("not run", "timeout"))
+        self.assertEqual(
+            qa_gates.combine([("not run", "timeout"), ("failed", "")]), ("failed", "")
+        )
+
+
+class HostingTests(Case):
+    def test_hosting_change_runs_pulumi_validate_fetch_and_check(self) -> None:
+        code, report, _ = self.run_static("--sha", SHA, paths=HOSTING)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.make.calls[-2:], ["pulumi_validate", "conftest"])
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G7"], ("passed", ""))
+        self.assertEqual(outcomes["G7-pulumi"], ("passed", ""))
+        repo, sha, key, out = self.fetch.calls[0]
+        self.assertEqual((repo, sha, key), ("acme/platform", SHA, "pulumi-preview"))
+        self.assertEqual(out, self.root / qa_gates.PREVIEW_DIR)
+        self.assertIn("hosting_scope check", self.plugin.commands())
+
+    def test_conftest_runs_after_the_preview_is_fetched(self) -> None:
+        seen: list[bool] = []
+        preview = self.root / qa_gates.PREVIEW_DIR / "preview.json"
+
+        def factory(root: Path, profile: Path, timeout: int):
+            def run(key: str) -> qa_gates.ExecResult:
+                if key == "conftest":
+                    seen.append(preview.is_file())
+                return completed()
+
+            return run
+
+        adapters = qa_gates.Adapters(factory, self.plugin, self.fetch, self.gh)
+        self.run_static("--sha", SHA, paths=HOSTING, adapters=adapters)
+        self.assertEqual(seen, [True])
+        steps = [argv[0] for name, argv in self.plugin.calls if name == "hosting_scope"]
+        self.assertEqual(steps, ["check"])
+
+    def test_conftest_still_runs_when_the_preview_is_missing(self) -> None:
+        self.fetch.error = hosting_scope.ArtifactMissingError("missing")
+        self.run_static("--sha", SHA, paths=HOSTING)
+        self.assertIn("conftest", self.make.calls)
+
+    def test_repo_slug_overrides_the_profile_repository(self) -> None:
+        self.run_static("--sha", SHA, "--repo-slug", "o/r", paths=HOSTING)
+        self.assertEqual(self.fetch.calls[0][0], "o/r")
+
+    def test_stale_preview_directory_is_replaced(self) -> None:
+        stale = self.root / qa_gates.PREVIEW_DIR
+        stale.mkdir(parents=True)
+        (stale / "old.json").write_text("{}", encoding="utf-8")
+        code, _, _ = self.run_static("--sha", SHA, paths=HOSTING)
+        self.assertEqual(code, 0)
+        self.assertFalse((stale / "old.json").exists())
+
+    def test_missing_artifact_makes_g7_not_run_and_escalates(self) -> None:
+        self.fetch.error = hosting_scope.ArtifactMissingError("missing")
+        code, report, _ = self.run_static("--sha", SHA, paths=HOSTING)
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G7"], ("not run", "preview artifact missing"))
+        self.assertEqual(outcomes["G7-pulumi"], ("not run", "preview artifact missing"))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["status"], "ESCALATED")
+        self.assertNotIn("hosting_scope check", self.plugin.commands())
+
+    def test_unusable_artifact_is_not_run_unsupported_input(self) -> None:
+        self.fetch.error = ValueError("sha must be a full commit id")
+        _, report, _ = self.run_static("--sha", SHA, paths=HOSTING)
+        self.assertEqual(self.outcomes(report)["G7"], ("not run", "unsupported input"))
+        self.assertIn("cannot fetch", report["findings"][0]["detail"])
+
+    def test_null_pulumi_validate_is_capability_absent(self) -> None:
+        self.make.answers = {"pulumi_validate": with_status("CAPABILITY_ABSENT", 0)}
+        code, report, _ = self.run_static("--sha", SHA, paths=HOSTING)
+        self.assertEqual(self.outcomes(report)["G7"], ("not run", "capability absent"))
+        self.assertEqual(report["status"], "ESCALATED")
+        self.assertEqual(code, 1)
+
+    def test_failed_hosting_check_fails_g7(self) -> None:
+        self.plugin.codes = {("hosting_scope", "check"): 1}
+        code, report, _ = self.run_static("--sha", SHA, paths=HOSTING)
+        self.assertEqual(self.outcomes(report)["G7"], ("failed", ""))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["status"], "FAILED")
+
+    def test_conftest_alone_decides_g7_outside_the_hosting_layer(self) -> None:
+        self.make.answers = {"conftest": failed()}
+        _, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["G7"], ("failed", ""))
+        self.assertNotIn("pulumi_validate", self.make.calls)
+        self.assertEqual(self.fetch.calls, [])
+        self.assertEqual(report["findings"][0]["step"], "make.conftest")
+
+    def test_without_a_change_list_the_hosting_layer_is_assumed_touched(self) -> None:
+        argv = ["static", "--repo", str(self.root), "--sha", SHA]
+        with contextlib.redirect_stdout(io.StringIO()):
+            qa_gates.main(argv, self.adapters())
+        self.assertIn("pulumi_validate", self.make.calls)
+
+    def test_without_globs_and_without_a_change_list_there_is_no_layer(self) -> None:
+        self.edit_profile('hosting_globs: ["infra/hosting/**"]', "hosting_globs: []")
+        argv = ["static", "--repo", str(self.root)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            qa_gates.main(argv, self.adapters())
+        self.assertNotIn("pulumi_validate", self.make.calls)
+
+    def test_hosting_change_without_a_commit_id_is_a_usage_error(self) -> None:
+        code, _, err = self.run_static(paths=HOSTING)
+        self.assertEqual(code, 2)
+        self.assertIn("needs --sha", err)
+        self.assertEqual(self.fetch.calls, [])
+
+    def test_head_commit_id_stands_in_for_sha(self) -> None:
+        code, _, _ = self.run_static("--head", SHA, paths=HOSTING)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.fetch.calls[0][1], SHA)
+
+    def test_head_that_is_not_a_commit_id_does_not_stand_in(self) -> None:
+        code, _, err = self.run_static("--head", "feat", paths=HOSTING)
+        self.assertEqual(code, 2)
+        self.assertIn("needs --sha", err)
+
+    def test_deploy_scope_and_other_changes_need_no_commit_id(self) -> None:
+        code, _, _ = self.run_static(paths=CHART)
+        self.assertEqual(code, 0)
+
+    def test_preview_directory_symlinked_outside_is_refused(self) -> None:
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, True)
+        (outside / "keep.txt").write_text("x", encoding="utf-8")
+        link = self.root / qa_gates.PREVIEW_DIR
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(outside, target_is_directory=True)
+        code, _, err = self.run_static("--sha", SHA, paths=HOSTING)
+        self.assertEqual(code, 2)
+        self.assertIn("outside the repository", err)
+        self.assertTrue((outside / "keep.txt").is_file())
+        self.assertEqual(self.fetch.calls, [])
+
+    def test_git_range_supplies_the_change_list(self) -> None:
+        argv = ["static", "--repo", str(self.root), "--base", "main", "--head", "feat"]
+        with (
+            unittest.mock.patch.object(
+                result_record, "git_diff_names", return_value=CHART
+            ) as diff,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = qa_gates.main(argv, self.adapters())
+        diff.assert_called_once_with("main", "feat", cwd=self.root)
+        self.assertEqual(code, 0)
+
+
+class RenderGateTests(Case):
+    def test_g8_lints_each_render_set_and_compares_them(self) -> None:
+        self.run_static()
+        lint = [argv for name, argv in self.plugin.calls if argv[0] == "lint-manifests"]
+        envs = [argv[argv.index("--env") + 1] for argv in lint[:3]]
+        self.assertEqual(envs, ["local", "test", "prod"])
+        compare = lint[3]
+        self.assertEqual(compare[1], "--compare")
+        self.assertEqual(
+            [Path(p).name for p in compare[2:5]], ["local", "test", "prod"]
+        )
+        self.assertIn("--profile", compare)
+        self.assertEqual(self.plugin.commands()[4], "contract_check lint-makefile")
+
+    def test_missing_render_set_after_a_failed_g1_is_upstream_gate_failed(self) -> None:
+        shutil.rmtree(self.root / qa_gates.RENDER_DIR / "prod")
+        self.make.answers = {"helm_template": failed()}
+        _, report, _ = self.run_static()
+        self.assertEqual(
+            self.outcomes(report)["G8"], ("not run", "upstream gate failed")
+        )
+
+    def test_missing_render_set_after_a_passed_g1_is_unsupported_input(self) -> None:
+        shutil.rmtree(self.root / qa_gates.RENDER_DIR / "local")
+        _, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["G8"], ("not run", "unsupported input"))
+
+    def test_failing_manifest_lint_fails_g8(self) -> None:
+        self.plugin.codes = {("contract_check", "lint-manifests"): 1}
+        code, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["G8"], ("failed", ""))
+        self.assertEqual(code, 1)
+
+    def test_missing_makefile_is_not_run(self) -> None:
+        (self.root / "Makefile").unlink()
+        _, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["G8"], ("not run", "unsupported input"))
+        self.assertEqual(report["findings"][0]["detail"], "no Makefile")
+
+    def test_mapped_contract_lint_target_runs_through_make(self) -> None:
+        self.edit_profile("contract_lint: null", "contract_lint: contract-lint")
+        self.make.answers = {"contract_lint": failed()}
+        _, report, _ = self.run_static()
+        self.assertEqual(self.make.calls[-1], "contract_lint")
+        self.assertEqual(self.outcomes(report)["G8"], ("failed", ""))
+
+
+class GitRangeTests(Case):
+    def git(self, *args: str) -> None:
+        env = {
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.com",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.com",
+            "PATH": os.environ["PATH"],
+            "HOME": str(self.root),
+        }
+        subprocess.run(
+            ["git", "-C", str(self.root), *args],
+            check=True,
+            env=env,
+            capture_output=True,
+        )
+
+    def test_the_range_is_read_from_the_repo_not_the_working_directory(self) -> None:
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base")
+        hosting = self.root / "infra" / "hosting"
+        hosting.mkdir(parents=True)
+        (hosting / "main.py").write_text("x = 1\n", encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "change")
+        elsewhere = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, elsewhere, True)
+        argv = ["static", "--repo", str(self.root), "--sha", SHA]
+        argv += ["--base", "HEAD~1", "--head", "HEAD"]
+        previous = Path.cwd()
+        os.chdir(elsewhere)
+        self.addCleanup(os.chdir, previous)
+        with contextlib.redirect_stdout(io.StringIO()):
+            qa_gates.main(argv, self.adapters())
+        self.assertIn("pulumi_validate", self.make.calls)
+        self.assertEqual(len(self.fetch.calls), 1)
+
+
+class FlagTests(Case):
+    def test_flag_files_are_checked_with_their_peer(self) -> None:
+        self.run_static()
+        checks = [argv for name, argv in self.plugin.calls if name == "flag_files"]
+        self.assertEqual(len(checks), 2)
+        first = checks[0]
+        self.assertEqual(first[0], "check")
+        self.assertEqual(first[first.index("--env") + 1], "test")
+        self.assertTrue(first[first.index("--peer") + 1].endswith("prod.yaml"))
+
+    def test_a_single_flag_file_has_no_peer(self) -> None:
+        self.edit_profile("flags: true}", "flags: false}")
+        self.edit_profile(
+            "files: {test: deploy/flags/test.yaml, prod: deploy/flags/prod.yaml}",
+            "files: {test: deploy/flags/test.yaml}",
+        )
+        self.run_static()
+        checks = [argv for name, argv in self.plugin.calls if name == "flag_files"]
+        self.assertEqual(len(checks), 1)
+        self.assertNotIn("--peer", checks[0])
+
+    def test_profile_without_flags_has_no_flag_step_and_no_note(self) -> None:
+        self.edit_profile("flags: true}", "flags: false}")
+        self.edit_profile(
+            "flags:\n  files: {test: deploy/flags/test.yaml, "
+            "prod: deploy/flags/prod.yaml}\n",
+            "",
+        )
+        _, report, _ = self.run_static()
+        self.assertNotIn("flag_files", [name for name, _ in self.plugin.calls])
+        self.assertEqual(report["degrade_notes"], [])
+
+    def test_no_base_flags_is_noted(self) -> None:
+        _, report, _ = self.run_static()
+        self.assertEqual(
+            report["degrade_notes"],
+            ["flag ladder not run: no --base-flags directory given"],
+        )
+
+    def test_changed_flag_file_without_base_flags_is_not_run(self) -> None:
+        code, report, _ = self.run_static(paths=["deploy/flags/test.yaml"])
+        self.assertEqual(self.outcomes(report)["G8"], ("not run", "unsupported input"))
+        self.assertEqual(report["status"], "ESCALATED")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"][0]["step"], "flag ladder")
+
+    def test_unrelated_change_without_base_flags_only_notes(self) -> None:
+        code, report, _ = self.run_static(paths=["./deploy/flags/other.yaml"])
+        self.assertEqual(self.outcomes(report)["G8"], ("passed", ""))
+        self.assertEqual(code, 0)
+
+    def test_dot_slash_path_matches_the_flag_file(self) -> None:
+        _, report, _ = self.run_static(paths=["./deploy/flags/prod.yaml"])
+        self.assertEqual(self.outcomes(report)["G8"], ("not run", "unsupported input"))
+
+    def test_without_a_change_list_missing_base_flags_fail_closed(self) -> None:
+        argv = ["static", "--repo", str(self.root), "--sha", SHA]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = qa_gates.main(argv, self.adapters())
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out.getvalue())["status"], "ESCALATED")
+
+    def test_ladder_runs_for_each_changed_flag(self) -> None:
+        self.flags()
+        base = self.root / "base"
+        self.flags(base)
+        changed = self.root / "deploy" / "flags" / "test.yaml"
+        changed.write_text(
+            (FIXTURES / "flags" / "ladder" / "pct-5.yaml").read_text("utf-8"), "utf-8"
+        )
+        (base / "deploy" / "flags" / "test.yaml").write_text(
+            (FIXTURES / "flags" / "ladder" / "pct-1.yaml").read_text("utf-8"), "utf-8"
+        )
+        rules = FIXTURES / "flags" / "ladder" / "rules.yml"
+        body = self.root / "body.md"
+        body.write_text("body\n", encoding="utf-8")
+        _, report, _ = self.run_static(
+            "--base-flags", str(base), "--rules", str(rules), "--pr-body", str(body)
+        )
+        ladders = [argv for name, argv in self.plugin.calls if argv[0] == "ladder"]
+        self.assertEqual(len(ladders), 1)
+        argv = ladders[0]
+        self.assertEqual(argv[argv.index("--flag") + 1], "billing.new-invoice-view")
+        self.assertEqual(argv[argv.index("--rules") + 1], str(rules))
+        self.assertEqual(argv[argv.index("--pr-body") + 1], str(body))
+        self.assertEqual(argv[argv.index("--env") + 1], "test")
+        self.assertEqual(report["degrade_notes"], [])
+
+    def test_ladder_defaults_to_the_profile_and_the_written_body(self) -> None:
+        self.flags()
+        base = self.root / "base"
+        self.flags(base)
+        (base / "deploy" / "flags" / "prod.yaml").write_text(
+            "other.flag:\n  variations: {}\n", encoding="utf-8"
+        )
+        self.run_static("--base-flags", str(base))
+        ladders = [argv for name, argv in self.plugin.calls if argv[0] == "ladder"]
+        self.assertTrue(ladders)
+        argv = ladders[0]
+        self.assertEqual(
+            argv[argv.index("--rules") + 1],
+            str(self.root / ".claude" / "devops-sdlc.yml"),
+        )
+        self.assertEqual(
+            argv[argv.index("--pr-body") + 1], str(self.root / qa_gates.DEFAULT_BODY)
+        )
+
+    def test_unreadable_base_flags_are_not_run(self) -> None:
+        self.flags()
+        base = self.root / "base"
+        self.flags(base)
+        (base / "deploy" / "flags" / "test.yaml").write_text(
+            "\t- [x\n", encoding="utf-8"
+        )
+        _, report, _ = self.run_static("--base-flags", str(base))
+        outcome = self.outcomes(report)["G8"]
+        self.assertEqual(outcome, ("not run", "unsupported input"))
+        self.assertIn("cannot read the flag files", report["findings"][0]["detail"])
+
+    def test_new_flag_file_missing_at_the_base_is_laddered_in_full(self) -> None:
+        self.flags()
+        base = self.root / "base"
+        self.flags(base)
+        (base / "deploy" / "flags" / "test.yaml").unlink()
+        code, report, _ = self.run_static("--base-flags", str(base))
+        ladders = [argv for _, argv in self.plugin.calls if argv[0] == "ladder"]
+        test_flags = [
+            argv[argv.index("--flag") + 1]
+            for argv in ladders
+            if argv[argv.index("--env") + 1] == "test"
+        ]
+        self.assertTrue(test_flags)
+        self.assertEqual(self.outcomes(report)["G8"], ("passed", ""))
+        self.assertEqual(code, 0)
+
+    def test_non_mapping_flag_file_has_no_changed_flags(self) -> None:
+        self.flags()
+        base = self.root / "base"
+        self.flags(base)
+        (base / "deploy" / "flags" / "test.yaml").write_text("- a\n", encoding="utf-8")
+        self.run_static("--base-flags", str(base))
+        ladders = [argv for name, argv in self.plugin.calls if argv[0] == "ladder"]
+        keys = {argv[argv.index("--env") + 1] for argv in ladders}
+        self.assertIn("test", keys)
+
+    def test_failed_ladder_fails_g8(self) -> None:
+        self.flags()
+        base = self.root / "base"
+        self.flags(base)
+        (base / "deploy" / "flags" / "test.yaml").write_text(
+            "other.flag:\n  variations: {}\n", encoding="utf-8"
+        )
+        self.plugin.codes = {("flag_files", "ladder"): 1}
+        code, report, _ = self.run_static("--base-flags", str(base))
+        self.assertEqual(self.outcomes(report)["G8"], ("failed", ""))
+        self.assertEqual(code, 1)
+
+
+class DeployScopeTests(Case):
+    def deploy(self, *extra: str, author: str = "agent-bot", **keywords):
+        diff = self.root / "pr.diff"
+        diff.write_text("", encoding="utf-8")
+        body = self.root / "body.md"
+        body.write_text("body\n", encoding="utf-8")
+        return self.run_static(
+            "--scope",
+            "deploy",
+            "--author",
+            author,
+            "--diff",
+            str(diff),
+            "--body",
+            str(body),
+            *extra,
+            **keywords,
+        )
+
+    def test_only_g1_g2_g3_g4_g8_run_and_runtime_gates_are_not_run(self) -> None:
+        code, report, _ = self.deploy()
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [r["name"] for r in report["rows"]], ["G1", "G2", "G3", "G4", "G8"]
+        )
+        self.assertEqual(
+            self.make.calls,
+            ["helm_lint", "helm_template", "kubeconform", "kube_linter", "policy_test"],
+        )
+        self.assertEqual(report["not_run_gates"], ["R1", "R2", "R3", "R4"])
+        ledger = self.root / qa_gates.LEDGER_DIR / "static-deploy.json"
+        self.assertTrue(ledger.is_file())
+        self.assertEqual(self.gh.calls, [])
+
+    def test_opener_is_agent_for_the_agent_and_app_for_the_org_app(self) -> None:
+        self.deploy(author="agent-bot")
+        self.deploy(author="Acme-Release-App[bot]")
+        self.deploy(author="app/acme-release-app")
+        openers = [
+            argv[argv.index("--opener") + 1]
+            for _, argv in self.plugin.calls
+            if argv[0] == "lint-deploy-diff"
+        ]
+        self.assertEqual(openers, ["agent", "app", "app"])
+
+    def test_a_plain_user_named_like_the_app_is_an_agent(self) -> None:
+        self.deploy(author="acme-release-app")
+        self.deploy(author="app/other-app")
+        self.deploy(author="acme-release-app[bot]-x")
+        openers = [
+            argv[argv.index("--opener") + 1]
+            for _, argv in self.plugin.calls
+            if argv[0] == "lint-deploy-diff"
+        ]
+        self.assertEqual(openers, ["agent", "agent", "agent"])
+
+    def test_ledger_directory_symlinked_outside_is_refused(self) -> None:
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, True)
+        link = self.root / qa_gates.LEDGER_DIR
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(outside, target_is_directory=True)
+        code, _, err = self.run_static()
+        self.assertEqual(code, 2)
+        self.assertIn("outside the repository", err)
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_without_an_org_app_every_author_is_an_agent(self) -> None:
+        self.edit_profile("platform_repo: acme/bootstrap-infrastructure\n", "")
+        self.edit_profile("org_app: acme-release-app\n", "")
+        self.deploy(author="acme-release-app")
+        argv = next(a for _, a in self.plugin.calls if a[0] == "lint-deploy-diff")
+        self.assertEqual(argv[argv.index("--opener") + 1], "agent")
+        self.assertEqual(argv[argv.index("--head") + 1], str(self.root))
+
+    def test_checkout_directory_is_passed_as_head(self) -> None:
+        self.deploy("--checkout", "/tmp/head")
+        argv = next(a for _, a in self.plugin.calls if a[0] == "lint-deploy-diff")
+        self.assertEqual(argv[argv.index("--head") + 1], "/tmp/head")
+
+    def test_deploy_diff_violation_fails_g8(self) -> None:
+        self.plugin.codes = {("contract_check", "lint-deploy-diff"): 1}
+        code, report, _ = self.deploy()
+        self.assertEqual(self.outcomes(report)["G8"], ("failed", ""))
+        self.assertEqual(code, 1)
+
+    def test_status_is_posted_on_the_head(self) -> None:
+        code, report, _ = self.deploy("--post-status", "--allow-network", "--sha", SHA)
+        self.assertEqual(code, 0)
+        args, stdin = self.gh.calls[0]
+        self.assertEqual(
+            args,
+            [
+                "api",
+                "-X",
+                "POST",
+                f"repos/acme/platform/statuses/{SHA}",
+                "--input",
+                "-",
+            ],
+        )
+        payload = json.loads(stdin or "")
+        self.assertEqual(payload["state"], "success")
+        self.assertEqual(payload["context"], "devops-sdlc/static-gates")
+
+    def test_failing_gates_post_a_failure_status(self) -> None:
+        self.make.answers = {"kubeconform": failed()}
+        code, _, _ = self.deploy(
+            "--post-status",
+            "--allow-network",
+            "--sha",
+            SHA,
+            "--repo-slug",
+            "o/r",
+        )
+        self.assertEqual(code, 1)
+        args, stdin = self.gh.calls[0]
+        self.assertIn("repos/o/r/statuses/", args[3])
+        self.assertEqual(json.loads(stdin or "")["state"], "failure")
+
+    def test_posting_needs_the_network_flag(self) -> None:
+        code, report, err = self.deploy("--post-status", "--sha", SHA)
+        self.assertEqual(code, 2)
+        self.assertIn("--allow-network", err)
+        self.assertEqual(report, {})
+        self.assertEqual(self.make.calls, [])
+        self.assertFalse((self.root / qa_gates.LEDGER_DIR).exists())
+        self.assertEqual(self.gh.calls, [])
+
+    def test_bad_repository_or_sha_is_refused(self) -> None:
+        code, _, err = self.deploy(
+            "--post-status", "--allow-network", "--sha", SHA, "--repo-slug", "x/../y"
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("owner/name", err)
+        code, _, err = self.deploy("--post-status", "--allow-network", "--sha", "abc")
+        self.assertEqual(code, 2)
+        self.assertIn("full commit id", err)
+        self.assertEqual(self.gh.calls, [])
+
+    def test_usage_problems_exit_2(self) -> None:
+        code, _, err = self.run_static("--scope", "deploy")
+        self.assertEqual(code, 2)
+        self.assertIn("--author", err)
+        code, _, err = self.run_static("--post-status", "--sha", SHA)
+        self.assertEqual(code, 2)
+        self.assertIn("--post-status needs", err)
+
+    def test_timeout_outside_the_allowed_range_exits_2(self) -> None:
+        for value in ("0", "3601", "-5"):
+            with self.subTest(value=value):
+                code, _, err = self.run_static("--timeout", value)
+                self.assertEqual(code, 2)
+                self.assertIn("--timeout must be between 1 and 3600", err)
+        self.assertEqual(self.make.calls, [])
+        code, _, _ = self.run_static("--timeout", "3600")
+        self.assertEqual(code, 0)
+
+
+class EntryTests(Case):
+    def test_exec_factory_calls_devops_k8s_exec_with_the_make_key(self) -> None:
+        profile = self.root / ".claude" / "devops-sdlc.yml"
+
+        def fake(argv: list[str]) -> int:
+            print("{}")
+            print("warn", file=sys.stderr)
+            return 0
+
+        with unittest.mock.patch.object(
+            qa_gates.devops_k8s, "main", side_effect=fake
+        ) as main:
+            result = qa_gates.exec_factory(self.root, profile, 30)("helm_lint")
+        argv = main.call_args.args[0]
+        self.assertEqual(argv[0], "exec")
+        self.assertEqual(argv[argv.index("--make-key") + 1], "helm_lint")
+        self.assertEqual(argv[argv.index("--timeout") + 1], "30")
+        self.assertEqual(result, qa_gates.ExecResult(0, "{}\n", "warn\n"))
+
+    def test_run_plugin_maps_argparse_exits_to_code_2(self) -> None:
+        result = qa_gates.run_plugin("flag_files", ["nope"])
+        self.assertEqual(result.code, 2)
+        with (
+            unittest.mock.patch.dict(qa_gates._plugins(), {}, clear=False),
+            unittest.mock.patch.object(
+                qa_gates, "_plugins", return_value={"x": lambda argv: sys.exit("text")}
+            ),
+        ):
+            self.assertEqual(qa_gates.run_plugin("x", []).code, 2)
+
+    def test_fetch_preview_delegates_to_the_hosting_scope_adapter(self) -> None:
+        with unittest.mock.patch.object(
+            hosting_scope, "fetch", return_value=["a"]
+        ) as fetch:
+            names = qa_gates.fetch_preview("o/r", SHA, "k", Path("out"))
+        fetch.assert_called_once_with("o/r", SHA, "k", Path("out"))
+        self.assertEqual(names, ["a"])
+
+    def test_default_adapters_are_the_real_ones(self) -> None:
+        adapters = qa_gates.default_adapters()
+        self.assertIs(adapters.exec_factory, qa_gates.exec_factory)
+        self.assertIs(adapters.plugin, qa_gates.run_plugin)
+        self.assertIs(adapters.fetch, qa_gates.fetch_preview)
+        self.assertIs(adapters.gh_runner, gh_comments.default_runner)
+
+    def test_main_uses_the_default_adapters(self) -> None:
+        with (
+            unittest.mock.patch.object(
+                qa_gates, "default_adapters", return_value=self.adapters()
+            ) as default,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = qa_gates.main(
+                ["static", "--repo", str(self.root), "--paths", self.paths_file(CHART)]
+            )
+        default.assert_called_once_with()
+        self.assertEqual(code, 0)
+
+    def test_bad_profile_exits_2_with_violations(self) -> None:
+        self.profile("schema_version: 2\n")
+        code, _, err = self.run_static()
+        self.assertEqual(code, 2)
+        self.assertIn("VIOLATION", err)
+
+    def test_missing_repository_exits_2(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = qa_gates.main(
+                ["static", "--repo", str(self.root / "nowhere")], self.adapters()
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("does not exist", err.getvalue())
+
+    def test_unreadable_change_list_exits_2(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = qa_gates.main(
+                ["static", "--repo", str(self.root), "--paths", str(self.root / "no")],
+                self.adapters(),
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("error:", err.getvalue())
+        self.assertIn(str(self.root / "no"), err.getvalue())
+
+    def test_oserror_without_a_filename_prints_its_reason(self) -> None:
+        self.assertEqual(qa_gates._describe(OSError(28, "disk full")), "disk full")
+
+    def test_bad_git_ref_exits_2(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = qa_gates.main(
+                ["static", "--repo", str(self.root), "--base=-x", "--head", "y"],
+                self.adapters(),
+            )
+        self.assertEqual(code, 2)
+
+    def test_ledger_write_failure_leaves_no_temporary_file(self) -> None:
+        with unittest.mock.patch.object(
+            qa_gates.os, "replace", side_effect=OSError(28, "disk full")
+        ):
+            code, _, err = self.run_static()
+        self.assertEqual(code, 2)
+        self.assertIn("disk full", err)
+        ledger = self.root / qa_gates.LEDGER_DIR
+        self.assertEqual(list(ledger.iterdir()), [])
+
+    def test_explicit_profile_path_is_used(self) -> None:
+        elsewhere = self.root / "other.yml"
+        shutil.copy(VALID, elsewhere)
+        code, _, _ = self.run_static("--profile", str(elsewhere))
+        self.assertEqual(code, 0)
+
+    def test_script_runs_as_main(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            with unittest.mock.patch.object(sys, "argv", [str(SCRIPT), "--help"]):
+                runpy.run_path(str(SCRIPT), run_name="__main__")
+
+
+class RealExecTests(Case):
+    """The gates run through the real ``devops_k8s.py exec`` and a real Makefile."""
+
+    def test_success_failure_missing_tool_timeout_and_null_key(self) -> None:
+        (self.root / "Makefile").write_text(
+            "helm-lint:\n\t@true\n"
+            "helm-template:\n\t@echo broken chart >&2; exit 1\n"
+            "kubeconform:\n\t@definitely-missing-tool-xyz\n"
+            "kube-linter:\n\t@sleep 30\n"
+            "policy-test:\n\t@true\n"
+            "trivy-config:\n\t@true\n"
+            "trivy-image:\n\t@true\n"
+            "promtool:\n\t@true\n"
+            "conftest:\n\t@true\n",
+            encoding="utf-8",
+        )
+        self.edit_profile("trivy_fs: trivy-fs", "trivy_fs: null")
+        adapters = qa_gates.Adapters(
+            qa_gates.exec_factory, self.plugin, self.fetch, self.gh
+        )
+        code, report, _ = self.run_static("--timeout", "1", adapters=adapters)
+        outcomes = self.outcomes(report)
+        self.assertEqual(outcomes["G1"], ("failed", ""))
+        self.assertEqual(outcomes["G2"], ("not run", "tool missing"))
+        self.assertEqual(outcomes["G3"], ("not run", "timeout"))
+        self.assertEqual(outcomes["G4"], ("passed", ""))
+        self.assertEqual(outcomes["G5"], ("not run", "capability absent"))
+        self.assertEqual(outcomes["G6"], ("passed", ""))
+        self.assertEqual(outcomes["G7"], ("passed", ""))
+        self.assertEqual(report["status"], "FAILED")
+        self.assertEqual(code, 1)
+        detail = {f["step"]: f["detail"] for f in report["findings"]}
+        self.assertIn("broken chart", detail["make.helm_template"])
+
+
+class RealCliContractTests(Case):
+    """Every command line the runner builds is accepted by the real plugin CLI."""
+
+    def test_no_plugin_call_is_a_usage_error(self) -> None:
+        self.flags()
+        base = self.root / "base"
+        self.flags(base)
+        (base / "deploy" / "flags" / "test.yaml").write_text(
+            (FIXTURES / "flags" / "ladder" / "pct-1.yaml").read_text("utf-8"), "utf-8"
+        )
+        results: list[tuple[str, list[str], int]] = []
+
+        def plugin(name: str, argv: list[str]) -> qa_gates.ExecResult:
+            result = qa_gates.run_plugin(name, argv)
+            results.append((name, argv, result.code))
+            return result
+
+        adapters = qa_gates.Adapters(self.make.factory, plugin, self.fetch, self.gh)
+        self.deploy_files()
+        code, report, _ = self.run_static(
+            "--scope",
+            "deploy",
+            "--author",
+            "a",
+            "--diff",
+            str(self.root / "pr.diff"),
+            "--body",
+            str(self.root / "body.md"),
+            "--base-flags",
+            str(base),
+            adapters=adapters,
+        )
+        self.assertTrue(results)
+        for name, argv, exit_code in results:
+            self.assertIn(exit_code, (0, 1), (name, argv))
+        self.assertIn(code, (0, 1))
+
+        hosting_run: list[tuple[str, list[str], int]] = []
+        results.clear()
+        self.run_static("--sha", SHA, paths=HOSTING, adapters=adapters)
+        hosting_run.extend(results)
+        self.assertIn("hosting_scope", [name for name, _, _ in hosting_run])
+
+    def test_flag_file_missing_at_the_base_is_laddered_by_the_real_cli(self) -> None:
+        self.flags()
+        base = self.root / "base"
+        self.flags(base)
+        (base / "deploy" / "flags" / "test.yaml").unlink()
+        shutil.copy(
+            FIXTURES / "flags" / "ladder" / "pct-5.yaml",
+            self.root / "deploy" / "flags" / "test.yaml",
+        )
+        results: list[tuple[list[str], int]] = []
+
+        def plugin(name: str, argv: list[str]) -> qa_gates.ExecResult:
+            result = qa_gates.run_plugin(name, argv)
+            if argv[0] == "ladder":
+                results.append((argv, result.code))
+            return result
+
+        adapters = qa_gates.Adapters(self.make.factory, plugin, self.fetch, self.gh)
+        _, report, _ = self.run_static("--base-flags", str(base), adapters=adapters)
+        test_runs = [r for r in results if r[0][r[0].index("--env") + 1] == "test"]
+        self.assertTrue(test_runs)
+        for argv, code in test_runs:
+            self.assertIn(code, (0, 1), argv)
+            self.assertEqual(
+                argv[argv.index("--base") + 1],
+                str(self.root / qa_gates.EMPTY_FLAGS),
+            )
+        ladder = [f for f in report["findings"] if f["step"].startswith("flag ladder")]
+        for finding in ladder:
+            self.assertEqual(finding["outcome"], "failed", finding)
+        self.assertFalse((base / "deploy" / "flags" / "test.yaml").exists())
+
+    def deploy_files(self) -> None:
+        (self.root / "pr.diff").write_text("", encoding="utf-8")
+        (self.root / "body.md").write_text("body\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    unittest.main()

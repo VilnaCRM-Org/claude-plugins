@@ -792,6 +792,15 @@ class GitDiffTests(unittest.TestCase):
             ["git", "diff", "--name-only", "main...feat/x", "--"],
         )
 
+    def test_git_runs_in_the_given_directory(self) -> None:
+        with mock.patch.object(
+            rr.subprocess, "run", return_value=self.completed(0, "a\n")
+        ) as run_mock:
+            rr.git_diff_names("main", "feat", cwd=Path("/repo"))
+            self.assertEqual(run_mock.call_args.kwargs["cwd"], Path("/repo"))
+            rr.git_diff_names("main", "feat")
+            self.assertIsNone(run_mock.call_args.kwargs["cwd"])
+
     def test_refs_cannot_be_options(self) -> None:
         for ref in ("--output=x", "", "a b"):
             with self.subTest(ref=ref), self.assertRaises(rr.RecordError):
