@@ -9,9 +9,11 @@ import os
 import re
 import runpy
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -1542,6 +1544,628 @@ class PolicyFixtureTests(Case):
         self.assertTrue(steps)
         self.assertEqual({s["op"] for s in steps}, {"same"})
         self.assertEqual(scope_check(path, "--expect-no-changes"), (0, "OK\n"))
+
+
+class FakeCluster:
+    """Fake of the runtime launch: tracks what the run left behind per key."""
+
+    def __init__(self, answers: dict[str, object] | None = None) -> None:
+        self.answers = answers or {}
+        self.calls: list[tuple[str, dict[str, str]]] = []
+        self.logs: list[Path] = []
+        self.timeouts: list[int] = []
+        self.alive: set[str] = set()
+        self.after: dict[str, callable] = {}
+
+    def launch(self, argv, env, log, timeout):
+        key = argv[argv.index("--make-key") + 1]
+        self.calls.append((key, env))
+        self.logs.append(log)
+        self.timeouts.append(timeout)
+        down = env.get("QA_DOWN")
+        if key == "k3d_up":
+            self.alive.add(env["QA_CLUSTER"])
+        if key == "stack_test":
+            self.alive.add(env["QA_CLUSTER"])
+        if key in self.after:
+            self.after[key](env)
+        answer = self.answers.get(key, completed())
+        if isinstance(answer, Exception):
+            raise answer
+        if key == "stack_test" and answer is not None:
+            self.alive.discard(env["QA_CLUSTER"])
+        if key == "k3d_down" and down == "cluster":
+            self.alive.discard(env["QA_CLUSTER"])
+        if key == "k3d_down" and down == "sweep":
+            self.alive.clear()
+        return answer
+
+    @property
+    def keys(self) -> list[str]:
+        return [key for key, _ in self.calls]
+
+    def leftovers(self, run: str) -> list[str]:
+        return sorted(f"cluster {name}" for name in self.alive)
+
+
+class RuntimeCase(Case):
+    def setUp(self) -> None:
+        super().setUp()
+        self.cluster = FakeCluster()
+        self.engine = True
+        self.now = 0.0
+
+    def adapters(self) -> qa_gates.Adapters:
+        return qa_gates.Adapters(
+            self.make.factory,
+            self.plugin,
+            self.fetch,
+            self.gh,
+            launch=self.cluster.launch,
+            engine=lambda: self.engine() if callable(self.engine) else self.engine,
+            leftovers=self.cluster.leftovers,
+            clock=lambda: self.now,
+        )
+
+    def run_runtime(
+        self, *extra: str, paths: list[str] | None = None, run: str = "r1"
+    ) -> tuple[int, dict, str]:
+        argv = ["runtime", "--repo", str(self.root), "--run", run]
+        argv += ["--paths", self.paths_file(CHART if paths is None else paths)]
+        argv += list(extra)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = qa_gates.main(argv, self.adapters())
+        text = out.getvalue()
+        report = json.loads(text) if text.strip() else {}
+        return code, report, err.getvalue()
+
+
+class RuntimeOrderTests(RuntimeCase):
+    def test_gates_run_in_order_and_r4_is_last(self) -> None:
+        code, report, _ = self.run_runtime()
+        self.assertEqual(
+            self.cluster.keys,
+            [
+                "k3d_up",
+                "deploy_local",
+                "rollout_dryrun",
+                "shadow_e2e",
+                "k3d_down",
+                "stack_test",
+                "k3d_down",
+            ],
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(
+            [r["name"] for r in report["rows"]], ["R1", "R2", "RS", "R3", "R4"]
+        )
+        self.assertEqual({r["outcome"] for r in report["rows"]}, {"passed"})
+        self.assertEqual(self.cluster.alive, set())
+
+    def test_each_call_gets_its_cluster_label_and_down_mode(self) -> None:
+        self.run_runtime(run="abc")
+        envs = [(key, env) for key, env in self.cluster.calls]
+        for key, env in envs:
+            self.assertEqual(env["QA_RUN"], "abc")
+            self.assertEqual(env["QA_LABEL"], "vilna.io/qa-run=abc")
+        by_position = [env["QA_CLUSTER"] for _, env in envs]
+        self.assertEqual(by_position, ["qa-abc-a"] * 5 + ["qa-abc-stack", ""])
+        self.assertEqual(
+            [env.get("QA_DOWN") for _, env in envs][4:],
+            ["cluster", None, "sweep"][0:1] + [None, "sweep"],
+        )
+
+    def test_calls_log_under_target_logs_with_budgets_above_the_stage(self) -> None:
+        self.run_runtime(run="abc")
+        for log in self.cluster.logs:
+            self.assertEqual(log.parent, self.root / "target" / "do-sdlc" / "logs")
+        self.assertEqual(self.cluster.timeouts[0], 1200 + qa_gates.GRACE_SECONDS)
+        self.assertEqual(self.cluster.timeouts[-1], 300 + qa_gates.GRACE_SECONDS)
+
+    def test_ledger_is_written(self) -> None:
+        self.run_runtime()
+        path = self.root / "target" / "do-sdlc" / "qa" / "runtime.json"
+        self.assertEqual(json.loads(path.read_text("utf-8"))["scope"], "runtime")
+
+    def test_rs_not_applicable_still_deletes_the_cluster_before_r3(self) -> None:
+        code, report, _ = self.run_runtime(paths=["docs/readme.md"])
+        self.assertEqual(
+            self.cluster.keys,
+            [
+                "k3d_up",
+                "deploy_local",
+                "rollout_dryrun",
+                "k3d_down",
+                "stack_test",
+                "k3d_down",
+            ],
+        )
+        self.assertEqual(self.outcomes(report)["RS"], ("not run", "not applicable"))
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(code, 0)
+        self.assertIn("RS is not applicable", report["degrade_notes"][0])
+
+    def test_without_a_change_list_a_service_is_assumed_touched(self) -> None:
+        out = io.StringIO()
+        argv = ["runtime", "--repo", str(self.root), "--run", "r1"]
+        with contextlib.redirect_stdout(out):
+            qa_gates.main(argv, self.adapters())
+        self.assertIn("shadow_e2e", self.cluster.keys)
+
+    def test_missing_shadow_target_is_capability_absent_and_escalates(self) -> None:
+        self.cluster.answers["shadow_e2e"] = with_status("CAPABILITY_ABSENT", 0)
+        code, report, _ = self.run_runtime()
+        self.assertEqual(self.outcomes(report)["RS"], ("not run", "capability absent"))
+        self.assertEqual(report["status"], "ESCALATED")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.cluster.keys.count("k3d_down"), 2)
+
+
+class RuntimeCleanupTests(RuntimeCase):
+    def assert_clean(self, report: dict) -> None:
+        self.assertEqual(self.cluster.alive, set())
+        self.assertEqual(self.cluster.keys[-1], "k3d_down")
+        self.assertEqual(self.outcomes(report)["R4"], ("passed", ""))
+
+    def test_r1_failure_skips_r2_and_rs_but_cleans_and_runs_r3(self) -> None:
+        self.cluster.answers["k3d_up"] = failed("no docker network")
+        code, report, _ = self.run_runtime()
+        rows = self.outcomes(report)
+        self.assertEqual(rows["R1"], ("failed", ""))
+        self.assertEqual(rows["R2"], ("not run", "upstream gate failed"))
+        self.assertEqual(rows["RS"], ("not run", "upstream gate failed"))
+        self.assertEqual(rows["R3"], ("passed", ""))
+        self.assertNotIn("deploy_local", self.cluster.keys)
+        self.assertEqual(report["status"], "FAILED")
+        self.assertEqual(code, 1)
+        self.assert_clean(report)
+
+    def test_exception_in_r2_is_a_failed_row_and_the_run_goes_on(self) -> None:
+        self.cluster.answers["rollout_dryrun"] = RuntimeError("probe exploded")
+        _, report, _ = self.run_runtime()
+        rows = self.outcomes(report)
+        self.assertEqual(rows["R2"], ("failed", ""))
+        self.assertEqual(rows["RS"], ("passed", ""))
+        self.assertEqual(rows["R3"], ("passed", ""))
+        details = [f["detail"] for f in report["findings"] if f["gate"] == "R2"]
+        self.assertIn("probe exploded", details[0])
+        self.assert_clean(report)
+
+    def test_sigterm_during_r3_ends_r3_and_still_runs_r4(self) -> None:
+        self.cluster.after["stack_test"] = lambda env: os.kill(
+            os.getpid(), signal.SIGTERM
+        )
+        before = signal.getsignal(signal.SIGTERM)
+        code, report, _ = self.run_runtime()
+        rows = self.outcomes(report)
+        self.assertEqual(rows["R1"], ("passed", ""))
+        self.assertEqual(rows["R3"], ("failed", ""))
+        self.assertEqual(self.cluster.keys[-1], "k3d_down")
+        self.assertEqual(self.cluster.keys.count("k3d_down"), 2)
+        self.assertEqual(code, 1)
+        self.assert_clean(report)
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+        self.assertIn(
+            "termination signal", [f["detail"] for f in report["findings"]][0]
+        )
+
+    def test_sigterm_during_r2_deletes_the_r1_cluster_in_the_cleanup(self) -> None:
+        self.cluster.after["rollout_dryrun"] = lambda env: os.kill(
+            os.getpid(), signal.SIGTERM
+        )
+        _, report, _ = self.run_runtime()
+        rows = self.outcomes(report)
+        self.assertEqual(rows["R2"], ("failed", ""))
+        self.assertEqual(rows["RS"], ("not run", "upstream gate failed"))
+        self.assertEqual(rows["R3"], ("not run", "upstream gate failed"))
+        self.assertEqual(self.cluster.keys[-2:], ["k3d_down", "k3d_down"])
+        self.assert_clean(report)
+
+    def test_sigterm_at_the_boundary_leaves_r4_to_sweep(self) -> None:
+        def stop(env: dict[str, str]) -> None:
+            if env.get("QA_DOWN") == "cluster":
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        self.cluster.after["k3d_down"] = stop
+        _, report, _ = self.run_runtime()
+        rows = self.outcomes(report)
+        self.assertEqual(rows["R3"], ("not run", "upstream gate failed"))
+        self.assertEqual(self.cluster.keys.count("k3d_down"), 2)
+        self.assert_clean(report)
+
+    def test_signals_during_the_cleanup_are_ignored(self) -> None:
+        def stop(env: dict[str, str]) -> None:
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        self.cluster.after["stack_test"] = stop
+        calls = []
+
+        def sweep(env: dict[str, str]) -> None:
+            calls.append(env.get("QA_DOWN"))
+            if env.get("QA_DOWN") == "sweep":
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        self.cluster.after["k3d_down"] = sweep
+        _, report, _ = self.run_runtime()
+        self.assertIn("sweep", calls)
+        self.assert_clean(report)
+
+    def test_failed_boundary_is_noted_and_r4_sweeps(self) -> None:
+        self.cluster.answers["k3d_down"] = failed("busy")
+        _, report, _ = self.run_runtime()
+        self.assertTrue(
+            any("was not deleted" in note for note in report["degrade_notes"])
+        )
+        self.assertEqual(self.outcomes(report)["R4"], ("failed", ""))
+
+    def test_failed_boundary_does_not_start_r3(self) -> None:
+        self.cluster.answers["k3d_down"] = failed("busy")
+        _, report, _ = self.run_runtime()
+        keys = [key for key, _ in self.cluster.calls]
+        self.assertNotIn("stack_test", keys)
+        self.assertEqual(
+            self.outcomes(report)["R3"], ("not run", "upstream gate failed")
+        )
+        self.assertTrue(any("R3 is not run" in n for n in report["degrade_notes"]))
+
+    def test_leftovers_fail_r4_and_are_named(self) -> None:
+        self.cluster.leftovers = lambda run: ["volume abc123", "cluster qa-r1-a"]
+        _, report, _ = self.run_runtime()
+        self.assertEqual(self.outcomes(report)["R4"], ("failed", ""))
+        detail = [f["detail"] for f in report["findings"] if f["step"] == "listing"]
+        self.assertIn("volume abc123", detail[0])
+
+    def test_unreadable_listing_fails_r4(self) -> None:
+        def broken(run: str) -> list[str]:
+            raise OSError("docker is gone")
+
+        self.cluster.leftovers = broken
+        _, report, _ = self.run_runtime()
+        self.assertEqual(self.outcomes(report)["R4"], ("failed", ""))
+        detail = [f["detail"] for f in report["findings"] if f["step"] == "listing"]
+        self.assertIn("docker is gone", detail[0])
+
+    def test_null_k3d_down_with_nothing_left_is_capability_absent(self) -> None:
+        self.cluster.answers["k3d_down"] = with_status("CAPABILITY_ABSENT", 0)
+        _, report, _ = self.run_runtime()
+        self.assertEqual(self.outcomes(report)["R4"], ("not run", "capability absent"))
+        self.assertEqual(report["status"], "ESCALATED")
+
+
+class RuntimeEngineAndBudgetTests(RuntimeCase):
+    def test_no_container_engine_marks_every_row_and_exits_1(self) -> None:
+        self.engine = False
+        code, report, _ = self.run_runtime()
+        self.assertEqual(code, 1)
+        self.assertEqual(report["status"], "ESCALATED")
+        for row in report["rows"]:
+            self.assertEqual(
+                (row["outcome"], row["reason"]), ("not run", "no container engine")
+            )
+        self.assertEqual(self.cluster.calls, [])
+        self.assertEqual(report["findings"][0]["gate"], "runtime")
+
+    def test_a_signal_during_the_engine_probe_still_writes_the_ledger(self) -> None:
+        def probe() -> bool:
+            os.kill(os.getpid(), signal.SIGTERM)
+            return True  # pragma: no cover - the handler raises first
+
+        self.engine = probe  # type: ignore[assignment]
+        code, report, _ = self.run_runtime()
+        self.assertEqual(report["status"], "ESCALATED")
+        self.assertEqual(self.cluster.calls, [])
+        self.assertIn("engine probe", report["findings"][0]["detail"])
+        self.assertEqual(code, 1)
+
+    def test_timeout_record_is_not_run_timeout(self) -> None:
+        self.cluster.answers["stack_test"] = with_status("TIMEOUT")
+        _, report, _ = self.run_runtime()
+        self.assertEqual(self.outcomes(report)["R3"], ("not run", "timeout"))
+        self.assertEqual(report["status"], "ESCALATED")
+
+    def test_a_call_reached_after_the_stage_budget_is_not_started(self) -> None:
+        def spend(env: dict[str, str]) -> None:
+            self.now += 1300
+
+        self.cluster.after["k3d_up"] = spend
+        _, report, _ = self.run_runtime()
+        self.assertEqual(self.outcomes(report)["R1"], ("not run", "timeout"))
+        self.assertNotIn("deploy_local", self.cluster.keys)
+
+    def test_run_id_is_checked_and_generated_when_missing(self) -> None:
+        code, _, err = self.run_runtime(run="Bad Run")
+        self.assertEqual(code, 2)
+        self.assertIn("--run", err)
+        code, _, err = self.run_runtime(run="a" * 24)
+        self.assertEqual(code, 2)
+        self.assertIn("1 to 23", err)
+        code, _, _ = self.run_runtime(run="a" * 23)
+        self.assertEqual(code, 0)
+        out = io.StringIO()
+        argv = ["runtime", "--repo", str(self.root)]
+        with (
+            contextlib.redirect_stdout(out),
+            unittest.mock.patch.object(
+                qa_gates.secrets, "token_hex", return_value="deadbeef"
+            ),
+        ):
+            qa_gates.main(argv, self.adapters())
+        self.assertEqual(json.loads(out.getvalue())["run"], "deadbeef")
+
+    def test_unreadable_profile_exits_2(self) -> None:
+        (self.root / ".claude" / "devops-sdlc.yml").unlink()
+        code, _, err = self.run_runtime()
+        self.assertEqual(code, 2)
+        self.assertTrue(err)
+
+
+class LaunchCallTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.log = self.dir / "logs" / "x.log"
+
+    def test_output_goes_to_the_logs_and_the_result(self) -> None:
+        code = "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"
+        result = qa_gates.launch_call(
+            [sys.executable, "-c", code], dict(os.environ), self.log, 30
+        )
+        self.assertEqual(result, qa_gates.ExecResult(3, "out\n", "err\n"))
+        self.assertEqual(self.log.read_text("utf-8"), "out\n")
+        self.assertEqual(self.log.with_suffix(".err").read_text("utf-8"), "err\n")
+
+    def test_a_call_that_ends_at_once_is_not_held_back(self) -> None:
+        sleeps: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+            time.sleep(0.05)
+
+        result = qa_gates.launch_call(
+            [sys.executable, "-c", "pass"],
+            dict(os.environ),
+            self.log,
+            30,
+            sleep=sleep,
+        )
+        self.assertEqual(result.code, 0)
+        self.assertEqual(sleeps[0], qa_gates.POLL_START_SECONDS)
+        self.assertLess(sum(sleeps), 5)
+
+    def test_polls_at_most_every_thirty_seconds_and_ends_a_call_over_budget(
+        self,
+    ) -> None:
+        clock = {"now": 0.0}
+        sleeps: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+            clock["now"] += seconds
+            time.sleep(0.01)
+
+        result = qa_gates.launch_call(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            dict(os.environ),
+            self.log,
+            75,
+            clock=lambda: clock["now"],
+            sleep=sleep,
+        )
+        self.assertEqual(sleeps[:7], [0.5, 1, 2, 4, 8, 16, 30])
+        self.assertEqual(max(sleeps), 30)
+        self.assertEqual(sum(sleeps), 75)
+        self.assertEqual(json.loads(result.stdout), {"status": "TIMEOUT"})
+
+    def test_an_exception_while_polling_ends_the_process_group(self) -> None:
+        def sleep(seconds: float) -> None:
+            raise Terminated_()
+
+        with self.assertRaises(Terminated_):
+            qa_gates.launch_call(
+                [sys.executable, "-c", "import time; time.sleep(60)"],
+                dict(os.environ),
+                self.log,
+                75,
+                sleep=sleep,
+            )
+
+
+class StopCallTests(unittest.TestCase):
+    def test_a_vanished_process_and_a_stubborn_one(self) -> None:
+        gone = unittest.mock.Mock(pid=1)
+        with (
+            unittest.mock.patch.object(
+                qa_gates.os, "kill", side_effect=ProcessLookupError
+            ),
+            unittest.mock.patch.object(
+                qa_gates.devops, "terminate_process_tree"
+            ) as kill,
+        ):
+            gone.wait.side_effect = [subprocess.TimeoutExpired("x", 1), 0]
+            qa_gates._stop_call(gone, grace=0)
+        kill.assert_called_once_with(gone)
+
+    def test_a_signal_ends_the_make_tree_not_only_exec(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        marker = root / "marker"
+        argv = [
+            sys.executable,
+            "-c",
+            "import os,sys,subprocess,time;"
+            "sys.path.insert(0, sys.argv[1]);import devops_k8s;"
+            "from pathlib import Path;"
+            "devops_k8s._launch(['sh','-c',sys.argv[2]], Path(sys.argv[3]),"
+            "dict(os.environ), 60)",
+            str(Path(qa_gates.__file__).parent),
+            f"echo $$ > {root}/pid; sleep 30; touch {marker}",
+            str(root),
+        ]
+
+        def stop(seconds: float) -> None:
+            if (root / "pid").exists():
+                raise Terminated_()
+            time.sleep(0.1)
+
+        with self.assertRaises(Terminated_):
+            qa_gates.launch_call(
+                argv, dict(os.environ), root / "logs" / "x.log", 60, sleep=stop
+            )
+        pid = int((root / "pid").read_text().strip())
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+        self.assertFalse(marker.exists())
+
+    def test_forward_stop_ends_the_child_and_exits_with_the_signal(self) -> None:
+        import threading
+
+        import devops_k8s
+
+        process = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        self.addCleanup(process.wait)
+        timer = threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM))
+        timer.start()
+        self.addCleanup(timer.join)
+        before = signal.getsignal(signal.SIGTERM)
+        with self.assertRaises(SystemExit) as caught:
+            with devops_k8s._forward_stop(process):
+                process.wait(timeout=10)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+        self.assertIsNotNone(process.wait(timeout=5))
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+
+    def test_forward_stop_without_a_main_thread_installs_nothing(self) -> None:
+        import threading
+
+        import devops_k8s
+
+        seen: list[str] = []
+
+        def body() -> None:
+            with devops_k8s._forward_stop(unittest.mock.Mock()):
+                seen.append("ran")
+
+        thread = threading.Thread(target=body)
+        thread.start()
+        thread.join()
+        self.assertEqual(seen, ["ran"])
+
+
+class Terminated_(BaseException):
+    pass
+
+
+class DefaultAdapterTests(unittest.TestCase):
+    def test_container_engine(self) -> None:
+        run = unittest.mock.patch.object(qa_gates.subprocess, "run")
+        which = unittest.mock.patch.object(qa_gates.shutil, "which")
+        with which as found, run as call:
+            found.return_value = None
+            self.assertFalse(qa_gates.container_engine())
+            found.return_value = "/usr/bin/docker"
+            call.return_value = subprocess.CompletedProcess([], 0)
+            self.assertTrue(qa_gates.container_engine())
+            call.return_value = subprocess.CompletedProcess([], 1)
+            self.assertFalse(qa_gates.container_engine())
+            call.side_effect = OSError("gone")
+            self.assertFalse(qa_gates.container_engine())
+
+    def test_list_leftovers_reads_docker_and_k3d(self) -> None:
+        answers = {
+            "ps": "c1\n",
+            "network": "n1\n\n",
+            "volume": "",
+            "cluster": json.dumps(
+                [
+                    {"name": "qa-r1-a"},
+                    {"name": "other"},
+                    "junk",
+                    {"name": "qa-r1-stack"},
+                ]
+            ),
+        }
+        seen: list[list[str]] = []
+
+        def fake(argv, **kwargs):
+            seen.append(argv)
+            return subprocess.CompletedProcess(argv, 0, answers[argv[1]], "")
+
+        which = unittest.mock.patch.object(
+            qa_gates.shutil, "which", side_effect=lambda name: "/bin/" + name
+        )
+        with which, unittest.mock.patch.object(qa_gates.subprocess, "run", fake):
+            found = qa_gates.list_leftovers("r1")
+        self.assertEqual(
+            found,
+            [
+                "container c1",
+                "network n1",
+                "cluster qa-r1-a",
+                "cluster qa-r1-stack",
+            ],
+        )
+        self.assertIn("label=vilna.io/qa-run=r1", seen[0])
+
+    def test_list_leftovers_without_k3d_or_docker_on_path(self) -> None:
+        def fake(argv, **kwargs):
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        which = unittest.mock.patch.object(qa_gates.shutil, "which", return_value=None)
+        with which, unittest.mock.patch.object(qa_gates.subprocess, "run", fake):
+            self.assertEqual(qa_gates.list_leftovers("r1"), [])
+        self.assertEqual(qa_gates._cluster_names("", "r1"), [])
+
+    def test_default_adapters_use_the_real_functions(self) -> None:
+        adapters = qa_gates.default_adapters()
+        self.assertIs(adapters.launch, qa_gates.launch_call)
+        self.assertIs(adapters.engine, qa_gates.container_engine)
+        self.assertIs(adapters.leftovers, qa_gates.list_leftovers)
+
+
+class RealRuntimeTests(RuntimeCase):
+    """Real ``devops_k8s.py exec``, real Makefile, real background launch."""
+
+    def test_make_targets_see_the_run_variables(self) -> None:
+        state = self.root / "state.txt"
+        recipe = f"\t@echo $@ $(QA_CLUSTER) $${{QA_RUN}} $${{QA_DOWN}} >> {state}\n"
+        names = "k3d-up deploy-local rollout-dryrun shadow-e2e stack-test k3d-down"
+        text = "".join(f"{name}:\n{recipe}" for name in names.split())
+        (self.root / "Makefile").write_text(text, encoding="utf-8")
+        adapters = qa_gates.Adapters(
+            self.make.factory,
+            self.plugin,
+            self.fetch,
+            self.gh,
+            engine=lambda: True,
+            leftovers=lambda run: [],
+        )
+        argv = ["runtime", "--repo", str(self.root), "--run", "real"]
+        argv += ["--paths", self.paths_file(CHART)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = qa_gates.main(argv, adapters)
+        self.assertEqual(code, 0, out.getvalue())
+        lines = state.read_text("utf-8").splitlines()
+        self.assertEqual(lines[0], "k3d-up qa-real-a real")
+        self.assertEqual(lines[4], "k3d-down qa-real-a real cluster")
+        self.assertEqual(lines[5], "stack-test qa-real-stack real")
+        self.assertEqual(lines[6], "k3d-down real sweep")
+        self.assertTrue(
+            list(
+                (self.root / "target" / "do-sdlc" / "logs").glob(
+                    "real-R4-k3d_down-????????T??????Z.log"
+                )
+            )
+        )
 
 
 if __name__ == "__main__":

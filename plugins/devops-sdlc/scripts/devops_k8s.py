@@ -64,11 +64,14 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import stat
 import subprocess  # nosec B404
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -206,6 +209,31 @@ def _text(raw: bytes) -> str:
     return redaction.redact(raw[:MAX_OUTPUT].decode("utf-8", "replace"))
 
 
+@contextmanager
+def _forward_stop(process: subprocess.Popen) -> Iterator[None]:
+    """On SIGTERM or SIGINT end the child's process tree, then exit with 128+signal.
+
+    The child runs in its own session, so a signal sent to this process alone
+    would leave it (``make`` and its recipes) running as an orphan.
+    """
+
+    def stop(signum: int, frame: Any) -> None:
+        devops.terminate_process_tree(process)
+        raise SystemExit(128 + signum)
+
+    names = (signal.SIGTERM, signal.SIGINT)
+    try:
+        previous = {name: signal.signal(name, stop) for name in names}
+    except ValueError:  # not the main thread: no handler can be installed
+        yield
+        return
+    try:
+        yield
+    finally:
+        for name, handler in previous.items():
+            signal.signal(name, handler)
+
+
 def _launch(argv: list[str], cwd: Path, env: dict[str, str], timeout: int) -> Outcome:
     """Start the vector without a shell and wait; never raises for a failed start."""
     started = time.monotonic()
@@ -224,12 +252,13 @@ def _launch(argv: list[str], cwd: Path, env: dict[str, str], timeout: int) -> Ou
         reason = (error.strerror or "cannot start").encode()
         return Outcome("NOT_STARTED", None, b"", reason, 0.0)
     status = "COMPLETED"
-    try:
-        out, err = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        devops.terminate_process_tree(process)
-        out, err = process.communicate()
-        status = "TIMEOUT"
+    with _forward_stop(process):
+        try:
+            out, err = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            devops.terminate_process_tree(process)
+            out, err = process.communicate()
+            status = "TIMEOUT"
     if status == "COMPLETED" and process.returncode:
         status = "FAILED"
     seconds = round(time.monotonic() - started, 3)

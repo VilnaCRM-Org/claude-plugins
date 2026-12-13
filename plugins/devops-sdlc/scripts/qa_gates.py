@@ -50,6 +50,40 @@ The ledger is written to ``target/do-sdlc/qa/static-<scope>.json`` and the repor
 printed as JSON. Exit codes: 0 every gate passed, 1 a gate failed or did not run
 (the report separates ``FAILED`` from ``ESCALATED``), 2 usage, unreadable input or
 posting refused.
+
+``runtime [--run ID]`` runs R1, R2, RS, R3 and R4 in an ephemeral k3d cluster of the
+local context (Story 3.4, FR-20, FR-40, NFR-19). Every call is ``devops_k8s.py exec
+--make-key KEY`` in a child process that gets the run variables ``QA_RUN`` (the run
+id), ``QA_LABEL`` (``vilna.io/qa-run=<run>``), ``QA_CLUSTER`` (the cluster of the call:
+``qa-<run>-a`` for R1, R2, RS and the boundary, ``qa-<run>-stack`` for R3) and, on the
+two ``make.k3d_down`` calls, ``QA_DOWN`` (``cluster`` deletes ``qa-<run>-a``,
+``sweep`` deletes everything that carries the label). The order is R1
+(``k3d_up``, ``deploy_local``), R2 (``rollout_dryrun``), RS (``shadow_e2e``), the
+boundary (``k3d_down`` with ``QA_DOWN=cluster``, which runs also when RS is ``not
+applicable``, that is when no changed path is under ``scale.service_roots``, and
+when an earlier gate failed), R3 (``stack_test``, which owns and deletes its own
+cluster) and R4 (``k3d_down`` with ``QA_DOWN=sweep`` followed by a listing of the
+clusters, containers, networks and volumes of the run, which must be empty). When the
+boundary call fails, R3 is not started (``not run (upstream gate failed)``) so that
+only one run cluster exists at a time (NFR-19), and R4 sweeps the run. R4 runs
+on every path: a failed or crashed gate, SIGTERM or SIGINT (the signal stops the
+running call, ends the gate in progress as ``failed`` and later gates as ``not run
+(upstream gate failed)``, and a second signal during the cleanup is ignored).
+
+The make targets of the service repository (``k3d-up``, ``k3d-down``, ``stack-test``
+and the others) read these variables, documented in ``docs/platform-contract.md``.
+A failed static gate is not read here: the caller records R1 to R3 and RS as ``not run
+(upstream gate failed)`` and does not start this command.
+
+A host without a container engine records every runtime row ``not run (no container
+engine)`` and exits 1. Stage budgets are R1 20, R2 15, RS 15, R3 30 and R4 5 minutes
+(NFR-7): each call runs as a child process whose output goes to a log named
+``<run>-<gate>-<key>-<UTC stamp>.log`` under ``target/do-sdlc/logs/`` (a rerun never
+overwrites an earlier log) and is polled every 30 seconds at most, first after half a
+second; a call over its
+budget is ended and the row is ``not run (timeout)``. The ledger is
+``target/do-sdlc/qa/runtime.json``. Exit codes: 0 every gate passed (RS ``not
+applicable`` is accepted), 1 a gate failed or did not run, 2 usage or unreadable input.
 """
 
 from __future__ import annotations
@@ -61,11 +95,14 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -160,6 +197,162 @@ Plugin = Callable[[str, list[str]], ExecResult]
 Fetch = Callable[[str, str, str, Path], list[str]]
 
 
+POLL_SECONDS = 30
+POLL_START_SECONDS = 0.5
+GRACE_SECONDS = 60
+LOG_DIR = "target/do-sdlc/logs"
+RUN_LABEL = "vilna.io/qa-run"
+RUNTIME_ORDER = ("R1", "R2", "RS", "R3", "R4")
+RUNTIME_BUDGETS = {"R1": 1200, "R2": 900, "RS": 900, "R3": 1800, "R4": 300}
+BOUNDARY_BUDGET = 300
+RUNTIME_KEYS = {
+    "R1": ("k3d_up", "deploy_local"),
+    "R2": ("rollout_dryrun",),
+    "RS": ("shadow_e2e",),
+    "R3": ("stack_test",),
+}
+_RUN_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,21}[a-z0-9])?")
+_ENGINE_TIMEOUT = 30
+_LIST_TIMEOUT = 60
+
+
+class Terminated(BaseException):
+    """A termination signal reached the runtime run (not caught by ``Exception``)."""
+
+
+Launch = Callable[[list[str], dict[str, str], Path, int], ExecResult]
+Engine = Callable[[], bool]
+Leftovers = Callable[[str], list[str]]
+Clock = Callable[[], float]
+Sleep = Callable[[float], None]
+
+
+STOP_GRACE_SECONDS = 10
+
+
+def _stop_call(process: subprocess.Popen, grace: float = STOP_GRACE_SECONDS) -> None:
+    """End a call: SIGTERM so ``exec`` ends its make tree, then SIGKILL of the group.
+
+    ``exec`` starts make in a session of its own, so killing only the group of
+    ``exec`` would leave make and its recipes running as orphans.
+    """
+    try:
+        os.kill(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        pass
+    devops.terminate_process_tree(process)
+    process.wait()
+
+
+def launch_call(
+    argv: list[str],
+    env: dict[str, str],
+    log: Path,
+    timeout: int,
+    clock: Clock = time.monotonic,
+    sleep: Sleep = time.sleep,
+) -> ExecResult:
+    """Run one call in the background, log it and poll it every 30 seconds at most.
+
+    The first poll comes after half a second and the interval doubles up to 30
+    seconds, so a call that ends at once is not held back by a fixed wait.
+
+    Standard output goes to ``log`` and standard error to ``log`` with the suffix
+    ``.err``. A call over ``timeout`` seconds is ended with its process group and
+    answers a ``TIMEOUT`` record; any exception, SIGTERM included, ends the
+    process group before it propagates.
+    """
+    log.parent.mkdir(parents=True, exist_ok=True)
+    errors = log.with_suffix(".err")
+    with log.open("wb") as out, errors.open("wb") as err:
+        # A fixed argument vector, no shell; the output goes to the log files.
+        process = subprocess.Popen(  # nosec B603
+            argv,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=err,
+            start_new_session=True,
+        )
+        deadline = clock() + timeout
+        interval = POLL_START_SECONDS
+        try:
+            while process.poll() is None:
+                left = deadline - clock()
+                if left <= 0:
+                    _stop_call(process)
+                    return ExecResult(1, json.dumps({"status": "TIMEOUT"}), "")
+                sleep(min(interval, left))
+                interval = min(interval * 2, POLL_SECONDS)
+        except BaseException:
+            _stop_call(process)
+            raise
+    text = log.read_text(encoding="utf-8", errors="replace")
+    return ExecResult(
+        process.returncode, text, errors.read_text(encoding="utf-8", errors="replace")
+    )
+
+
+def container_engine() -> bool:
+    """True when a container engine answers (``docker info`` exits 0)."""
+    docker = shutil.which("docker")
+    if docker is None:
+        return False
+    try:
+        done = subprocess.run(  # nosec B603
+            [docker, "info"],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=_ENGINE_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
+def _listing(argv: list[str]) -> list[str]:
+    done = subprocess.run(  # nosec B603
+        argv,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=_LIST_TIMEOUT,
+        check=True,
+    )
+    return [line.strip() for line in done.stdout.splitlines() if line.strip()]
+
+
+def _cluster_names(text: str, run: str) -> list[str]:
+    clusters = json.loads(text or "[]")
+    names = [
+        str(entry.get("name", "")) for entry in clusters if isinstance(entry, dict)
+    ]
+    return [name for name in names if name.startswith(f"qa-{run}-")]
+
+
+def list_leftovers(run: str) -> list[str]:
+    """List the clusters, containers, networks and volumes labelled for ``run``."""
+    docker = shutil.which("docker") or "docker"
+    label = f"label={RUN_LABEL}={run}"
+    found: list[str] = []
+    for kind, argv in (
+        ("container", [docker, "ps", "-a", "-q", "--filter", label]),
+        ("network", [docker, "network", "ls", "-q", "--filter", label]),
+        ("volume", [docker, "volume", "ls", "-q", "--filter", label]),
+    ):
+        found += [f"{kind} {line}" for line in _listing(argv)]
+    k3d = shutil.which("k3d")
+    if k3d is not None:
+        text = "\n".join(_listing([k3d, "cluster", "list", "-o", "json"]))
+        found += [f"cluster {name}" for name in _cluster_names(text, run)]
+    return found
+
+
 class Adapters(NamedTuple):
     """The outside world of the runner; unit tests replace every field."""
 
@@ -167,6 +360,11 @@ class Adapters(NamedTuple):
     plugin: Plugin
     fetch: Fetch
     gh_runner: gh.Runner
+    launch: Launch = launch_call
+    engine: Engine = container_engine
+    leftovers: Leftovers = list_leftovers
+    clock: Clock = time.monotonic
+    sleep: Sleep = time.sleep
 
 
 def make_row(name: str, outcome: str, reason: str = "") -> dict[str, str]:
@@ -670,10 +868,10 @@ def run_static(ctx: Context) -> dict[str, Any]:
     return report
 
 
-def _write_ledger(root: Path, report: dict[str, Any]) -> Path:
+def _write_ledger(root: Path, report: dict[str, Any], name: str = "") -> Path:
     directory = _inside(root, LEDGER_DIR)
     directory.mkdir(parents=True, exist_ok=True)
-    target = directory / f"static-{report['scope']}.json"
+    target = directory / (name or f"static-{report['scope']}.json")
     descriptor, temporary = tempfile.mkstemp(dir=directory, prefix=".ledger-")
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
@@ -702,6 +900,244 @@ def post_status(report: dict[str, Any], repo: str, sha: str, runner: gh.Runner) 
         ["api", "-X", "POST", f"repos/{repo}/statuses/{sha}", "--input", "-"],
         json.dumps(payload),
     )
+
+
+# --- the runtime gates R1 to R4 and RS ----------------------------------------------
+
+
+class Runtime:
+    """Inputs, adapters and progress of one runtime run."""
+
+    def __init__(
+        self,
+        args: argparse.Namespace,
+        root: Path,
+        profile_path: Path,
+        profile: dict[str, Any],
+        adapters: Adapters,
+        paths: list[str] | None,
+        run: str,
+    ) -> None:
+        self.args = args
+        self.root = root
+        self.profile_path = profile_path
+        self.profile = profile
+        self.adapters = adapters
+        self.paths = paths
+        self.run = run
+        self.cluster_a = f"qa-{run}-a"
+        self.cluster_stack = f"qa-{run}-stack"
+        self.rows: dict[str, dict[str, str]] = {}
+        self.steps: list[Step] = []
+        self.notes: list[str] = []
+        self.deadline = 0.0
+        self.current = ""
+        self.attempted = False
+        self.boundary_done = False
+        self.boundary_ok = False
+        self.stopping = False
+
+    @property
+    def services_touched(self) -> bool:
+        """True when a changed path is under ``scale.service_roots`` (fail closed)."""
+        roots = list((self.profile.get("scale") or {}).get("service_roots") or [])
+        if self.paths is None:
+            return True
+        return any(scale_select._service_directory(p, roots) for p in self.paths)
+
+    def begin(self, gate: str, budget: int) -> None:
+        self.current = gate
+        self.deadline = self.adapters.clock() + budget
+
+    def step(self, gate: str, key: str, cluster: str, down: str = "") -> Step:
+        """Run one make key as a logged background call inside the stage budget."""
+        left = math.ceil(self.deadline - self.adapters.clock())
+        if left < 1:
+            detail = "the stage budget is spent"
+            return Step(gate, f"make.{key}", NOT_RUN, "timeout", detail)
+        env = {**os.environ, "QA_RUN": self.run, "QA_CLUSTER": cluster}
+        env["QA_LABEL"] = f"{RUN_LABEL}={self.run}"
+        if down:
+            env["QA_DOWN"] = down
+        timeout = min(left, MAX_TIMEOUT)
+        script = Path(__file__).resolve().parent / "devops_k8s.py"
+        argv = [sys.executable, "-I", str(script), "exec", "--repo", str(self.root)]
+        argv += ["--profile", str(self.profile_path), "--timeout", str(timeout)]
+        argv += ["--make-key", key]
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        log = _inside(self.root, LOG_DIR) / f"{self.run}-{gate}-{key}-{stamp}.log"
+        result = self.adapters.launch(argv, env, log, timeout + GRACE_SECONDS)
+        outcome, reason, detail = classify_exec(result)
+        return Step(gate, f"make.{key}", outcome, reason, detail)
+
+    def guarded(self, gate: str, label: str, call: Callable[[], Step]) -> Step:
+        """Run ``call``; an exception becomes a failed step, a signal propagates."""
+        try:
+            return call()
+        except Exception as error:  # a crashed call must not skip the cleanup
+            text = redaction.redact(f"unexpected error: {error}")
+            return Step(gate, label, FAILED, "", text)
+
+
+def _gate(rt: Runtime, gate: str, cluster: str) -> dict[str, str]:
+    """Run the make keys of one gate in order, stopping at the first failure."""
+    rt.begin(gate, RUNTIME_BUDGETS[gate])
+    steps: list[Step] = []
+    for key in RUNTIME_KEYS[gate]:
+        step = rt.guarded(gate, f"make.{key}", lambda k=key: rt.step(gate, k, cluster))
+        steps.append(step)
+        if step.outcome != PASSED:
+            break
+    rt.steps.extend(steps)
+    return _row_of(gate, steps)
+
+
+def _dependent(rt: Runtime, gate: str, ready: bool) -> dict[str, str]:
+    """R2 and RS need the R1 cluster; without it they are not run."""
+    if not ready:
+        return make_row(gate, NOT_RUN, "upstream gate failed")
+    return _gate(rt, gate, rt.cluster_a)
+
+
+def _shadow(rt: Runtime, ready: bool) -> dict[str, str]:
+    if not rt.services_touched:
+        rt.notes.append("RS is not applicable: no changed path is under a service root")
+        return make_row("RS", NOT_RUN, "not applicable")
+    return _dependent(rt, "RS", ready)
+
+
+def _boundary(rt: Runtime) -> bool:
+    """Delete the R1 cluster once: at the RS boundary or, on a failure path, in R4.
+
+    Returns whether the cluster is gone (the boundary passed or had already run).
+    """
+    if rt.boundary_done or not rt.attempted:
+        return rt.boundary_ok
+    rt.boundary_done = True
+    rt.begin("boundary", BOUNDARY_BUDGET)
+    step = rt.guarded(
+        "boundary",
+        "make.k3d_down",
+        lambda: rt.step("boundary", "k3d_down", rt.cluster_a, "cluster"),
+    )
+    rt.steps.append(step)
+    rt.boundary_ok = step.outcome == PASSED
+    if not rt.boundary_ok:
+        rt.notes.append(f"the cluster {rt.cluster_a} was not deleted; R4 sweeps it")
+    return rt.boundary_ok
+
+
+def _sweep(rt: Runtime) -> None:
+    """R4: sweep everything labelled for the run, then list what is left."""
+    rt.begin("R4", RUNTIME_BUDGETS["R4"])
+    steps = [
+        rt.guarded(
+            "R4", "make.k3d_down", lambda: rt.step("R4", "k3d_down", "", "sweep")
+        )
+    ]
+    try:
+        left = rt.adapters.leftovers(rt.run)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        text = redaction.redact(f"cannot list the resources of the run: {error}")
+        steps.append(Step("R4", "listing", FAILED, "", text))
+    else:
+        if left:
+            text = _tail("left behind: " + ", ".join(left))
+            steps.append(Step("R4", "listing", FAILED, "", text))
+    rt.steps.extend(steps)
+    rt.rows["R4"] = _row_of("R4", steps)
+
+
+def _stages(rt: Runtime) -> None:
+    rt.attempted = True
+    r1 = _gate(rt, "R1", rt.cluster_a)
+    rt.rows["R1"] = r1
+    ready = r1["outcome"] == PASSED
+    rt.rows["R2"] = _dependent(rt, "R2", ready)
+    rt.rows["RS"] = _shadow(rt, ready)
+    if _boundary(rt):
+        rt.rows["R3"] = _gate(rt, "R3", rt.cluster_stack)
+    else:  # NFR-19: one run cluster at a time
+        rt.notes.append("R3 is not run: the cluster of R1 still exists")
+        rt.rows["R3"] = make_row("R3", NOT_RUN, "upstream gate failed")
+
+
+def run_runtime(rt: Runtime) -> None:
+    """Run R1, R2, RS, R3 and, on every path, the cleanup and R4."""
+    try:
+        engine = rt.adapters.engine()
+    except Terminated:  # no cluster exists yet; the ledger is still written
+        rt.stopping = True
+        text = "ended by a termination signal during the engine probe"
+        rt.steps.append(Step("runtime", "signal", FAILED, "", text))
+        return
+    if not engine:
+        detail = "no container engine answers on this host"
+        rt.steps.append(
+            Step("runtime", "container engine", NOT_RUN, REASON_ENGINE, detail)
+        )
+        rt.rows = {g: make_row(g, NOT_RUN, REASON_ENGINE) for g in RUNTIME_ORDER}
+        return
+    try:
+        _stages(rt)
+    except Terminated:
+        if rt.current in RUNTIME_KEYS and rt.current not in rt.rows:
+            rt.rows[rt.current] = make_row(rt.current, FAILED)
+            text = "ended by a termination signal"
+            rt.steps.append(Step(rt.current, "signal", FAILED, "", text))
+    finally:
+        rt.stopping = True  # a signal during the cleanup must not cut it short
+        _boundary(rt)
+        _sweep(rt)
+
+
+REASON_ENGINE = "no container engine"
+
+
+def _runtime_status(rows: list[dict[str, str]]) -> str:
+    if any(row["outcome"] == FAILED for row in rows):
+        return "FAILED"
+    open_rows = [
+        row
+        for row in rows
+        if row["outcome"] == NOT_RUN
+        and not (row["name"] == "RS" and row["reason"] == "not applicable")
+    ]
+    return "ESCALATED" if open_rows else "PASS"
+
+
+def runtime_report(rt: Runtime) -> dict[str, Any]:
+    rows = [
+        rt.rows.get(gate) or make_row(gate, NOT_RUN, "upstream gate failed")
+        for gate in RUNTIME_ORDER
+    ]
+    return {
+        "scope": "runtime",
+        "run": rt.run,
+        "status": _runtime_status(rows),
+        "rows": rows,
+        "findings": _findings(rt.steps),
+        "degrade_notes": rt.notes,
+    }
+
+
+@contextlib.contextmanager
+def _terminable(rt: Runtime) -> Iterator[None]:
+    """Turn SIGTERM and SIGINT into ``Terminated`` once; later ones are ignored."""
+
+    def stop(signum: int, frame: Any) -> None:
+        if rt.stopping:
+            return
+        rt.stopping = True
+        raise Terminated(signum)
+
+    names = (signal.SIGTERM, signal.SIGINT)
+    previous = {name: signal.signal(name, stop) for name in names}
+    try:
+        yield
+    finally:
+        for name, handler in previous.items():
+            signal.signal(name, handler)
 
 
 # --- command line -------------------------------------------------------------------
@@ -767,6 +1203,28 @@ def _run_static(args: argparse.Namespace, adapters: Adapters) -> int:
     return 0 if report["status"] == "PASS" else 1
 
 
+def _run_runtime(args: argparse.Namespace, adapters: Adapters) -> int:
+    run = args.run or secrets.token_hex(4)
+    if not _RUN_ID.fullmatch(run):
+        print(
+            "error: --run must be 1 to 23 characters of a-z, 0-9 and -", file=sys.stderr
+        )
+        return 2
+    root = devops.repository(args.repo)
+    profile_path = (
+        Path(args.profile) if args.profile else root / validate_profile.PROFILE_PATH
+    )
+    profile = validate_profile.load_profile(profile_path, root)
+    paths = _changed_paths(args, root)
+    rt = Runtime(args, root, profile_path, profile, adapters, paths, run)
+    with _terminable(rt):
+        run_runtime(rt)
+    report = runtime_report(rt)
+    _write_ledger(root, report, "runtime.json")
+    print(json.dumps(report, indent=2))
+    return 0 if report["status"] == "PASS" else 1
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="QA gate runner of the Kubernetes flow."
@@ -794,6 +1252,13 @@ def _parser() -> argparse.ArgumentParser:
     static.add_argument("--checkout", help="head checkout directory (deploy)")
     static.add_argument("--post-status", action="store_true")
     static.add_argument("--allow-network", action="store_true")
+    runtime = commands.add_parser("runtime", help="run R1 to R4 and RS in k3d")
+    runtime.add_argument("--repo", default=".", help="repository root")
+    runtime.add_argument("--profile", help="profile file (default the repo profile)")
+    runtime.add_argument("--run", help="run id of the cluster names and the label")
+    runtime.add_argument("--paths", help="file listing the changed paths")
+    runtime.add_argument("--base", help="base ref of the change")
+    runtime.add_argument("--head", help="head ref of the change")
     return parser
 
 
@@ -806,7 +1271,8 @@ def _describe(error: OSError) -> str:
 def main(argv: list[str] | None = None, adapters: Adapters | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        return _run_static(args, adapters or default_adapters())
+        route = _run_runtime if args.command == "runtime" else _run_static
+        return route(args, adapters or default_adapters())
     except validate_profile.ProfileError as error:
         for key, reason in error.findings:
             print(f"VIOLATION: {key}: {reason}", file=sys.stderr)

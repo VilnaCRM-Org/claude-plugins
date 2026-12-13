@@ -28,6 +28,21 @@ The four stack commands are Make targets of a service repository. Each wraps Til
 
 The last line has `"status": "ok"` or `"status": "failed"`. `stack.status` is `planned` until the local whole-product stack is delivered and `available` afterwards, which is a version bump. The QA support commands `make k3d-up`, `make deploy-local`, `make rollout-dryrun` and `make k3d-down` print the same last line.
 
+### Run variables of the QA support targets
+
+A runtime QA run (`qa_gates.py runtime`) calls the targets mapped by the profile keys `make.k3d_up`, `make.deploy_local`, `make.rollout_dryrun`, `make.shadow_e2e`, `make.stack_test` and `make.k3d_down` with these environment variables, and each target must honour them.
+
+| Variable | Meaning |
+| --- | --- |
+| `QA_RUN` | The run id. |
+| `QA_LABEL` | `vilna.io/qa-run=<run>`: the label that every cluster, container, network and volume of the run must carry. |
+| `QA_CLUSTER` | The cluster of the call: `qa-<run>-a` for `k3d_up`, `deploy_local`, `rollout_dryrun`, `shadow_e2e` and the boundary `k3d_down`, and `qa-<run>-stack` for `stack_test`, which creates and deletes its own cluster. |
+| `QA_DOWN` | Set on `k3d_down` only: `cluster` deletes `QA_CLUSTER`, `sweep` deletes everything that carries `QA_LABEL`. |
+
+Only one run cluster exists at a time. When the boundary `k3d_down` fails, `stack_test` is not started and the row of R3 reads `not run (upstream gate failed)`; the final sweep removes what is left.
+
+A run is not started after a failed static gate: the caller records R1, R2, RS and R3 as `not run (upstream gate failed)`. Each call writes a log `target/do-sdlc/logs/<run>-<gate>-<key>-<UTC stamp>.log`, so a rerun with the same run id keeps the earlier logs.
+
 ## Environments, URLs and namespaces
 
 - Environments: `local`, `test`, `prod`. Test and prod are namespaces of one main cluster.
@@ -70,7 +85,8 @@ Each template reads exactly one recording rule and carries a minimum-traffic con
 - The scope of a pin comes from the section text of its hunk header, or from `platform/versions.yaml` of `--head DIR`; a pin whose scope neither shows is refused with `cannot tell the scope`. A diff without `diff --git` headers, or with a header whose path is quoted or holds a space, is refused (`diff format`).
 - An App diff that changes the release file and a flag file together is refused (`app shape`): they are two shapes, so they go in two pull requests.
 - For an App diff the same command refuses (`app shape`) any file outside the release file, `deploy/prod` and `deploy/flags/<env>.yaml`. A change of a flag file passes only when every flag it touches is in the kill shape of `flag_files.py kill-shape`.
-  An App diff that raises a rollout percentage is therefore refused. `--head DIR` names the head checkout and judges the whole flag. Without it only a hunk of one-line scalar flags is judged, and only the flags of its added lines; a flag that shows only as unchanged context is not judged. A hunk that shows an indented line, adds no line, or does not show the flag key, is refused with `cannot tell which flag changes; pass --head`. A flag that a hunk removes next to an added line is not judged without `--head`.
+  An App diff that raises a rollout percentage is therefore refused. `--head DIR` names the head checkout and judges the whole flag. Without it only a hunk of one-line scalar flags is judged, and only the flags of its added lines; a flag that shows only as unchanged context is not judged.
+  A hunk that shows an indented line, adds no line, or does not show the flag key, is refused with `cannot tell which flag changes; pass --head`. A flag that a hunk removes next to an added line is not judged without `--head`.
   A `platform/versions.yaml` that lists add-ons as sequence entries is refused even for a single-pin bump (`staging order`), because the add-on of the changed pin cannot be read; this is deliberate and fails closed.
 
 ## Flags, ladder and health

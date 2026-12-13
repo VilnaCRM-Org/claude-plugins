@@ -1886,3 +1886,10 @@ The generator that produced this file checked the following and the results are 
 - F-4: agent, command and guide edits and the best-practice line of `fr_nfr_gate.py` cannot be Epic 8 stories; they are acceptance-criteria additions to named 0.2.0 stories.
 - F-5 (closed by the readiness round): `docs/companions.md`, `docs/testing/epic-8-measurements.md`, `docs/component-catalog.md` and `docs/org-plan-findings.md` are in the architecture layout and are written by Stories 8.29, 8.53 and 8.51; the hook location is the project settings file (ADR-60).
 - F-6: details not verifiable at planning time: the tool names and flags of the three MCP servers, the real commit and tree hash of X-17 (taken in Story 8.29), `nft -c` inside a rootless namespace (R-22) and the 300,000-token window (AS-3).
+
+### Wave W10 amendments (review round)
+
+- Story 3.4 also edited `scripts/devops_k8s.py` (a `_forward_stop` handler so that a stop signal ends the make tree) and `docs/platform-contract.md` (a table of the `QA_RUN`, `QA_LABEL`, `QA_CLUSTER` and `QA_DOWN` variables). The `QA_*` names are an implementation decision. Later writers of both files start from these edits.
+- The run id of `qa_gates.py runtime` is limited to 23 characters so that `qa-<run>-stack` stays within the 32 characters that k3d accepts.
+- Story 3.7 also changed `tests/fixtures/promtool/good/recording.test.yml`: real promtool 3.1.0 rejects the old expectation 0.475 on float precision.
+- Protected-config: `.github/workflows/devops-k8s-fixtures.yml` is a new workflow and needs maintainer approval under the approval label when the pull request is opened.

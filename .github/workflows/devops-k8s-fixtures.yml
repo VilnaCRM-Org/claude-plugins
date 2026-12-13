@@ -1,0 +1,195 @@
+name: DevOps Kubernetes Fixtures
+
+# Runs the real tools over the fixture charts, rules and policies and checks each outcome
+# against expected.json, then proves the rollout analysis on one throwaway k3d cluster.
+# No secret is used; the token is read-only.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v4.0.0
+  KUBECONFORM_VERSION: v0.7.0
+  KUBE_LINTER_VERSION: v0.7.2
+  POLICY_CONTROLLER_VERSION: v0.12.0
+  CONFTEST_VERSION: 0.58.0
+  TRIVY_VERSION: 0.70.0
+  PROMETHEUS_VERSION: 3.1.0
+  K3D_VERSION: v5.8.3
+  KUBECTL_VERSION: v1.32.0
+  ARGO_ROLLOUTS_VERSION: v1.8.3
+  # SHA-256 of each downloaded file at the version above (NFR-15): the pin covers the
+  # content, not only the name. Bump a version and its digest together.
+  HELM_SHA256: c77e9e7c1cc96e066bd240d190d1beed9a6b08060b2043ef0862c4f865eca08f
+  KUBECONFORM_SHA256: c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3
+  KUBE_LINTER_SHA256: 8a0f8ba6c28910acd4886cc4d501ed32f3d404a53ac5e72c45a0dd893fcadb03
+  POLICY_TESTER_SHA256: 25c615f10925df80c8c6f823eb972afd435bbfe75d72948b2ec313ae8d8ad35c
+  CONFTEST_SHA256: 0863738f798c1850269a121ef56c2df1ab88074204c480f282f3baf2726898fd
+  TRIVY_SHA256: 8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9
+  PROMETHEUS_SHA256: 9a9d1e115d1745826b13aec3f1409780b9fcf1d4206746cb4faee46ca5add70c
+  K3D_SHA256: dbaa79a76ace7f4ca230a1ff41dc7d8a5036a8ad0309e9c54f9bf3836dbe853e
+  KUBECTL_SHA256: 646d58f6d98ee670a71d9cdffbf6625aeea2849d567f214bc43a35f8ccb7bf70
+  ARGO_ROLLOUTS_SHA256: 6f4f581dab41450ca623a03d246156fa7fa79901f7f01693c5df66f7557fc145
+
+jobs:
+  static:
+    name: Real tools over the fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install the tools at their pinned versions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          dl="$RUNNER_TEMP/dl"
+          mkdir -p "$bin" "$dl"
+          # fetch URL SHA256 FILE: download, then refuse a file whose digest differs.
+          fetch() {
+            curl -fsSL -o "$dl/$3" "$1"
+            echo "$2  $dl/$3" | sha256sum -c -
+          }
+          fetch "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" "$HELM_SHA256" helm.tgz
+          tar -xz -C "$dl" -f "$dl/helm.tgz" linux-amd64/helm
+          mv "$dl/linux-amd64/helm" "$bin/helm"
+          fetch "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" "$KUBECONFORM_SHA256" kubeconform.tgz
+          tar -xz -C "$bin" -f "$dl/kubeconform.tgz" kubeconform
+          fetch "https://github.com/stackrox/kube-linter/releases/download/${KUBE_LINTER_VERSION}/kube-linter-linux.tar.gz" "$KUBE_LINTER_SHA256" kube-linter.tgz
+          tar -xz -C "$bin" -f "$dl/kube-linter.tgz" kube-linter
+          fetch "https://github.com/sigstore/policy-controller/releases/download/${POLICY_CONTROLLER_VERSION}/tester-linux-amd64" "$POLICY_TESTER_SHA256" policy-tester
+          mv "$dl/policy-tester" "$bin/policy-tester"
+          fetch "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" "$CONFTEST_SHA256" conftest.tgz
+          tar -xz -C "$bin" -f "$dl/conftest.tgz" conftest
+          fetch "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" "$TRIVY_SHA256" trivy.tgz
+          tar -xz -C "$bin" -f "$dl/trivy.tgz" trivy
+          fetch "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz" "$PROMETHEUS_SHA256" prometheus.tgz
+          tar -xz -C "$bin" --strip-components=1 -f "$dl/prometheus.tgz" "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"
+          chmod +x "$bin"/*
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Print the tool versions
+        run: |
+          helm version --short
+          kubeconform -v
+          kube-linter version
+          conftest --version
+          trivy --version
+          promtool --version
+      - name: Run each tool over the good and bad fixtures
+        run: python3 -I plugins/devops-sdlc/tests/fixtures_runner.py static
+
+  k3d-smoke:
+    name: k3d smoke with the rollout dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLUSTER: qa-fixtures
+      REGISTRY_HOST: k3d-registry.localhost:5000
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install k3d and kubectl at their pinned versions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSL -o "$bin/k3d" "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          echo "$K3D_SHA256  $bin/k3d" | sha256sum -c -
+          curl -fsSL -o "$bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "$KUBECTL_SHA256  $bin/kubectl" | sha256sum -c -
+          chmod +x "$bin"/*
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "127.0.0.1 k3d-registry.localhost" | sudo tee -a /etc/hosts
+      - name: Create the cluster
+        run: |
+          k3d cluster create "$CLUSTER" --wait \
+            --registry-create registry.localhost:0.0.0.0:5000 \
+            --runtime-label "vilna.io/qa-run=${GITHUB_RUN_ID}@all" \
+            --k3s-arg "--disable=traefik@server:0"
+          kubectl config use-context "k3d-${CLUSTER}"
+      - name: Build and push the probe image
+        run: |
+          docker build -t "${REGISTRY_HOST}/vilna/analysis-probe:dryrun" plugins/devops-sdlc/tests/fixtures/k3d/probe
+          docker push "${REGISTRY_HOST}/vilna/analysis-probe:dryrun"
+          # The local render set runs the probe as the billing image: it answers 200 on
+          # every path, so the readiness and startup probes of the chart pass.
+          docker tag "${REGISTRY_HOST}/vilna/analysis-probe:dryrun" "${REGISTRY_HOST}/billing:dev"
+          docker push "${REGISTRY_HOST}/billing:dev"
+      - name: Install the rollouts controller and the fixture Prometheus
+        run: |
+          kubectl create namespace argo-rollouts
+          curl -fsSL -o "$RUNNER_TEMP/rollouts-install.yaml" "https://github.com/argoproj/argo-rollouts/releases/download/${ARGO_ROLLOUTS_VERSION}/install.yaml"
+          echo "$ARGO_ROLLOUTS_SHA256  $RUNNER_TEMP/rollouts-install.yaml" | sha256sum -c -
+          kubectl apply -n argo-rollouts -f "$RUNNER_TEMP/rollouts-install.yaml"
+          kubectl -n argo-rollouts rollout status deployment/argo-rollouts --timeout=180s
+          kubectl apply -f plugins/devops-sdlc/tests/fixtures/k3d/prometheus.yaml
+          kubectl -n monitoring rollout status deployment/prometheus --timeout=180s
+      - name: Deploy the fixture chart (local render set) and wait for readiness
+        run: |
+          set -euo pipefail
+          kubectl apply -f plugins/devops-sdlc/tests/fixtures/k3d/servicemonitor-crd.yaml
+          kubectl wait --for=condition=Established crd/servicemonitors.monitoring.coreos.com --timeout=60s
+          kubectl create namespace fixture-chart
+          kubectl -n fixture-chart apply -f plugins/devops-sdlc/tests/fixtures/charts/render/good/local/
+          if ! kubectl -n fixture-chart wait --for=jsonpath='{.status.phase}'=Healthy rollout/billing --timeout=240s; then
+            kubectl -n fixture-chart get rollout,pods,svc -o wide
+            kubectl -n fixture-chart describe rollout billing
+            exit 1
+          fi
+          kubectl -n fixture-chart wait --for=condition=Ready pod -l app.kubernetes.io/name=billing --timeout=120s
+          kubectl -n fixture-chart get endpoints billing -o jsonpath='{.subsets[*].addresses[*].ip}' | grep -q .
+          kubectl -n fixture-chart get analysistemplate error-rate latency-p95 restarts
+          kubectl delete namespace fixture-chart --wait=true
+      - name: Admission cases of the policy fixtures
+        run: |
+          kubectl apply -f plugins/devops-sdlc/tests/fixtures/k3d/admission-prereqs.yaml
+          # Apply the rules first, then wait until the binding is active: the failing pod
+          # is refused.
+          for rules in pod secret topic; do
+            kubectl apply -f "plugins/devops-sdlc/tests/fixtures/policies/admission/${rules}-rules.yaml"
+          done
+          rejected=no
+          for _ in $(seq 1 30); do
+            if kubectl apply --dry-run=server -f plugins/devops-sdlc/tests/fixtures/policies/admission/fail-pod.yaml >/dev/null 2>&1; then
+              sleep 2
+            else
+              rejected=yes
+              break
+            fi
+          done
+          test "$rejected" = yes
+          python3 -I plugins/devops-sdlc/tests/fixtures_runner.py admission
+      - name: Run the rollout dry-run engine
+        run: |
+          python3 -I plugins/devops-sdlc/scripts/analysis_dryrun.py \
+            --context "k3d-${CLUSTER}" \
+            --profile plugins/devops-sdlc/tests/fixtures/profiles/valid.yml \
+            --template-dir plugins/devops-sdlc/tests/fixtures/k3d/templates \
+            --probe-image "${REGISTRY_HOST}/vilna/analysis-probe:dryrun" \
+            --cases good,bad,nodata
+      - name: Delete the cluster
+        if: always()
+        run: k3d cluster delete "$CLUSTER" || true
+      - name: Check that no cluster is left
+        if: always()
+        run: |
+          label="label=vilna.io/qa-run=${GITHUB_RUN_ID}"
+          left="$(k3d cluster list --no-headers | wc -l)"
+          containers="$(docker ps -aq --filter "$label" | wc -l)"
+          registry="$(docker ps -aq --filter "name=k3d-registry" | wc -l)"
+          networks="$(docker network ls -q --filter "name=k3d-${CLUSTER}" | wc -l)"
+          volumes="$(docker volume ls -q --filter "name=k3d-${CLUSTER}" | wc -l)"
+          docker ps -a
+          echo "clusters left: $left, containers: $containers, registry: $registry, networks: $networks, volumes: $volumes"
+          test "$left" -eq 0 && test "$containers" -eq 0 && test "$registry" -eq 0 && test "$networks" -eq 0 && test "$volumes" -eq 0

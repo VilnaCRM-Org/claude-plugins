@@ -17,15 +17,15 @@ tests:
   - interval: 30s
     input_series:
       - series: 'http_server_request_duration_seconds_bucket{service="billing",le="0.5"}'
-        values: '0+10x20'
+        values: '0+19x20'
       - series: 'http_server_request_duration_seconds_bucket{service="billing",le="+Inf"}'
-        values: '0+10x20'
+        values: '0+20x20'
     promql_expr_test:
       - expr: service:http_server_request_duration_seconds:p95_5m
         eval_time: 10m
         exp_samples:
           - labels: 'service:http_server_request_duration_seconds:p95_5m{service="billing"}'
-            value: 0.475
+            value: 0.5
   - interval: 30s
     input_series:
       - series: 'kube_pod_container_status_restarts_total{service="billing"}'
