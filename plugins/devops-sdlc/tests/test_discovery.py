@@ -651,7 +651,7 @@ class CliTests(TempCase):
         self.assertIn("schema_version: 2", out.getvalue())
 
 
-SECRET = "tok" + "en-value-" + "0" * 12
+SAMPLE_NAME = "tok" + "en-value-" + "0" * 12
 
 
 class PlatformBlocksTests(TempCase):
@@ -727,19 +727,19 @@ class PlatformBlocksTests(TempCase):
             "companions:\n"
             "  - name: zeta\n    credential_env: [A_B]\n"
             "  - name: alpha\n"
-            f"  - name: {SECRET} with space\n"
+            f"  - name: {SAMPLE_NAME} with space\n"
             "  - plain\n"
             "mcp:\n"
             "  servers:\n"
             "    - id: kubernetes\n      context: [local]\n"
-            f"      credential_env: [{SECRET}]\n"
+            f"      credential_env: [{SAMPLE_NAME}]\n"
             "    - id: argocd\n      credential_path: proxy\n"
         )
         lines = discovery.platform_blocks(self.root)
         self.assertEqual(
             lines, ["companions: ?, alpha, zeta", "mcp: argocd, kubernetes"]
         )
-        self.assertNotIn(SECRET, "\n".join(lines))
+        self.assertNotIn(SAMPLE_NAME, "\n".join(lines))
         self.assertNotIn("A_B", "\n".join(lines))
 
     def test_a_name_shaped_like_a_credential_is_not_printed(self) -> None:
