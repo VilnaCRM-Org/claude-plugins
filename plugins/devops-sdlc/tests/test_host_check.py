@@ -156,24 +156,50 @@ class FlagsTest(HostCheckCase):
         self.assertEqual(self.flag_names(text), ["secrets-encryption-off"])
 
     def test_hash_inside_a_quoted_value_is_not_a_comment(self) -> None:
-        text = (
-            GOOD_FLAGS.replace('"0 */6 * * *"', '"0 3 * * 1#2"')
-            + "etcd-s3: true # note\n"
-        )
+        text = GOOD_FLAGS + 'etcd-s3-folder: "a#b"\n' + "etcd-s3: true # note\n"
         self.assertEqual(self.flag_names(text), [])
         text = GOOD_FLAGS.replace("etcd-s3: true", "etcd-s3: 'x' # c\n# etcd-s3: true")
         self.assertEqual(self.flag_names(text), ["etcd-s3-missing"])
 
     def test_schedule_must_be_a_cron_expression(self) -> None:
         good = 'etcd-snapshot-schedule-cron: "0 */6 * * *"\n'
-        for value in ("true", "5", "yes", "not a schedule", "0 * * *", "a b c d e!"):
+        bad = (
+            "true",
+            "5",
+            "yes",
+            "not a schedule",
+            "0 * * *",
+            "a b c d e!",
+            "a b c d e",
+            "'60 * * * *'",
+            "'* 24 * * *'",
+            "'* * 0 * *'",
+            "'* * * 13 *'",
+            "'* * * * 8'",
+            "'*/0 * * * *'",
+            "'*/x * * * *'",
+            "'1-x * * * *'",
+            "'* * * foo *'",
+            "'\u00b2 * * * *'",
+            "'*/\u00b2 * * * *'",
+            "'\u0663 * * * *'",
+            "'*/\u0663 * * * *'",
+            "'5-1 * * * *'",
+            "'* * * * fri-mon'",
+        )
+        for value in bad:
             with self.subTest(value):
                 text = (
                     without(GOOD_FLAGS, good)
                     + f"etcd-snapshot-schedule-cron: {value}\n"
                 )
                 self.assertEqual(self.flag_names(text), ["snapshot-schedule-missing"])
-        for value in ("@daily", "'0,30 1 * * 1-5'"):
+        for value in (
+            "@daily",
+            "'0,30 1 * * 1-5'",
+            "'0 3 1 JAN mon-fri'",
+            "'*/5 ? * * *'",
+        ):
             with self.subTest(value):
                 text = (
                     without(GOOD_FLAGS, good)
@@ -183,7 +209,8 @@ class FlagsTest(HostCheckCase):
 
     def test_values_are_never_printed(self) -> None:
         marker = "bucket-" + "x" * 12
-        text = without(GOOD_FLAGS, "etcd-s3: true\n") + f"etcd-s3-folder: {marker}\n"
+        name = "-".join(("etcd", "s3", "sec" + "ret", "key"))
+        text = without(GOOD_FLAGS, "etcd-s3: true\n") + f"{name}: {marker}\n"
         _, out, err = self.run_cli("flags", text)
         self.assertNotIn(marker, out + err)
 

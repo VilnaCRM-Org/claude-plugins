@@ -515,7 +515,7 @@ _PHASES = frozenset(component_catalog.PHASES)
 def _read_profile_blocks(root: Path) -> dict[str, Any]:
     """The profile mapping, empty when the repository has no profile file."""
     path = root / PROFILE_FILE
-    if path.is_symlink() or not path.is_file():
+    if (root / ".claude").is_symlink() or path.is_symlink() or not path.is_file():
         return {}
     if path.stat().st_size > MAX_FILE_BYTES:
         raise DiscoveryError("The profile exceeds the discovery size limit.")
@@ -568,8 +568,9 @@ def _component_lines(root: Path, node: Any, catalog: Path) -> list[str]:
     digest, rows = _catalog_rows(catalog)
     files = [path.relative_to(root).as_posix() for path in _walk(root)]
     matched = sum(_row_matches(row, files) for row in rows)
+    known = isinstance(phase, str) and phase in _PHASES
     return [
-        f"components: phase {phase if phase in _PHASES else 'unset'}",
+        f"components: phase {phase if known else 'unset'}",
         f"components: catalog sha256 {digest}",
         f"components: {matched} matching components",
     ]

@@ -255,7 +255,7 @@ def _row(line: str) -> dict[str, Any]:
         stage not in STAGES
         or result not in OUTWARD
         or not _SHA.fullmatch(head)
-        or not iteration.isdigit()
+        or not iteration.isdecimal()
         or not _AT.fullmatch(stamp)
     ):
         raise StateError(f"invalid table row: {line!r}")
@@ -277,15 +277,13 @@ def _parse_counters(text: str) -> dict[str, Any]:
         name != LIVE_STAGE
         or match is None
         or list(values) != list(STAGES[:-1])
-        or not all(value.isdigit() for value in values.values())
+        or not all(value.isdecimal() for value in values.values())
     ):
         raise StateError(f"invalid COUNTERS line: {text!r}")
-    try:
-        out: dict[str, Any] = {key: int(value) for key, value in values.items()}
-        finish_values = map(int, match.groups())
-        out[LIVE_STAGE] = dict(zip(FINISH_KEYS, finish_values, strict=True))
-    except ValueError as error:  # a digit-like character that int() rejects
-        raise StateError(f"invalid COUNTERS line: {text!r}") from error
+    # isdecimal() and the \d of _FINISH admit exactly what int() accepts.
+    out: dict[str, Any] = {key: int(value) for key, value in values.items()}
+    finish_values = map(int, match.groups())
+    out[LIVE_STAGE] = dict(zip(FINISH_KEYS, finish_values, strict=True))
     return out
 
 
@@ -424,9 +422,9 @@ def _read_cache(cache: Path, issue: int) -> str:
         version = data["schema_version"]
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise StateError(f"cache copy {cache} is unreadable: {error}") from error
-    if version != 1 or isinstance(version, bool) or not isinstance(body, str):
+    if type(version) is not int or version != 1 or not isinstance(body, str):
         raise StateError(f"cache copy {cache} is not a state cache copy")
-    if copy_issue != issue or isinstance(copy_issue, bool):
+    if type(copy_issue) is not int or copy_issue != issue:
         raise StateError(f"cache copy {cache} is for issue {copy_issue}, not {issue}")
     return body
 
@@ -496,7 +494,7 @@ def sync(
         runner=runner,
     )
     if cache is not None:
-        _write_cache(cache, issue, body)
+        _write_cache(cache, issue, stored["body"])
     return {
         "comment_id": stored["id"],
         "created": stored["created"],

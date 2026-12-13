@@ -79,7 +79,7 @@ import subprocess  # nosec B404
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeGuard
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -189,7 +189,7 @@ def _strings(value: Any) -> Iterator[str]:
         yield value
 
 
-def _is_list_of_str(value: Any, *, allow_empty: bool = True) -> bool:
+def _is_list_of_str(value: Any, *, allow_empty: bool = True) -> TypeGuard[list[str]]:
     ok = isinstance(value, list) and all(isinstance(i, str) and i for i in value)
     return bool(ok and (allow_empty or value))
 
@@ -610,12 +610,14 @@ BUILTIN_K8S_GROUPS = frozenset(
         "discovery.k8s.io",
         "events.k8s.io",
         "flowcontrol.apiserver.k8s.io",
+        "internal.apiserver.k8s.io",
         "networking.k8s.io",
         "node.k8s.io",
         "rbac.authorization.k8s.io",
         "resource.k8s.io",
         "scheduling.k8s.io",
         "storage.k8s.io",
+        "storagemigration.k8s.io",
     }
 )
 

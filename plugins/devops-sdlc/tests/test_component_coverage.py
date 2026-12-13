@@ -39,8 +39,10 @@ from typing import Any, NamedTuple
 
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "scripts"))
+sys.path.insert(0, str(PLUGIN / "tests"))
 
 import component_catalog  # noqa: E402
+import component_state  # noqa: E402
 import miniyaml  # noqa: E402
 import secret_shapes  # noqa: E402
 
@@ -73,7 +75,9 @@ COMPONENT_SKILLS = (
 )
 NEEDS = tuple(range(1, 11))
 ROLES = ("maintainer", "key custodian", "platform owner", "account holder")
-GUIDE_MARKER = re.compile(r"every verdict recorded, no silent skips", re.I)
+GUIDE_MARKER = re.compile(
+    r"every (?:skill )?verdict(?: recorded)?, no silent skips", re.I
+)
 GUIDE_ROW = re.compile(r"^- \[([a-z0-9-]+)\]\(\1/SKILL\.md\)", re.M)
 
 SECTION_HEAD = re.compile(r"^### (C-\d{2}) (\S.*)$")
@@ -83,6 +87,8 @@ NEED_LINE = re.compile(r"^\s*(?:[-*]\s+)?N(\d{1,2}) \(([YH-])\):[ \t]*(.*)$")
 APPLY_LINE = re.compile(r"^\s*(?:[-*]\s+)?Apply owner:[ \t]*(.*)$")
 PROOF_LINE = re.compile(r"^\s*(?:[-*]\s+)?Proof:[ \t]*(.*)$")
 DATA_LINE = re.compile(r"^\s*(?:[-*]\s+)?Data entry:[ \t]*(\S.*?)\s*$")
+STEP_ID = re.compile(r"H\d+")
+DATA_KEY = re.compile(r"N(?:10|[1-9])")
 APPLY_PAIR = re.compile(r"\bN(\d{1,2})=([a-z-]+)\b")
 
 PATH = re.compile(
@@ -265,7 +271,17 @@ def read_data_entry(
         return {}, [*problems, f"data entry {names[0]!r} cannot be read: {error}"]
     if not isinstance(data, dict):
         return {}, [*problems, f"data entry {names[0]!r} is not a mapping"]
-    return {str(k): str(v) for k, v in data.items() if v is not None}, problems
+    bad = [
+        str(key)
+        for key, value in data.items()
+        if not (isinstance(key, str) and DATA_KEY.fullmatch(key))
+        or not isinstance(value, str)
+    ]
+    if bad:
+        problems.append(
+            f"data entry {names[0]!r} holds out-of-contract entries: {', '.join(bad)}"
+        )
+    return {k: v for k, v in data.items() if k not in bad}, problems
 
 
 def table_rows(text: str) -> list[list[str]]:
@@ -351,6 +367,20 @@ def check_n8(text: str) -> list[str]:
     return out
 
 
+def step_named(step_id: str, rows: list[list[str]]) -> bool:
+    """A numbered step is named by its id; a slug step by all its words in one row."""
+    if STEP_ID.fullmatch(step_id):
+        return any(re.search(rf"(?<!\w){step_id}(?!\w)", " ".join(r)) for r in rows)
+    words = step_id.lower().split("-")
+    return any(
+        all(
+            re.search(rf"(?<![a-z0-9]){w}(?![a-z0-9])", " ".join(r).lower())
+            for w in words
+        )
+        for r in rows
+    )
+
+
 def check_n9(text: str, human_steps: list[Any]) -> list[str]:
     rows = table_rows(text)
     if not rows:
@@ -359,7 +389,17 @@ def check_n9(text: str, human_steps: list[Any]) -> list[str]:
     ok = len(header) == 3 and "step" in header[0] and "owner" in header[1]
     if not ok or "evidence" not in header[2]:
         return ["N9 table needs the columns step, owner role and evidence"]
-    out = [] if rows[1:] or not human_steps else ["N9 table has no row"]
+    if not rows[1:] and human_steps:
+        return ["N9 table has no row"]
+    out: list[str] = []
+    ids = [str(step["id"]) for step in human_steps if isinstance(step, dict)]
+    out += [
+        f"N9 table lacks the human step {step_id}"
+        for step_id in ids
+        if not step_named(step_id, rows[1:])
+    ]
+    if rows[1:] and len(rows) - 1 < len(ids):
+        out.append(f"N9 table has {len(rows) - 1} rows for {len(ids)} human steps")
     for cells in rows[1:]:
         if len(cells) != 3 or not all(cells):
             out.append(f"N9 row {cells!r} needs a step, an owner role and evidence")
@@ -598,7 +638,7 @@ N6_GOOD = (
     " no volume snapshot, outbox replay;"
 )
 HEADER = "| Step | Owner role | Evidence |\n| --- | --- | --- |"
-TABLE = HEADER + "\n| key custody | key custodian | record |"
+TABLE = HEADER + "\n| sealing key custody | key custodian | record |"
 
 
 def good_text(entry: dict[str, Any], number: int) -> str:
@@ -622,7 +662,11 @@ def build_section(entry: dict[str, Any], skip: tuple[str, ...] = ()) -> str:
         marker = marker_of(value)
         text = reason_of(value) if marker == "-" else good_text(entry, number)
         if number == 9 and marker != "-":
-            text += "\n" + TABLE
+            steps = "".join(
+                f"\n| {step['id']} step | key custodian | record |"
+                for step in entry["human_steps"]
+            )
+            text += "\n" + (HEADER + steps if steps else TABLE)
         lines.append(f"N{number} ({marker}): {text}")
     owners = ", ".join(f"{k}={v}" for k, v in entry["apply_owner"].items())
     lines.append(f"Apply owner: {owners or 'none'}")
@@ -895,6 +939,47 @@ class GeneratedSectionTests(unittest.TestCase):
         tree.skill("k3s-cluster", skill_text("k3s-cluster", [two]))
         self.assertTrue(any("more than one Data entry" in f for f in run()))
 
+    def test_a_data_entry_holds_only_text_for_n1_to_n10(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp)
+            path = skill / "d.yml"
+            for text in ("N11: x\n", "X1: x\n", "N1: [a]\n", "N2: 5\n"):
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text):
+                    data, problems = read_data_entry(skill, ["d.yml"])
+                    self.assertEqual(data, {})
+                    self.assertIn("out-of-contract", " ".join(problems))
+            path.write_text("N1: a\nN10: b\n", encoding="utf-8")
+            self.assertEqual(
+                read_data_entry(skill, ["d.yml"]), ({"N1": "a", "N10": "b"}, [])
+            )
+
+    def test_n9_table_names_every_numbered_human_step(self) -> None:
+        entry = entry_of("C-03")
+        base = good_text(entry, 9)
+        full = HEADER + "".join(
+            f"\n| H{n} step | maintainer | record |" for n in range(1, 9)
+        )
+        self.assertEqual(check_n9(base + "\n" + full, entry["human_steps"]), [])
+        short = HEADER + "\n| H1 step | maintainer | record |"
+        out = check_n9(base + "\n" + short, entry["human_steps"])
+        self.assertIn("N9 table lacks the human step H2", out)
+        self.assertTrue(any("1 rows for" in f for f in out))
+        steps = [{"id": "slug-a"}, {"id": "slug-b"}]
+        out = check_n9(base + "\n" + short, steps)
+        self.assertIn("N9 table lacks the human step slug-a", out)
+        two = short + "\n| Slug b step | maintainer | record |"
+        out = check_n9(base + "\n" + two, steps)
+        self.assertEqual(out, ["N9 table lacks the human step slug-a"])
+        three = two + "\n| slug a, then more | maintainer | record |"
+        self.assertEqual(check_n9(base + "\n" + three, steps), [])
+        near = (
+            HEADER + "\n| slug-ab | maintainer | record |\n| slug b | maintainer | r |"
+        )
+        self.assertIn(
+            "N9 table lacks the human step slug-a", check_n9(base + "\n" + near, steps)
+        )
+
     def test_an_empty_data_entry_fails_the_need(self) -> None:
         entry = entry_of("C-05")
         tree = Tree()
@@ -1152,8 +1237,19 @@ class ShippedTreeTests(unittest.TestCase):
             print(f"PENDING component section not landed: {cid}", file=sys.stderr)
         self.assertEqual(report.findings, [], "\n".join(report.findings))
 
-    def test_the_decision_guide_matches_the_folders_after_story_5_4(self) -> None:
-        guide = (SKILLS / "SKILL-DECISION-GUIDE.md").read_text(encoding="utf-8")
+    def test_the_decision_guide_matches_the_folders_once_it_is_rewritten(self) -> None:
+        """The guide is a base file until the landing story rewrites it.
+
+        While it is unchanged it lists only the base skills, so the folder check would
+        fail by design. Once it differs from the base, its marker must be present (so
+        the check cannot stay dormant by a wording mismatch) and its rows must equal
+        the folders.
+        """
+        name = "skills/SKILL-DECISION-GUIDE.md"
+        guide = (PLUGIN / name).read_text(encoding="utf-8")
+        self.assertTrue(GUIDE_MARKER.search(guide), "the guide lacks its marker")
+        if component_state.classify(PLUGIN).get(name) == component_state.UNCHANGED:
+            self.skipTest("the decision guide is still the base file")
         findings = check_guide(SKILLS, guide)
         self.assertEqual(findings, [], "\n".join(findings))
 

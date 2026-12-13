@@ -53,7 +53,7 @@ A `not run` gate is never `passed`: a run with one ends `ESCALATED`, and a `fail
 
 ## Pulumi gates
 
-G7 has a Pulumi part that runs only when the change touches the hosting layer; elsewhere its row `G7-pulumi` reads `not run (no hosting layer)`, the one `not run` row that does not escalate the run. The part has three checks, all offline and with no Pulumi credential:
+G7 has a Pulumi part that runs only when the change touches the hosting layer; elsewhere its row `G7-pulumi` reads `not run (no hosting layer)`, and, like the `G7-host` row, it does not escalate the run. The part has three checks, all offline and with no Pulumi credential:
 
 1. The offline `pulumi_validate` make target.
 2. The CI preview artifact of the head commit, fetched with `hosting_scope.py fetch` and checked by `hosting_scope.py check DIR`, which blocks every created or changed resource outside the hosting allowlist.

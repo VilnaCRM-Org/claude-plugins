@@ -143,12 +143,14 @@ judges the folded conditional rows by the same rule.
 The ledger is ``target/do-sdlc/qa/conditional.json``; the exit code is 0 PASS, 1 FAILED,
 3 ESCALATED, 2 usage or unreadable input.
 
-``report [--ledger FILE ...] [--epics FILE | --append FILE]`` folds the ledgers (default
-``static-service.json`` and, when they exist, ``runtime.json`` and ``conditional.json``
-under ``target/do-sdlc/qa``; a gate without a row is recorded ``not run (upstream gate
-failed)``) into the verdict (Story 3.6, FR-19, FR-20, FR-39). The verdict is ``PASS``
-only when every gate is ``passed``, with accepted ``not run`` rows (a conditional row
-that a proof reports as ``not applicable``, as in the conditional run) and two more:
+``report [--ledger FILE ...] [--selection FILE] [--epics FILE | --append FILE]`` folds
+the ledgers (default ``static-service.json`` and, when they exist, ``runtime.json`` and
+``conditional.json`` under ``target/do-sdlc/qa``; a gate without a row, and with
+``--selection`` a conditional gate that the selection requires, is recorded ``not run
+(upstream gate failed)``) into the verdict (Story 3.6, FR-19, FR-20, FR-39). The
+verdict is ``PASS`` only when every gate is ``passed``, with accepted ``not run`` rows
+(a conditional row that a proof reports as ``not applicable``, as in the conditional
+run) and two more:
 RS ``not applicable`` (re-checked against the change list when ``--paths`` or ``--base``
 and ``--head`` are given: it holds only at S1 = 0) and R3 under a valid bootstrap
 waiver, which is a ``capability absent`` R3 while the profile ``bootstrap`` entry and
@@ -1235,18 +1237,34 @@ def post_status(report: dict[str, Any], repo: str, sha: str, runner: gh.Runner) 
 # --- the runtime gates R1 to R4 and RS ----------------------------------------------
 
 
+def _reserve(path: Path) -> bool:
+    """Create ``path`` exclusively without following a link; False when it exists."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    try:
+        os.close(os.open(path, flags, 0o600))
+    except FileExistsError:
+        return False
+    return True
+
+
 def _unused_log(directory: Path, stem: str) -> Path:
-    """Return ``<stem>.log``, or ``<stem>-N.log``, that no earlier call has used.
+    """Reserve and return ``<stem>.log``, or ``<stem>-N.log``, that no call has used.
 
     The stamp has a resolution of one second, so a rerun of the same run id could
-    otherwise truncate the log of the call before it.
+    otherwise truncate the log of the call before it. Both files of a call are created
+    here with an exclusive, no-follow open, so two runs never pick the same name and a
+    dangling link is never followed out of the repository.
     """
+    directory.mkdir(parents=True, exist_ok=True)
     number = 1
     log = directory / f"{stem}.log"
-    while log.exists() or log.with_suffix(".err").exists():
+    while True:
+        if _reserve(log):
+            if _reserve(log.with_suffix(".err")):
+                return log
+            log.unlink()
         number += 1
         log = directory / f"{stem}-{number}.log"
-    return log
 
 
 class Runtime:
@@ -2161,6 +2179,34 @@ def _store(args: argparse.Namespace, text: str | None, lines: list[str]) -> str:
     return "appended"
 
 
+def _owed_conditional(
+    args: argparse.Namespace,
+    ctx: result_record.Context,
+    rows: dict[str, dict[str, str]],
+) -> list[str]:
+    """With ``--selection``, a required conditional row that no ledger holds is not run.
+
+    The rows are added as ``not run (upstream gate failed)``, so a missing conditional
+    ledger cannot end in a PASS for a selected component that needs the gate.
+    """
+    if not args.selection:
+        return []
+    quality = (ctx.profile or {}).get("quality") or {}
+    gates = tuple(
+        quality.get("conditional_gates") or validate_profile.DEFAULT_CONDITIONAL_GATES
+    )
+    try:
+        required, _ = read_selection(args.selection, gates)
+    except ValueError as error:
+        raise LedgerError(f"--selection is not readable: {error}") from error
+    owed = [gate for gate in required if gate not in rows]
+    for gate in owed:
+        rows[gate] = make_row(gate, NOT_RUN, "upstream gate failed")
+    return [
+        f"{gate} is required by the selection and has no ledger row" for gate in owed
+    ]
+
+
 def _run_report(args: argparse.Namespace) -> int:
     if bool(args.base) != bool(args.head):
         print("error: use --base together with --head", file=sys.stderr)
@@ -2168,7 +2214,10 @@ def _run_report(args: argparse.Namespace) -> int:
     root = devops.repository(args.repo)
     paths = _ledger_paths(args, root)
     rows, findings = _read_rows(paths)
-    verdict = verdict_of(rows, _report_context(args, root), _ledger_scopes(paths))
+    ctx = _report_context(args, root)
+    notes = _owed_conditional(args, ctx, rows)
+    verdict = verdict_of(rows, ctx, _ledger_scopes(paths))
+    verdict.notes.extend(notes)
     lines = fix_lines(verdict, findings)
     source = args.append or args.epics
     text = Path(source).read_text(encoding="utf-8") if source else None
@@ -2324,6 +2373,7 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument("--profile", help="profile file (default the repo profile)")
     report.add_argument("--contract", default=str(result_record.DEFAULT_CONTRACT))
     report.add_argument("--ledger", action="append", help="ledger file (repeatable)")
+    report.add_argument("--selection", help="component_catalog output (fail closed)")
     report.add_argument("--paths", help="file listing the changed paths")
     report.add_argument("--base", help="base ref of the change")
     report.add_argument("--head", help="head ref of the change")

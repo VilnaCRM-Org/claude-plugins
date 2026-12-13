@@ -1036,6 +1036,16 @@ class K8sGateSkillTests(unittest.TestCase):
         section = raw.split("## Host rows, CRD families and review lenses", 1)[1]
         rows = [line for line in section.splitlines() if line.startswith("| `")]
         self.assertEqual(len(rows), 5)
+        self.assertEqual(
+            [row.split("|")[1].strip() for row in rows],
+            [
+                "`CQ-n` unowned path",
+                "`CQ-n` missing component",
+                "`CQ-n` or `RS-n` rule violated",
+                "`SEC-n` apply instruction",
+                "`FRN-n` missing proof",
+            ],
+        )
         for needle in (
             "unowned path",
             "missing component",
@@ -1057,7 +1067,7 @@ class K8sGateSkillTests(unittest.TestCase):
         self.assertIn("`G7-host`, R5, R5-cluster, R6, R7, DE", raw)
         mcp = raw.split("## MCP rules", 1)[1]
         for needle in (
-            "Read tools only against shared targets",
+            "Read tools against `local` and the shared targets",
             "Write tools against `local` only",
             "target/do-sdlc/mcp-calls.jsonl",
             "is denied",

@@ -8,6 +8,7 @@ module.
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -34,6 +35,12 @@ STATEMENTS = (
     "The agent applies nothing on a hosted target.",
 )
 NUMBERS = ("replicas: ", "replicaCount", "replica count of")
+WORDS = "zero|one|two|three|four|five|six|seven|eight|nine|ten|a single|single"
+REPLICA_COUNT = re.compile(
+    rf"\b(?:\d+|{WORDS})\s+(?:\w+\s+)?replicas?\b"
+    rf"|\breplicas?\s*(?:[:=]|of|to|at)\s*(?:\d+|{WORDS})\b",
+    re.I,
+)
 
 
 def read() -> str:
@@ -52,6 +59,13 @@ class ClusterOperationsSkillTests(unittest.TestCase):
         for needle in NUMBERS:
             with self.subTest(needle=needle):
                 self.assertNotIn(needle, text)
+        self.assertEqual(REPLICA_COUNT.findall(text), [])
+
+    def test_the_replica_pattern_catches_numeric_and_word_quantities(self) -> None:
+        for sample in ("2 replicas", "replicas = 2", "three replicas", "replicas: 3"):
+            with self.subTest(sample=sample):
+                self.assertTrue(REPLICA_COUNT.search(sample))
+        self.assertIsNone(REPLICA_COUNT.search("the replica count comes from values"))
 
     def test_the_skill_stays_within_its_byte_bound(self) -> None:
         self.assertLessEqual(len(SKILL.read_bytes()), 22_000)

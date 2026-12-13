@@ -25,7 +25,7 @@ The profile `.claude/devops-sdlc.yml` may hold a `companions` list. Each entry p
 | `tier` | `T0`: Markdown only. |
 | `reviewed_on`, `reviewed_by` | The date and the maintainer id of the last rubric run; when the run is made by the project automation for the whole organisation, the organisation id (`vilnacrm-org`) stands for the maintainer. |
 
-The keys `hooks`, `mcp` and `bin` must be absent. The tree check also refuses, at any depth, the names `hooks`, `bin`, `monitors`, `.mcp.json`, `.lsp.json`, `settings.json` and `settings.local.json`, and any symbolic link: `validate_profile.py` exits 1 for a profile that names one of them, and for a `commit` that is not 40 hex characters.
+The keys `hooks`, `mcp` and `bin` must be absent. The tree check also refuses, at any depth below the root and outside a `.git` directory (the tree walk skips `.git`), the names `hooks`, `bin`, `monitors`, `.mcp.json`, `.lsp.json`, `settings.json` and `settings.local.json`, and any symbolic link: `validate_profile.py` exits 1 for a profile that names one of them, and for a `commit` that is not 40 hex characters.
 
 A change to a file outside `skills_allow` leaves the hash unchanged; a changed, added or removed allowed file makes the companion unavailable and records an escalation. There is no fallback to an unverified copy.
 

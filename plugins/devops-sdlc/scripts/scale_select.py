@@ -253,16 +253,24 @@ def _protected_entries(path: Path, explicit: bool = False) -> list[str]:
     """The ``files`` entries of ``protected-config.toml``.
 
     The default path may be absent (no entries). A path named with ``--protected``
-    must exist: a mistyped one would otherwise read as an empty list and drop S5.
+    must exist, be readable and hold a ``files`` array of basic or literal quoted
+    strings: anything else would read as an empty list and drop S5.
     """
     if not path.is_file():
         if explicit:
             raise InputError(f"cannot read protected config {path}: no such file")
         return []
-    match = re.search(
-        r"^files\s*=\s*\[(.*?)\]", path.read_text(encoding="utf-8"), re.S | re.M
-    )
-    return re.findall(r'"([^"]+)"', match.group(1)) if match else []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        reason = getattr(exc, "strerror", None) or str(exc)
+        raise InputError(f"cannot read protected config {path}: {reason}") from exc
+    match = re.search(r"^files\s*=\s*\[(.*?)\]", text, re.S | re.M)
+    if match is None:
+        if explicit:
+            raise InputError(f"protected config {path} has no files array")
+        return []
+    return [a or b for a, b in re.findall(r'"([^"]+)"|\'([^\']+)\'', match.group(1))]
 
 
 def _read_json(path: Path, what: str) -> Any:
@@ -444,7 +452,7 @@ def _cost_row(profile: Any, sizes: dict[str, Any]) -> dict[str, Any]:
 
 def _names_of(row: dict[str, Any], cid: str, key: str) -> list[str]:
     names = row.get(key)
-    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+    if not component_catalog._is_list_of_str(names):
         raise InputError(f"catalog: {cid} {key} must be a list of strings")
     return names
 

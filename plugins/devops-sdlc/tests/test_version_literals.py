@@ -41,7 +41,10 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("version with a v prefix", re.compile(r"(?<![\w.])v\d+\.\d+\b(?!\.\d)")),
     (
         "API version",
-        re.compile(r"\b[a-z0-9][a-z0-9.\-]*/v\d+(?:(?:alpha|beta)\d+)?\b"),
+        re.compile(
+            r"(?<![\w.\-/])(?:[a-z0-9][a-z0-9.\-]*/)?"
+            r"v\d+(?:(?:alpha|beta)\d+)?(?!\w|\.\d)"
+        ),
     ),
     (
         "version key",
@@ -54,7 +57,13 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "image tag",
         re.compile(
-            r"\b[a-z][a-z0-9._\-]*(?:/[a-z0-9._\-]+)*:(?:latest|v?\d[\w.\-]*)\b"
+            # A name with a path takes any tag of the Docker tag grammar; a bare name
+            # takes a numeric tag, "latest" or a tag that moves (so a metric name or an
+            # action name such as "service:rate" is not read as an image).
+            r"\b[a-z][a-z0-9._\-]*(?:/[a-z0-9._\-]+)+:[A-Za-z0-9_][\w.\-]{0,127}\b"
+            r"|\b[a-z][a-z0-9._\-]*:(?:latest|v?\d[\w.\-]*"
+            r"|(?:stable|prod|production|beta|alpha|edge|nightly|canary|main|master"
+            r"|dev|rc)\b)"
         ),
     ),
 )
@@ -169,6 +178,27 @@ class FixtureTests(unittest.TestCase):
         self.assertTrue(self.scan("image: ghcr.io/vilnacrm/relay:latest"))
         self.assertTrue(self.scan("Use valkey:8-alpine as the cache image."))
         self.assertTrue(self.scan("image: example/app:2"))
+
+    def test_a_moving_or_named_image_tag_fails(self) -> None:
+        for text in (
+            "image: example/app:stable",
+            "image: ghcr.io/org/app:prod",
+            "Use app:beta here.",
+            "image: example/app:release_candidate-1",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(self.scan(text))
+        for text in ("rule service:http_error_ratio", "iam:PassRole is allowed"):
+            with self.subTest(text=text):
+                self.assertEqual(self.scan(text), [])
+
+    def test_a_core_api_version_fails_without_matching_a_semantic_version(self) -> None:
+        for text in ("apiVersion: v1", "apiVersion: v1beta1", "kind v2alpha3 only"):
+            with self.subTest(text=text):
+                self.assertEqual(len(self.scan(text)), 1)
+        self.assertEqual(self.scan("v1.2.3")[0].split("'")[1], "v1.2.3")
+        self.assertEqual(len(self.scan("v1.2.3")), 1)
+        self.assertEqual(len(self.scan("A v1.")), 1)
 
     def test_a_digest_fails(self) -> None:
         digest = "sha256:" + "ab" * 32

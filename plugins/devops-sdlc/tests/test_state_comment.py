@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from unittest import mock
 
@@ -269,6 +270,7 @@ class ParseTests(Base):
             good.replace(row, "| issue | DONE | 3f2a9c1 | 1 | 2026-12-01T09:12:44Z |"),
             good.replace(row, "| issue | PASS | zz | 1 | 2026-12-01T09:12:44Z |"),
             good.replace(row, "| issue | PASS | 3f2a9c1 | x | 2026-12-01T09:12:44Z |"),
+            good.replace(row, row.replace("| 1 |", "| \u00b2 |")),
             good.replace(row, "| issue | PASS | 3f2a9c1 | 1 | now |"),
             good.replace("COUNTERS: issue=1", "COUNTERS: issue=x"),
             good.replace("COUNTERS: issue=1", "COUNTERS: issue=\u00b2"),
@@ -406,6 +408,8 @@ class ReadStateTests(Base):
                 ({"issue": "7"}, "for issue 7"),
                 ({"schema_version": 2}, "not a state cache copy"),
                 ({"schema_version": True}, "not a state cache copy"),
+                ({"schema_version": 1.0}, "not a state cache copy"),
+                ({"issue": 7.0}, "for issue 7.0"),
                 ({"body": 5}, "not a state cache copy"),
             ):
                 cache.write_text(json.dumps({**good, **changes}), encoding="utf-8")
@@ -439,6 +443,14 @@ class SyncTests(Base):
         self.assertIn("| implement | PASS |", self.comments()[0]["body"])
         cached = json.loads(cache.read_text(encoding="utf-8"))
         self.assertEqual(cached["body"], self.comments()[0]["body"])
+
+    def test_cache_mirrors_the_posted_body_not_the_local_one(self) -> None:
+        cache = self.root / "cache" / "7.json"
+        posted = {"id": 5, "created": False, "updated_at": "t", "body": "posted body"}
+        with unittest.mock.patch.object(sc.gh, "upsert", return_value=posted):
+            self.sync(cache=cache)
+        cached = json.loads(cache.read_text(encoding="utf-8"))
+        self.assertEqual(cached["body"], "posted body")
 
     def test_foreign_edit_between_read_and_write_is_a_conflict(self) -> None:
         self.sync()

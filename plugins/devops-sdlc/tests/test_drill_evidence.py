@@ -535,6 +535,25 @@ class FetchTests(Workspace):
         self.assertEqual(code, 1)
         self.assertIn("drill evidence missing", out)
 
+    def test_fetch_downloads_the_artifact_of_the_selected_branch(self):
+        def on(branch: str) -> dict:
+            return {"head_branch": branch, "repository_id": 7, "head_repository_id": 7}
+
+        gh = FakeGh(
+            [
+                art(9, "etcd-drill", workflow_run=on("main")),
+                art(3, "etcd-drill", workflow_run=on("release/1")),
+            ],
+            {3: make_zip({"record.json": b"{}"}), 9: make_zip({"other.json": b"{}"})},
+        )
+        drills = {"etcd-restore": self.drills()["etcd-restore"]}
+        fetched, _ = drill_evidence.fetch(
+            "o/r", drills, self.root / "o", gh, branch="release/1"
+        )
+        self.assertEqual(fetched, ["etcd-drill"])
+        self.assertTrue((self.root / "o" / "etcd-drill" / "record.json").is_file())
+        self.assertFalse((self.root / "o" / "etcd-drill" / "other.json").exists())
+
     def test_symbolic_link_member_unpacks_nothing(self):
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:

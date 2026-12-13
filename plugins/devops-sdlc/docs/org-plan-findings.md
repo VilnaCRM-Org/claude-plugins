@@ -18,7 +18,7 @@ A finding names the two ids that disagree, or the id of the gap, and the skill t
 | Org id | Status in the org plan | Superseded by | Result |
 | --- | --- | --- | --- |
 | `ADR-5` | Amended on 2026-12-12 by ADR-43 | `ADR-43`, the Cloudflare Tunnel as the only ingress | already superseded in the org plan, no finding to send. Org ADR-5 is kept only for the edge ordering. |
-| `ADR-18` | superseded in part on 2026-12-12 by ADR-46 | `ADR-46`, x86-64 nodes with multi-arch images | already superseded in the org plan, no finding to send. |
+| `ADR-18` | superseded in part on 2026-12-12 by ADR-46 | `ADR-46`, x86-64 nodes with multi-arch images | already superseded in the org plan, no finding to send. Org ADR-18 is kept only for the parts that do not set the node architecture. |
 
 ## Recorded decisions
 

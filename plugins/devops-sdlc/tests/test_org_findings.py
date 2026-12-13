@@ -44,7 +44,7 @@ ONE_BROKER = re.compile(
 SPARE_CONTEXT = re.compile(r"\b(?:test|rehearsal)\b", re.I)
 PRODUCTION = re.compile(r"\b(?:production|prod|hosted|live)\b", re.I)
 POST_VERB = re.compile(
-    r"\b(?:post|comment|push|edit|create|open an issue|file an issue"
+    r"\b(?:post|comment|push|edit|write|create|open an issue|file an issue"
     r"|send a pull request|gh issue|gh pr)\b",
     re.I,
 )
@@ -58,7 +58,7 @@ PROHIBITION = re.compile(
     r"|\b(?:post|comment|push|edit|write)\w*\s+(?:is|are)\s+(?:refused|prohibited)",
     re.I,
 )
-DATE_ID = re.compile(r"[0-9-]+|S[0-9.]+")
+DATE_ID = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 GUIDE_MARKER = re.compile(r"every verdict recorded, no silent skips", re.I)
@@ -265,6 +265,7 @@ class NoOrgPlanWrites(unittest.TestCase):
             "Create an issue on the org plan repository.",
             "Use gh issue create against the org plan repository.",
             "No maintainer is needed: push the finding to the org plan.",
+            "Write the finding into the org plan repository.",
         ):
             self.assertTrue(is_write_instruction(line), line)
 

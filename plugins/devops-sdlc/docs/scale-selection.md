@@ -70,7 +70,7 @@ At every scale `prd.md` needs headings that begin with `Executive Summary`, `Fun
 
 When `--ledger FILE` is given for an enterprise bundle, the ledger must also mention `rollout-safety-reviewer`.
 The check is by name only: it looks for the reviewer name anywhere in the ledger and does not read a verdict,
-so a FAILED or SKIPPED entry still satisfies it until the ledger schema lands and the check can read the verdict.
+so a FAILED or SKIPPED entry still satisfies it and `COMPLETE` is not proof of a passing review: treat the reviewer result as unverified and read its verdict in the ledger until the ledger schema lands and the check can read it.
 When the name is absent `MISSING: ledger entry: rollout-safety-reviewer pass` is printed.
 
 The ledger writer is a later story, so the check stays opt-in until the ledger schema lands. Until then an enterprise run without `--ledger` prints `degrade_notes: enterprise: rollout-safety-reviewer pass not checked, no --ledger` and still exits 0. The follow-up is to make the ledger mandatory for enterprise once Epic 5 and Epic 6 define it.

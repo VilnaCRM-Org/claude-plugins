@@ -212,6 +212,13 @@ class VerifyTests(Base):
         md.chmod(0o755)
         self.assert_unavailable("skills/review/SKILL.md")
 
+    def test_special_entry_in_an_allowed_skill_is_refused(self) -> None:
+        fifo = self.tree / "skills/review/pipe.md"
+        os.mkfifo(fifo)
+        self.assert_unavailable("skills/review/pipe.md")
+        with self.assertRaises(OSError):
+            companion_check.tree_hash(self.tree, ["review"])
+
     def test_symlink_is_refused(self) -> None:
         os.symlink(self.tree / "skills/other/SKILL.md", self.tree / "link.md")
         self.assert_unavailable("link.md")
@@ -492,18 +499,25 @@ class NoticesTests(unittest.TestCase):
         r" licence (?P<licence>[\w.-]+)\. Change: (?P<change>.+?) -->"
     )
     RECORD = re.compile(r"\bSource (X-\d+)\b")
-    PLACEHOLDER = re.compile(r"held by the authors|\btbd\b|\bto be added\b", re.I)
+    PLACEHOLDER = re.compile(
+        r"held by the authors|\btbd\b|\bto be added\b"
+        r"|^\s*`?(?:copyright\s*)?(?:\(c\)\s*)?\[yyyy\]\s*\[name of copyright owner\]",
+        re.I,
+    )
+    REASON = re.compile(r"not recorded, because\s+\S")
     ENTRY = re.compile(r"^## (X-\d+) (\S+)\s*$", re.M)
     FIELD = re.compile(r"^- ([A-Za-z ]+): (.*)$", re.M)
     CANDIDATE = re.compile(r"<!--\s*adapted from.*?-->", re.I | re.S)
-    # A line is a prohibition when it opens with a negation (after list or table
-    # marks) or names itself the prohibition line; a "never" later in a sentence
-    # does not excuse the command in front of it.
+    # A line is a prohibition only when it opens with a negation (after list or
+    # table marks); a marker or a "never" later in a sentence does not excuse the
+    # command in front of it.
     PROHIBITION = re.compile(
-        r"^[\s>*|\-]*(?:never|refused|do not|must not|no)\b"
-        r"|not by the agent|prohibition line",
+        r"^[\s>*|\-]*(?:never|refused|do not|must not|no)\b",
         re.I,
     )
+    # The one descriptive form allowed anywhere in a line: it states that no
+    # command remains, and no command may stand in front of it.
+    STATEMENT = re.compile(r"\bno apply or `pulumi up` instruction remains\b", re.I)
     # `pulumi up` is a command wherever it stands; `pulumi preview` is one when
     # backticked or led by a verb, so the noun "Pulumi preview JSON" stays allowed.
     PULUMI = re.compile(
@@ -524,8 +538,20 @@ class NoticesTests(unittest.TestCase):
             body = text[match.end() : end].split("\n## ", 1)[0]
             fields = {k.lower(): v for k, v in cls.FIELD.findall(body)}
             fields["repo"] = match.group(2)
-            found[match.group(1)] = fields
+            found.setdefault(match.group(1), fields)
         return found
+
+    @classmethod
+    def duplicates(cls, text: str) -> list[str]:
+        """Source ids that head more than one entry."""
+        seen: set[str] = set()
+        out: list[str] = []
+        for match in cls.ENTRY.finditer(text):
+            ident = match.group(1)
+            if ident in seen and ident not in out:
+                out.append(ident)
+            seen.add(ident)
+        return out
 
     @classmethod
     def blocks(cls, skills: Path) -> tuple[list[dict[str, str]], set[str]]:
@@ -562,6 +588,7 @@ class NoticesTests(unittest.TestCase):
         headers, records = cls.blocks(skills)
         urls = {e.get("source", "").strip("<>"): i for i, e in entries.items()}
         out: list[str] = cls.malformed(skills)
+        out += [f"{i}: duplicate source heading" for i in cls.duplicates(notices_text)]
         used: set[str] = set(records)
         for header in headers:
             if header["licence"] not in cls.ALLOWED | cls.CASE_BY_CASE:
@@ -593,9 +620,7 @@ class NoticesTests(unittest.TestCase):
         out: list[str] = []
         licence = entry.get("licence", "").split(",")[0]
         commit = entry.get("commit", "")
-        if not re.fullmatch(r"[0-9a-f]{40}", commit) and not commit.startswith(
-            "not recorded, because "
-        ):
+        if not re.fullmatch(r"[0-9a-f]{40}", commit) and not cls.REASON.match(commit):
             out.append(f"{ident}: no commit and no reason for its absence")
         if licence in cls.CASE_BY_CASE:
             if not entry.get("reason"):
@@ -717,6 +742,22 @@ class NoticesTests(unittest.TestCase):
         )
         self.assertEqual(found, [])
 
+    def test_an_empty_reason_for_a_missing_commit_fails(self) -> None:
+        for commit in ("not recorded, because ", "not recorded, because   "):
+            entry = self.GOOD_ENTRY.replace(self.SHA, commit)
+            self.assertIn(
+                "X-99: no commit and no reason for its absence",
+                self.fixture(self.GOOD_HEADER, entry),
+            )
+
+    def test_a_duplicate_source_heading_is_reported(self) -> None:
+        found = self.fixture(self.GOOD_HEADER, self.GOOD_ENTRY + self.GOOD_ENTRY)
+        self.assertEqual(found, ["X-99: duplicate source heading"])
+        triple = self.GOOD_ENTRY * 3
+        self.assertEqual(
+            self.fixture(self.GOOD_HEADER, triple), ["X-99: duplicate source heading"]
+        )
+
     def test_a_licence_off_the_list_fails_and_a_missing_text_fails(self) -> None:
         entry = self.GOOD_ENTRY.replace("Licence: MIT", "Licence: GPL-3.0")
         found = self.fixture(self.GOOD_HEADER, entry)
@@ -755,6 +796,18 @@ class NoticesTests(unittest.TestCase):
             "X-99: the copyright notice is a placeholder",
             self.fixture(self.GOOD_HEADER, entry),
         )
+
+    def test_the_bare_template_placeholder_fails_but_a_mention_passes(self) -> None:
+        template = "Copyright [yyyy] [name of copyright owner]"
+        for notice in (template, f"`{template}`", f"{template}, as in the LICENSE"):
+            entry = self.GOOD_ENTRY.replace("Copyright 2025 Example Authors", notice)
+            self.assertIn(
+                "X-99: the copyright notice is a placeholder",
+                self.fixture(self.GOOD_HEADER, entry),
+            )
+        mention = f"Attributed to Example, whose LICENSE keeps the line `{template}`."
+        entry = self.GOOD_ENTRY.replace("Copyright 2025 Example Authors", mention)
+        self.assertEqual(self.fixture(self.GOOD_HEADER, entry), [])
 
     def test_prose_lines_of_the_notices_stay_within_400_characters(self) -> None:
         text = self.FILE.read_text(encoding="utf-8").split("## Licence text:")[0]
@@ -809,16 +862,24 @@ class NoticesTests(unittest.TestCase):
         )
         self.assertEqual(entries["X-01"], {"licence": "MIT", "repo": "a/b"})
 
+    @classmethod
+    def excused(cls, line: str) -> bool:
+        """True for a prohibition line, or a statement with no command around it."""
+        # The statement is cut out first, so its own opening "no" cannot excuse a
+        # command written before or after it.
+        rest = cls.STATEMENT.sub(" ", line)
+        return bool(cls.PROHIBITION.search(rest)) or not cls.PULUMI.search(rest)
+
     def test_no_pulumi_command_or_delegation_outside_prohibition_lines(self) -> None:
         found = []
         for path in sorted((PLUGIN / "skills").rglob("*.md")):
             for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
-                if self.PULUMI.search(line) and not self.PROHIBITION.search(line):
+                if self.PULUMI.search(line) and not self.excused(line):
                     found.append(f"{path.relative_to(PLUGIN)}:{number}")
         self.assertEqual(found, [])
 
     def flagged(self, line: str) -> bool:
-        return bool(self.PULUMI.search(line)) and not self.PROHIBITION.search(line)
+        return bool(self.PULUMI.search(line)) and not self.excused(line)
 
     def test_the_scan_finds_a_planted_command(self) -> None:
         for line in (
@@ -828,6 +889,22 @@ class NoticesTests(unittest.TestCase):
             "Then `PULUMI PREVIEW` shows the diff.",
             "Run pulumi preview on the stack.",
             "Hand the work to pulumi-delegation.",
+        ):
+            self.assertTrue(self.flagged(line), line)
+
+    def test_a_command_after_the_statement_is_still_flagged(self) -> None:
+        for line in (
+            "No apply or `pulumi up` instruction remains; run `pulumi up` now.",
+            "The text says no apply or `pulumi up` instruction remains, "
+            "then run `pulumi up`.",
+        ):
+            self.assertTrue(self.flagged(line), line)
+
+    def test_a_marker_after_the_command_does_not_excuse_it(self) -> None:
+        for line in (
+            "Run `pulumi up` on the stack, not by the agent.",
+            "Run `pulumi up` here; this is not a prohibition line.",
+            "Run `pulumi up`; no apply or `pulumi up` instruction remains.",
         ):
             self.assertTrue(self.flagged(line), line)
 

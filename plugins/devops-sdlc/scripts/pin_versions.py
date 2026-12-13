@@ -100,6 +100,7 @@ PINNED_TOOLS = (
 RECORD_NAMES = ("relay_choice",)
 MIN_AGE_DAYS = 14
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 UNVERIFIED = "unverified"
 FETCH_TIMEOUT_SECONDS = 30
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -190,7 +191,7 @@ def _record_path(record: Any) -> bool:
 
 
 def _parse_date(value: Any) -> date | None:
-    if not isinstance(value, str) or len(value) != 10:
+    if not isinstance(value, str) or _DAY.fullmatch(value) is None:
         return None
     try:
         return date.fromisoformat(value)

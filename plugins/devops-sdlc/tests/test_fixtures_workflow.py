@@ -18,6 +18,14 @@ sys.path.insert(0, str(TESTS))
 import fixtures_runner as subject  # noqa: E402
 
 WORKFLOW = TESTS.parents[2] / ".github/workflows/devops-k8s-fixtures.yml"
+RUNTIME = TESTS / "fixtures" / "runtime-platform"
+DEFAULT_INPUTS = {
+    "changes": "changes.txt",
+    "base_versions": "base-versions.yaml",
+    "head_versions": "head-versions.yaml",
+    "platform": "",
+    "profile": "profile.yml",
+}
 
 
 class WorkflowTextTests(unittest.TestCase):
@@ -107,18 +115,21 @@ class RuntimeSelectionTests(unittest.TestCase):
 
     def setUp(self):
         self.text = WORKFLOW.read_text(encoding="utf-8")
-        self.fixture = TESTS / "fixtures" / "runtime-platform"
+        self.fixture = RUNTIME
+
+    def default_of(self, name):
+        match = re.search(
+            rf"(?s)^      {name}:\n.*?\n        default: (\S+)\n", self.text, re.M
+        )
+        self.assertIsNotNone(match, name)
+        return TESTS.parents[2] / match.group(1)
 
     def test_the_jobs_select_from_the_fixture_change_and_not_from_a_diff(self):
         self.assertNotIn('--diff "${BASE}', self.text)
         self.assertEqual(self.text.count("--changes "), 4)
         self.assertEqual(self.text.count('--root "$PLATFORM"'), 4)
-        for name in ("changes", "base_versions", "head_versions"):
-            self.assertRegex(
-                self.text,
-                rf"(?s)      {name}:.*?default: plugins/devops-sdlc/tests/fixtures/"
-                r"runtime-platform/\S+",
-            )
+        for name, expected in DEFAULT_INPUTS.items():
+            self.assertEqual(self.default_of(name), RUNTIME / expected, name)
 
     def test_the_concurrency_group_separates_a_dispatch_from_a_push(self):
         self.assertIn("github.workflow }}-${{ github.event_name }}-", self.text)
@@ -139,15 +150,15 @@ class RuntimeSelectionTests(unittest.TestCase):
                 str(scripts / "component_catalog.py"),
                 "select",
                 "--changes",
-                str(self.fixture / "changes.txt"),
+                str(self.default_of("changes")),
                 "--profile",
-                str(self.fixture / "profile.yml"),
+                str(self.default_of("profile")),
                 "--root",
-                str(self.fixture),
+                str(self.default_of("platform")),
                 "--base-versions",
-                str(self.fixture / "base-versions.yaml"),
+                str(self.default_of("base_versions")),
                 "--head-versions",
-                str(self.fixture / "head-versions.yaml"),
+                str(self.default_of("head_versions")),
             ],
             capture_output=True,
             text=True,
@@ -160,6 +171,17 @@ class RuntimeSelectionTests(unittest.TestCase):
         # R6 and R7 select nothing in the fixture: "not run (not applicable)".
         self.assertEqual(datatier_proof.selected_proofs(selection), [])
         self.assertEqual(pipeline_proof.selected_parts(selection), [])
+
+    def test_the_fixture_chart_has_a_workload_that_follows_the_pin(self):
+        script = (self.fixture / "proof.sh").read_text(encoding="utf-8")
+        self.assertIn('--set-string "pin=$ADDON_VERSION"', script)
+        self.assertIn("etcd_server_is_leader", script)
+        self.assertIn("--etcd-expose-metrics=true", script)
+        self.assertNotIn("kube-controller-manager", script)
+        chart = self.fixture / "platform/addons/cloudflared/templates"
+        text = (chart / "deployment.yaml").read_text(encoding="utf-8")
+        self.assertIn("kind: Deployment", text)
+        self.assertIn(".Values.pin", text)
 
     def test_the_fixture_platform_implements_the_cluster_steps(self):
         script = (self.fixture / "proof.sh").read_text(encoding="utf-8")

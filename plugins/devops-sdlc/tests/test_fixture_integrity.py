@@ -39,6 +39,7 @@ class ChartFixtureTests(unittest.TestCase):
                 service = next(d for d in docs if d["kind"] == "Service")
                 wanted = {e["port"] for e in monitor["spec"]["endpoints"]}
                 named = {p.get("name") for p in service["spec"]["ports"]}
+                self.assertTrue(wanted, "the ServiceMonitor has no endpoint")
                 self.assertTrue(wanted <= named)
 
     def test_every_analysis_query_is_scoped_to_the_environment(self):
@@ -47,7 +48,8 @@ class ChartFixtureTests(unittest.TestCase):
                 for doc in _docs(base / "analysis.yaml"):
                     for metric in doc["spec"]["metrics"]:
                         query = metric["provider"]["prometheus"]["query"]
-                        self.assertIn(f'env="{env}"', query)
+                        label = rf'[{{,]\s*env="{re.escape(env)}"\s*[,}}]'
+                        self.assertRegex(query, label)
 
     def test_network_policy_is_default_deny_with_explicit_allows(self):
         for label, (_, base) in CHART_SETS.items():
@@ -61,6 +63,10 @@ class ChartFixtureTests(unittest.TestCase):
                 self.assertEqual(set(spec["policyTypes"]), {"Ingress", "Egress"})
                 self.assertTrue(spec["ingress"])
                 self.assertTrue(spec["egress"])
+                for rule in spec["ingress"]:
+                    self.assertTrue(rule.get("from"), "an ingress rule has no peer")
+                for rule in spec["egress"]:
+                    self.assertTrue(rule.get("to"), "an egress rule has no peer")
                 ports = [
                     p["port"] for rule in spec["egress"] for p in rule.get("ports", [])
                 ]
@@ -123,6 +129,7 @@ class BundleFixtureTests(unittest.TestCase):
         )
         parsed = state_comment._scale(raw)
         self.assertEqual(parsed["scale"], "enterprise")
+        self.assertTrue(parsed["reason"].startswith("enterprise: S1 "))
 
 
 class FlagFixtureTests(unittest.TestCase):

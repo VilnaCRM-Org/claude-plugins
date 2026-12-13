@@ -8,7 +8,9 @@ of FR-44 and allows a hit only in one of three places:
 * a prohibition line, one that holds "never", "refused" or "not by the agent";
 * a block under a heading that begins "Human step" or "Owner-run" and that names an
   owner role (maintainer, key custodian, platform owner or account holder);
-* a block under a heading that begins "Local k3d", the writable local cluster.
+* a block under a heading that begins "Local k3d", the writable local cluster; only the
+  local-cluster patterns (kubectl, helm) are allowed there, never a merge, a workflow
+  dispatch or a push to a protected ref.
 
 A block runs from its heading to the next heading of the same or a higher level; a
 heading inside a fenced code block is not a heading.
@@ -26,7 +28,7 @@ PLUGIN = Path(__file__).resolve().parents[1]
 SKILLS = PLUGIN / "skills"
 
 KUBECTL = "apply|create|delete|patch|edit|replace|scale|rollout|annotate|label"
-KUBECTL += "|drain|cordon|exec"
+KUBECTL += "|drain|cordon|uncordon|exec|set|autoscale|taint|expose|run"
 OPTIONS = r"(?:\s+-{1,2}[\w-]+(?:[ =]\S+)?)*"
 APPLY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
@@ -53,6 +55,8 @@ APPLY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+LOCAL_CLUSTER = {"kubectl", "helm"}
+CONTINUATION = re.compile(r"\\\s*$")
 PROHIBITION = re.compile(r"\bnever\b|\brefused\b|not by the agent", re.I)
 HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
@@ -98,17 +102,34 @@ def _blocks(lines: list[str]) -> list[tuple[int, int, str]]:
     return blocks
 
 
+def _logical_lines(lines: list[str]) -> list[tuple[int, str]]:
+    """Join shell continuation lines; each logical line keeps its first line index."""
+    out: list[tuple[int, str]] = []
+    index = 0
+    while index < len(lines):
+        start, parts = index, []
+        while CONTINUATION.search(lines[index]) and index + 1 < len(lines):
+            parts.append(CONTINUATION.sub("", lines[index]))
+            index += 1
+        parts.append(CONTINUATION.sub("", lines[index]))
+        out.append((start, " ".join(part.strip() for part in parts)))
+        index += 1
+    return out
+
+
 def scan_text(name: str, text: str) -> list[str]:
     """Findings of one text: file, line, the pattern and why it is not allowed."""
     lines = text.splitlines()
     blocks = _blocks(lines)
     out: list[str] = []
-    for index, line in enumerate(lines):
+    for index, line in _logical_lines(lines):
         hits = [label for label, pattern in APPLY_PATTERNS if pattern.search(line)]
         if not hits or PROHIBITION.search(line):
             continue
         kinds = {kind for start, end, kind in blocks if start <= index < end}
-        if kinds & {"human", "local"}:
+        if "human" in kinds:
+            continue
+        if "local" in kinds and set(hits) <= LOCAL_CLUSTER:
             continue
         reason = "in a Human step block with no owner role"
         if "human-no-owner" not in kinds:
@@ -162,7 +183,8 @@ class FixtureLineTests(unittest.TestCase):
                 f"kubectl {verb} -f x"
                 for verb in (
                     "apply create delete patch edit replace scale rollout"
-                    " annotate label drain cordon exec"
+                    " annotate label drain cordon uncordon exec set autoscale taint"
+                    " expose run"
                 ).split()
             ),
             "kubectl -n x apply -f y",
@@ -232,6 +254,22 @@ class FixtureBlockTests(unittest.TestCase):
     def test_a_local_k3d_block_allows_a_write(self) -> None:
         text = "## Local k3d\n\n```sh\nkubectl apply -f local.yaml\n```\n"
         self.assertEqual(self.scan(text), [])
+
+    def test_a_local_k3d_block_does_not_allow_a_merge_or_a_dispatch(self) -> None:
+        text = (
+            "## Local k3d\n\ngh pr merge 5\n\ngh workflow run x.yml\n\n"
+            "git push origin main\n"
+        )
+        self.assertEqual(len(self.scan(text)), 3)
+
+    def test_a_continued_command_is_found_on_its_first_line(self) -> None:
+        text = "# T\n\nkubectl \\\n  set image deploy/a a=b\n"
+        findings = self.scan(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn(":3:", findings[0])
+
+    def test_a_trailing_continuation_at_the_end_of_a_text_is_kept(self) -> None:
+        self.assertEqual(len(self.scan("helm upgrade x \\")), 1)
 
     def test_the_same_write_outside_the_block_fails(self) -> None:
         text = (

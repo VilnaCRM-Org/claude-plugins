@@ -8,6 +8,7 @@ module.
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -27,6 +28,11 @@ STATEMENTS = (
     "The agent applies nothing on a hosted target.",
 )
 NUMBERS = ("replicas: ", "replicaCount", "replica count of")
+WORDS = r"(?:\d+|one|two|three|four|five|six|single|double|a pair of)"
+COUNT_STATEMENTS = (
+    rf"\b{WORDS}\s+(?:\w+\s+){{0,2}}replicas?\b",
+    rf"\breplicas?\b[^.;]{{0,40}}\b(?:is|are|of|at|to|=|:)\s+{WORDS}\b",
+)
 
 
 def read() -> str:
@@ -45,6 +51,25 @@ class K3sClusterSkillTests(unittest.TestCase):
         for needle in NUMBERS:
             with self.subTest(needle=needle):
                 self.assertNotIn(needle, text)
+
+    def test_no_replica_count_is_stated_in_prose(self) -> None:
+        text = read().lower()
+        for pattern in COUNT_STATEMENTS:
+            with self.subTest(pattern=pattern):
+                self.assertIsNone(re.search(pattern, text))
+
+    def test_the_count_patterns_catch_natural_language_counts(self) -> None:
+        for sentence in (
+            "edge components use three replicas",
+            "edge components have 3 replicas",
+            "a pair of replicas runs",
+            "the replica count is two",
+            "replicas: 2",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertTrue(
+                    any(re.search(p, sentence) for p in COUNT_STATEMENTS), sentence
+                )
 
     def test_no_prose_line_is_longer_than_400_characters(self) -> None:
         for number, line in enumerate(SKILL.read_text("utf-8").splitlines(), 1):

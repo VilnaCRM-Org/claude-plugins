@@ -16,10 +16,11 @@ python3 -I scripts/component_catalog.py budget --selection FILE
 
 ## Selection
 
-`select` maps the changed paths of a diff to components through their globs and prints sorted JSON: for each component its owning skill, applicable needs, apply owners, proofs, drills, human steps and `after_spike` entry. The diff wins over a hint. A changed add-on pin selects the component that lists it. A deleted file selects the component it belonged to.
+`select` maps the changed paths of a diff to components through their globs and prints sorted JSON: for each component its owning skill, applicable needs, apply owners, proofs, drills, human steps and `after_spike` entry. The diff wins over a hint. A changed add-on pin selects the component that lists it and always C-17, the owner of `platform/versions.yaml`.
+A deleted file selects the component it belonged to.
 A docs-only diff selects nothing. A path that matches no component and is not on the allow list is reported as `unowned`. A component in state `after-spike` is `blocked_by_spike` until a decision record of the spike holds a `Status: accepted` line; a change that is independent of the choice proceeds.
 
-The plan stage takes the selection as input, lists each selected component in a "Components" section and loads only the owning skills. The QA stage requires exactly the proofs of the selection; a required proof that does not run ends the run `ESCALATED`.
+The selection is the input that the plan stage is meant to take: each selected component is to be listed in a "Components" section and only the owning skills are loaded. No command or agent of this plugin wires that step yet. The QA stage requires exactly the proofs of the selection; a required proof that does not run ends the run `ESCALATED`.
 
 ## The owning-skill rule
 
@@ -38,6 +39,6 @@ A new platform part cannot land without a catalog entry, because its path is `un
 2. The section of the component in its owning skill, with the proof line and the apply-owner line equal to the catalog.
 3. The add-on pin key in `platform/versions.yaml` of the platform repository, if the component has one.
 4. The tests: the validation and coverage tests of the catalog, and the version-literal test over the new text.
-5. The count amendments: the pinned counts of the plugin are re-pinned in one place.
+5. The count amendments: re-pin the count of 37 in `COMPONENT_COUNT` of `scripts/component_catalog.py`, in `LANDING_COMPONENTS` of `tests/component_state.py` and in the count assertions of `tests/test_component_catalog.py`.
 
 Findings against the org plan that the new component exposes go to [the findings file](org-plan-findings.md); the plugin never edits the org plan.

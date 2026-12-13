@@ -197,6 +197,8 @@ class Validate(unittest.TestCase):
             "list": [],
             "keys": {"rules": []},
             "version": {"catalog_version": 2, "rules": []},
+            "bool-version": {"catalog_version": True, "rules": []},
+            "float-version": {"catalog_version": 1.0, "rules": []},
             "rules": {"catalog_version": 1, "rules": 5},
             "rule-type": {"catalog_version": 1, "rules": ["x"]},
             "id": {"catalog_version": 1, "rules": [{"id": "BP-ZZ-01"}]},
@@ -226,8 +228,8 @@ class Validate(unittest.TestCase):
 
     def test_default_catalog_path(self) -> None:
         self.assertEqual(bp.CATALOG, SHIPPED)
-        if SHIPPED.exists():
-            self.assertEqual(run(["validate"])[0], 0)
+        self.assertTrue(SHIPPED.is_file())
+        self.assertEqual(run(["validate"])[0], 0)
 
     def test_gates_come_from_the_qa_rows(self) -> None:
         for gate in ("G1", "G3", "G7-pulumi", "G7-host", "R5-cluster", "cost-check"):
@@ -378,9 +380,7 @@ class Select(unittest.TestCase):
         self.assertTrue(Path(component_catalog.CATALOG).exists())
 
     def test_single_component_selection_stays_small(self) -> None:
-        if not SHIPPED.exists():
-            self.assertFalse(SHIPPED.exists())
-            return
+        self.assertTrue(SHIPPED.is_file())
         for row in component_catalog._components(str(component_catalog.CATALOG)):
             code, out, _ = run(["select", "--components", row["id"]])
             self.assertEqual(code, 0)

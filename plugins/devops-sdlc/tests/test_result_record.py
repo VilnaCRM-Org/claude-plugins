@@ -8,6 +8,7 @@ import copy
 import dataclasses
 import io
 import json
+import os
 import runpy
 import subprocess
 import sys
@@ -461,7 +462,11 @@ class ValidateTests(unittest.TestCase):
         newer = {"contract_version": 3, "stack": {"status": "planned"}}
         self.check(record, "bootstrap-waiver", ctx(contract=newer))
         unversioned = {"stack": {"status": "planned"}}
-        self.assertEqual(rr.validate(record, ctx(contract=unversioned)), [])
+        self.check(record, "bootstrap-waiver", ctx(contract=unversioned))
+        for version in (None, True, 0, -1, "1", 1.5):
+            with self.subTest(version=version):
+                malformed = {"contract_version": version, "stack": {}}
+                self.check(record, "bootstrap-waiver", ctx(contract=malformed))
         for ceiling in (None, True, 0, "2"):
             with self.subTest(ceiling=ceiling):
                 self.check(
@@ -668,6 +673,39 @@ class CliTests(unittest.TestCase):
         code, text, _ = run(["render", facts, "--format", "report", "--task", "T"])
         self.assertEqual(code, 0)
         self.assertTrue(text.startswith("task: T\n"))
+
+    def test_render_slug_writes_the_issue_scoped_path(self) -> None:
+        facts = self.write("facts.json", self.facts())
+        cwd = Path.cwd()
+        os.chdir(self.tmp)
+        try:
+            code, _, _ = run(["render", facts, "--slug", "canary"])
+            code_both, _, err = run(
+                ["render", facts, "--slug", "canary", "--out", "x.json"]
+            )
+            code_bad, _, err_bad = run(["render", facts, "--slug", "../x"])
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(code, 0)
+        issue = self.facts()["issue"]
+        path = self.tmp / "target" / "do-sdlc" / "result" / f"{issue}-canary.json"
+        self.assertEqual(json.loads(path.read_text("utf-8"))["issue"], issue)
+        self.assertEqual(code_both, 2)
+        self.assertIn("exclude each other", err)
+        self.assertEqual(code_bad, 2)
+        self.assertIn("slug must be", err_bad)
+
+    def test_render_slug_rejects_an_unusable_issue(self) -> None:
+        cwd = Path.cwd()
+        os.chdir(self.tmp)
+        try:
+            for bad in (None, "abc", "7", True, -3, 0, 3.9):
+                facts = self.write("facts.json", {**self.facts(), "issue": bad})
+                code, _, err = run(["render", facts, "--slug", "canary"])
+                self.assertEqual(code, 2, bad)
+                self.assertIn("issue must be", err)
+        finally:
+            os.chdir(cwd)
 
     def test_render_errors_exit_two(self) -> None:
         code, _, err = run(["render", self.write("f.json", {})])
@@ -1002,7 +1040,24 @@ class ExtensionTests(unittest.TestCase):
         )
         shape = self.tmp / "shape.jsonl"
         shape.write_text(Path(unhashable).read_text(encoding="utf-8"), encoding="utf-8")
-        for path in (str(binary), str(shape)):
+        nonstring = self.tmp / "nonstring.jsonl"
+        for server in (None, 1):
+            nonstring.write_text(
+                json.dumps(
+                    {
+                        "server": server,
+                        "tool": "t",
+                        "class": "read",
+                        "verdict": "allowed",
+                        "reason": "r",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(rr.RecordError):
+                rr.mcp_summary(nonstring)
+        for path in (str(binary), str(shape), str(nonstring)):
             with self.assertRaises(rr.RecordError):
                 rr.mcp_summary(path)
             record = rr.with_extensions(
@@ -1037,6 +1092,31 @@ class ExtensionTests(unittest.TestCase):
         code, _, err = run([*base, str(record_path)], runner=github)
         self.assertEqual(code, 1)
         self.assertIn("needs --mcp-log", err)
+        self.assertEqual(github.comments, {})
+
+    def test_post_enforces_the_log_requirement_for_direct_callers(self) -> None:
+        github = FakeGithub()
+        record = rr.with_extensions(load("valid-success.json"), mcp_log=self.calls())
+        with self.assertRaisesRegex(rr.InvalidRecordError, "needs --mcp-log"):
+            rr.post(
+                record,
+                rr.Context(),
+                repo="acme/platform",
+                issue=31,
+                pr=None,
+                allow_network=True,
+                runner=github,
+            )
+        self.assertEqual(github.comments, {})
+
+    def test_post_refuses_a_record_that_is_not_an_object(self) -> None:
+        github = FakeGithub()
+        record_path = self.tmp / "list.json"
+        record_path.write_text("[]", encoding="utf-8")
+        base = ["post", "--repo", "acme/platform", "--issue", "31", "--allow-network"]
+        code, _, err = run([*base, str(record_path)], runner=github)
+        self.assertEqual(code, 1)
+        self.assertIn("record-shape", err)
         self.assertEqual(github.comments, {})
 
     def test_cli_renders_and_validates_the_extensions(self) -> None:

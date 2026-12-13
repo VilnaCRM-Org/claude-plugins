@@ -71,7 +71,7 @@ N5 (Y): files `platform/versions.yaml`; rule: the Kafka image digest changes in 
 N6 (H): files `platform/addons/kafka/**`; no volume snapshot is taken and none is claimed; recovery is replication factor 3 across the brokers plus the outbox replay of the producing services, and a lost broker is rebuilt from its peers; the human confirms the outbox replay after a full loss and keeps the drill record; evidence is the R6 record.
 N7 (Y): files `platform/observability/rules/kafka-alerts.yml`; rule: an alert fires on under-replicated partitions, on a partition below min ISR, on consumer lag growth and on a full broker disk; signal the kafka_server and consumer lag metrics; evidence is the rule test of the G6 gate.
 N8 (Y): files `platform/addons/kafka/**`; rule: no secret in git, client credentials are SealedSecrets scoped to one user and its topics (least-privilege ACLs), a network policy admits only the labelled clients, the brokers and the metrics scrape, and the image is pinned by digest and signed with cosign; evidence is the G2 gate record.
-N9 (Y): runbook in `skills/messaging-and-cache/SKILL.md` for an under-replicated partition, a broker that does not rejoin and a producer that blocks on min ISR; the agent reads the state and opens a fix pull request; the human steps are in the table below.
+N9 (Y): runbook, start with `observe.py query`. Under-replicated partition: find the lagging broker and fix its limits or volume in a pull request. Broker that does not rejoin: read its pod events, then check the listener certificate and the quorum voters in the values. Producer blocked on min ISR: restore the missing broker; never lower min ISR. The agent opens a fix pull request; human steps are below.
 
 | Step | Owner role | Evidence |
 | --- | --- | --- |
@@ -92,7 +92,7 @@ N5 (Y): files `platform/versions.yaml`; rule: the Valkey image digest changes in
 N6 (-): no backup is claimed; the loss is accepted and drilled by the R6 `valkey` proof
 N7 (Y): files `platform/observability/rules/valkey-alerts.yml`; rule: an alert fires when a replica lags or is missing, when the memory passes its `maxmemory` share and when a store has no master; signal the valkey replication and memory metrics; evidence is the rule test of the G6 gate.
 N8 (Y): files `platform/addons/valkey/**`; rule: no secret in git, the password is a SealedSecret scoped to the one store, a network policy admits only the labelled clients, the replica and the scrape, and the image is pinned by digest and signed with cosign; evidence is the G2 gate record.
-N9 (Y): runbook in `skills/messaging-and-cache/SKILL.md` for a lagging replica and a store without a master; the agent reads the state and opens a fix pull request; the human steps are in the table below.
+N9 (Y): runbook, start with `observe.py query`. Lagging replica: compare the replication offset with the memory share and fix the limit in a pull request. Store without a master: read the Sentinel state; for `valkey-history` the human approves the scripted promotion. The agent opens a fix pull request; human steps are below.
 
 | Step | Owner role | Evidence |
 | --- | --- | --- |

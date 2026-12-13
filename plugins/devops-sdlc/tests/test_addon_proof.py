@@ -241,8 +241,9 @@ class ScopeTests(ProofCase):
         proof = self.prove(
             runner, addons=["github-verify"], base="other: 1.0.0\n", head=HEAD_PLUGIN
         )
-        self.assertEqual(proof.lines[0].split(":")[0], "R5-github-verify")
-        self.assertNotIn("install failed", proof.lines[0])
+        self.assertEqual(
+            proof.lines, ["R5-github-verify: install passed, upgrade n/a (new add-on)"]
+        )
 
     def test_crd_of_another_group_is_judged(self) -> None:
         runner = self.polling("health-crd-pending.json")

@@ -1937,7 +1937,7 @@ class ArgocdPinTests(TempCase):
 
     def test_pins_licence_and_credential_path(self) -> None:
         entry = self.entry
-        self.assertRegex(entry["commit"], r"[0-9a-f]{40}")
+        self.assertRegex(entry["commit"], r"[0-9a-f]{40}\Z")
         self.assertRegex(entry["image"], r"@sha256:[0-9a-f]{64}$")
         self.assertIn(entry["licence"], mcp_guard.LICENCE_ALLOW)
         self.assertEqual(
@@ -2376,7 +2376,7 @@ class KubernetesPinTests(TempCase):
 
     def test_pins_licence_and_credential_path(self) -> None:
         entry = self.entry
-        self.assertRegex(entry["commit"], r"[0-9a-f]{40}")
+        self.assertRegex(entry["commit"], r"[0-9a-f]{40}\Z")
         self.assertRegex(entry["image"], r"@sha256:[0-9a-f]{64}$")
         self.assertIn(entry["licence"], mcp_guard.LICENCE_ALLOW)
         self.assertEqual(
@@ -2656,7 +2656,8 @@ class KubernetesPinTests(TempCase):
             self.assertIn("kubernetes", err)
 
     def test_the_config_files_hold_no_credential_value(self) -> None:
-        out = self.config(self.profile())[1]
+        with unittest.mock.patch.dict(os.environ, {"KUBE_TOKEN": SAMPLE_VALUE}):
+            out = self.config(self.profile())[1]
         document = json.loads(out)
         text = json.dumps(document["files"])
         self.assertNotIn(SAMPLE_VALUE, text)
@@ -2696,7 +2697,7 @@ class KubernetesPinTests(TempCase):
 
     def test_config_keys_are_validated(self) -> None:
         def mutate(entry: dict) -> None:
-            entry["readonly_toml"] = "read_only = maybe"
+            entry["readonly_toml"] = "read_only = false"
             entry["kubeconfig_file"] = "yes"
             entry["config_flag"] = "config"
 

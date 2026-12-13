@@ -88,6 +88,10 @@ class EdgeGatewayTests(unittest.TestCase):
             self.assertEqual(
                 blocked["blocked_by_spike"], {"owner": "maintainer", "spike": "E26"}
             )
+            # Independence is declared per id: naming another id keeps the block.
+            other = select(root, "--independent", "C-15")
+            self.assertEqual(other["id"], "C-14")
+            self.assertIsNotNone(other["blocked_by_spike"])
             # A timeout change in the shared route does not depend on the choice.
             self.assertIsNone(select(root, "--independent", "C-14")["blocked_by_spike"])
             record = root / RECORD

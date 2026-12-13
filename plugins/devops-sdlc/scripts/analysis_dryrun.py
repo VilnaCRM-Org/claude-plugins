@@ -34,9 +34,10 @@ object (a ServiceMonitor or PodMonitor) and the probe image
 ``k3d-registry.localhost:5000/vilna/analysis-probe:dryrun`` come from the fixture
 chart and workflow of Story 3.7, which build the image and push it to the k3d
 registry (``--probe-image`` names another one). Every object of a run
-(Rollout, Service, AnalysisRun and the AnalysisTemplates) gets a name with a unique
-run id and the label ``vilna.io/dryrun-run=<id>``: a template of the same name that
-the cluster held before is never changed or deleted. The cleanup deletes by that
+(Rollout, Service, AnalysisRun and the AnalysisTemplates) carries the label
+``vilna.io/dryrun-run=<id>``; every one of them but the AnalysisRun, which takes a
+generated name, also gets a name with the unique run id: a template of the same name
+that the cluster held before is never changed or deleted. The cleanup deletes by that
 label only; a cleanup error never masks the error that came first.
 """
 

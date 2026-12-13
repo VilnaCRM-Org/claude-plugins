@@ -310,10 +310,30 @@ class Cli(unittest.TestCase):
         code, out, _ = self.select(change(("deny.toml", 1)))
         self.assertEqual((code, json.loads(out)["signals"]["S5"]), (0, True))
 
-    def test_protected_config_explicit_and_without_files_key(self) -> None:
+    def test_protected_config_explicit_without_files_key_exits_2(self) -> None:
         other = self.write("other.toml", 'approval_label = "x"\n')
-        code, out, _ = self.select(change(("deny.toml", 1)), "--protected", str(other))
+        code, out, err = self.select(
+            change(("deny.toml", 1)), "--protected", str(other)
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("has no files array", err)
+
+    def test_protected_config_default_without_files_key_is_empty(self) -> None:
+        self.write("protected-config.toml", 'approval_label = "x"\n')
+        code, out, _ = self.select(change(("deny.toml", 1)))
         self.assertEqual((code, json.loads(out)["signals"]["S5"]), (0, False))
+
+    def test_protected_config_accepts_literal_strings(self) -> None:
+        other = self.write("lit.toml", "files = ['deny.toml', \"a.toml\"]\n")
+        code, out, _ = self.select(change(("deny.toml", 1)), "--protected", str(other))
+        self.assertEqual((code, json.loads(out)["signals"]["S5"]), (0, True))
+
+    def test_undecodable_explicit_protected_file_exits_2(self) -> None:
+        bad = self.tmp / "bad.toml"
+        bad.write_bytes(b"files = [\xff\xfe]\n")
+        code, out, err = self.select(change(("deny.toml", 1)), "--protected", str(bad))
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("cannot read protected config", err)
 
     def test_a_missing_explicit_protected_file_exits_2(self) -> None:
         code, out, err = self.select(
@@ -669,6 +689,7 @@ class PlatformList(unittest.TestCase):
             "components:\n  - id: C-01\n    drills: []\n",
             "components:\n  - id: C-01\n    proof: x\n    drills: []\n",
             "components:\n  - id: C-01\n    proof: []\n    drills: [1]\n",
+            "components:\n  - id: C-01\n    proof: []\n    drills: ['']\n",
         )
         self.selection = self._write(
             "one.json", json.dumps({"components": [{"id": "C-01"}]})

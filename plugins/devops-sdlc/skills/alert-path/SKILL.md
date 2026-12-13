@@ -70,7 +70,7 @@ N2 (Y): files `platform/addons/alert-bridge/values.yaml` and `.github/workflows/
 record.
 N3 (Y): files `platform/addons/alert-bridge/values.yaml`; rule: requests and limits are set in values and read from there, one replica, and a change recomputes the node totals with one node down against the limits of the cost check; evidence is the cost check record.
 N4 (H): Argo CD application health and status of `platform/addons/alert-bridge/`, read with `kubectl get` through the read-only context; Argo CD applies, the agent only reads; evidence is the state record kept in the ledger; unreachable reads `not run (capability absent)`.
-N5 (Y): files `platform/versions.yaml`; rule: the image digest changes in a pull request from the previous pin, test first and prod in a later pull request; the revert path is a revert pull request of the pin; evidence is the G2 gate record.
+N5 (Y): files `platform/versions.yaml`, the pin file that the catalog assigns to C-17, so a pin change selects C-17 and this need names the alert-bridge image pin it holds; rule: the image digest changes in a pull request from the previous pin, test first and prod in a later pull request; the revert path is a revert pull request of the pin; evidence is the G2 gate record.
 N6 (-): no state that is not rebuilt from git or from another component's backup
 N7 (Y): files `platform/observability/rules/alert-bridge-alerts.yml`; rule: an alert fires when a dispatch fails or when no kill pull request is opened within the same window of a guardrail alert; signal `alert_bridge_dispatch_failures_total`; evidence is the rule test of the G6 gate.
 N8 (Y): files `platform/addons/alert-bridge/values.yaml`; rule: no secrets in values, the dispatch App key is a SealedSecret scoped to the repositories that hold flag files, and the hook-relay App key never enters the cluster; a network policy limits egress to the GitHub API and Alertmanager; the image is pinned by digest and signed; evidence is the G2 gate record.
@@ -92,7 +92,7 @@ N2 (Y): files `platform/observability/probes/*.yaml` and `platform/observability
 record.
 N3 (Y): files `platform/observability/probes/values.yaml`; rule: each k6 Job sets requests, limits and a deadline, and the Job load stays within the node totals with one node down; evidence is the cost check record.
 N4 (H): Argo CD application health and status of the resources under `platform/observability/probes/`, read with `kubectl get` on VMProbe, VMAlertmanagerConfig and Job objects through the read-only context; Argo CD applies, the agent reads the CI artifact of the R7 run; evidence is the state record kept in the ledger.
-N5 (Y): files `platform/versions.yaml`; rule: the k6 image digest changes from the previous pin in one pull request, test first; the revert path is a revert pull request of the pin; evidence is the R7 record.
+N5 (Y): files `platform/versions.yaml`, the pin file that the catalog assigns to C-17, so a pin change selects C-17 and this need names the k6 image pin it holds; rule: the k6 image digest changes from the previous pin in one pull request, test first; the revert path is a revert pull request of the pin; evidence is the R7 record.
 N6 (-): no state that is not rebuilt from git or from another component's backup
 N7 (Y): files `platform/observability/rules/probe-alerts.yml`; rule: an alert fires when an external probe fails for the duration set in this file (for example 3 minutes), and the always-firing watchdog alert must reach the out-of-cluster receiver or the receiver pages; signal `probe_success` and the watchdog series; evidence is the rule test of the G6 gate.
 N8 (Y): files `platform/observability/alert-routes/*.yaml`; rule: no secrets in manifests, the Slack webhook and the Better Stack token are SealedSecrets, each scoped to one channel or one monitor group; a network policy limits probe egress to the services under test; the k6 image is pinned by digest and signed; evidence is the G2 gate record.
@@ -112,6 +112,8 @@ Proof: R7
 ## Human steps and next agent action
 
 An issue that asks for one of these steps ends in a pull request plus the human step; the agent does not perform the step.
+
+The catalog lists no human steps for C-24 and C-28, so `component_catalog.py select` does not report them; the table below is their only source.
 
 | Component | Human step | Owner role | Evidence | Next agent action |
 | --- | --- | --- | --- | --- |

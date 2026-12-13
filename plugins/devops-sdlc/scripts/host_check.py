@@ -109,17 +109,60 @@ def _enabled(flags: dict[str, list[str]], key: str) -> bool:
     return bool(values) and values[-1].lower() in TRUTHY
 
 
-_CRON_FIELD = re.compile(r"^[0-9A-Za-z*/,?#-]+$")
 _CRON_MACROS = ("@hourly", "@daily", "@weekly", "@monthly", "@yearly", "@annually")
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_DAYS = "sun mon tue wed thu fri sat".split()
+_CRON_BOUNDS = (
+    (0, 59, ()),
+    (0, 23, ()),
+    (1, 31, ()),
+    (1, 12, _MONTHS),
+    (0, 7, _DAYS),
+)
+
+
+_ASCII_NUMBER = re.compile(r"[0-9]+")
+
+
+def _cron_number(text: str, bounds: tuple) -> int | None:
+    """The value of an ASCII number inside the bounds or a name, else None."""
+    low, high, names = bounds
+    if _ASCII_NUMBER.fullmatch(text):
+        return int(text) if low <= int(text) <= high else None
+    if text in names:
+        return names.index(text) + (1 if low == 1 else 0)
+    return None
+
+
+def _cron_term(term: str, bounds: tuple) -> bool:
+    """True for ``*``, ``?``, a value or a range, with an optional ``/step``."""
+    base, slash, step = term.partition("/")
+    if slash and not (_ASCII_NUMBER.fullmatch(step) and int(step) > 0):
+        return False
+    if base in ("*", "?"):
+        return True
+    first, dash, last = base.partition("-")
+    values = [
+        _cron_number(item, bounds) for item in ([first, last] if dash else [first])
+    ]
+    if None in values:
+        return False
+    return values == sorted(values)
+
+
+def _cron_field_ok(field: str, bounds: tuple) -> bool:
+    return all(_cron_term(item, bounds) for item in field.lower().split(","))
 
 
 def _schedule_ok(value: str) -> bool:
-    """True for a cron expression of five fields or an ``@`` macro, not a bare flag."""
+    """True for a valid five-field cron expression or an ``@`` macro."""
     text = value.strip()
     if text.lower() in _CRON_MACROS:
         return True
     fields = text.split()
-    return len(fields) == 5 and all(_CRON_FIELD.match(item) for item in fields)
+    return len(fields) == 5 and all(
+        _cron_field_ok(item, bounds) for item, bounds in zip(fields, _CRON_BOUNDS)
+    )
 
 
 def check_flags(text: str) -> list[Finding]:
@@ -145,7 +188,10 @@ def check_flags(text: str) -> list[Finding]:
         findings.append(("etcd-s3-missing", "etcd-s3 is not set to true"))
     if not _schedule_ok(",".join(flags.get("etcd-snapshot-schedule-cron", []))):
         findings.append(
-            ("snapshot-schedule-missing", "etcd-snapshot-schedule-cron is not set")
+            (
+                "snapshot-schedule-missing",
+                "etcd-snapshot-schedule-cron is not a valid five-field cron or @ macro",
+            )
         )
     return findings
 

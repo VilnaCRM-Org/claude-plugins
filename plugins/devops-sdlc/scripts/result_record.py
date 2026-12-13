@@ -114,6 +114,7 @@ DEFAULT_CONTRACT = (
     Path(__file__).resolve().parents[1] / "contract" / "platform-contract.yml"
 )
 RESULT_DIR = "target/do-sdlc/result"
+SLUG_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 EXIT_USAGE = 2
 _WORKER = re.compile(r"[a-z][a-z0-9-]*")
 _COMPONENT = re.compile(r"C-\d{2}")
@@ -152,7 +153,11 @@ class Context:
 
 def record_path(issue: int, slug: str) -> str:
     """Return the per-issue path every run writes its record to."""
-    return f"{RESULT_DIR}/{int(issue)}-{slug}.json"
+    if not SLUG_PATTERN.fullmatch(slug):
+        raise RecordError("slug must be lowercase letters, digits and hyphens")
+    if not _is_int(issue) or issue < 1:
+        raise RecordError("issue must be a positive integer")
+    return f"{RESULT_DIR}/{issue}-{slug}.json"
 
 
 def _is_int(value: Any) -> bool:
@@ -415,14 +420,14 @@ def _check_best_practices(
 
 
 def _summarize_log(path: str | Path) -> dict[str, Any]:
-    """Summarize a call log; every malformed-input failure is a ``GuardError``."""
+    """Summarize and redact a call log; malformed input is a ``GuardError``."""
     try:
-        return mcp_guard.summarize(path)
+        return _redacted(mcp_guard.summarize(path))
     except mcp_guard.GuardError:
         raise
     except (UnicodeDecodeError, TypeError, ValueError) as error:
         raise mcp_guard.GuardError(
-            "the call log is not valid UTF-8 text of records"
+            "the call log is not valid UTF-8 text made of call records"
         ) from error
 
 
@@ -432,7 +437,7 @@ def _check_mcp_log(record: dict[str, Any], ctx: Context, out: list[str]) -> None
     if ctx.mcp_log is None or "mcp" not in node:
         return
     try:
-        expected = _redacted(_summarize_log(ctx.mcp_log))
+        expected = _summarize_log(ctx.mcp_log)
     except mcp_guard.GuardError as error:
         out.append(f"mcp-log: {error}")
         return
@@ -514,7 +519,7 @@ def _gates(record: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _own_extension(record: dict[str, Any]) -> dict[str, Any]:
-    extensions = record.get("extensions")
+    extensions = record.get("extensions") if isinstance(record, dict) else None
     own = extensions.get(WORKER) if isinstance(extensions, dict) else None
     return own if isinstance(own, dict) else {}
 
@@ -613,7 +618,9 @@ def _bootstrap_contract_problems(
     version = contract.get("contract_version")
     if not _positive(ceiling):
         problems.append("contract_version_ceiling must be a positive integer")
-    elif _positive(version) and version > ceiling:
+    elif not _positive(version):
+        problems.append("contract_version must be a positive integer")
+    elif version > ceiling:
         problems.append("contract_version is above contract_version_ceiling")
     return problems
 
@@ -741,10 +748,9 @@ def _redacted(node: Any) -> Any:
 def mcp_summary(log_path: str | Path) -> dict[str, Any]:
     """Return the summary of ``mcp-calls.jsonl`` with no credential value in it."""
     try:
-        summary = _summarize_log(log_path)
+        return _summarize_log(log_path)
     except mcp_guard.GuardError as error:
         raise RecordError(str(error)) from error
-    return _redacted(summary)
 
 
 def with_extensions(
@@ -825,6 +831,10 @@ def post(
     runner: gh.Runner = gh.default_runner,
 ) -> list[dict[str, Any]]:
     """Validate, then upsert the comment on the issue and on the pull request."""
+    if ctx.mcp_log is None and "mcp" in _own_extension(record):
+        raise InvalidRecordError(
+            "mcp-log: a record with an mcp summary needs --mcp-log to be posted"
+        )
     violations = validate(record, ctx)
     if violations:
         raise InvalidRecordError(
@@ -975,6 +985,9 @@ def _parser() -> argparse.ArgumentParser:
     render_parser.add_argument("--task")
     render_parser.add_argument("--out", type=Path)
     render_parser.add_argument(
+        "--slug", help="write to target/do-sdlc/result/<issue>-<slug>.json"
+    )
+    render_parser.add_argument(
         "--components", help="comma separated component ids, empty for none"
     )
     render_parser.add_argument("--mcp-log", help="path of mcp-calls.jsonl")
@@ -1008,9 +1021,12 @@ def _run_render(args: argparse.Namespace) -> str:
     )
     record = render(facts)
     text = json.dumps(record, indent=2) + "\n"
-    if args.out:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(text, encoding="utf-8")
+    if args.slug and args.out:
+        raise RecordError("--slug and --out exclude each other")
+    out = Path(record_path(record["issue"], args.slug)) if args.slug else args.out
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
     return human_report(record, args.task) if args.format == "report" else text
 
 
@@ -1026,10 +1042,6 @@ def _run_validate(args: argparse.Namespace, differ: Callable) -> tuple[int, str]
 def _run_post(args: argparse.Namespace, differ: Callable, runner: gh.Runner) -> str:
     record = _read_json(args.record)
     ctx = dataclasses.replace(build_context(args, differ), mcp_log=args.mcp_log)
-    if args.mcp_log is None and "mcp" in _own_extension(record):
-        raise InvalidRecordError(
-            "mcp-log: a record with an mcp summary needs --mcp-log to be posted"
-        )
     repo = args.repo or ((ctx.profile or {}).get("project") or {}).get("repo")
     if not repo:
         raise RecordError("post needs --repo or a --profile with project.repo")

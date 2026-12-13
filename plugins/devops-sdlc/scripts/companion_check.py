@@ -17,7 +17,9 @@ removed allowed file and a wrong ``tree_sha256`` each give a mismatch.
 
 A companion tree that holds ``hooks``, ``bin``, ``monitors``, ``.mcp.json``,
 ``.lsp.json`` or a settings file at any depth, or any symbolic link, is refused
-naming the path (tier T0 is Markdown only, NFR-38). Every refusal prints
+naming the path (tier T0 is Markdown only, NFR-38). So is an allowed skill entry that
+is not a regular file, that lacks the ``.md`` extension or that has an execute bit; the
+check looks at the name and the mode, not at the content. Every refusal prints
 ``UNAVAILABLE <name>: <reason>`` and records an escalation: one ``ESCALATION`` line
 of JSON with the keys of the result record, also written to ``--record FILE`` as a
 JSON list when that option is given. There is no fallback: an unavailable companion
@@ -109,16 +111,18 @@ def _allowed_files(tree: Path, skills: list[str]) -> list[Path]:
             raise FileNotFoundError(
                 errno.ENOENT, "an allowed skill directory is missing", str(base)
             )
-        files.extend(path for path in base.rglob("*") if path.is_file())
+        files.extend(path for path in base.rglob("*") if not path.is_dir())
     return sorted(files, key=lambda path: path.relative_to(tree).as_posix())
 
 
 def non_markdown_files(tree: Path, skills: list[str]) -> list[str]:
-    """Allowed skill files that are not Markdown or that carry an execute bit (T0)."""
+    """Allowed skill entries that are not a regular ``.md`` file without execute bit."""
     return [
         path.relative_to(tree).as_posix()
         for path in _allowed_files(tree, skills)
-        if path.suffix.lower() != ".md" or path.stat().st_mode & 0o111
+        if not path.is_file()
+        or path.suffix.lower() != ".md"
+        or path.stat().st_mode & 0o111
     ]
 
 
@@ -126,6 +130,10 @@ def tree_hash(tree: Path, skills: list[str]) -> str:
     """The pinned hash of the allowed skill files of ``tree``."""
     digest = hashlib.sha256()
     for path in _allowed_files(tree, skills):
+        if not path.is_file():
+            raise OSError(
+                errno.EINVAL, "an allowed skill entry is not a regular file", str(path)
+            )
         content = hashlib.sha256(path.read_bytes()).hexdigest()
         digest.update(f"{path.relative_to(tree).as_posix()}\n{content}\n".encode())
     return digest.hexdigest()
@@ -190,7 +198,7 @@ def verify_companion(entry: dict[str, Any], root: Path) -> str | None:
             )
         loose = non_markdown_files(tree, entry["skills_allow"])
         if loose:
-            return "an allowed skill holds content that is not plain Markdown: " + (
+            return "an allowed skill holds an entry that is not a plain .md file: " + (
                 ", ".join(loose)
             )
         if tree_hash(tree, entry["skills_allow"]) != entry["tree_sha256"]:

@@ -105,7 +105,7 @@ The four globs with no stored file keep their budget free for the later stories 
 
 ## Runtime rows
 
-The rows R5, R5-cluster, R6 and R7 run only in the dispatch jobs of `repo/.github/workflows/devops-k8s-fixtures.yml` (Story 8.52), one cluster at a time. Each job prints its time and memory through `addon_proof.py measure`.
+The rows R5, R5-cluster, R6 and R7 run only in the dispatch jobs of `.github/workflows/devops-k8s-fixtures.yml` (Story 8.52), one cluster at a time. Each job prints its time and memory through `addon_proof.py measure`.
 
 This landing was prepared on a host without a container runtime, so no row was run here and no time is invented; each row reads `not run (no container engine)`, the state the plan gives it.
 

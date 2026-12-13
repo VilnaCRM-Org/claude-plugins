@@ -11,7 +11,7 @@ organisation GitHub App or a human applies.
 ## Profile keys consumed
 
 - `best_practices.catalog`: The catalog path, always `contract/best-practices.yml`; absent or unreadable: BLOCKED.
-- `best_practices.min_blocking_severity`: The lowest severity that blocks a merge; a rule below it is reported only.
+- `best_practices.min_blocking_severity`: Validated as a severity name and nothing more; `best_practice.py` does not read it, and each rule blocks by the severity its catalog entry carries.
 - `best_practices.waivers`: Always an empty list. No waiver exists; a non-empty list is a profile finding.
 - `make.*`: Gate targets run through the mapped make target, never as a raw command.
 
@@ -38,11 +38,11 @@ A `pass` or `fail` that disagrees with the gate row of its rule is refused. A `c
 
 ## Severity and escalation
 
-- `blocking`: a `fail` blocks. Nothing accepts it in the review.
+- `blocking`: a `fail` blocks and stays blocked in `check`; no row, escalation or profile key lifts it.
 - `major`: a `fail` blocks unless its row names an `escalation`: a GitHub login written `@login`, or an issue or pull request written `owner/repo#N`. Any other text is no escalation.
 - `advisory`: a `fail` is reported on its own line and never blocks.
 
-A rule is never waived by the profile: `best_practices.waivers` is empty and stays empty. A blocking failure that a maintainer accepts is an escalation to that maintainer with the approval label, not a waiver, not a `not applicable` and not a changed catalog. The catalog and the profile are protected configuration: an agent never edits either to make a check pass.
+A rule is never waived by the profile: `best_practices.waivers` is empty and stays empty. A maintainer who accepts a blocking failure does so outside this review, by escalation with the approval label, not by a waiver, not a `not applicable` and not a changed catalog. The catalog and the profile are protected configuration: an agent never edits either to make a check pass.
 
 ## Owner division
 
@@ -61,7 +61,7 @@ Each rule has exactly one owner, shown in its line.
 
 ## Status line
 
-Run `best_practice.py check --verdicts FILE --selection FILE` and print its last line unchanged:
+Run `best_practice.py check --verdicts FILE --selection FILE --qa LEDGER` and print its last line unchanged:
 
 `best-practices: N applicable, N pass, N not applicable, N blocking fail`
 

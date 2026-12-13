@@ -14,6 +14,8 @@ Runtime QA starts only after every static gate passed (use `k8s-static-gates`); 
 - `make.*`: `k3d_up`, `deploy_local`, `rollout_dryrun`, `shadow_e2e`, `stack_test` and `k3d_down`, each run through the mapped target with the run variables `QA_RUN`, `QA_LABEL`, `QA_CLUSTER` and `QA_DOWN`.
 - `scale.service_roots`: The paths that decide whether RS applies.
 - `bootstrap`: The recorded waiver that can excuse R3.
+- The `quality` keys `max_qa_minutes` and `conditional_gates`: the minutes limit and the conditional rows that a run may require.
+- The `make` keys `host_static`, `addon_proof`, `datatier_proof` and `pipeline_proof`: the targets of the conditional proofs G7-host, R5 and R5-cluster, R6 and R7; DE reads the drill records through `drill_evidence.py`.
 
 Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contract) before running a helper.
 
@@ -49,11 +51,13 @@ R4 runs on every path: after a pass, a failed gate, a crashed gate, `SIGTERM` or
 
 ## Verdict
 
-`qa_gates.py report` folds the ledgers into one verdict.
+`qa_gates.py report --selection FILE` folds the ledgers into one verdict, where FILE is the `component_catalog.py select` output that the run used.
+
+Always pass it. A conditional gate that the selection requires and no ledger holds is recorded `not run (upstream gate failed)`, so a missing `conditional.json` ends the run `ESCALATED` and never `PASS`. Without `--selection` the report cannot know what is owed.
 
 | Verdict | When |
 | --- | --- |
-| `PASS` | Every gate is `passed`, except RS `not applicable` and R3 under a valid bootstrap waiver. |
+| `PASS` | Every gate is `passed`, except RS `not applicable`, R3 under a valid bootstrap waiver, a conditional row that a proof reports `not run (not applicable)` and G7-host `not run (no hosting layer)`. |
 | `ESCALATED` | A gate is `not run` for any other reason. |
 | `FAILED` | A gate is `failed`. |
 
@@ -68,13 +72,13 @@ R3 is waived only while the profile `bootstrap` entry allows it and the platform
 - R6: `datatier_proof.py` proves the data tier against a local S3 store: a restore, a synchronous standby, minimum in-sync replicas above one and a Valkey with a replica.
 - R7: `pipeline_proof.py` fires a test alert end to end and runs the pipeline unit test, inside a budget of 12 minutes.
 - DE: `drill_evidence.py check` reads the drill records for the hosted target. A missing or stale record is `not run (drill evidence missing)`; the worker never restores on a hosted target.
-- R5, R5-cluster, R6, R7 and DE may read `not run (not applicable)` when no selected component needs them; every other `not run` ends the run `ESCALATED`, and a `failed` row ends it `FAILED`.
+- R5, R5-cluster, R6, R7 and DE may read `not run (not applicable)` when a proof reports that it does not apply, and G7-host reads `not run (no hosting layer)` outside the host globs; neither ends the run `ESCALATED`. Every other `not run` ends the run `ESCALATED`, and a `failed` row ends it `FAILED`.
 
 ## MCP rules
 
 The guarded MCP servers (Argo CD, Kubernetes, Cloudflare) are read-only helpers; no gate depends on an MCP result and every step keeps its make or helper path.
 
-- Read tools only against shared targets (`rehearsal`, `main`, `cloudflare-account`); the Kubernetes read tools never read the kind `Secret` and the Cloudflare tools send GET only.
+- Read tools against `local` and the shared targets (`rehearsal`, `main`, `cloudflare-account`) as the contract lists per tool; the Kubernetes read tools never read the kind `Secret` and the Cloudflare tools send GET only.
 - Write tools against `local` only, with the isolated k3d kubeconfig. A write against `rehearsal`, `main`, or a test or prod namespace is refused.
 - The target comes from the instance name `<id>-<target>`, never from an argument. An unknown tool, an undeclared instance or a call with no derivable target is denied.
 - Every decided call is appended to `target/do-sdlc/mcp-calls.jsonl` first, as a hash and a size of the arguments, never a value or a result; an unwritable log denies the call.

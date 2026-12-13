@@ -1069,7 +1069,11 @@ components:
     state: defined
     data_state: rebuilt-from-git
     after_spike: ""
-    human_steps: []
+    human_steps:
+      - id: approve-first-install
+        owner: human
+      - id: seal-repository-credential
+        owner: human
   - id: C-17
     name: Umbrella chart vilna-platform and platform/versions.yaml
     layer: L4
@@ -1132,7 +1136,9 @@ components:
     state: defined
     data_state: none
     after_spike: ""
-    human_steps: []
+    human_steps:
+      - id: approve-younger-pin
+        owner: human
   - id: C-18
     name: Library chart vilna-service and its Job templates
     layer: L4

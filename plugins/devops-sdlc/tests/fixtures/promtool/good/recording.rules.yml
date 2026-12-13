@@ -1,4 +1,4 @@
-# kube_pod_container_status_restarts_total carries a service label here through relabeling;
+# kube_pod_container_status_restarts_total carries service and env labels here through relabeling;
 # kube-state-metrics itself exposes namespace, pod and container.
 groups:
   - name: vilna-service-recording
@@ -6,12 +6,12 @@ groups:
     rules:
       - record: service:http_error_ratio:rate5m
         expr: |
-          sum by (service) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+          sum by (service, env) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
           /
-          sum by (service) (rate(http_server_request_duration_seconds_count[5m]))
+          sum by (service, env) (rate(http_server_request_duration_seconds_count[5m]))
       - record: service:http_server_request_duration_seconds:p95_5m
         expr: |
-          histogram_quantile(0.95, sum by (service, le) (rate(http_server_request_duration_seconds_bucket[5m])))
+          histogram_quantile(0.95, sum by (service, env, le) (rate(http_server_request_duration_seconds_bucket[5m])))
       - record: service:container_restarts:increase15m
         expr: |
-          sum by (service) (increase(kube_pod_container_status_restarts_total[15m]))
+          sum by (service, env) (increase(kube_pod_container_status_restarts_total[15m]))

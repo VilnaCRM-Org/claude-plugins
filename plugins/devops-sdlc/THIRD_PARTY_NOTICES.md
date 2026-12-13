@@ -16,7 +16,7 @@ Rules that the test enforces:
 - Source: <https://github.com/pulumi/agent-skills>
 - Commit: 973a156dcf5b67e4647ddbeeb52656ab6ab73652
 - Licence: Apache-2.0
-- Copyright notice: No copyright holder is named. The LICENSE file at the commit above is the unmodified Apache-2.0 text with its placeholder line `Copyright [yyyy] [name of copyright owner]`, and the repository has no NOTICE file; the source is published by the pulumi organisation.
+- Copyright notice: Attributed to the pulumi organisation as the publisher of the source. The LICENSE file at the commit above is the unmodified Apache-2.0 text and keeps its unfilled template line `Copyright [yyyy] [name of copyright owner]`, and the repository has no NOTICE file.
 - Used in: `skills/contabo-hosting` and `skills/cloudflare-edge`
 - Change: the best-practices and component ideas are rewritten to the offline `pulumi_validate` make target and to reading the CI preview artifact; no text is copied and no deploy step remains.
 
@@ -25,7 +25,7 @@ Rules that the test enforces:
 - Source: <https://github.com/cloudflare/skills>
 - Commit: a1a43d22585ad23bc4e51dc45dd70be030315939
 - Licence: Apache-2.0
-- Copyright notice: No copyright holder is named. The LICENSE file at the commit above is the unmodified Apache-2.0 text with its placeholder line `Copyright [yyyy] [name of copyright owner]`, and the repository has no NOTICE file; the source is published by the cloudflare organisation.
+- Copyright notice: Attributed to the cloudflare organisation as the publisher of the source. The LICENSE file at the commit above is the unmodified Apache-2.0 text and keeps its unfilled template line `Copyright [yyyy] [name of copyright owner]`, and the repository has no NOTICE file.
 - Used in: `skills/cloudflare-edge` (the `cloudflare-one` skill, Access and Tunnel rules)
 - Change: rewritten to Pulumi validation and the CI preview artifact; dashboard and API write steps removed.
 
@@ -43,7 +43,7 @@ Rules that the test enforces:
 - Source: <https://github.com/VictoriaMetrics/skills>
 - Commit: b179e2e86f3c701823050b9b82ca006cafc0afa7
 - Licence: Apache-2.0
-- Copyright notice: No copyright holder is named. The LICENSE file at the commit above is the unmodified Apache-2.0 text with its placeholder line `Copyright [yyyy] [name of copyright owner]`, and the repository has no NOTICE file; the source is published by the VictoriaMetrics organisation.
+- Copyright notice: Attributed to the VictoriaMetrics organisation as the publisher of the source. The LICENSE file at the commit above is the unmodified Apache-2.0 text and keeps its unfilled template line `Copyright [yyyy] [name of copyright owner]`, and the repository has no NOTICE file.
 - Used in: `skills/observability-stack` (the query, rules and cardinality skills)
 - Change: the query ideas are rewritten to chart values, rule files and `observe.py` queries; raw `curl` is replaced by the allowlisted helper; no text is copied.
 

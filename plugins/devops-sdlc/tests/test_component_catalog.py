@@ -1769,7 +1769,9 @@ class CrdSchemaSet(unittest.TestCase):
                 self.assertIn("not run (unsupported input): no document of a", err)
         empty = self.manifests([other])
         empty.write_text("", encoding="utf-8")
-        self.assertEqual(run_cli("schemas", str(empty))[0], 1)
+        code, out, err = run_cli("schemas", str(empty))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("not run (unsupported input): no document of a", err)
 
     def test_a_crd_kind_that_no_family_lists_is_not_run_and_escalates(self) -> None:
         stray = {
@@ -1778,7 +1780,11 @@ class CrdSchemaSet(unittest.TestCase):
             "metadata": {"name": "s"},
         }
         builtin = {"apiVersion": "networking.k8s.io/v1", "kind": "Ingress"}
-        path = self.manifests([crd_cases.manifest("Plan"), stray, builtin])
+        migration = {
+            "apiVersion": "storagemigration.k8s.io/v1alpha1",
+            "kind": "StorageVersionMigration",
+        }
+        path = self.manifests([crd_cases.manifest("Plan"), stray, builtin, migration])
         code, out, err = run_cli("schemas", str(path))
         self.assertEqual((code, out), (1, ""))
         self.assertIn("ExternalSecret external-secrets.io/v1 belongs to no", err)

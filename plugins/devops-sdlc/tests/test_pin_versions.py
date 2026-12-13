@@ -36,7 +36,8 @@ def run_bare(*argv: str) -> tuple[int, str, str]:
 
 def run(*argv: str) -> tuple[int, str, str]:
     """Run with a change date long after every fixture date unless one is given."""
-    extra = [] if "--change-date" in argv else ["--change-date", "2027-06-30"]
+    given = any(a == "--change-date" or a.startswith("--change-date=") for a in argv)
+    extra = [] if given else ["--change-date", "2027-06-30"]
     return run_bare(*argv, *extra)
 
 
@@ -449,6 +450,19 @@ class ComponentPinTests(Base):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
             self.go(candidate(), "--change-date", "yesterday")
         self.assertEqual(raised.exception.code, 2)
+
+    def test_iso_week_and_unicode_digit_dates_are_refused(self) -> None:
+        for text in ("2026-W01-1", "2026-12-1\u0663"):
+            with (
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                self.go(candidate(), "--change-date", text)
+            self.assertEqual(raised.exception.code, 2, text)
+
+    def test_equals_form_change_date_is_not_overridden(self) -> None:
+        code, _, err = self.go(candidate(date="2026-12-12"), "--change-date=2025-01-01")
+        self.assertEqual(code, 1, err)
 
 
 if __name__ == "__main__":

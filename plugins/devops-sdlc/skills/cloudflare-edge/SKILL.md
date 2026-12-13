@@ -50,9 +50,9 @@ Refused for the agent, always:
 ## Shared rules
 
 - The Cloudflare MCP server reads the account and never writes it. `contract/mcp-servers.yml` keeps it deferred until a pinned image exists; once enabled, the `cloudflare-account` instance has the read class only (GET). Until then DNS, Tunnel and Access state is read from the CI preview artifact, the DNS query record or `observe.py query`.
-- A Cloudflare resource is a `cloudflare:` resource of the Pulumi provider; `hosting_scope.py check DIR` blocks every created or changed resource outside the hosting allowlist. A record, the tunnel and a bucket carry `protect` and `retainOnDelete`; a preview that creates one without them fails G7-pulumi.
+- A Cloudflare resource is a `cloudflare:` resource of the Pulumi provider; `hosting_scope.py check DIR` blocks every created or changed resource outside the hosting allowlist. A record, the tunnel and a bucket carry `protect` and `retainOnDelete`; G7-pulumi does not check these options, so the diff review confirms both.
 - Program rules: resources are never created inside `apply()`, outputs are passed as inputs, a rename or a move carries an alias, and a secret is encrypted from the first commit.
-- No version literal is written in a skill. A pin, `pulumi_cloudflare` and the `cloudflared` image digest included, is read from `platform/versions.yaml` through `pin_versions.py`; `latest` and floating ranges are rejected.
+- No version literal is written in a skill. A pin is read through `pin_versions.py` from `platform/versions.yaml`, the `cloudflared` image digest included; C-17 owns the `pulumi_cloudflare` pin, not read there; `latest` and floating ranges are rejected.
 - A secret is a SealedSecret, an encrypted stack secret or a GitHub environment secret, and a command is in the allowlisted form of the `make.*` mapping or the plugin helpers.
 
 <!-- Adapted from https://github.com/cloudflare/skills (skill cloudflare-one), commit a1a43d22585ad23bc4e51dc45dd70be030315939, licence Apache-2.0. Change: rewritten to Pulumi validation and the CI preview artifact; dashboard and API write steps removed. -->
@@ -77,15 +77,15 @@ Each section states the ten needs of one component. The agent reads, reviews and
 
 ### C-10 Cloudflare zones, DNS records, cache rules
 
-N1 (H): files `pulumi/clusters/cloudflare/dns*`, `pulumi/clusters/cloudflare/zones*` and `pulumi/clusters/cloudflare/cache*`; the agent writes the DNS records and cache rules as code in a pull request and CI applies them after the merge, rehearsal first and the main environment after a human approval; evidence is the G7-pulumi record of the preview artifact.
+N1 (H): files `pulumi/clusters/cloudflare/dns*`, `pulumi/clusters/cloudflare/zones*` and `pulumi/clusters/cloudflare/cache*`; the agent writes the DNS records and cache rules as code in a pull request and CI applies them after the merge, rehearsal first and main after a human approval; evidence is the G7-pulumi preview record.
 N2 (Y): files `pulumi/clusters/cloudflare/dns*` and `pulumi/clusters/cloudflare/cache*`; rule: every zone, record and cache rule is a `cloudflare:` resource with `protect`; a record only in the dashboard is drift; no record points at a node or origin address because the Tunnel is the only ingress; zones use full strict TLS; a cache rule never caches an authenticated, API or
 admin response and states its edge TTL; evidence is the G7-pulumi gate.
 N3 (-): no resource footprint of its own (rules, records or workflows)
-N4 (H): the CI preview artifact read with `hosting_scope.py fetch` and `hosting_scope.py check`, the second-run artifact with `--expect-no-changes` and the DNS query record of the zone names; CI applies and the agent only reads; evidence is the preview record in the ledger.
-N5 (Y): files `platform/versions.yaml`; rule: the `pulumi_cloudflare` pin changes in its own pull request, from the previous pin, proven on the rehearsal stack first; the revert path is a revert pull request of the pin; evidence is the G8 gate record and the preview artifact.
+N4 (H): the CI preview artifact read with `hosting_scope.py fetch` and `hosting_scope.py check`, the second-run artifact with `--expect-no-changes` and the DNS query record of the zone names; CI applies and the agent only reads; evidence is the preview record.
+N5 (Y): files `pulumi/clusters/cloudflare/dns*`, `pulumi/clusters/cloudflare/zones*` and `pulumi/clusters/cloudflare/cache*`; rule: C-17 owns the `pulumi_cloudflare` pin, which is not in `platform/versions.yaml`; it changes in its own pull request, from the previous pin, proven on the rehearsal stack first; revert by a revert pull request of the pin; evidence is the G8 record and the preview.
 N6 (H): files `pulumi/clusters/cloudflare/**`; the records and rules are in git and the zone state is in the age-encrypted stack export backed up to the R2 bucket `pulumi-state-backup` on a schedule with a retention read from the pipeline values; the restore target is a zone rebuilt from git and the imported state; the human key custodians confirm it; evidence is the drill record.
 N7 (Y): files `platform/observability/rules/cloudflare-edge-alerts.yml`; rule: an alert fires when the preview shows drift on a converged zone or a record check fails; signal the drift metric and the DNS check failure metric; evidence is the rule test of the G6 gate.
-N8 (Y): files `pulumi/clusters/cloudflare/**`; rule: no secret in code, the zone token is a GitHub environment secret scoped to the one zone with least-privilege, no inbound origin address is published, and the supply-chain rule is that the provider pin is verified by digest; evidence is the G7-pulumi record.
+N8 (Y): files `pulumi/clusters/cloudflare/**`; rule: no secret in code, the zone token is a GitHub environment secret scoped to the one zone with least-privilege, no inbound origin address is published, and the provider pin is verified by digest; evidence is the G7-pulumi record.
 N9 (Y): runbook in `skills/cloudflare-edge/SKILL.md` for a record that drifts and a cache rule that serves a private response; the agent reads the artifacts and opens a fix pull request; the human steps are below.
 
 | Step | Owner role | Evidence |
@@ -102,7 +102,7 @@ Proof: G7-pulumi
 N1 (H): files `pulumi/clusters/cloudflare/tunnel*` and `platform/addons/cloudflared/**`; the agent writes the add-on values in a pull request and Argo CD applies the `cloudflared` add-on from git after the merge; the Tunnel resource is Pulumi code that CI applies as in C-10 and C-12; evidence is the G2 gate record.
 N2 (Y): files `platform/addons/cloudflared/**`; rule: the Tunnel is the only ingress (org ADR-43 over ADR-5, kept for the edge ordering), so no ServiceLB, no public port and no origin address in DNS; the tunnel is remotely managed and token-based, routes to the edge gateway and its credential is a SealedSecret; evidence is the G2 gate and the G7 row that fails a public port.
 N3 (Y): files `platform/addons/cloudflared/values*`; rule: the replicas set by the values run on different nodes in production, each pod carries a request and a limit read from the values, summed by the capacity check; evidence is the capacity check record.
-N4 (H): Argo CD application health of `platform/addons/cloudflared/`, the pod state read with `kubectl get` through the read-only context, the vmagent target of the connector and `observe.py query`; Argo CD applies and the agent only reads; evidence is the state record in the ledger.
+N4 (H): Argo CD application health of `platform/addons/cloudflared/`, the pod state read with `kubectl get` through the read-only context, the vmagent target of the connector and `observe.py query`; Argo CD applies and the agent only reads; evidence is the state record.
 N5 (Y): files `platform/versions.yaml`; rule: the `cloudflared` image digest changes in its own pull request, from the previous pin, proven by the R5 proof first and rolled out one replica at a time; the revert path is a revert pull request of the pin; evidence is the R5 record.
 N6 (-): no state that is not rebuilt from git or from another component's backup
 N7 (Y): files `platform/observability/rules/cloudflared-alerts.yml`; rule: an alert fires when fewer connections are up than the values set replicas in production, or a replica is missing; signal the cloudflared tunnel connection and request error metrics; evidence is the rule test of the G6 gate.
@@ -120,15 +120,15 @@ Proof: G2, R5
 
 ### C-12 Cloudflare Access and the host-level admin tunnel
 
-N1 (H): files `pulumi/clusters/cloudflare/access*`; the agent writes the Access applications and policies in a pull request and CI applies them after the merge, rehearsal first and the main environment after a human approval; evidence is the G7-pulumi record of the preview artifact.
+N1 (H): files `pulumi/clusters/cloudflare/access*`; the agent writes the Access applications and policies in a pull request and CI applies them after the merge, rehearsal first and main after a human approval; evidence is the G7-pulumi preview record.
 N2 (Y): files `pulumi/clusters/cloudflare/access*`; rule: every admin and operator host is an Access application and none is reachable without a policy; policies are code, reusable, default-deny and name groups or identity attributes, never an email address; the host-level admin tunnel is the only operator route, so no admin port is public; the service token of `observe.py`
 has its own Service Auth policy; evidence is the G7-pulumi gate.
 N3 (-): no resource footprint of its own (rules, records or workflows)
-N4 (H): the CI preview artifact read with `hosting_scope.py fetch` and `hosting_scope.py check`, the second-run artifact with `--expect-no-changes` and the DNS query record of the admin hostnames; CI applies and the agent only reads; evidence is the preview record in the ledger.
-N5 (Y): files `platform/versions.yaml`; rule: the `pulumi_cloudflare` pin changes in its own pull request, from the previous pin, proven on the rehearsal stack first; the revert path is a revert pull request of the pin; evidence is the G8 gate record and the preview artifact.
+N4 (H): the CI preview artifact read with `hosting_scope.py fetch` and `hosting_scope.py check`, the second-run artifact with `--expect-no-changes` and the DNS query record of the admin hostnames; CI applies and the agent only reads; evidence is the preview record.
+N5 (Y): files `pulumi/clusters/cloudflare/access*`; rule: C-17 owns the `pulumi_cloudflare` pin, which is not in `platform/versions.yaml`; it changes in its own pull request, from the previous pin, proven on the rehearsal stack first; revert by a revert pull request of the pin; evidence is the G8 record and the preview artifact.
 N6 (-): no state that is not rebuilt from git or from another component's backup
 N7 (Y): files `platform/observability/rules/access-alerts.yml`; rule: an alert fires when an admin hostname answers without an Access login or the service token nears its expiry; signal the admin host probe metric and the token age metric; evidence is the rule test of the G6 gate.
-N8 (Y): files `pulumi/clusters/cloudflare/access*`; rule: no secret in code, the service token is a SealedSecret scoped to one application with least-privilege and apart from every API token, no inbound admin port is open, and the supply-chain rule is that the provider pin is verified by digest; evidence is the G7-pulumi record.
+N8 (Y): files `pulumi/clusters/cloudflare/access*`; rule: no secret in code, the service token is a SealedSecret scoped to one application with least-privilege and apart from every API token, no inbound admin port is open, and the provider pin is verified by digest; evidence is the G7-pulumi record.
 N9 (Y): runbook in `skills/cloudflare-edge/SKILL.md` for a login loop and a service client that is refused; the agent reads the artifacts, opens a fix pull request and never writes a token; the human steps are below.
 
 | Step | Owner role | Evidence |
@@ -143,16 +143,16 @@ Proof: G7-pulumi
 
 ### C-13 Cloudflare R2 buckets, tokens and bucket locks
 
-N1 (H): files `pulumi/clusters/cloudflare/r2*`; the agent writes the buckets, lifecycle rules and bucket locks in a pull request and CI applies them after the merge, rehearsal first and the main environment after a human approval; evidence is the G7-pulumi record of the preview artifact.
+N1 (H): files `pulumi/clusters/cloudflare/r2*`; the agent writes the buckets, lifecycle rules and bucket locks in a pull request and CI applies them after the merge, rehearsal first and main after a human approval; evidence is the G7-pulumi preview record.
 N2 (Y): files `pulumi/clusters/cloudflare/r2*`; rule: the buckets `backups-etcd`, `backups-pg`, `pulumi-state-backup` and the rehearsal buckets are code, `log-archive`, `backups-copy-locked` and `key-escrow` carry a bucket lock, every bucket has `protect` and `retainOnDelete`, and a token is scoped to one bucket and purpose per cluster, created by a maintainer outside the
 Pulumi state; evidence is the G7-pulumi gate.
 N3 (Y): files `pulumi/clusters/cloudflare/r2*`; rule: storage and operation use stay within the plan limits read from `cost.price_table`, and the lifecycle rules expire objects at the retention read from the program config; evidence is the cost check record.
-N4 (H): the CI preview artifact read with `hosting_scope.py fetch` and `hosting_scope.py check`, the second-run artifact with `--expect-no-changes` and the drill record of the last restore; CI applies and the agent only reads; evidence is the preview record in the ledger.
-N5 (Y): files `platform/versions.yaml`; rule: the `pulumi_cloudflare` pin changes in its own pull request, from the previous pin, proven on the rehearsal stack first; the revert path is a revert pull request; evidence is the G8 gate record and the preview artifact.
+N4 (H): the CI preview artifact read with `hosting_scope.py fetch` and `hosting_scope.py check`, the second-run artifact with `--expect-no-changes` and the drill record of the last restore; CI applies and the agent only reads; evidence is the preview record.
+N5 (Y): files `pulumi/clusters/cloudflare/r2*`; rule: C-17 owns the `pulumi_cloudflare` pin, which is not in `platform/versions.yaml`; it changes in its own pull request, from the previous pin, proven on the rehearsal stack first; revert by a revert pull request; evidence is the G8 record and the preview artifact.
 N6 (H): files `pulumi/clusters/cloudflare/r2*`; what is backed up is the bucket configuration, locks and lifecycle rules in the stack export written to the R2 bucket `pulumi-state-backup` on a schedule with a retention read from the pipeline values, and the locked copy in `backups-copy-locked`; the restore target is a bucket rebuilt from code and filled from the locked copy;
 the human key custodians drill the restore; evidence is the drill record.
 N7 (Y): files `platform/observability/rules/r2-alerts.yml`; rule: an alert fires when a locked bucket loses its lock in the preview, when a bucket nears its plan limit or when a backup object is older than the age read from the rule file; signal the bucket size metric and the last object age metric; evidence is the rule test of the G6 gate.
-N8 (Y): files `pulumi/clusters/cloudflare/r2*`; rule: no secret in code, a token is a SealedSecret or a GitHub environment secret scoped to one bucket with least-privilege, no inbound path exists, and the supply-chain rule is that the provider pin is verified by digest; evidence is the G7-pulumi record.
+N8 (Y): files `pulumi/clusters/cloudflare/r2*`; rule: no secret in code, a token is a SealedSecret or a GitHub environment secret scoped to one bucket with least-privilege, no inbound path exists, and the provider pin is verified by digest; evidence is the G7-pulumi record.
 N9 (Y): runbook in `skills/cloudflare-edge/SKILL.md` for a bucket that nears its limit and a lock that the preview removes; the agent reads the artifacts, opens a fix pull request and never reads a token; the human steps are below.
 
 | Step | Owner role | Evidence |
@@ -189,8 +189,8 @@ Return PASSED, FAILED, SKIPPED, BLOCKED or ESCALATED with the gates and proofs r
 ## Adapted source record
 
 Source X-09, <https://github.com/cloudflare/skills>. Verdict: ADAPT (FR-84). Bodies read at commit a1a43d22585ad23bc4e51dc45dd70be030315939: the `cloudflare-one` skill. Source X-07, <https://github.com/pulumi/agent-skills>. Verdict: ADAPT (FR-84). Bodies read at commit 973a156dcf5b67e4647ddbeeb52656ab6ab73652: `pulumi/skills/pulumi-best-practices/SKILL.md`.
-Rubric result: licence Apache-2.0 for both (on the allow-list); provenance vendor-published; maintenance active; execution tier T2, no script is run by this skill; safety overlap high, because both bodies end in a dashboard, API or deploy step; fit high for Access and Tunnel, medium for DNS and R2; quality high.
-Only the Access and Tunnel rules carry a header comment; the Pulumi ideas are rewritten without copied text. Each command is rewritten to an allowlisted helper and no apply instruction remains outside a prohibition line. The bundled MCP server of that repository is not installed. The notice text is added by Story 8.50.
+Rubric result: licence Apache-2.0 for both; provenance vendor-published; maintenance active; execution tier T2, no script is run; safety overlap high, as both bodies end in a dashboard, API or deploy step; fit high for Access and Tunnel, medium for DNS and R2; quality high.
+Only the Access and Tunnel rules carry a header comment; the Pulumi ideas are rewritten without copied text. Each command is rewritten to an allowlisted helper; no apply instruction remains outside a prohibition line. The bundled MCP server of that repository is not installed. The notice text is added by Story 8.50.
 
 ## Related skills
 

@@ -10,7 +10,7 @@ The agent never applies, never seals, never merges and never dispatches a workfl
 
 ## Profile keys consumed
 
-- `make.*`: the G2 render and schema target, the rule test target of the G6 gate, the `vector test` target and the R5 and R7 proof targets run through the mapped make target, never as a raw tool command. A `null` value marks that check `not run` and the run `ESCALATED`.
+- `make.*`: the G2 render and schema target, the rule test target of the G6 gate, `addon_proof` for R5 and `pipeline_proof` for R7 (which runs `vector test` itself) run through the mapped make target, never as a raw tool command. A `null` value marks that check `not run` and the run `ESCALATED`.
 - `components.phase`, `components.decisions`: the phases that are declared and the decision records of the spikes (see the applicability gate).
 - `observability.endpoints.<env>`: the https base URLs that `observe.py` may read for VictoriaMetrics, VictoriaLogs, Alertmanager and Argo CD; a name that is not in the profile is refused. `observability.token_env` names the variable that holds a read token; the token is never printed.
 - `contexts`: the read-only cluster context used for `kubectl get`; the agent holds no writable context for test or prod.

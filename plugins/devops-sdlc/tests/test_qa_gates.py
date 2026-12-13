@@ -2249,6 +2249,26 @@ class LogNameTests(RuntimeCase):
         self.assertEqual(qa_gates._unused_log(directory, "a").name, "a-3.log")
 
 
+class UnusedLogReservationTests(RuntimeCase):
+    def test_both_files_are_reserved_and_a_dangling_link_is_skipped(self) -> None:
+        directory = self.root / "logs2"
+        directory.mkdir()
+        outside = self.root / "outside.txt"
+        (directory / "a.log").symlink_to(outside)
+        log = qa_gates._unused_log(directory, "a")
+        self.assertEqual(log.name, "a-2.log")
+        self.assertTrue(log.exists() and log.with_suffix(".err").exists())
+        self.assertFalse(outside.exists())
+
+    def test_a_taken_error_file_releases_the_log_and_counts_up(self) -> None:
+        directory = self.root / "logs3"
+        directory.mkdir()
+        (directory / "b.err").write_text("", encoding="utf-8")
+        log = qa_gates._unused_log(directory, "b")
+        self.assertEqual(log.name, "b-2.log")
+        self.assertFalse((directory / "b.log").exists())
+
+
 class LastLineTests(RuntimeCase):
     """The last line of R2, RS and R3 is validated (Story 3.6, FR-20, NFR-18)."""
 
@@ -2693,6 +2713,58 @@ class ScopeAndWaiverTests(ReportCase):
         code, out, _ = self.report()
         self.assertEqual(code, 1)
         self.assertNotIn("bootstrap-mode:", out)
+
+
+class SelectionReportTests(ReportCase):
+    def selection(self, *gates: str) -> str:
+        target = self.root / "sel.json"
+        items = [{"id": "C-05", "proof": list(gates)}]
+        target.write_text(json.dumps({"components": items}), encoding="utf-8")
+        return str(target)
+
+    def test_a_missing_conditional_ledger_is_not_a_pass_for_a_selection(self) -> None:
+        self.ledgers()
+        selection = self.selection("R6")
+        code, out, _ = self.report("--paths", self.paths_file(CHART))
+        self.assertEqual(code, 0, out)
+        code, out, _ = self.report(
+            "--paths", self.paths_file(CHART), "--selection", selection
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("R6 is required by the selection and has no ledger row", out)
+        self.assertIn('"run": "ESCALATED"', out)
+
+    def test_the_verdict_procedure_passes_the_selection_to_report(self) -> None:
+        skill = Path(__file__).resolve().parents[1] / "skills" / "k8s-qa" / "SKILL.md"
+        text = " ".join(skill.read_text(encoding="utf-8").split())
+        self.assertIn("qa_gates.py report --selection FILE", text)
+
+    def test_a_selection_without_conditional_gates_still_passes(self) -> None:
+        self.ledgers()
+        code, out, _ = self.report(
+            "--paths", self.paths_file(CHART), "--selection", self.selection("R1")
+        )
+        self.assertEqual(code, 0, out)
+
+    def test_a_row_in_the_ledger_satisfies_the_selection(self) -> None:
+        self.ledgers()
+        document = {"scope": "conditional", "rows": [qa_gates.make_row("R6", "passed")]}
+        path = self.root / qa_gates.LEDGER_DIR / "conditional.json"
+        path.write_text(json.dumps(document), "utf-8")
+        code, out, _ = self.report(
+            "--paths", self.paths_file(CHART), "--selection", self.selection("R6")
+        )
+        self.assertEqual(code, 0, out)
+
+    def test_an_unreadable_selection_is_a_usage_error(self) -> None:
+        self.ledgers()
+        bad = self.root / "bad.json"
+        bad.write_text("not json", encoding="utf-8")
+        code, _, err = self.report(
+            "--paths", self.paths_file(CHART), "--selection", str(bad)
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("--selection is not readable", err)
 
 
 class AppendTests(ReportCase):

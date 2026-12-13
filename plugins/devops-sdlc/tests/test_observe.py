@@ -291,7 +291,7 @@ class TokenTests(unittest.TestCase):
             f"/q?query={TOKEN}",
             f"/q?query={quote(TOKEN, safe='')}",
             "/q?query=" + "".join(f"%{ord(c):02X}" for c in TOKEN),
-            f"/q?query={quote(quote(TOKEN, safe='-'), safe='')}",
+            "/q?query=" + quote("".join(f"%{ord(c):02X}" for c in TOKEN), safe=""),
             f"/q/{TOKEN}",
         ):
             with (

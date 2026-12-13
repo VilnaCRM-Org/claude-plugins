@@ -64,7 +64,7 @@ flag-file checks of
 `flag_files.py` and the vmalert guardrails stay the guard. Applications still evaluate through OpenFeature.
 
 The relay is an `after_spike` component (`P0-flag-relay`). Until a decision record exists in a path of `components.decisions`, with a file name that starts with `P0-flag-relay` and a `Status: accepted` line, a change that depends on the undecided relay choice ends `ESCALATED`, names the spike and names the maintainer as owner. The agent writes no relay choice into values or a
-workflow before the record exists. A flag-file change does not depend on the relay choice and proceeds normally.
+workflow before the record exists. A flag-file change does not depend on the relay choice, so the caller of `select` names C-23 in `--independent` for such a change; without that, `select` blocks the diff until the decision record exists.
 
 The kill path is owned by `alert-path`: alert-bridge or a person dispatches `flag-kill.yml`, never the agent.
 

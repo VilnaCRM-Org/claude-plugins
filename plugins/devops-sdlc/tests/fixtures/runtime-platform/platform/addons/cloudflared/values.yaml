@@ -1,0 +1,2 @@
+# The pin under test; proof.sh passes the requested version with --set-string.
+pin: ""

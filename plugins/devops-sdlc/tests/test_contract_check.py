@@ -2280,7 +2280,7 @@ class PlatformKindTests(unittest.TestCase):
             f"diff --git a/{SUC} b/{SUC}",
             f"--- a/{SUC}",
             f"+++ b/{SUC}",
-            "@@ -1,3 +1,8 @@",
+            "@@ -1,5 +1,9 @@",
             " kind: Plan",
             "+---",
             "+kind: Plan",

@@ -283,7 +283,8 @@ def validate_catalog(
     out: list[str] = []
     if not isinstance(data, dict) or set(data) != set(TOP_KEYS):
         return [f"catalog: top level keys must be {', '.join(TOP_KEYS)}"], 0, 0
-    if data["catalog_version"] != CATALOG_VERSION:
+    version = data["catalog_version"]
+    if type(version) is not int or version != CATALOG_VERSION:
         out.append(f"catalog: catalog_version must be {CATALOG_VERSION}")
     rules = data["rules"]
     if not isinstance(rules, list):

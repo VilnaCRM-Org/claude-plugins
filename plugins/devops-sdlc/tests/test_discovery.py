@@ -707,12 +707,28 @@ class PlatformBlocksTests(TempCase):
 
     def test_shipped_catalog_matches_the_tree(self) -> None:
         self.profile("components:\n  phase: P0\n")
-        write(self.root, "platform/addons/x/values.yaml")
+        write(self.root, "platform/addons/cert-manager/values.yaml")
         write(self.root, "README.md")
         lines = discovery.platform_blocks(self.root)
-        count = int(lines[2].split()[1])
-        self.assertGreaterEqual(count, 0)
-        self.assertLessEqual(count, 37)
+        self.assertEqual(lines[2], "components: 1 matching components")
+        write(self.root, "platform/addons/x/values.yaml")
+        self.assertEqual(discovery.platform_blocks(self.root)[2], lines[2])
+
+    def test_a_malformed_phase_is_unset(self) -> None:
+        for text in ("[]", "{}", "[P1]", "7"):
+            self.profile(f"components:\n  phase: {text}\n")
+            with self.subTest(text):
+                self.assertEqual(
+                    discovery.platform_blocks(self.root)[0], "components: phase unset"
+                )
+
+    def test_a_symlinked_claude_directory_hides_the_profile(self) -> None:
+        elsewhere = self.root.parent / (self.root.name + "-elsewhere")
+        write(elsewhere, "devops-sdlc.yml", "components:\n  phase: P1\n")
+        self.addCleanup(shutil.rmtree, elsewhere, True)
+        shutil.rmtree(self.root / ".claude", ignore_errors=True)
+        (self.root / ".claude").symlink_to(elsewhere, target_is_directory=True)
+        self.assertEqual(discovery.platform_blocks(self.root), [])
 
     def test_unreadable_catalog_is_an_error(self) -> None:
         self.profile("components:\n  phase: P1\n")

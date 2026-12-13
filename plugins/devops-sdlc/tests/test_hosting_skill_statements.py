@@ -14,6 +14,7 @@ grow that module past what one reader can hold.
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -63,6 +64,13 @@ SOURCE_SKILLS = (
 )
 
 
+DURATION = re.compile(
+    r"\b\d+(?:\.\d+)?[\s-]*(?:ms|s|sec|secs|seconds?|min|mins|minutes?|h|hrs?|hours?"
+    r"|d|days?)\b",
+    re.I,
+)
+
+
 def read(skill: str) -> str:
     return " ".join((SKILLS / skill / "SKILL.md").read_text(encoding="utf-8").split())
 
@@ -87,9 +95,18 @@ class HostingSkillStatementTests(unittest.TestCase):
                 self.assertRegex(text, r"Bodies read at commit [0-9a-f]{40}")
 
     def test_numbers_of_the_relay_are_read_from_a_file_and_not_written(self) -> None:
-        text = read("feature-flags")
-        self.assertNotIn("60 seconds", text)
-        self.assertNotIn("5 minutes", text)
+        raw = (SKILLS / "feature-flags" / "SKILL.md").read_text(encoding="utf-8")
+        start = raw.index("## Flag relay")
+        end = raw.find("\n## ", start + 1)
+        section = raw[start : end if end != -1 else len(raw)]
+        durations = DURATION.findall(section)
+        self.assertEqual(durations, [], f"hardcoded duration in the relay: {durations}")
+
+    def test_the_duration_check_catches_a_new_literal(self) -> None:
+        for text in ("every 30 seconds", "poll 5 minutes", "a 2-hour window", "10s"):
+            with self.subTest(text=text):
+                self.assertTrue(DURATION.search(text))
+        self.assertIsNone(DURATION.search("the interval that the values file sets"))
 
     def test_no_prose_line_is_longer_than_400_characters(self) -> None:
         for skill in STATEMENTS:

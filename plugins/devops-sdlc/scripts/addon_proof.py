@@ -120,14 +120,13 @@ MAKE_KEY = "addon_proof"
 LIFE_CYCLE = ("create", "install", "upgrade", "delete", "snapshot", "restore", "state")
 CLUSTER_ROW = "R5-cluster"
 CLUSTER_ADDON = "cluster"
-FIT_PEAK_GB = 12  # AS-5: the peak memory of a job on the hosted runner
 CLUSTER_LEDGER = "r5-cluster.json"
 CLUSTER_BUDGET_SECONDS = component_catalog.FIXED_MINUTES[CLUSTER_ROW] * 60
 R7_BUDGET_SECONDS = component_catalog.FIXED_MINUTES["R7"] * 60
 SERVERS = ("server-0", "server-1", "server-2")
 MODES = ("suc", "image")
 DEFAULT_MODE = "suc"
-FIT_MEMORY_GB = 12
+FIT_MEMORY_GB = 12  # AS-5: the peak memory of a job on the hosted runner
 FIT_READY_SECONDS = 300
 FIT_LEADER_CHANGES = 1
 EXIT_NOT_RUN = 3
@@ -1143,10 +1142,10 @@ def runner_fit(
     lines = [
         f"runner: {vcpu} vCPU, {memory:.1f} GB; "
         f"declared {want_cpu} vCPU, {want_mem} GB",
-        f"peak memory of the job: {peak_gb:.1f} GB (rule: at most {FIT_PEAK_GB} GB)",
+        f"peak memory of the job: {peak_gb:.1f} GB (rule: at most {FIT_MEMORY_GB} GB)",
     ]
     over = []
-    if vcpu < want_cpu or memory < want_mem - 1 or peak_gb > FIT_PEAK_GB:
+    if vcpu < want_cpu or memory < want_mem - 1 or peak_gb > FIT_MEMORY_GB:
         over.append(
             "the hosted runner does not fit the declared "
             "runner.vcpu and runner.memory_gb"

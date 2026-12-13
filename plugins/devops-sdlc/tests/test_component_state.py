@@ -321,7 +321,11 @@ class FixturesWorkflowRuntimeJobTests(unittest.TestCase):
             job = self.jobs[key]
             match = re.search(r"PROOF_TIMEOUT_SECONDS: (\d+)", job)
             self.assertIsNotNone(match, key)
-            self.assertLess(int(match.group(1)), minutes * 60, key)
+            seconds = int(match.group(1))
+            self.assertGreater(seconds, 0, key)
+            # The proof ends four minutes before the job budget; the kill grace and the
+            # cluster cleanup run inside that margin.
+            self.assertLessEqual(seconds, minutes * 60 - 240, key)
             self.assertIn("timeout --signal=TERM --kill-after=60", job, key)
             self.assertIn('echo "$ROW: not run (timeout)"', job, key)
             self.assertIn("exit 3", job, key)
@@ -424,6 +428,37 @@ class FixturesWorkflowRuntimeJobTests(unittest.TestCase):
         self.assertEqual(
             self.text.count("curl -fsSL "), self.text.count("sha256sum -c -")
         )
+        declared = dict(
+            re.findall(r"(?m)^  ([A-Z0-9_]+_SHA256): ([0-9a-f]{64})$", self.text)
+        )
+        self.assertTrue(declared)
+        # A direct download is checked, as the same file, against a declared digest.
+        direct = re.findall(
+            r'curl -fsSL -o "([^"]+)" "[^"]+"\n\s+'
+            r'echo "\$([A-Z0-9_]+_SHA256)  ([^"]+)" \| sha256sum -c -',
+            self.text,
+        )
+        self.assertTrue(direct)
+        for name, variable, checked in direct:
+            self.assertEqual(name, checked)
+            self.assertIn(variable, declared)
+        # The fetch helper checks the file it downloads with the digest it is given.
+        helper = re.findall(
+            r'curl -fsSL -o "(\$dl/\$3)" "\$1"\n\s+'
+            r'echo "\$2  (\$dl/\$3)" \| sha256sum -c -',
+            self.text,
+        )
+        self.assertEqual(len(helper), 1)
+        # Each helper call pairs its URL with a declared digest used for that URL only.
+        calls = re.findall(
+            r'(?m)^\s+fetch "([^"]+)" "\$([A-Z0-9_]+_SHA256)" (\S+)$', self.text
+        )
+        self.assertTrue(calls)
+        for _, variable, _ in calls:
+            self.assertIn(variable, declared)
+        self.assertEqual(len({v for _, v, _ in calls}), len(calls))
+        self.assertEqual(len({u for u, _, _ in calls}), len(calls))
+        self.assertEqual(len(direct) + len(helper), self.text.count("curl -fsSL "))
         for key in self.BUDGETS:
             self.assertNotRegex(self.jobs[key], r"\b\d+\.\d+\.\d+\b", key)
 
@@ -1418,6 +1453,29 @@ class LandingTests(unittest.TestCase):
             self.assertIn("landing: the catalog lists 1 components, expected 37", found)
             self.assertIn("0 of 1 components covered", line)
             self.assertIn("0 scripts and 0 test modules of Epic 8", line)
+
+    def test_a_duplicated_or_unknown_component_id_is_not_counted_as_covered(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            (root / "contract").mkdir()
+            (root / "contract" / "component-catalog.yml").write_text(
+                "components:\n- id: C-01\n  owning_skill: a\n"
+                "- id: C-01\n  owning_skill: a\n- id: C-99\n  owning_skill: a\n",
+                encoding="utf-8",
+            )
+            (root / "skills" / "a").mkdir(parents=True)
+            (root / "skills" / "a" / "SKILL.md").write_text(
+                "### C-01 x\n", encoding="utf-8"
+            )
+            covered, total, found = subject.landing_coverage(root)
+            self.assertEqual((covered, total), (1, 3))
+            self.assertEqual(
+                found,
+                [
+                    "landing: C-01 is listed more than once in the catalog",
+                    "landing: C-99 is not a component of the catalog range",
+                ],
+            )
 
     def test_a_component_with_two_sections_in_its_skill_fails(self):
         with tempfile.TemporaryDirectory() as name:

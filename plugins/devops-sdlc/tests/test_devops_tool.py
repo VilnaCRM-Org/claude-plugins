@@ -367,35 +367,38 @@ class ExecRouteTests(Base):
         self.assertNotIn(token, devops_k8s._text(b"tok " + token.encode()))
 
     def test_a_secret_data_block_whose_header_precedes_the_cut_is_masked(self) -> None:
-        entries = "".join(f"  tls{i}.key: TEFLWVNFQ1JFVF{i:04d}\n" for i in range(200))
-        secrets = "".join(
-            f"---\napiVersion: v1\nkind: Secret\ndata:\n  k: {'A' * 4000}\n"
-            for _ in range(43)
+        marker = "ZQXMARKER"
+        entries = "".join(
+            f"  e{i:04d}: {marker}{i:04d}{'A' * 60}\n" for i in range(3000)
         )
-        body = "kind: Secret\ndata:\n" + entries + secrets + "x" * 30 + "\n"
-        raw = (body * 1).encode() + b"filler line\n" * 5000 + b'{"ok": true}\n'
+        raw = ("kind: Secret\ndata:\n" + entries + '{"ok": true}\n').encode()
+        window = raw[-devops_k8s.MAX_OUTPUT :]
+        self.assertIn(marker.encode(), window)
+        self.assertNotIn(b"kind: Secret", window)
         out = devops_k8s._text(raw)
-        self.assertNotIn("TEFLWVNFQ1JFVF", out)
+        self.assertNotIn(marker, out)
         self.assertTrue(out.endswith('{"ok": true}\n'))
         self.assertLessEqual(len(out.encode()), devops_k8s.MAX_OUTPUT)
 
-    def test_a_pem_block_before_the_window_is_masked(self) -> None:
-        pem = (
-            "-----BEGIN PRIVATE KEY-----\n"
-            + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n" * 20
-            + "-----END PRIVATE KEY-----\n"
-        ).encode()
-        raw = b"a\n" * 10 + pem + b"filler line\n" * 20000 + b"end\n"
+    def test_a_pem_block_spanning_the_cut_is_masked(self) -> None:
+        dashes = "-" * 5
+        header = f"{dashes}BEGIN PRIVATE " + f"KEY{dashes}\n"
+        footer = f"{dashes}END PRIVATE " + f"KEY{dashes}\n"
+        lines = [f"ZQXPEMBODY{i:02d}MIIEvQIBADANBgkqhkiG\n" for i in range(20)]
+        inside = "".join(lines[10:]) + footer
+        filler = "f" * (devops_k8s.MAX_OUTPUT - len(inside) - 1) + "\n"
+        raw = ("a\n" + header + "".join(lines[:10]) + inside + filler).encode()
+        window = raw[-devops_k8s.MAX_OUTPUT :]
+        self.assertIn(b"ZQXPEMBODY15", window)
+        self.assertNotIn(b"BEGIN", window)
         out = devops_k8s._text(raw)
-        self.assertNotIn("MIIEvQIBADANBgkq", out)
-        self.assertTrue(out.endswith("end\n"))
+        self.assertNotIn("ZQXPEMBODY", out)
 
     def test_a_pem_block_inside_the_window_is_masked(self) -> None:
-        pem = (
-            "-----BEGIN PRIVATE KEY-----\n"
-            + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n" * 20
-            + "-----END PRIVATE KEY-----\n"
-        ).encode()
+        dashes = "-" * 5
+        header = f"{dashes}BEGIN PRIVATE " + f"KEY{dashes}\n"
+        footer = f"{dashes}END PRIVATE " + f"KEY{dashes}\n"
+        pem = (header + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n" * 20 + footer).encode()
         out = devops_k8s._text(b"a\n" + pem + b"end\n")
         self.assertNotIn("MIIEvQIBADANBgkq", out)
 

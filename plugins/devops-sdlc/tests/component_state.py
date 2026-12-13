@@ -572,7 +572,16 @@ def landing_coverage(root: Path) -> tuple[int, int, list[str]]:
     except (OSError, ValueError, KeyError, TypeError) as error:
         return 0, 0, [f"landing: the component catalog cannot be read: {error}"]
     found, covered = [], 0
+    expected = {f"C-{number:02d}" for number in range(1, LANDING_COMPONENTS + 1)}
+    seen: set[str] = set()
     for cid, skill in pairs:
+        if cid in seen:
+            found.append(f"landing: {cid} is listed more than once in the catalog")
+            continue
+        seen.add(cid)
+        if cid not in expected:
+            found.append(f"landing: {cid} is not a component of the catalog range")
+            continue
         try:
             body = (root / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
         except OSError:
