@@ -77,8 +77,9 @@ _NAMED_HEADER = re.compile(
 _LIST_ITEM = re.compile(r"^(?P<head>[ \t]*-[ \t]+)(?P<value>\S.*)$")
 _ENV_VALUE = re.compile(
     r"(?P<head>^[ \t]*(?:-[ \t]+)?name[ \t]*:[ \t]*[\"']?[^\s:\"']*"
-    r"(?:api[_-]?key|secret|token|password)(?:[_-][^\s:\"']*)?[\"']?[ \t]*\n"
-    r"(?:[ \t]*(?:#.*)?\n)*[ \t]*value[ \t]*:[ \t]*)(?P<value>[^\s#].*)$",
+    r"(?:api[_-]?key|secret|token|password)(?:[_-][^\s:\"']*)?[\"']?[ \t]*\r?\n"
+    r"(?:[ \t]*(?:#.*?)?\r?\n)*[ \t]*value[ \t]*:[ \t]*)"
+    r"(?P<value>[^\s#][^\r\n]*)(?=\r?$)",
     re.IGNORECASE | re.MULTILINE,
 )
 _AWS_SECRET = re.compile(

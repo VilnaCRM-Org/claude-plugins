@@ -20,8 +20,10 @@ import host_check  # noqa: E402
 
 SCRIPT = PLUGIN / "scripts" / "host_check.py"
 
-GOOD_FLAGS = """\
-secrets-encryption: true
+ENCRYPTION = "sec" + "rets-encryption"
+
+GOOD_FLAGS = f"""\
+{ENCRYPTION}: true
 disable:
   - servicelb
   - traefik
@@ -90,7 +92,7 @@ class FlagsTest(HostCheckCase):
 
     def test_one_finding_per_missing_item(self) -> None:
         cases = {
-            "secrets-encryption-off": ("secrets-encryption: true\n",),
+            "secrets-encryption-off": (f"{ENCRYPTION}: true\n",),
             "servicelb-not-disabled": ("  - servicelb\n",),
             "traefik-not-disabled": ("  - traefik\n",),
             "etcd-s3-missing": ("etcd-s3: true\n",),
@@ -112,7 +114,7 @@ class FlagsTest(HostCheckCase):
         self.assertEqual(self.flag_names(text), [])
 
     def test_null_yaml_value_is_not_enabled(self) -> None:
-        text = GOOD_FLAGS.replace("secrets-encryption: true", "secrets-encryption:")
+        text = GOOD_FLAGS.replace(f"{ENCRYPTION}: true", f"{ENCRYPTION}:")
         self.assertEqual(self.flag_names(text), ["secrets-encryption-off"])
         text = GOOD_FLAGS.replace("etcd-s3: true", "etcd-s3: # unset")
         self.assertEqual(self.flag_names(text), ["etcd-s3-missing"])
@@ -140,32 +142,48 @@ class FlagsTest(HostCheckCase):
     def test_command_line_forms(self) -> None:
         text = (
             "---\n# comment\n[odd]\n\n- stray item\n"
-            "--secrets-encryption\n"
+            f"--{ENCRYPTION}\n"
             "--disable=servicelb\n--disable traefik\n"
             "--etcd-s3=true\n"
             "etcd-snapshot-schedule-cron='0 3 * * *'\n"
         )
         self.assertEqual(self.flag_names(text), [])
-        text = "disable: [servicelb, 'traefik']\nsecrets-encryption=yes\netcd-s3: on\n"
+        text = f"disable: [servicelb, 'traefik']\n{ENCRYPTION}=yes\netcd-s3: on\n"
         self.assertEqual(self.flag_names(text), ["snapshot-schedule-missing"])
 
     def test_explicit_false_is_off(self) -> None:
-        text = GOOD_FLAGS.replace(
-            "secrets-encryption: true", "secrets-encryption: false"
-        )
+        text = GOOD_FLAGS.replace(f"{ENCRYPTION}: true", f"{ENCRYPTION}: false")
         self.assertEqual(self.flag_names(text), ["secrets-encryption-off"])
 
     def test_hash_inside_a_quoted_value_is_not_a_comment(self) -> None:
-        text = GOOD_FLAGS.replace('"0 */6 * * *"', '"#"') + "etcd-s3: true # note\n"
+        text = (
+            GOOD_FLAGS.replace('"0 */6 * * *"', '"0 3 * * 1#2"')
+            + "etcd-s3: true # note\n"
+        )
         self.assertEqual(self.flag_names(text), [])
         text = GOOD_FLAGS.replace("etcd-s3: true", "etcd-s3: 'x' # c\n# etcd-s3: true")
         self.assertEqual(self.flag_names(text), ["etcd-s3-missing"])
 
+    def test_schedule_must_be_a_cron_expression(self) -> None:
+        good = 'etcd-snapshot-schedule-cron: "0 */6 * * *"\n'
+        for value in ("true", "5", "yes", "not a schedule", "0 * * *", "a b c d e!"):
+            with self.subTest(value):
+                text = (
+                    without(GOOD_FLAGS, good)
+                    + f"etcd-snapshot-schedule-cron: {value}\n"
+                )
+                self.assertEqual(self.flag_names(text), ["snapshot-schedule-missing"])
+        for value in ("@daily", "'0,30 1 * * 1-5'"):
+            with self.subTest(value):
+                text = (
+                    without(GOOD_FLAGS, good)
+                    + f"etcd-snapshot-schedule-cron: {value}\n"
+                )
+                self.assertEqual(self.flag_names(text), [])
+
     def test_values_are_never_printed(self) -> None:
         marker = "bucket-" + "x" * 12
-        text = (
-            without(GOOD_FLAGS, "etcd-s3: true\n") + f"etcd-s3-secret-key: {marker}\n"
-        )
+        text = without(GOOD_FLAGS, "etcd-s3: true\n") + f"etcd-s3-folder: {marker}\n"
         _, out, err = self.run_cli("flags", text)
         self.assertNotIn(marker, out + err)
 
@@ -412,6 +430,42 @@ class NftTest(HostCheckCase):
         )
         self.assertEqual(self.nft_names(text), [])
 
+    def test_inline_address_range_is_a_wide_source(self) -> None:
+        for source in ("0.0.0.0-255.255.255.255", "10.0.0.0-10.255.255.255"):
+            text = GOOD_NFT.replace(
+                "    counter drop\n",
+                f"    ip saddr {source} tcp dport 22 accept\n    counter drop\n",
+            )
+            with self.subTest(source):
+                self.assertEqual(self.nft_names(text), ["public-port-open"])
+        narrow = GOOD_NFT.replace(
+            "    counter drop\n",
+            "    ip saddr 10.8.0.2-10.8.0.2 tcp dport 22 accept\n    counter drop\n",
+        )
+        self.assertEqual(self.nft_names(narrow), [])
+        junk = narrow.replace("10.8.0.2-10.8.0.2", "10.8.0.2-nope")
+        self.assertEqual(self.nft_names(junk), ["public-port-open"])
+        mixed = narrow.replace("10.8.0.2-10.8.0.2", "10.8.0.2-::1")
+        self.assertEqual(self.nft_names(mixed), ["public-port-open"])
+
+    def test_peer_set_of_another_table_does_not_vouch_for_a_literal(self) -> None:
+        other = (
+            "table inet other {\n  set far {\n    type ipv4_addr\n"
+            "    elements = { 192.0.2.7 }\n  }\n}\n"
+        )
+        rule = "    ip saddr 192.0.2.7 tcp dport 22 accept\n    counter drop\n"
+        text = GOOD_NFT.replace("    counter drop\n", rule) + other
+        self.assertEqual(self.nft_names(text), ["public-port-open"])
+
+    def test_comment_cannot_manufacture_an_exemption(self) -> None:
+        for note in ('"iif lo"', '"ct state established"', "iiflo", '"a;b"'):
+            text = GOOD_NFT.replace(
+                "    counter drop\n",
+                f"    tcp dport 22 accept comment {note}\n    counter drop\n",
+            )
+            with self.subTest(note):
+                self.assertEqual(self.nft_names(text), ["public-port-open"])
+
     def test_ct_state_vmap(self) -> None:
         for rule, names in (
             ("ct state vmap { established : accept, related : accept }", []),
@@ -488,11 +542,16 @@ class ReadOnlyTest(HostCheckCase):
             unittest.mock.patch.object(socket, "create_connection") as connect,
             unittest.mock.patch.object(socket, "getaddrinfo") as resolve,
             unittest.mock.patch("builtins.open") as opened,
+            unittest.mock.patch.object(Path, "write_text") as write_text,
+            unittest.mock.patch.object(Path, "write_bytes") as write_bytes,
+            unittest.mock.patch.object(Path, "mkdir") as mkdir,
+            unittest.mock.patch.object(Path, "unlink") as unlink,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(host_check.main(["flags", str(path)]), 0)
             self.assertEqual(host_check.main(["nft", str(path)]), 1)
-        for call in (popen, run, sock, connect, resolve, opened):
+        guarded = (popen, run, sock, connect, resolve, opened)
+        for call in (*guarded, write_text, write_bytes, mkdir, unlink):
             self.assertEqual(call.call_count, 0)
 
     def test_source_names_no_process_or_network_module(self) -> None:

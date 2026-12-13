@@ -283,6 +283,17 @@ class NamedValueTests(unittest.TestCase):
             f"access_token_value: {M}\n",
         )
 
+    def test_env_literal_on_a_crlf_manifest(self):
+        text = (
+            "env:\r\n  - name: DB_PASSWORD\r\n    # note\r\n\r\n    value: hunter2\r\n"
+            "  - name: MODE\r\n    value: fast\r\n"
+        )
+        self.assertEqual(
+            secret_shapes.mask(text),
+            f"env:\r\n  - name: DB_PASSWORD\r\n    # note\r\n\r\n    value: {M}\r\n"
+            "  - name: MODE\r\n    value: fast\r\n",
+        )
+
     def test_env_literal_with_a_secret_name(self):
         text = (
             "env:\n  - name: DB_PASSWORD\n    # note\n\n    value: hunter2\n"

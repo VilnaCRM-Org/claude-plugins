@@ -315,6 +315,14 @@ class Cli(unittest.TestCase):
         code, out, _ = self.select(change(("deny.toml", 1)), "--protected", str(other))
         self.assertEqual((code, json.loads(out)["signals"]["S5"]), (0, False))
 
+    def test_a_missing_explicit_protected_file_exits_2(self) -> None:
+        code, out, err = self.select(
+            change(("deny.toml", 1)), "--protected", str(self.tmp / "typo.toml")
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertIn("cannot read protected config", err)
+
     def test_invalid_profile_exits_1(self) -> None:
         bad = self.write(
             "bad.yml",
@@ -453,9 +461,23 @@ class BundleCheck(unittest.TestCase):
         (bundle / "migration-plan.md").write_text("# Migration\n", encoding="utf-8")
         self.assertEqual(ss.bundle_check("quick-flow", bundle), [])
 
+    def test_a_false_s2_needs_no_migration_plan(self) -> None:
+        bundle = self.copy("quick-flow")
+        (bundle / "scale-decision.json").write_text(
+            '{"signals": {"S2": false}}', encoding="utf-8"
+        )
+        self.assertEqual(ss.bundle_check("quick-flow", bundle), [])
+
     def test_unreadable_scale_decision(self) -> None:
         bundle = self.copy("quick-flow")
-        for text in ("{", "[]", '{"signals": {}}'):
+        for text in (
+            "{",
+            "[]",
+            '{"signals": {}}',
+            '{"signals": {"S2": "true"}}',
+            '{"signals": {"S2": 1}}',
+            '{"signals": {"S2": null}}',
+        ):
             with self.subTest(text):
                 (bundle / "scale-decision.json").write_text(text, encoding="utf-8")
                 missing = ss.bundle_check("quick-flow", bundle)

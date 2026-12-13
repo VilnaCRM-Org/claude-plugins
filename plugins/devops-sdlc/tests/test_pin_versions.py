@@ -340,6 +340,20 @@ class ComponentPinTests(Base):
         self.assertIn("REFUSED: valkey 1.2.3: resolved 2026-12-10, 2 days before", err)
         self.assertEqual(before, self.profile.read_bytes())
 
+    def test_a_resolution_after_the_change_date_is_named_without_a_negative_age(
+        self,
+    ) -> None:
+        code, _, err = self.go(
+            candidate(date="2026-12-12"), "--change-date", "2025-01-01"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "REFUSED: valkey 1.2.3: resolved 2026-12-12, after the change date "
+            "2025-01-01, minimum age 14 days",
+            err,
+        )
+        self.assertNotIn("days before", err)
+
     def test_age_rule_ten_days_fails_fourteen_passes(self) -> None:
         code, _, err = self.go(
             candidate(date="2026-12-02"), "--change-date", "2026-12-12"

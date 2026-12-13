@@ -232,6 +232,10 @@ def render_rego(allowed: list[str]) -> str:
         "\tsome step in input.steps\n"
         "\tnot is_object(step)\n"
         '\tmsg := "hosting scope: malformed preview: a step is not a mapping"\n'
+        "}\n\n"
+        "deny contains msg if {\n"
+        "\tnot is_array(input.steps)\n"
+        '\tmsg := "hosting scope: malformed preview: steps is not a list"\n'
         "}\n"
     )
 
@@ -333,6 +337,8 @@ def _check_fetch_arguments(repo: str, sha: str, key: str, out: Path) -> None:
         raise ValueError("sha must be a full 40 or 64 character hexadecimal commit id")
     if not _ARTIFACT.fullmatch(key) or ".." in key:
         raise ValueError("preview artifact name must be a bare name")
+    if out.is_symlink():
+        raise ValueError(f"--out must not be a symbolic link, got {str(out)!r}")
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
 

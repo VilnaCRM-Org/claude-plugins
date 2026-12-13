@@ -236,9 +236,15 @@ def compute(
     }
 
 
-def _protected_entries(path: Path) -> list[str]:
-    """The ``files`` entries of ``protected-config.toml``; none when it is absent."""
+def _protected_entries(path: Path, explicit: bool = False) -> list[str]:
+    """The ``files`` entries of ``protected-config.toml``.
+
+    The default path may be absent (no entries). A path named with ``--protected``
+    must exist: a mistyped one would otherwise read as an empty list and drop S5.
+    """
     if not path.is_file():
+        if explicit:
+            raise InputError(f"cannot read protected config {path}: no such file")
         return []
     match = re.search(
         r"^files\s*=\s*\[(.*?)\]", path.read_text(encoding="utf-8"), re.S | re.M
@@ -281,7 +287,10 @@ def _migration_required(directory: Path, missing: list[str]) -> bool:
         return False
     try:
         data = json.loads(decision.read_text(encoding="utf-8"))
-        return data["signals"]["S2"] is True
+        flag = data["signals"]["S2"]
+        if not isinstance(flag, bool):
+            raise TypeError("signals.S2 must be a boolean")
+        return flag
     except (OSError, ValueError, KeyError, TypeError):
         missing.append("scale-decision.json: not a scale decision with signals.S2")
         return False
@@ -338,7 +347,8 @@ def _run_select(args: argparse.Namespace) -> int:
             print(f"VIOLATION: {key}: {reason}")
         return 1
     protected = _protected_entries(
-        Path(args.protected or Path(args.repo) / PROTECTED_PATH)
+        Path(args.protected or Path(args.repo) / PROTECTED_PATH),
+        explicit=bool(args.protected),
     )
     result = compute(changes, profile["scale"], args.label, protected)
     print(json.dumps(result, indent=2, sort_keys=False))

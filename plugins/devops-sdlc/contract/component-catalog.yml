@@ -1604,7 +1604,7 @@ components:
       N5: "Y"
       N6:
         value: "-"
-        reason: "no state that is not rebuilt from git or from another component's backup"
+        reason: "no backup is claimed; metrics are only kept for the retention windows of S9.1 and the loss beyond them is accepted"
       N7: "Y"
       N8: "Y"
       N9: "Y"
@@ -1799,7 +1799,7 @@ components:
     after_spike: ""
     human_steps: []
   - id: C-29
-    name: CloudNativePG operator and cluster pg on PostgreSQL 19
+    name: CloudNativePG operator and cluster pg on PostgreSQL
     layer: L7
     delivery:
       - AD

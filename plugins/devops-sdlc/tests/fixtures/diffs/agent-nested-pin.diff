@@ -1,7 +1,7 @@
 diff --git a/platform/versions.yaml b/platform/versions.yaml
 --- a/platform/versions.yaml
 +++ b/platform/versions.yaml
-@@ -1,6 +1,6 @@
+@@ -1,5 +1,5 @@
  cert-manager:
    chart: jetstack
 -  version: 1.19.0

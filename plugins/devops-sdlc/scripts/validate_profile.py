@@ -240,6 +240,11 @@ def _add(out: list[Finding], path: str, reason: str) -> None:
     out.append((_mask_path(path) or "profile", reason))
 
 
+def _is_member(value: Any, allowed: frozenset[str]) -> bool:
+    """Membership of a string; any other YAML value, a list included, is no member."""
+    return isinstance(value, str) and value in allowed
+
+
 def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -326,7 +331,7 @@ def _check_target(node: Any, path: str, seen: set[str], out: list[Finding]) -> N
     if not _check_mapping(node, path, {"id", "kind", "root"}, set(), out):
         return
     _check_target_id(node, path, seen, out)
-    if "kind" in node and node["kind"] not in TARGET_KINDS:
+    if "kind" in node and not _is_member(node["kind"], TARGET_KINDS):
         _add(out, f"{path}.kind", f"unknown kind, one of {sorted(TARGET_KINDS)}")
     root = node.get("root")
     if "root" in node and not (isinstance(root, str) and root and _safe_relative(root)):
@@ -526,7 +531,7 @@ def _check_engines(node: Any, out: list[Finding]) -> None:
         _add(out, "engines", "must be a list of engine names")
         return
     for position, engine in enumerate(node):
-        if engine not in ENGINES:
+        if not _is_member(engine, ENGINES):
             _add(out, "engines", f"unknown engine {engine!r}, only pulumi is known")
         elif engine in node[:position]:
             _add(out, "engines", f"engine {engine!r} is listed twice")
@@ -1403,7 +1408,7 @@ def _check_bootstrap_contract(
     if isinstance(stack, dict) and stack.get("status") == "available":
         _add(out, "bootstrap", "forbidden: stack.status is available")
     ceiling, version = (
-        node.get("contract_version_ceiling"),
+        node.get("contract_version_ceiling", 1),
         contract.get("contract_version"),
     )
     if isinstance(ceiling, int) and isinstance(version, int) and version > ceiling:

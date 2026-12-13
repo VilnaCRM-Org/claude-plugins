@@ -356,6 +356,13 @@ class ProblemTests(unittest.TestCase):
             "undeclared component: skills/rogue/SKILL.md", fixture.problems(7)
         )
 
+    def test_new_files_inside_a_base_skill_directory_are_not_undeclared(self):
+        fixture = Fixture(self)
+        write(fixture.plugin, "skills/old/references/extra.md", "# extra\n")
+        self.assertEqual(
+            subject.undeclared(fixture.plugin, manifest=fixture.manifest), []
+        )
+
     def test_the_retained_suites_pass_on_the_fixture_except_the_undeclared_component(
         self,
     ):
@@ -1211,6 +1218,24 @@ class BudgetTests(unittest.TestCase):
         broken = self.scratch / "broken.json"
         broken.write_text("{", encoding="utf-8")
         self.assertEqual(self.run_budget(broken)[0], 2)
+
+    def test_oversized_inputs_and_dynamic_expansion_are_usage_errors(self):
+        self.pad("commands/do.md", 100)
+        good = self.selection({"command": "commands/do.md"})
+        big = self.scratch / "big.txt"
+        big.write_text("p" * 2_000_001, encoding="utf-8")
+        code, out, err = self.run_budget(good, "--prompt-file", str(big))
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("usage:", err)
+        oversized = self.scratch / "big.json"
+        oversized.write_text('"' + "s" * 2_000_001 + '"', encoding="utf-8")
+        self.assertEqual(self.run_budget(oversized)[0], 2)
+        write(self.root, "commands/shell.md", "run !" + "`" + "ls" + "`\n")
+        code, out, err = self.run_budget(
+            self.selection({"command": "commands/shell.md"})
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("dynamic shell prompt expansion", err)
 
     def test_missing_required_options_are_rejected_by_the_parser(self):
         with (

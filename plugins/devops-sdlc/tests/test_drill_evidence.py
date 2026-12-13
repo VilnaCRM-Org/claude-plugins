@@ -66,6 +66,21 @@ def record(drill: str, days: float, **over: object) -> dict:
     return base
 
 
+def art(ident: int, name: str, **over: object) -> dict:
+    """A listing entry of an artifact built by a run of the trusted branch."""
+    base = {
+        "id": ident,
+        "name": name,
+        "workflow_run": {
+            "head_branch": "main",
+            "repository_id": 7,
+            "head_repository_id": 7,
+        },
+    }
+    base.update(over)
+    return base
+
+
 def run_cli(*arguments: str) -> tuple[int, str, str]:
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -193,6 +208,43 @@ class CheckTests(Workspace):
         )
         self.assertEqual(self.check("P1", "C-08")[0], 0)
 
+    def test_a_record_for_an_untouched_sibling_component_does_not_count(self):
+        drills = {
+            "pitr-restore": {
+                "components": ["C-29", "C-31"],
+                "records": [
+                    {"artifact": "pitr", "max_age_days": 7, "required_from": "P1"}
+                ],
+            }
+        }
+        self.put("pitr", record("pitr-restore", 1, component="C-29"))
+        now = drill_evidence.parse_time(NOW, "NOW")
+        verdicts = drill_evidence.check(
+            drills, self.records, CLUSTER, now, "P1", ["C-31"]
+        )
+        self.assertEqual([v.outcome for v in verdicts], [drill_evidence.MISSING])
+        self.put("pitr", record("pitr-restore", 1, component="C-31"), "mine.json")
+        verdicts = drill_evidence.check(
+            drills, self.records, CLUSTER, now, "P1", ["C-31"]
+        )
+        self.assertEqual([v.outcome for v in verdicts], [drill_evidence.PASSED])
+
+    def test_z_suffix_is_normalised_before_parsing(self):
+        seen: list[str] = []
+        real = drill_evidence.datetime
+
+        class Spy:
+            @staticmethod
+            def fromisoformat(text: str):
+                seen.append(text)
+                return real.fromisoformat(text)
+
+        with unittest.mock.patch.object(drill_evidence, "datetime", Spy):
+            parsed = drill_evidence.parse_time("2026-12-20T12:00:00Z", "NOW")
+            drill_evidence.parse_time("2026-12-20T12:00:00z", "NOW")
+        self.assertEqual(seen, ["2026-12-20T12:00:00+00:00"] * 2)
+        self.assertEqual(parsed.utcoffset().total_seconds(), 0)
+
     def test_newest_record_of_the_drill_wins(self):
         self.put("etcd-drill", record("etcd-restore", 20), "old.json")
         self.put("etcd-drill", record("etcd-restore", 1), "new.json")
@@ -301,6 +353,11 @@ class CheckTests(Workspace):
         for text in bad_profiles:
             self.profile.write_text(text, encoding="utf-8")
             self.assertEqual(self.check("P1", "C-08")[0], 2, text)
+            # The reader defends itself when it is handed an unvalidated mapping.
+            raw = drill_evidence.miniyaml.loads(text)["drills"]
+            now = drill_evidence.parse_time(NOW, "NOW")
+            with self.assertRaises(ValueError, msg=text):
+                drill_evidence.check(raw, self.records, CLUSTER, now, "P1", ["C-08"])
 
     @staticmethod
     def _profile_with(*fields: str) -> str:
@@ -315,6 +372,10 @@ class CheckTests(Workspace):
             encoding="utf-8",
         )
         self.assertEqual(self.check("P1", "C-08")[0], 2)
+        raw = drill_evidence.miniyaml.loads(self.profile.read_text())["drills"]
+        now = drill_evidence.parse_time(NOW, "NOW")
+        with self.assertRaises(ValueError):
+            drill_evidence.check(raw, self.records, CLUSTER, now, "P1", ["C-08"])
 
 
 class FakeGh:
@@ -342,11 +403,11 @@ class FetchTests(Workspace):
     def test_fetch_uses_get_calls_only_and_unpacks_below_out(self):
         gh = FakeGh(
             [
-                {"id": 1, "name": "pitr-manual"},
-                {"id": 4, "name": "pitr-manual"},
-                {"id": 5, "name": "pitr-manual", "expired": True},
-                {"id": 2, "name": "pitr-weekly"},
-                {"id": 3, "name": "etcd-drill"},
+                art(1, "pitr-manual"),
+                art(4, "pitr-manual"),
+                art(5, "pitr-manual", expired=True),
+                art(2, "pitr-weekly"),
+                art(3, "etcd-drill"),
             ],
             {
                 1: make_zip({"old.json": b"{}"}),
@@ -366,7 +427,7 @@ class FetchTests(Workspace):
 
     def test_zip_entry_escaping_the_output_unpacks_nothing(self):
         gh = FakeGh(
-            [{"id": 1, "name": "pitr-manual"}],
+            [art(1, "pitr-manual")],
             {1: make_zip({"ok.json": b"{}", "../escape.json": b"{}"})},
         )
         out = self.root / "out"
@@ -387,7 +448,7 @@ class FetchTests(Workspace):
         hs = drill_evidence.hosting_scope
         pages = [
             [{"id": i, "name": "other"} for i in range(hs.PAGE_SIZE)],
-            [{"id": 900, "name": "pitr-manual"}],
+            [art(900, "pitr-manual")],
         ]
 
         def gh(args: list[str]) -> bytes:
@@ -407,6 +468,98 @@ class FetchTests(Workspace):
             return json.dumps({"artifacts": full}).encode()
 
         self.assertIsNone(drill_evidence._newest_id(gh, "o/r", "pitr-manual"))
+
+    def test_only_artifacts_of_the_trusted_run_count(self):
+        bad = [
+            art(10, "pitr-manual", workflow_run={"head_branch": "feat"}),
+            art(11, "pitr-manual", workflow_run=None),
+            art(12, "pitr-manual", workflow_run={
+                "head_branch": "main", "head_repository_id": 99}),
+            art(13, "pitr-manual", workflow_run={
+                "head_branch": "main", "repository_id": None,
+                "head_repository_id": None}),
+            art(14, "pitr-manual", workflow_run={
+                "head_branch": "main", "head_repository_id": 7}),
+            "not a mapping",
+        ]  # fmt: skip
+        self.assertIsNone(drill_evidence.find_newest(bad, "pitr-manual"))
+        good = [*bad, art(3, "pitr-manual")]
+        self.assertEqual(drill_evidence.find_newest(good, "pitr-manual"), 3)
+        self.assertIsNone(drill_evidence.find_newest(good, "pitr-manual", "other"))
+
+    def test_github_shaped_listing_finds_the_main_run_artifact(self):
+        listing = {
+            "total_count": 1,
+            "artifacts": [
+                {
+                    "id": 5,
+                    "name": "pitr-manual",
+                    "expired": False,
+                    "workflow_run": {
+                        "id": 123,
+                        "repository_id": 42,
+                        "head_repository_id": 42,
+                        "head_branch": "main",
+                        "head_sha": "a" * 40,
+                    },
+                }
+            ],
+        }
+        self.assertEqual(
+            drill_evidence.find_newest(listing["artifacts"], "pitr-manual"), 5
+        )
+
+    def test_forged_newer_artifact_of_another_branch_is_ignored(self):
+        gh = FakeGh(
+            [
+                art(9, "etcd-drill", workflow_run={"head_branch": "evil",
+                                                   "repository_id": 7,
+                                                   "head_repository_id": 7}),
+                art(3, "etcd-drill"),
+            ],
+            {3: make_zip({"record.json": b"{}"})},
+        )  # fmt: skip
+        drills = {"etcd-restore": self.drills()["etcd-restore"]}
+        fetched, _ = drill_evidence.fetch("o/r", drills, self.root / "o", gh)
+        self.assertEqual(fetched, ["etcd-drill"])
+        self.assertTrue((self.root / "o" / "etcd-drill" / "record.json").is_file())
+
+    def test_branch_is_validated_and_selectable(self):
+        gh = FakeGh([], {})
+        for branch in ("", "a..b", "x y"):
+            with self.assertRaises(ValueError):
+                drill_evidence.fetch(
+                    "o/r", self.drills(), self.root / "o", gh, branch=branch
+                )
+        code, out, _ = self.cli("--allow-network", "--branch", "release/1")
+        self.assertEqual(code, 1)
+        self.assertIn("drill evidence missing", out)
+
+    def test_symbolic_link_member_unpacks_nothing(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("ok.json", b"{}")
+            link = zipfile.ZipInfo("link.json")
+            link.external_attr = 0o120777 << 16
+            archive.writestr(link, "/etc/passwd")
+        gh = FakeGh([art(1, "pitr-manual")], {1: buffer.getvalue()})
+        out = self.root / "out"
+        with self.assertRaises(drill_evidence.hosting_scope.UnsafeZipError):
+            drill_evidence.fetch("o/r", self.drills(), out, gh)
+        self.assertFalse((out / "pitr-manual" / "ok.json").exists())
+        self.assertFalse((out / "pitr-manual" / "link.json").exists())
+
+    def test_load_drills_refuses_empty_or_incomplete_blocks(self):
+        for text in (
+            "drills: {}\n",
+            "drills:\n  pitr-restore: {}\n",
+            "drills:\n  pitr-restore:\n    components: [C-31]\n",
+            "drills:\n  node-loss:\n    components: [C-05]\n    records: []\n",
+        ):
+            self.profile.write_text(text, encoding="utf-8")
+            with self.assertRaises(ValueError, msg=text):
+                drill_evidence.load_drills(self.profile)
+            self.assertEqual(self.check("P1", "C-31")[0], 2, text)
 
     def test_fetch_validates_repo_and_out(self):
         gh = FakeGh([], {})
@@ -428,7 +581,7 @@ class FetchTests(Workspace):
             "node-loss": {"components": ["C-05"], "records": [
                 {"artifact": "same", "max_age_days": 7, "required_from": "P1"}]},
         }  # fmt: skip
-        gh = FakeGh([{"id": 1, "name": "same"}], {1: make_zip({"r.json": b"{}"})})
+        gh = FakeGh([art(1, "same")], {1: make_zip({"r.json": b"{}"})})
         fetched, _ = drill_evidence.fetch("o/r", drills, self.root / "o", gh)
         self.assertEqual(fetched, ["same"])
 
@@ -453,7 +606,7 @@ class FetchTests(Workspace):
     def test_cli_success_exits_zero(self):
         gh = FakeGh(
             [
-                {"id": i, "name": n}
+                art(i, n)
                 for i, n in enumerate(("pitr-manual", "pitr-weekly", "etcd-drill"), 1)
             ],
             {i: make_zip({"r.json": b"{}"}) for i in (1, 2, 3)},
@@ -464,7 +617,7 @@ class FetchTests(Workspace):
 
     def test_cli_escape_entry_exits_one(self):
         gh = FakeGh(
-            [{"id": 1, "name": "pitr-manual"}],
+            [art(1, "pitr-manual")],
             {1: make_zip({"../escape.json": b"{}"})},
         )
         code, _, err = self.cli("--allow-network", runner=gh)
@@ -473,7 +626,7 @@ class FetchTests(Workspace):
         self.assertFalse((self.root / "escape.json").exists())
 
     def test_cli_bad_zip_exits_one(self):
-        gh = FakeGh([{"id": 1, "name": "pitr-manual"}], {1: b"not a zip"})
+        gh = FakeGh([art(1, "pitr-manual")], {1: b"not a zip"})
         self.assertEqual(self.cli("--allow-network", runner=gh)[0], 1)
 
     def test_cli_gh_error_exits_two(self):

@@ -103,15 +103,32 @@ def _base_url(profile: Any, env: str, endpoint: str) -> str:
     return _validated_base(endpoint, endpoints.get(endpoint))
 
 
-def _checked_path(path: str) -> str:
+def _decoded_forms(text: str) -> list[str]:
+    """The text and every percent-decoded form of it (a nested encoding too)."""
+    forms = [text]
+    for _ in range(4):
+        forms.append(urllib.parse.unquote(forms[-1].replace("+", " ")))
+    return forms
+
+
+def _holds_credential(
+    parts: urllib.parse.SplitResult, path: str, token: str | None
+) -> bool:
+    """True when a name looks like a credential or the token is in the URL at all."""
+    names = [name for name, _ in urllib.parse.parse_qsl(parts.query, True)]
+    names.append(parts.path)
+    if any(_SECRET_QUERY.search(name) for name in names):
+        return True
+    return bool(token) and any(token in form for form in _decoded_forms(path))
+
+
+def _checked_path(path: str, token: str | None = None) -> str:
     if not path.startswith("/") or path.startswith("//") or _BAD_PATH.search(path):
         raise ObserveError("the path must start with a single / and hold no space")
     parts = urllib.parse.urlsplit(path)
     if parts.fragment:
         raise ObserveError("the path must not carry a fragment")
-    names = [name for name, _ in urllib.parse.parse_qsl(parts.query, True)]
-    names.append(parts.path)
-    if any(_SECRET_QUERY.search(name) for name in names):
+    if _holds_credential(parts, path, token):
         raise ObserveError("a token or credential must not be placed in the URL")
     return path
 
@@ -134,10 +151,23 @@ def _scrub(text: str, token: str | None) -> str:
     return redact(text)
 
 
+def _scrub_value(value: Any, token: str | None) -> Any:
+    """Scrub every decoded string (and key) of a parsed JSON value."""
+    if isinstance(value, str):
+        return _scrub(value, token)
+    if isinstance(value, list):
+        return [_scrub_value(item, token) for item in value]
+    if isinstance(value, dict):
+        return {_scrub(k, token): _scrub_value(v, token) for k, v in value.items()}
+    return value
+
+
 def _body(raw: bytes, token: str | None) -> Any:
     text = _scrub(raw.decode("utf-8", errors="replace"), token)
     try:
-        return json.loads(text)
+        # JSON decoding can restore text that the escaped form hid, so the
+        # decoded strings are scrubbed again.
+        return _scrub_value(json.loads(text), token)
     except ValueError:
         return {"text": text}
 
@@ -183,8 +213,9 @@ def query(
         raise ObserveError("only GET is allowed")
     if not allow_network:
         raise ObserveError("querying an endpoint requires --allow-network")
-    url = _base_url(profile, env, endpoint) + _checked_path(path)
+    base = _base_url(profile, env, endpoint)
     token = _token(profile, os.environ if environ is None else environ)
+    url = base + _checked_path(path, token)
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"

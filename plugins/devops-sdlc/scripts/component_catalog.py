@@ -235,9 +235,9 @@ def _check_globs(cid: str, entry: dict[str, Any], env: Env, out: list[str]) -> N
 
 def _check_tentative(cid: str, entry: dict[str, Any], out: list[str]) -> None:
     """``tentative_globs`` lists best-reading globs (R-27), each one of ``globs``."""
-    tentative = entry.get("tentative_globs")
-    if tentative is None:
+    if "tentative_globs" not in entry:
         return
+    tentative = entry["tentative_globs"]
     if not _is_list_of_str(tentative, allow_empty=False):
         out.append(f"{cid}: tentative_globs must be a non-empty list of globs")
         return
@@ -485,7 +485,11 @@ def validate_catalog(data: Any, env: Env) -> tuple[list[str], int, int]:
     )
     ids = [_check_entry(i, entry, env, out) for i, entry in enumerate(components)]
     _check_ids([cid for cid in ids if cid], out)
-    layers = {c.get("layer") for c in components if isinstance(c, dict)} & set(LAYERS)
+    layers = {
+        c["layer"]
+        for c in components
+        if isinstance(c, dict) and isinstance(c.get("layer"), str)
+    } & set(LAYERS)
     return out, len(components), len(layers)
 
 
@@ -600,8 +604,14 @@ def _cmd_guide_rows(args: argparse.Namespace) -> int:
     owned: dict[str, list[str]] = {}
     for row in rows:
         owned.setdefault(str(row.get("owning_skill")), []).append(row["id"])
+    skills_dir = Path(args.skills_dir)
+    missing = sorted(s for s in owned if not (skills_dir / s).is_dir())
+    if missing:
+        return _usage_error(
+            f"owning skill folder missing under --skills-dir: {missing}"
+        )
     for skill in sorted(owned):
-        text = _skill_description(Path(args.skills_dir), skill)
+        text = _skill_description(skills_dir, skill)
         ids = ", ".join(sorted(owned[skill]))
         print(f"- [{skill}]({skill}/SKILL.md) — {text} Components: {ids}.")
     return 0

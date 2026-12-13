@@ -33,15 +33,18 @@ applies a ``Service`` for the probe (``probe_service_manifest``); the scrape
 object (a ServiceMonitor or PodMonitor) and the probe image
 ``k3d-registry.localhost:5000/vilna/analysis-probe:dryrun`` come from the fixture
 chart and workflow of Story 3.7, which build the image and push it to the k3d
-registry (``--probe-image`` names another one). The cleanup removes the probe,
-its Service and the AnalysisTemplates the engine applied; a cleanup error never
-masks the error that came first.
+registry (``--probe-image`` names another one). Every object of a run
+(Rollout, Service, AnalysisRun and the AnalysisTemplates) gets a name with a unique
+run id and the label ``vilna.io/dryrun-run=<id>``: a template of the same name that
+the cluster held before is never changed or deleted. The cleanup deletes by that
+label only; a cleanup error never masks the error that came first.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import secrets
 import subprocess
 import sys
 import time
@@ -77,6 +80,10 @@ TERMINAL = frozenset({"Successful", "Failed", "Inconclusive", "Error"})
 PROBE = "analysis-probe"
 PROBE_IMAGE = "k3d-registry.localhost:5000/vilna/analysis-probe:dryrun"
 TEMPLATE = "error-rate"
+# Every object the engine creates carries this label with the id of the run, so the
+# cleanup deletes only what this invocation made and never a same-name object that
+# was there before.
+RUN_LABEL = "vilna.io/dryrun-run"
 # The values the engine gives to the args a template declares.
 RUN_ARGS = {"service": PROBE, "env": "local"}
 POLL_INTERVAL_SECONDS = 10
@@ -146,14 +153,15 @@ def subprocess_runner(argv: list[str], stdin: str | None) -> tuple[int, str]:
     return done.returncode, done.stdout if done.returncode == 0 else done.stderr
 
 
-def probe_service_manifest() -> str:
+def probe_service_manifest(name: str = PROBE, run: str = "") -> str:
     """Return the Service of the probe metrics endpoint as JSON."""
+    labels = {"app": PROBE, **({RUN_LABEL: run} if run else {})}
     document = {
         "apiVersion": "v1",
         "kind": "Service",
-        "metadata": {"name": PROBE, "labels": {"app": PROBE}},
+        "metadata": {"name": name, "labels": labels},
         "spec": {
-            "selector": {"app": PROBE},
+            "selector": labels,
             "ports": [{"name": "metrics", "port": 8080, "targetPort": 8080}],
         },
     }
@@ -161,14 +169,20 @@ def probe_service_manifest() -> str:
 
 
 def probe_manifest(
-    error_ratio: float | None, template: str, image: str, service: str = PROBE
+    error_ratio: float | None,
+    template: str,
+    image: str,
+    service: str = PROBE,
+    name: str = PROBE,
+    run: str = "",
 ) -> str:
     """Return the probe Rollout as JSON (kubectl reads JSON as well as YAML).
 
     ``service`` is the ``service`` label of the pods, the one the AnalysisRun queries.
     """
     traffic = error_ratio is not None
-    labels = {"app": PROBE, "service": service, "env": "local"}
+    owner = {RUN_LABEL: run} if run else {}
+    labels = {"app": PROBE, "service": service, "env": "local", **owner}
     env = [
         {"name": "ERROR_RATIO", "value": str(error_ratio if traffic else 0)},
         {"name": "TRAFFIC", "value": "on" if traffic else "off"},
@@ -177,10 +191,10 @@ def probe_manifest(
     document = {
         "apiVersion": "argoproj.io/v1alpha1",
         "kind": "Rollout",
-        "metadata": {"name": PROBE, "labels": labels},
+        "metadata": {"name": name, "labels": labels},
         "spec": {
             "replicas": 2,
-            "selector": {"matchLabels": {"app": PROBE}},
+            "selector": {"matchLabels": {"app": PROBE, **owner}},
             "template": {
                 "metadata": {"labels": labels},
                 "spec": {"containers": [{"name": PROBE, "image": image, "env": env}]},
@@ -202,7 +216,9 @@ def probe_manifest(
     return json.dumps(document, sort_keys=True)
 
 
-def run_manifest(template: str, spec: dict[str, Any], service: str = PROBE) -> str:
+def run_manifest(
+    template: str, spec: dict[str, Any], service: str = PROBE, run: str = ""
+) -> str:
     """Return the AnalysisRun made from the ``spec`` of AnalysisTemplate ``template``.
 
     An AnalysisRun has no field that names a template: it carries the metrics and
@@ -227,7 +243,7 @@ def run_manifest(template: str, spec: dict[str, Any], service: str = PROBE) -> s
         "kind": "AnalysisRun",
         "metadata": {
             "generateName": f"{PROBE}-",
-            "labels": {"app": PROBE},
+            "labels": {"app": PROBE, **({RUN_LABEL: run} if run else {})},
             "annotations": {"vilna.io/analysis-template": template},
         },
         "spec": {"metrics": spec["metrics"], "args": args},
@@ -252,9 +268,10 @@ def template_spec(text: str, template: str) -> dict[str, Any]:
 class KubectlCluster:
     """The local k3d cluster, reached through guarded ``kubectl`` calls.
 
-    The dry run owns the AnalysisTemplates of ``--template-dir`` in the local k3d
-    cluster: it applies them and the cleanup deletes them, also when the cluster
-    held a template of the same name before the run.
+    The dry run applies the AnalysisTemplates of ``--template-dir`` under a name that
+    carries the run id and the run label, never under their own name, so a template
+    of the same name that the cluster held before is neither changed nor deleted. The
+    cleanup deletes by the run label only.
     """
 
     def __init__(
@@ -272,9 +289,12 @@ class KubectlCluster:
         self.runner = runner
         self.template = template
         self.image = image
+        self.run_id = secrets.token_hex(4)
+        self._probe = f"{PROBE}-{self.run_id}"
+        self._template = f"{template}-{self.run_id}"
         self._applied = False
         self._deploys = 0
-        self._service = PROBE
+        self._service = self._probe
 
     def _kubectl(self, *args: str, stdin: str | None = None) -> str:
         argv = ["kubectl", "--context", self.context, *args]
@@ -286,19 +306,41 @@ class KubectlCluster:
             raise ClusterError(f"kubectl {args[0]} failed: {output.strip()[:200]}")
         return output.strip()
 
+    def _owned_templates(self) -> str:
+        """Read the templates of the directory and return them renamed for this run."""
+        text = self._kubectl(
+            "apply", "--dry-run=client", "-f", self.template_dir, "-o", "json"
+        )
+        try:
+            document = json.loads(text)
+            items = document["items"] if document.get("kind") == "List" else [document]
+            owned = [item for item in items if item["kind"] == "AnalysisTemplate"]
+            for item in owned:
+                item["metadata"] = {
+                    "name": f"{item['metadata']['name']}-{self.run_id}",
+                    "labels": {"app": PROBE, RUN_LABEL: self.run_id},
+                }
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ClusterError("the AnalysisTemplates are not readable") from exc
+        if not owned:
+            raise ClusterError(f"no AnalysisTemplate found in {self.template_dir}")
+        return json.dumps({"apiVersion": "v1", "kind": "List", "items": owned})
+
     def _apply_templates(self) -> None:
         if not self._applied:
-            self._kubectl("apply", "-f", self.template_dir)
+            manifest = self._owned_templates()
             self._applied = True
-            self._kubectl("apply", "-f", "-", stdin=probe_service_manifest())
+            self._kubectl("apply", "-f", "-", stdin=manifest)
+            service = probe_service_manifest(self._probe, self.run_id)
+            self._kubectl("apply", "-f", "-", stdin=service)
 
     def reset_probe(self) -> str:
         self._apply_templates()
-        self._kubectl("delete", "rollout", PROBE, "--ignore-not-found=true")
+        self._kubectl("delete", "rollout", self._probe, "--ignore-not-found=true")
         self.deploy_probe(0.0)
         self._kubectl(
             "wait",
-            f"rollout/{PROBE}",
+            f"rollout/{self._probe}",
             "--for=jsonpath={.status.phase}=Healthy",
             "--timeout=120s",
         )
@@ -306,8 +348,15 @@ class KubectlCluster:
 
     def deploy_probe(self, error_ratio: float | None) -> None:
         self._deploys += 1
-        self._service = f"{PROBE}-{self._deploys}"
-        manifest = probe_manifest(error_ratio, self.template, self.image, self._service)
+        self._service = f"{self._probe}-{self._deploys}"
+        manifest = probe_manifest(
+            error_ratio,
+            self._template,
+            self.image,
+            self._service,
+            self._probe,
+            self.run_id,
+        )
         self._kubectl("apply", "-f", "-", stdin=manifest)
 
     def await_canary(self) -> None:
@@ -320,15 +369,18 @@ class KubectlCluster:
         """
         self._kubectl(
             "wait",
-            f"rollout/{PROBE}",
+            f"rollout/{self._probe}",
             "--for=jsonpath={.status.currentStepIndex}=1",
             "--timeout=120s",
         )
 
     def create_analysis_run(self) -> str:
-        text = self._kubectl("get", "analysistemplate", self.template, "-o", "json")
+        text = self._kubectl("get", "analysistemplate", self._template, "-o", "json")
         manifest = run_manifest(
-            self.template, template_spec(text, self.template), self._service
+            self.template,
+            template_spec(text, self.template),
+            self._service,
+            self.run_id,
         )
         output = self._kubectl("create", "-f", "-", "-o", "name", stdin=manifest)
         return output.rsplit("/", 1)[-1]
@@ -340,7 +392,7 @@ class KubectlCluster:
         )
 
     def rollout_state(self) -> RolloutState:
-        text = self._kubectl("get", "rollout", PROBE, "-o", "json")
+        text = self._kubectl("get", "rollout", self._probe, "-o", "json")
         try:
             status = json.loads(text).get("status") or {}
         except (ValueError, AttributeError) as exc:
@@ -350,13 +402,18 @@ class KubectlCluster:
         )
 
     def cleanup(self) -> None:
-        for kind in ("analysisrun", "rollout", "service"):
-            self._kubectl(
-                "delete", kind, "-l", f"app={PROBE}", "--ignore-not-found=true"
-            )
+        kinds = ["analysisrun", "rollout", "service"]
         if self._applied:
-            self._kubectl("delete", "-f", self.template_dir, "--ignore-not-found=true")
-            self._applied = False
+            kinds.append("analysistemplate")
+        for kind in kinds:
+            self._kubectl(
+                "delete",
+                kind,
+                "-l",
+                f"{RUN_LABEL}={self.run_id}",
+                "--ignore-not-found=true",
+            )
+        self._applied = False
 
 
 def poll_phase(

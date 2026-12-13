@@ -506,7 +506,23 @@ class Check(unittest.TestCase):
         code, out, _ = self.check(rows)
         self.assertEqual(code, 1)
         self.status(code, out, 4, 3, 0, 1)
-        rows[3]["escalation"] = "maintainer decision 12"
+        for text in (
+            "maintainer decision 12",
+            "someone@example.org",
+            "see #12",
+            "acme/platform#",
+            "@",
+        ):
+            rows[3]["escalation"] = text
+            with self.subTest(escalation=text):
+                code, out, _ = self.check(rows)
+                self.assertEqual(code, 1)
+                self.status(code, out, 4, 3, 0, 1)
+        for text in ("acme/platform#12", "@maintainer-1", "ask @octo-cat (owner)"):
+            rows[3]["escalation"] = text
+            with self.subTest(escalation=text):
+                self.assertEqual(self.check(rows)[0], 0)
+        rows[3]["escalation"] = "acme/platform#12"
         code, out, _ = self.check(rows)
         self.assertEqual(code, 0)
         self.assertIn("BP-SRE-01: major fail with a maintainer escalation", out)

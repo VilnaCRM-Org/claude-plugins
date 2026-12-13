@@ -280,8 +280,12 @@ def _parse_counters(text: str) -> dict[str, Any]:
         or not all(value.isdigit() for value in values.values())
     ):
         raise StateError(f"invalid COUNTERS line: {text!r}")
-    out: dict[str, Any] = {key: int(value) for key, value in values.items()}
-    out[LIVE_STAGE] = dict(zip(FINISH_KEYS, map(int, match.groups()), strict=True))
+    try:
+        out: dict[str, Any] = {key: int(value) for key, value in values.items()}
+        finish_values = map(int, match.groups())
+        out[LIVE_STAGE] = dict(zip(FINISH_KEYS, finish_values, strict=True))
+    except ValueError as error:  # a digit-like character that int() rejects
+        raise StateError(f"invalid COUNTERS line: {text!r}") from error
     return out
 
 
@@ -405,18 +409,26 @@ def read_state(
         if cache is None or not cache.is_file():
             raise StateError(f"gh is unreachable and no cache copy exists: {error}")
         note = f"gh unreachable, the cache copy {cache} was used: {error}"
-        return parse(_read_cache(cache)), "cache", [note]
+        return parse(_read_cache(cache, issue)), "cache", [note]
     if found is None:
         return None, "none", []
     return parse(found["body"]), "comment", []
 
 
-def _read_cache(cache: Path) -> str:
+def _read_cache(cache: Path, issue: int) -> str:
+    """Return the body of the cache copy of ``issue``; any other copy is refused."""
     try:
         data = json.loads(cache.read_text(encoding="utf-8"))
-        return str(data["body"])
+        body = data["body"]
+        copy_issue = data["issue"]
+        version = data["schema_version"]
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise StateError(f"cache copy {cache} is unreadable: {error}") from error
+    if version != 1 or isinstance(version, bool) or not isinstance(body, str):
+        raise StateError(f"cache copy {cache} is not a state cache copy")
+    if copy_issue != issue or isinstance(copy_issue, bool):
+        raise StateError(f"cache copy {cache} is for issue {copy_issue}, not {issue}")
+    return body
 
 
 def _write_cache(cache: Path, issue: int, body: str) -> None:

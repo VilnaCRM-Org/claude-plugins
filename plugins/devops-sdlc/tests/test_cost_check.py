@@ -178,12 +178,20 @@ class MoneyTests(Workspace):
 
     def test_zero_second_region_fee_is_a_valid_price(self) -> None:
         code, _, _ = self.money(profile_with(second_region_fee_eur=0))
-        self.assertIn(code, (0, 1))
+        self.assertEqual(code, 0)
         code, _, err = self.money(profile_with(second_region_fee_eur=-1))
         self.assertEqual(code, 2)
         self.assertIn("second_region_fee_eur", err)
         code, _, _ = self.money(profile_with(server_price_eur=0))
         self.assertEqual(code, 2)
+
+    def test_non_finite_values_are_input_errors(self) -> None:
+        for value in (float("inf"), float("-inf"), float("nan")):
+            with self.assertRaises(cc.InputError) as ctx:
+                cc._number(value, "cost.cap_usd_incl_vat")
+            self.assertIn("finite", str(ctx.exception))
+            with self.assertRaises(cc.InputError):
+                cc._number(value, "sizes.extras_eur", positive=False)
 
     def test_missing_or_bad_values_exit_two(self) -> None:
         for field in ("server_price_eur", "second_region_fee_eur", "usd_per_eur"):
@@ -299,6 +307,16 @@ class CapacityTests(Workspace):
     def test_too_few_nodes_or_bad_shapes_exit_two(self) -> None:
         for sizes in ({}, {"nodes": "x"}, {"nodes": [node("a")]}, {"nodes": [1, 2]}):
             self.assertEqual(self.capacity(sizes)[0], 2, sizes)
+
+
+class DisplayedPercentTests(unittest.TestCase):
+    def test_displayed_percent_never_hides_a_failure(self) -> None:
+        shown = cc._percent(cc.Decimal("70.004"), cc.Decimal(100))
+        self.assertEqual(shown, cc.Decimal("70.01"))
+        self.assertTrue(cc._over(cc.Decimal("70.004"), cc.Decimal(100), cc.Decimal(70)))
+        self.assertEqual(
+            cc._percent(cc.Decimal(70), cc.Decimal(100)), cc.Decimal("70.00")
+        )
 
 
 class CommandLineTests(Workspace):

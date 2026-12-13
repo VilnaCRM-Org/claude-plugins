@@ -24,6 +24,7 @@ sys.path.insert(0, str(PLUGIN / "scripts"))
 import allowlist  # noqa: E402
 import devops  # noqa: E402
 import devops_k8s  # noqa: E402
+import validate_profile  # noqa: E402
 
 PROFILE = (PLUGIN / "tests" / "fixtures" / "profiles" / "valid.yml").read_text(
     encoding="utf-8"
@@ -104,6 +105,10 @@ pods   []   []   [get list watch]
 CAN_CREATE = READ_ONLY + "pods/exec    []   []   [get create]\n"
 CAN_ALL = READ_ONLY + "*.*    []   []   [*]\n"
 NON_RESOURCE_WRITE = READ_ONLY + "                  [/metrics]   []   [delete]\n"
+UNLISTED_VERB = (
+    READ_ONLY + "certificatesigningrequests/approval   []   []   [approve]\n"
+)
+MIXED_VERBS = READ_ONLY + "nodes/proxy   []   []   [get list connect]\n"
 GARBAGE = READ_ONLY + "this is not a permission row\n"
 PLATFORM = "acme/platform"
 BOOTSTRAP = "acme/bootstrap-infrastructure"
@@ -340,6 +345,13 @@ class ExecRouteTests(Base):
         self.assertEqual(json.loads(out)["status"], "CAPABILITY_ABSENT")
         self.assertEqual(self.launched(), [])
 
+    def test_an_epic_8_key_is_known_and_absent_when_unmapped(self) -> None:
+        for key in validate_profile.EXTRA_MAKE_KEYS:
+            with self.subTest(key=key):
+                code, out, _ = self.exec_key(key)
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(out)["status"], "CAPABILITY_ABSENT")
+
     def test_unknown_key_is_a_usage_error(self) -> None:
         code, _, err = self.exec_key("raw_command")
         self.assertEqual(code, 2)
@@ -572,6 +584,8 @@ class PreflightTests(Base):
             (CAN_CREATE, "can create on pods/exec"),
             (CAN_ALL, "can * on *.*"),
             (NON_RESOURCE_WRITE, "can delete on non-resource URLs"),
+            (UNLISTED_VERB, "can approve on certificatesigningrequests/approval"),
+            (MIXED_VERBS, "can connect on nodes/proxy"),
             (GARBAGE, "unreadable permission line"),
         ):
             self.passing()

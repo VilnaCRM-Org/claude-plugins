@@ -170,6 +170,47 @@ class VerifyTests(Base):
                 else:
                     target.unlink()
 
+    def test_forbidden_names_match_case_insensitively(self) -> None:
+        for case in ("Hooks/h.md", "BIN/x", ".MCP.json", "Settings.JSON"):
+            with self.subTest(case=case):
+                path = self.tree / case
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"{}")
+                code, out, _ = self.verify()
+                self.assertEqual(code, 1)
+                top = self.tree / case.split("/")[0]
+                self.assertIn(top.name, out)
+                if top.is_dir():
+                    shutil.rmtree(top)
+                else:
+                    top.unlink()
+
+    def test_unreadable_directory_is_unavailable(self) -> None:
+        def deny(top: object, **kwargs: object) -> object:
+            kwargs["onerror"](PermissionError(13, "Permission denied", "x"))  # type: ignore[operator]
+            return iter(())
+
+        with unittest.mock.patch("os.walk", deny):
+            code, out, _ = self.verify()
+        self.assertEqual(code, 1)
+        self.assertIn("cannot be read: Permission denied", out)
+
+    def test_missing_allowed_skill_directory_is_unavailable(self) -> None:
+        shutil.rmtree(self.tree / "skills" / "review")
+        self.write_profile(hashlib.sha256(b"").hexdigest())
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1)
+        self.assertIn("allowed skill directory is missing", out)
+
+    def test_executable_and_non_markdown_skill_files_are_refused(self) -> None:
+        run_sh = self.tree / "skills/review/run.sh"
+        run_sh.write_bytes(b"#!/bin/sh\n")
+        self.assert_unavailable("skills/review/run.sh")
+        run_sh.unlink()
+        md = self.tree / "skills/review/SKILL.md"
+        md.chmod(0o755)
+        self.assert_unavailable("skills/review/SKILL.md")
+
     def test_symlink_is_refused(self) -> None:
         os.symlink(self.tree / "skills/other/SKILL.md", self.tree / "link.md")
         self.assert_unavailable("link.md")

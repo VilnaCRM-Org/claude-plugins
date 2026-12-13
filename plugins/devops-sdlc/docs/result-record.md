@@ -33,9 +33,11 @@ Run them with `python3 -I plugins/devops-sdlc/scripts/result_record.py`.
 
 | Command | Behavior |
 | --- | --- |
-| `render FACTS [--format json or report] [--task T] [--out FILE]` | Reads the facts of a finished run, stamps `schema_version`, orders the keys and drops `escalation` from a `SUCCESS` record. `--out` writes the record to `target/do-sdlc/result/<N>-<slug>.json`, scoped to the issue so that overlapping runs never overwrite each other. |
+| `render FACTS [--format json or report] [--task T] [--out FILE]` | Reads the facts of a finished run, stamps `schema_version`, orders the keys and drops `escalation` from a `SUCCESS` record. `--out` writes the record to exactly the `FILE` given (see the note below). |
 | `validate [--profile P] [--base B --head H or --changes FILE] RECORD` | Prints `VALID` and exits 0, or one `VIOLATION: <rule>: <detail>` line per broken rule and exits 1. |
 | `post [--profile P] [--base B --head H or --changes FILE] [--repo R] --issue N [--pr M] [--allow-network] RECORD` | Validates first with the same inputs and refuses to post an invalid record (exit 1). Then writes one comment on the issue and one on the pull request. The repository comes from `--repo` or `project.repo` of the profile. |
+
+Note on `--out`: it creates missing parent directories and applies no issue scoping, so each run must pass its own path (for example `target/do-sdlc/result/<N>-<slug>.json`) or overlapping runs overwrite each other.
 
 Exit codes: 0 success, 1 invalid record or failure, 2 usage, unreadable input or posting without `--allow-network`, 3 comment conflict.
 

@@ -657,6 +657,19 @@ class HostingScopeTests(unittest.TestCase):
         self.assertEqual(keys(profile), ["hosting_scope"])
 
 
+class UnhashableEnumTests(unittest.TestCase):
+    def test_a_list_or_mapping_is_a_violation_not_a_crash(self):
+        for bad in (["helm"], {"a": 1}):
+            profile = miniyaml.loads(
+                (PROFILES / "valid.yml").read_text(encoding="utf-8")
+            )
+            profile["targets"][0]["kind"] = bad
+            profile["engines"] = [bad]
+            keys = [k for k, _ in validate_profile.validate(profile, repo=PROFILES)]
+            self.assertIn("targets[0].kind", keys)
+            self.assertIn("engines", keys)
+
+
 class BootstrapTests(unittest.TestCase):
     REPO = PROFILES / "bootstrap"
     TODAY = datetime.date(2027, 1, 15)
@@ -683,6 +696,21 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(self.found(profile), [])
         profile["bootstrap"]["until"] = "2027-01-14"
         self.assertEqual(self.found(profile), ["bootstrap.until"])
+
+    def test_an_omitted_ceiling_is_one(self):
+        profile = self.boot()
+        del profile["bootstrap"]["contract_version_ceiling"]
+        self.assertEqual(self.found(profile), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            contract = Path(tmp) / "contract"
+            contract.mkdir()
+            (contract / "platform-contract.yml").write_text(
+                "contract_version: 2\nstack:\n  status: planned\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                self.found(profile, repo=Path(tmp)),
+                ["bootstrap.contract_version_ceiling"],
+            )
 
     def test_default_today_is_the_clock(self):
         profile = self.boot()

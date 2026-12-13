@@ -47,8 +47,8 @@ A rollout restarts consumers and triggers rebalances. A consumer commits offsets
 
 For CloudNativePG databases behind a PgBouncer pooler in transaction mode:
 
-- Build indexes with `CREATE INDEX CONCURRENTLY`, outside a transaction block; a plain index build on a live table is blocking.
-- Set a lock timeout for each statement with `SET LOCAL`, so a blocked change fails fast instead of queueing every other query behind it.
+- Build indexes with `CREATE INDEX CONCURRENTLY`, outside a transaction block; a plain index build on a live table is blocking. Put each concurrent index migration in its own file without `SET LOCAL` or `BEGIN`, because `migration_lint.py` rejects a file that holds both.
+- In every other transactional migration, set a lock timeout with `SET LOCAL lock_timeout`, so a blocked change fails fast instead of queueing every other query behind it.
 - Use no session state: no session-level `SET`, `LISTEN`, `PREPARE`, `DISCARD`, temporary table or session advisory lock, because the next statement may run on another server connection. `SET LOCAL` and transaction-scoped locks are allowed.
 - Add a constraint as `NOT VALID` first and validate it in a later statement, so the table is not locked for a full scan.
 

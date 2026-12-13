@@ -422,6 +422,13 @@ class DecisionTests(unittest.TestCase):
         self.contract["cloudflare"] = {"id": "cloudflare", "state": "deferred"}
         result = self.decide("cloudflare-account", "list_zones")
         self.assertIn("is deferred", result.reason)
+        self.contract["cloudflare"]["tools"] = None
+        result = self.decide("cloudflare-account", "list_zones")
+        self.assertFalse(result.allowed)
+        self.assertIn("is deferred", result.reason)
+        self.contract["kubernetes"]["tools"] = None
+        result = self.decide("kubernetes-local", "get_resources")
+        self.assertFalse(result.allowed)
 
     def test_tool_that_does_not_list_the_target_is_denied(self) -> None:
         self.contract["kubernetes"]["tools"]["top_pods"]["targets"] = ["local"]
@@ -1001,7 +1008,7 @@ class LogCommandTests(TempCase):
         return run("log", "--contract", str(CONTRACT), "--log", self.log, *extra)
 
     def test_allowed_and_denied_calls_each_add_one_line(self) -> None:
-        args = write_json(self.tmp, "a.json", {"token": SAMPLE_VALUE})
+        args = write_json(self.tmp, "a.json", {"note": SAMPLE_VALUE})
         base = [
             "--instance",
             "kubernetes-main",
@@ -1020,7 +1027,7 @@ class LogCommandTests(TempCase):
                 "--verdict",
                 "denied",
                 "--reason",
-                "write on main",
+                "forged reason",
                 "--run-id",
                 "r-9",
             )[0],
@@ -1030,10 +1037,25 @@ class LogCommandTests(TempCase):
         allowed, denied = [json.loads(line) for line in text.splitlines()]
         self.assertEqual((allowed["verdict"], allowed["class"]), ("allowed", "read"))
         self.assertEqual(
-            (denied["verdict"], denied["class"], denied["reason"], denied["run_id"]),
-            ("denied", "write", "write on main", "r-9"),
+            (denied["verdict"], denied["class"], denied["run_id"]),
+            ("denied", "write", "r-9"),
         )
+        self.assertNotIn("forged reason", text)
+        self.assertNotEqual(denied["reason"], "")
         self.assertNotIn(SAMPLE_VALUE, text)
+
+    def test_a_verdict_that_differs_from_the_decision_is_refused(self) -> None:
+        code, _, err = self.log_call(
+            "--instance",
+            "argocd-main",
+            "--tool",
+            "sync_application",
+            "--verdict",
+            "allowed",
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("verdict", err)
+        self.assertFalse(Path(self.log).exists())
 
     def test_unwritable_log_exits_two(self) -> None:
         blocker = Path(self.tmp, "blocker")
@@ -1389,6 +1411,9 @@ class VerifyTests(TempCase):
 
     def setUp(self) -> None:
         super().setUp()
+        cleared = unittest.mock.patch.dict(os.environ, {}, clear=True)
+        cleared.start()
+        self.addCleanup(cleared.stop)
         self.contract = fixture_contract()
         self.profile = str(PROFILE)
         self.options = ["--python", sys.executable, "--plugin-root", "/opt/plugin"]
@@ -1561,6 +1586,8 @@ class VerifyTests(TempCase):
         for broken in (
             {},
             {"hooks": {"PreToolUse": "x"}},
+            {"hooks": {"PreToolUse": 7}},
+            {"hooks": {"PreToolUse": {"matcher": "x"}}},
             {"hooks": {"PreToolUse": [{}]}},
         ):
             code, out, _ = self.verify(settings=broken)
@@ -1572,6 +1599,12 @@ class VerifyTests(TempCase):
         settings = self.settings()
         settings["permissions"]["deny"].remove("Bash(env:*)")
         self.assertIn("permissions.deny lacks", self.verify(settings=settings)[1])
+        for shape in (7, "Bash(env:*)", {"a": 1}, [["Bash(env:*)"]], None):
+            settings = self.settings()
+            settings["permissions"]["deny"] = shape
+            code, out, _ = self.verify(settings=settings)
+            self.assertEqual(code, 1, shape)
+            self.assertIn("permissions.deny lacks", out)
         settings = self.settings()
         del settings["permissions"]
         self.assertIn("permissions.deny lacks", self.verify(settings=settings)[1])
@@ -2450,6 +2483,32 @@ class KubernetesPinTests(TempCase):
             )
             self.assertFalse(result.allowed, manifest)
 
+    def test_a_manifest_that_hides_the_kind_secret_is_denied(self) -> None:
+        for manifest in (
+            "kind: ConfigMap\n---\napiVersion: v1\nkind: >-\n  Secret\n",
+            'kind: ConfigMap\n---\nkind: "Secr\\x65t"\n',
+            'kind: ConfigMap\n---\nkind: "Secr\\u0065t"\n',
+            "kind: ConfigMap\n---\nkind:\nmetadata: {name: a}\n",
+            "kind: ConfigMap\n---\nkind: *alias\n",
+            "kind: ConfigMap\n---\nkind: Secret # note\n",
+            "kind: Secret",
+            "kind: Secret  \n",
+            "kind: ConfigMap\nmetadata: {kind: Secret}\n",
+            "kind: ConfigMap\n---\n? kind\n: Secret\n",
+            "kind: ConfigMap\n---\n- ? kind\n  : Secret\n",
+        ):
+            result = self.decide(
+                "kubernetes-local", "resources_create_or_update", {"resource": manifest}
+            )
+            self.assertFalse(result.allowed, manifest)
+
+    def test_a_multi_document_manifest_without_a_secret_is_allowed(self) -> None:
+        manifest = "kind: ConfigMap\n---\nkind: 'Service' # note\n"
+        result = self.decide(
+            "kubernetes-local", "resources_create_or_update", {"resource": manifest}
+        )
+        self.assertTrue(result.allowed, result.reason)
+
     def test_a_resource_argument_without_a_kind_field_keeps_the_text_rule(
         self,
     ) -> None:
@@ -2510,7 +2569,7 @@ class KubernetesPinTests(TempCase):
         out = self.config(self.profile())[1]
         document = json.loads(out)
         text = json.dumps(document["files"])
-        self.assertNotIn(SECRET_VALUE, text)
+        self.assertNotIn(SAMPLE_VALUE, text)
         self.assertEqual(text.count("held-by-network-proxy"), 2)
 
     def test_verify_compares_the_generated_files_with_config(self) -> None:

@@ -742,6 +742,17 @@ class PlatformBlocksTests(TempCase):
         self.assertNotIn(SECRET, "\n".join(lines))
         self.assertNotIn("A_B", "\n".join(lines))
 
+    def test_a_name_shaped_like_a_credential_is_not_printed(self) -> None:
+        # built at run time so that no token-shaped literal sits in the source
+        shaped = "AKIA" + "ABCDEFGHIJKLMNOP"
+        self.profile(
+            f"companions:\n  - name: {shaped}\n  - name: k8s-skills\n"
+            f"mcp:\n  servers:\n    - id: {shaped}\n"
+        )
+        lines = discovery.platform_blocks(self.root)
+        self.assertEqual(lines, ["companions: ?, k8s-skills", "mcp: ?"])
+        self.assertNotIn(shaped, "\n".join(lines))
+
     def test_empty_or_malformed_lists_print_nothing(self) -> None:
         for text in (
             "companions: []\nmcp: {}\n",

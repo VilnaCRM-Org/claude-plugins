@@ -3,7 +3,8 @@
 
 ``decide(argv, context, profile)`` is a pure function that answers one
 question: may this argument vector run? It returns ``Decision(allowed,
-reason)`` and never starts a process, reads a file or touches the network.
+reason)`` and never starts a process, reads file content or touches the
+network. It only looks at whether a read-set path is a symlink or a special file.
 
 The rules follow the Safety Model:
 
@@ -26,6 +27,8 @@ The rules follow the Safety Model:
 * ``gh`` and ``git`` carry the write-path rules: no merge, no ruleset or
   branch-protection write, no workflow dispatch, no push to a default branch,
   ``deploy/prod`` or a ``prod/*`` tag, no force or hook-bypass flag.
+  Every ``gh`` write (``pr``/``issue`` create, comment, edit, ready and a
+  ``gh api`` write) must name exactly ``profile.project.repo``.
   A default branch is recognised by name (``main``, ``master``, ``trunk``,
   ``develop``) because the function holds no repository state.
 
@@ -217,9 +220,17 @@ GH_ALLOWED = (
     ("ruleset", "check"),
     ("repo", "view"),
 )
+GH_WRITES = (
+    ("pr", "create"),
+    ("pr", "ready"),
+    ("pr", "edit"),
+    ("pr", "comment"),
+    ("issue", "create"),
+    ("issue", "comment"),
+)
 API_VALUE = frozenset(
     ("-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header")
-    + ("--input", "-q", "--jq", "-t", "--template", "--hostname", "--cache")
+    + ("--input", "-q", "--jq", "-t", "--template", "--cache")
 )
 API_BOOL = frozenset(
     ("--paginate", "--silent", "-i", "--include", "--verbose", "--slurp")
@@ -260,6 +271,18 @@ REDIRECT_FLAGS = frozenset(
         "--core",
         "--auth-token",
         "--config",
+        "--insecure-skip-tls-verify",
+        "--certificate-authority",
+        "--client-certificate",
+        "--client-key",
+        "--tls-server-name",
+        "--username",
+        "--password",
+        "--as",
+        "--as-group",
+        "--as-uid",
+        "--kube-as-user",
+        "--kube-as-group",
     )
 )
 CATALOG_SCRIPTS = frozenset(
@@ -408,7 +431,68 @@ def _redirect(argv: list[str]) -> str | None:
         name = token.partition("=")[0]
         if name in REDIRECT_FLAGS:
             return name
+        if re.match(r"-[^-]", token) and token[:2] in REDIRECT_FLAGS:
+            return token[:2]
     return None
+
+
+HELM_OFFLINE_DENIED = frozenset(
+    (
+        "--validate",
+        "--dry-run",
+        "--post-renderer",
+        "--post-renderer-args",
+        "--post-renderer-executable-timeout",
+        "--output-dir",
+        "--lookup",
+        "--repo",
+        "--username",
+        "--password",
+        "--plain-http",
+        "--insecure-skip-tls-verify",
+        "--pass-credentials",
+        "--ca-file",
+        "--cert-file",
+        "--key-file",
+    )
+)
+HELM_REMOTE_CHART = re.compile(r"(?:oci|https?)://", re.IGNORECASE)
+HELM_DEPENDENCY_READ = (("list",), ("ls",))
+
+
+def _helm_dependency(words: tuple[str, ...]) -> Decision | None:
+    if words[0] == "dependency" and words[1:2] not in HELM_DEPENDENCY_READ:
+        return _no(
+            "helm dependency is allowed only as its list sub-verb (update writes)"
+        )
+    return None
+
+
+def _helm_flag(argv: list[str]) -> str | None:
+    """Name the first flag an offline helm call may not carry, if any."""
+    for token in argv[1:]:
+        name = token.partition("=")[0]
+        if name in HELM_OFFLINE_DENIED or name.startswith("--kube"):
+            return name
+        if HELM_REMOTE_CHART.match(token):
+            return "a remote chart reference"
+    return _redirect(argv)
+
+
+def _helm_offline(argv: list[str], words: tuple[str, ...]) -> Decision:
+    """Allow an offline helm verb only in its render, lint or inspect forms.
+
+    A verb that writes (``dependency update``, ``--output-dir``), runs a
+    program (``--post-renderer``) or contacts a cluster (``--validate``,
+    ``--dry-run``, ``--lookup``, any ``--kube*`` flag) is refused.
+    """
+    refused = _helm_dependency(words)
+    if refused:
+        return refused
+    flag = _helm_flag(argv)
+    if flag:
+        return _no(f"offline helm {flag} writes, runs a program or reaches out")
+    return _paths_clean(argv[1:], True) or _yes(f"offline helm verb {words[0]}")
 
 
 def _cluster(argv: list[str], context: str | None, profile: Any) -> Decision:
@@ -420,21 +504,28 @@ def _cluster(argv: list[str], context: str | None, profile: Any) -> Decision:
     if index is None:
         return _no(f"{tool} has no verb, or an unknown flag precedes the verb")
     words = tuple(argv[index:])
-    if tool == "helm" and words[0] in HELM_OFFLINE:
-        return _yes(f"offline helm verb {words[0]}")
+    if tool == "helm" and words[0] in HELM_OFFLINE and chosen is None:
+        return _helm_offline(argv, words)
     if chosen is None:
         return _no(f"{tool} without a context is refused (unknown is non-local)")
     kind = classify(chosen, profile)
     if kind == "unknown":
         return _no(f"context {chosen} is in no profile list (unknown is non-local)")
+    return _in_context(argv, words, chosen, kind)
+
+
+def _in_context(
+    argv: list[str], words: tuple[str, ...], chosen: str, kind: str
+) -> Decision:
+    """Decide a vector once its context is known and classified."""
+    redirect = _redirect(argv)
+    if redirect:
+        return _no(
+            f"{argv[0]} flag {redirect} can redirect the call away from {chosen}"
+        )
     if kind == "local":
-        redirect = _redirect(argv)
-        if redirect:
-            return _no(
-                f"{tool} flag {redirect} can redirect the call away from {chosen}"
-            )
-        return _yes(f"{tool} against the local context {chosen}")
-    return _read_only(tool, words, chosen, kind)
+        return _yes(f"{argv[0]} against the local context {chosen}")
+    return _read_only(argv[0], words, chosen, kind)
 
 
 def _credential_name(name: str) -> bool:
@@ -479,23 +570,62 @@ def _in_plugin_contract(path: str) -> bool:
     return Path(path).parent == PLUGIN_CONTRACT_DIR
 
 
+def _prefixes(target: Path) -> list[Path]:
+    return [Path(*target.parts[: size + 1]) for size in range(len(target.parts))]
+
+
+def _unsafe_target(path: str) -> str | None:
+    """Return why an existing path is not a plain file, or ``None``.
+
+    A relative path is checked component by component, because a linked
+    directory redirects the read as well as a linked file does. An absolute
+    path was already pinned to the plugin directory, so only the file counts.
+    """
+    target = Path(path)
+    steps = [target] if target.is_absolute() else _prefixes(target)
+    for step in steps:
+        if step.is_symlink():
+            return f"{path} passes through the symlink {step}"
+    if target.exists() and not target.is_file():
+        return f"{path} is not a regular file"
+    return None
+
+
+def _plain_file(path: str, label: str) -> Decision:
+    unsafe = _unsafe_target(path)
+    return _no(unsafe) if unsafe else _yes(f"{path} is {label}")
+
+
 def _contract_file(path: str) -> Decision:
     if path.startswith("/") and not _in_plugin_contract(path):
         return _no(f"{path} is an absolute path outside the plugin contract directory")
-    return _yes(f"{path} is a contract file")
+    return _plain_file(path, "a contract file")
+
+
+PLUGIN_ROOT_SCRIPTS = "${CLAUDE_PLUGIN_ROOT}/scripts/"
 
 
 def _catalog_script(path: str) -> Decision:
     """Allow a catalog script only inside the plugin's own scripts directory.
 
-    The literal ``${CLAUDE_PLUGIN_ROOT}`` form is kept: callers build argv
-    without a shell, so it is never expanded and names no real location.
+    The literal ``${CLAUDE_PLUGIN_ROOT}/scripts/`` form is kept: callers build
+    argv without a shell, so it is never expanded and names no real location.
+    Any other relative path would resolve against the caller's directory and is
+    refused.
     """
-    if path.startswith("~"):
-        return _no(f"{path} is a home path outside the plugin scripts directory")
-    if path.startswith("/") and Path(path).parent != PLUGIN_SCRIPTS_DIR:
-        return _no(f"{path} is an absolute path outside the plugin scripts directory")
-    return _yes(f"{path} is a catalog script")
+    if path.startswith(PLUGIN_ROOT_SCRIPTS) and path.count("/") == 2:
+        return _yes(f"{path} is a catalog script")
+    if not path.startswith("/") or Path(path).parent != PLUGIN_SCRIPTS_DIR:
+        return _no(
+            f"{path} is not an absolute path directly in the plugin scripts directory"
+        )
+    return _plain_file(path, "a catalog script")
+
+
+def _tail(path: str) -> tuple[str, str]:
+    """The last directory name and the file name of a path, or two blanks."""
+    parts = [part for part in path.split("/") if part]
+    return (parts[-2], parts[-1]) if len(parts) >= 2 else ("", "")
 
 
 def read_path(path: str) -> Decision:
@@ -503,10 +633,10 @@ def read_path(path: str) -> Decision:
     reason = _credential_path(path)
     if reason:
         return _no(reason)
-    parts = [part for part in path.split("/") if part]
-    if len(parts) >= 2 and parts[-2] == "contract" and parts[-1].endswith(".yml"):
+    folder, name = _tail(path)
+    if folder == "contract" and name.endswith(".yml"):
         return _contract_file(path)
-    if len(parts) >= 2 and parts[-2] == "scripts" and parts[-1] in CATALOG_SCRIPTS:
+    if folder == "scripts" and name in CATALOG_SCRIPTS:
         return _catalog_script(path)
     return _no(
         f"{path} is not in the read set (contract/*.yml and the catalog scripts)"
@@ -716,6 +846,13 @@ def _tilt(argv: list[str], context: str | None, profile: Any) -> Decision:
     return _yes(f"tilt against the local context {chosen}")
 
 
+def _k3d_cluster(positionals: list[str], profile: Any) -> str | None:
+    """Refuse a named k3d cluster that is not a local context."""
+    if len(positionals) > 2 and classify(f"k3d-{positionals[2]}", profile) != "local":
+        return f"k3d cluster {positionals[2]} is not a local context"
+    return None
+
+
 def _k3d(argv: list[str], context: str | None, profile: Any) -> Decision:
     chosen, error = _resolve(argv, context)
     if error:
@@ -725,10 +862,8 @@ def _k3d(argv: list[str], context: str | None, profile: Any) -> Decision:
     for token in argv[1:]:
         if _shared_hit(token, profile):
             return _no(f"k3d names the non-local context {token}")
-    positionals = [token for token in argv[1:] if not token.startswith("-")]
-    if len(positionals) > 2 and classify(f"k3d-{positionals[2]}", profile) != "local":
-        return _no(f"k3d cluster {positionals[2]} is not a local context")
-    return _yes("k3d against local clusters")
+    refusal = _k3d_cluster([t for t in argv[1:] if not t.startswith("-")], profile)
+    return _no(refusal) if refusal else _yes("k3d against local clusters")
 
 
 def _shared_hit(token: str, profile: Any) -> bool:
@@ -755,10 +890,82 @@ def _cosign(argv: list[str], _context: str | None, _profile: Any) -> Decision:
     return _no("only the verifying cosign verbs are allowed")
 
 
+OFFLINE_VERBS: dict[str, tuple[tuple[str, ...], ...] | None] = {
+    "kubeconform": None,
+    "policy-tester": None,
+    "kube-linter": (("lint",), ("checks", "list"), ("templates", "list"), ("version",)),
+    "conftest": (("test",), ("verify",), ("parse",), ("fmt",)),
+    "trivy": (("config",), ("image",), ("fs",), ("filesystem",), ("rootfs",)),
+    "promtool": (
+        ("check", "rules"),
+        ("check", "config"),
+        ("check", "metrics"),
+        ("test", "rules"),
+        ("version",),
+    ),
+}
+OFFLINE_DENIED_FLAGS: dict[str, frozenset[str]] = {
+    "kubeconform": frozenset(("cache",)),
+    "conftest": frozenset(("update", "u")),
+    "trivy": frozenset(
+        (
+            "o",
+            "output",
+            "cache-dir",
+            "cache-backend",
+            "redis-ca",
+            "redis-cert",
+            "redis-key",
+            "redis-tls",
+        )
+    ),
+}
+OFFLINE_GLUED = {
+    "trivy": re.compile(r"-o[^-]"),
+    "conftest": re.compile(r"-u[^-]"),
+}
+NEVER = re.compile(r"(?!)")
+OFFLINE_REDIRECT = frozenset(
+    (
+        "server",
+        "token",
+        "kubeconfig",
+        "cluster",
+        "user",
+        "kube-apiserver",
+        "kube-token",
+        "auth-token",
+        "context",
+        "kube-context",
+    )
+)
+
+
+def _offline_flag(tool: str, token: str) -> bool:
+    """Whether a flag of an offline tool writes a file or reaches a server."""
+    name = token.partition("=")[0].lstrip("-")
+    denied = OFFLINE_REDIRECT | OFFLINE_DENIED_FLAGS.get(tool, frozenset())
+    return name in denied or bool(OFFLINE_GLUED.get(tool, NEVER).match(token))
+
+
+def _conftest_fmt(tool: str, args: list[str]) -> Decision | None:
+    if tool == "conftest" and args[0] == "fmt" and "--check" not in args:
+        return _no("conftest fmt rewrites files unless --check is given")
+    return None
+
+
 def _offline(argv: list[str], _context: str | None, _profile: Any) -> Decision:
-    if argv[0] == "conftest" and argv[1:2] == ["push"]:
-        return _no("conftest push writes to a registry")
-    return _yes(f"{argv[0]} works offline")
+    tool, args = argv[0], argv[1:]
+    verbs = OFFLINE_VERBS[tool]
+    if verbs is not None and not _prefix(tuple(args), verbs):
+        return _no(f"{tool} {' '.join(args[:2])} is not a check-only form")
+    flagged = [t for t in args if t.startswith("-") and _offline_flag(tool, t)]
+    if flagged:
+        return _no(f"{tool} flag {flagged[0]} writes a file or reaches a server")
+    rewrite = _conftest_fmt(tool, args)
+    if rewrite:
+        return rewrite
+    return _paths_clean(args, True) or _yes(f"{tool} works offline")
 
 
 def _short_flag(args: list[str], letter: str) -> bool:
@@ -854,7 +1061,7 @@ def _api_request(args: list[str]) -> tuple[str, str] | str:
     return (method or ("POST" if body else "GET")), endpoint
 
 
-def _gh_api(args: list[str]) -> Decision:
+def _gh_api(args: list[str], repo: str | None) -> Decision:
     request = _api_request(args)
     if isinstance(request, str):
         return _no(request)
@@ -866,33 +1073,143 @@ def _gh_api(args: list[str]) -> Decision:
         return _no("gh api graphql cannot be inspected and is refused")
     if method in ("GET", "HEAD"):
         return _yes(f"gh api {method} read")
-    return _api_write(method, path)
+    return _api_write(method, path, repo)
 
 
-def _api_write(method: str, path: str) -> Decision:
+def _api_denied(method: str, path: str) -> str | None:
     for pattern, label in API_DENIED:
         if pattern.search(path):
-            return _no(f"gh api {method} {path} is {label}")
-    if any(method == verb and rule.fullmatch(path) for verb, rule in API_WRITES):
-        return _yes(f"gh api {method} {path} is a path the plugin writes")
-    return _no(f"gh api {method} {path} is a write outside the plugin's paths")
+            return f"gh api {method} {path} is {label}"
+    return None
 
 
-def _gh(argv: list[str], _context: str | None, _profile: Any) -> Decision:
+def _api_write(method: str, path: str, repo: str | None) -> Decision:
+    denied = _api_denied(method, path)
+    if denied:
+        return _no(denied)
+    if not any(method == verb and rule.fullmatch(path) for verb, rule in API_WRITES):
+        return _no(f"gh api {method} {path} is a write outside the plugin's paths")
+    if "/".join(path.split("/")[1:3]).lower() != (repo or "\0").lower():
+        return _no(f"gh api {method} {path} writes outside the approved repository")
+    return _yes(f"gh api {method} {path} is a path the plugin writes")
+
+
+def _approved_repo(profile: Any) -> str | None:
+    repo = ((profile or {}).get("project") or {}).get("repo")
+    return repo if isinstance(repo, str) else None
+
+
+def _repo_value(token: str, following: str) -> str | None:
+    """The repository named by one token of a ``gh`` vector, or ``None``."""
+    name, eq, value = token.partition("=")
+    if name in ("--repo", "-R"):
+        return value if eq else following
+    return token[2:] if re.match(r"-R.", token) else None
+
+
+def _repo_values(argv: list[str]) -> list[str]:
+    """Every value given to ``--repo`` or ``-R`` anywhere in the vector."""
+    pairs = zip(argv, [*argv[1:], ""])
+    found = [_repo_value(token, following) for token, following in pairs]
+    return [value for value in found if value is not None]
+
+
+GH_TARGET = re.compile(
+    r"(?:(?:[a-z][a-z0-9+.-]*://)?[^/\s]+\.[^/\s]+/)?"
+    r"(?P<repo>[\w.-]+/[\w.-]+)(?:[/#]\S*)?",
+    re.IGNORECASE,
+)
+GH_URL = re.compile(r"(?:[a-z][a-z0-9+.-]*://|github\.com/)\S*|[\w.-]+/[\w.-]+#\d+")
+
+
+GH_TEXT_FLAGS = frozenset(
+    ("-b", "--body", "-t", "--title", "-l", "--label", "--add-label", "--remove-label")
+    + ("-a", "--assignee", "--add-assignee", "-m", "--milestone", "-r", "--reviewer")
+    + ("--add-reviewer", "-p", "--project", "--add-project", "-B", "--base")
+    + ("-H", "--head", "-R", "--repo", "--body-file", "-F")
+)
+
+
+def _foreign_target(argv: list[str], repo: str | None) -> str | None:
+    """A URL or ``owner/repo#N`` positional naming a repository other than ``repo``."""
+    for before, token in zip(argv, argv[1:]):
+        if token.startswith("-") or before in GH_TEXT_FLAGS:
+            continue
+        if not GH_URL.fullmatch(token):
+            continue
+        match = GH_TARGET.fullmatch(token)
+        found = match.group("repo").lower() if match else ""
+        if found != (repo or "\0").lower():
+            return token
+    return None
+
+
+BODY_FILE_FLAGS = ("--body-file", "-F")
+
+
+def _gh_body_files(argv: list[str]) -> str | None:
+    """Refuse a credential path given as the body file of a ``gh`` write."""
+    for token, following in zip(argv, [*argv[1:], ""]):
+        name, eq, value = token.partition("=")
+        if name in BODY_FILE_FLAGS:
+            path = value if eq else following
+        elif re.match(r"-F.", token):
+            path = token[2:]
+        else:
+            continue
+        reason = _credential_path(path)
+        if reason:
+            return reason
+    return None
+
+
+def _api_files(args: list[str]) -> str | None:
+    """Refuse a credential path read by ``-F key=@file`` or ``--input`` of gh api."""
+    for token, following in zip(args, [*args[1:], ""]):
+        name, eq, value = token.partition("=")
+        if name not in ("-F", "--field", "--input"):
+            continue
+        given = value if eq else following
+        path = given if name == "--input" else given.partition("=@")[2]
+        reason = _credential_path(path) if path else None
+        if reason:
+            return reason
+    return None
+
+
+def _gh_repo_scope(argv: list[str], repo: str | None, writes: bool) -> Decision | None:
+    """Refuse a write that does not name exactly the approved repository."""
+    given = {value.lower() for value in _repo_values(argv)}
+    approved = {(repo or "\0").lower()}
+    if writes and given != approved:
+        return _no(f"gh writes must name the approved repository, not {sorted(given)}")
+    foreign = _foreign_target(argv, repo) if writes else None
+    if foreign:
+        return _no(f"gh writes must target the approved repository, not {foreign!r}")
+    return None
+
+
+def _gh(argv: list[str], _context: str | None, profile: Any) -> Decision:
     index = _verb_index(argv)
     if index is None:
         return _no("gh has no verb, or an unknown flag precedes the verb")
     words = tuple(argv[index:])
+    repo = _approved_repo(profile)
     if words[0] == "api":
-        return _gh_api(argv[index + 1 :])
+        leaked = _api_files(argv[index + 1 :])
+        return _no(leaked) if leaked else _gh_api(argv[index + 1 :], repo)
     denied = _prefix(words, GH_DENIED)
     if denied:
         return _no(
             f"gh {' '.join(denied)} is refused: agents never merge, dispatch or review"
         )
-    if _prefix(words, GH_ALLOWED):
-        return _yes(f"gh {' '.join(words[:2])}")
-    return _no(f"gh {' '.join(words[:2])} is not on the allowlist")
+    if not _prefix(words, GH_ALLOWED):
+        return _no(f"gh {' '.join(words[:2])} is not on the allowlist")
+    leaked = _gh_body_files(argv)
+    if leaked:
+        return _no(leaked)
+    scope = _gh_repo_scope(argv, repo, bool(_prefix(words, GH_WRITES)))
+    return scope or _yes(f"gh {' '.join(words[:2])}")
 
 
 _HANDLERS = {

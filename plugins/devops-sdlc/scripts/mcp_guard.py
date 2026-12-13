@@ -712,22 +712,47 @@ def _check_kubeconfig(call: Call) -> str | None:
     return None
 
 
+_KIND_PREFIX = r"(?:^|[\s{,\-])[\"']?kind[\"']?[ \t]*:"
+KIND_KEY = re.compile(_KIND_PREFIX, re.IGNORECASE | re.MULTILINE)
 KIND_FIELD = re.compile(
-    r"""(?:^|[\s{,\-])["']?kind["']?\s*:\s*["']?([A-Za-z0-9_./-]+)""",
+    _KIND_PREFIX + r"""\s*["']?([A-Za-z0-9_./-]+)["']?[ \t\r]*(?=[,}\]#\n]|$)""",
     re.IGNORECASE | re.MULTILINE,
 )
+# Field names that hold the word Secret without being a Secret manifest.
+SAFE_FIELDS = re.compile(
+    r"secretKeyRef|secretRef|imagePullSecrets|secretName", re.IGNORECASE
+)
+ESCAPE = re.compile(r"\\[xuU0-7]")
+# A YAML explicit key ("? kind") hides a kind key from KIND_KEY.
+EXPLICIT_KEY = re.compile(r"(?:^|[\s\-{,\[])\?(?:\s|$)", re.MULTILINE)
 
 
-def _manifest_kinds(value: str) -> set[str]:
-    """The lower-cased values of every ``kind`` field of a manifest text."""
-    return {match.casefold() for match in KIND_FIELD.findall(value)}
+def _manifest_kinds(value: str) -> list[str] | None:
+    """The lower-cased ``kind`` values of a manifest text, None if one is unparsed.
+
+    Every ``kind`` key must yield a plain value; a folded, block, escaped, aliased or
+    empty value leaves a key without a value and the manifest is then refused.
+    """
+    kinds = [match.casefold() for match in KIND_FIELD.findall(value)]
+    return kinds if len(kinds) == len(KIND_KEY.findall(value)) else None
+
+
+def _manifest_violates(rule: dict[str, Any], value: str) -> bool:
+    if ESCAPE.search(value) or EXPLICIT_KEY.search(value):
+        return True
+    kinds = _manifest_kinds(value)
+    if kinds is None:
+        return True
+    items = [str(item).casefold() for item in rule["deny"]]
+    if kinds:
+        return any(item in kinds for item in items)
+    text = SAFE_FIELDS.sub("", value).casefold()
+    return any(item in text for item in items)
 
 
 def _violates(rule: dict[str, Any], value: str) -> bool:
     if str(rule["arg"]).casefold() == MANIFEST_ARG and "deny" in rule:
-        kinds = _manifest_kinds(value)
-        if kinds:
-            return any(str(item).casefold() in kinds for item in rule["deny"])
+        return _manifest_violates(rule, value)
     items = [str(item).casefold() for item in rule.get("deny", rule.get("allow_only"))]
     text = value.casefold()
     if "deny" in rule:
@@ -791,7 +816,7 @@ def decide(
         return Decision(False, _underivable(instance), "unknown", "unknown", "unknown")
     server, target = parsed
     entry = contract.get(server)
-    tools = entry.get("tools", {}) if entry is not None else {}
+    tools = (entry.get("tools") if entry is not None else None) or {}
     spec = tools.get(tool)
     call = Call(
         instance,
@@ -1289,11 +1314,24 @@ def _hook_failures(hook: Any) -> list[str]:
     return out
 
 
+def _list_of(node: Any, *keys: str) -> list[Any]:
+    found = _dig(node, *keys)
+    return found if isinstance(found, list) else []
+
+
+def _deny_failures(settings: Any, expected: dict[str, Any]) -> list[str]:
+    found = _list_of(settings, "permissions", "deny")
+    missing = sorted(
+        set(expected["permissions"]["deny"]) - {d for d in found if isinstance(d, str)}
+    )
+    return [f"permissions.deny lacks: {missing}"] if missing else []
+
+
 def _settings_failures(settings: Any, config: dict[str, Any]) -> list[str]:
     expected = config["settings_local"]
     wanted = expected["hooks"]["PreToolUse"][0]
-    entries = _dig(settings, "hooks", "PreToolUse")
-    found = [e for e in entries or [] if _dig(e, "matcher") == wanted["matcher"]]
+    entries = _list_of(settings, "hooks", "PreToolUse")
+    found = [e for e in entries if _dig(e, "matcher") == wanted["matcher"]]
     if not found:
         return ["the PreToolUse entry is missing"]
     entry = found[0]
@@ -1301,11 +1339,7 @@ def _settings_failures(settings: Any, config: dict[str, Any]) -> list[str]:
     out = _hook_failures(hooks[0] if isinstance(hooks, list) and hooks else None)
     if entry != wanted:
         out.append("the PreToolUse entry differs from the output of config")
-    denies = _dig(settings, "permissions", "deny")
-    missing = sorted(set(expected["permissions"]["deny"]) - set(denies or []))
-    if missing:
-        out.append(f"permissions.deny lacks: {missing}")
-    return out
+    return out + _deny_failures(settings, expected)
 
 
 def _age_warnings(
@@ -1397,10 +1431,10 @@ def _cmd_log(args: argparse.Namespace) -> int:
     contract = load_contract(args.contract)
     call_args = _read_json(args.args) if args.args else {}
     decision = decide(contract, args.instance, args.tool, call_args)
-    wanted = args.verdict == "allowed"
-    shown = Decision(wanted, args.reason, *decision[2:])
+    if (args.verdict == "allowed") != decision.allowed:
+        raise GuardError("the verdict differs from the decision of the contract")
     run_id = args.run_id or os.environ.get("DO_SDLC_RUN_ID") or "unknown"
-    append_log(args.log, build_record(shown, args.tool, call_args, run_id))
+    append_log(args.log, build_record(decision, args.tool, call_args, run_id))
     return 0
 
 
@@ -1542,7 +1576,9 @@ def build_parser() -> argparse.ArgumentParser:
     for add in (_add_contract, _add_call):
         add(log)
     log.add_argument("--verdict", required=True, choices=("allowed", "denied"))
-    log.add_argument("--reason", default="")
+    log.add_argument(
+        "--reason", default="", help="ignored: the decision gives the reason"
+    )
     log.add_argument("--log", default=LOG_PATH)
     log.add_argument("--run-id")
     log.set_defaults(func=_cmd_log)

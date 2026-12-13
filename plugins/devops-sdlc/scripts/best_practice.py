@@ -37,9 +37,13 @@ another reviewer owns. A selected rule with no verdict (a silent skip), a verdic
 rule that was not selected and, when ``--qa`` (a ledger of ``qa_gates.py``) is given, a
 ``pass`` or ``fail`` that disagrees with the row of the gate in ``check.gate`` exit 1.
 A ``fail`` of severity ``blocking`` blocks; one of severity ``major`` blocks unless its
-row names an ``escalation``; one of severity ``advisory`` is only reported. The last
-line printed is ``best-practices: N applicable, N pass, N not applicable, N blocking
-fail`` (FR-77).
+row names an ``escalation`` that holds a maintainer reference, a ``@login`` or an
+``owner/repo#N`` issue or pull request (any other text is no escalation and the fail
+blocks); one of severity ``advisory`` is only reported. The last line printed is
+``best-practices: N applicable, N pass, N not applicable, N blocking fail`` (FR-77).
+The escalated and advisory rules are not counted on that line: each has a line of its
+own before it, so the counts of the line cover the pass, not applicable and blocking
+rules and the others are listed by name.
 
 Exit codes: 0 ok, 1 invalid catalog, finding or blocking fail, 2 usage or unreadable
 input. The module is stdlib only; only ``select --diff`` runs a command, ``git diff``.
@@ -68,6 +72,11 @@ CATALOG = PLUGIN / "contract" / "best-practices.yml"
 CATALOG_VERSION = 1
 AREAS = ("K8S", "HELM", "IAC", "CF", "GITOPS", "SEC", "DATA", "SRE")
 SEVERITIES = ("blocking", "major", "advisory")
+# A maintainer reference: a GitHub login or an owner/repo#N issue or pull request.
+_MAINTAINER_REF = re.compile(
+    r"(?<![\w@/#.-])(?:@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
+    r"|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)(?![\w#-])"
+)
 STATUSES = ("active", "retired")
 OWNERS = (
     "k8s-quality-reviewer",
@@ -614,7 +623,9 @@ def _standing(severity: str, pairs: list[tuple[Verdict, str]]) -> str:
         return "pass" if any(s == "pass" for _, s in pairs) else "not applicable"
     if severity == "advisory":
         return "advisory"
-    if severity == "major" and all(row.escalation for row in fails):
+    if severity == "major" and all(
+        _MAINTAINER_REF.search(row.escalation) for row in fails
+    ):
         return "escalated"
     return "blocking"
 

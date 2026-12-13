@@ -633,6 +633,20 @@ class RuleRemovedTests(unittest.TestCase):
         for rule in ("label", "containers", "grace period", "minimum traffic"):
             self.assertIn(f"VIOLATION: {rule}:", out)
 
+    def test_a_template_name_that_is_not_text_is_a_finding_not_a_crash(self):
+        for bad in (["error-rate"], {"a": 1}, None, 5):
+            docs = copy.deepcopy(PRISTINE)
+            listed = canary(docs)["analysis"]["templates"]
+            listed.append({"templateName": bad})
+            with self.subTest(bad=bad):
+                code, out = lint(docs)
+                self.assertEqual(code, 0, out)
+            listed[:] = [{"templateName": bad}]
+            with self.subTest(only=bad):
+                code, out = lint(docs)
+                self.assertEqual(code, 1)
+                self.assertIn("does not reference error-rate", out)
+
     def test_container_that_is_not_a_mapping_fails(self):
         docs = copy.deepcopy(PRISTINE)
         pod(docs)["containers"] = ["text"]

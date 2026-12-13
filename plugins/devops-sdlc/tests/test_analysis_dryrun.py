@@ -343,6 +343,11 @@ class Recorder:
 
 
 def kubectl(runner, context: str = LOCAL, profile=PROFILE) -> ad.KubectlCluster:
+    if isinstance(runner, Recorder):
+        runner.answers = {
+            "--dry-run=client": DIR_JSON,
+            **runner.answers,
+        }
     return ad.KubectlCluster(context, profile, "tmpl", runner)
 
 
@@ -361,6 +366,21 @@ TEMPLATE_SPEC = {
     ],
 }
 TEMPLATE_JSON = json.dumps({"kind": "AnalysisTemplate", "spec": TEMPLATE_SPEC})
+DIR_JSON = json.dumps(
+    {
+        "apiVersion": "v1",
+        "kind": "List",
+        "items": [
+            {
+                "apiVersion": "argoproj.io/v1alpha1",
+                "kind": "AnalysisTemplate",
+                "metadata": {"name": "error-rate", "namespace": "other"},
+                "spec": TEMPLATE_SPEC,
+            },
+            {"kind": "ConfigMap", "metadata": {"name": "ignored"}},
+        ],
+    }
+)
 
 
 class KubectlClusterTests(unittest.TestCase):
@@ -372,11 +392,13 @@ class KubectlClusterTests(unittest.TestCase):
         self.assertEqual(cluster.reset_probe(), "abc")
         verbs = [call[0][3] for call in runner.calls]
         self.assertEqual(verbs.count("delete"), 2)
+        reads = [c for c in runner.calls if "--dry-run=client" in c[0]]
+        self.assertEqual(len(reads), 1)
         self.assertEqual(
-            [call for call in runner.calls if call[0][3:5] == ["apply", "-f"]][0][0][5],
-            "tmpl",
+            reads[0][0][3:], ["apply", "--dry-run=client", "-f", "tmpl", "-o", "json"]
         )
-        self.assertEqual(sum(1 for call in runner.calls if call[0][5:6] == ["tmpl"]), 1)
+        deleted = [c[0][5] for c in runner.calls if c[0][3] == "delete"]
+        self.assertEqual(deleted, [f"analysis-probe-{cluster.run_id}"] * 2)
         self.assertTrue(
             all(call[0][:3] == ["kubectl", "--context", LOCAL] for call in runner.calls)
         )
@@ -387,12 +409,21 @@ class KubectlClusterTests(unittest.TestCase):
         argv, stdin = runner.calls[0]
         self.assertEqual(argv[3:], ["apply", "-f", "-"])
         document = json.loads(stdin)
+        self.assertRegex(document["metadata"]["name"], r"^analysis-probe-[0-9a-f]{8}$")
+        self.assertEqual(
+            document["metadata"]["labels"][ad.RUN_LABEL],
+            document["metadata"]["name"][15:],
+        )
+        self.assertEqual(
+            document["spec"]["selector"]["matchLabels"][ad.RUN_LABEL],
+            document["metadata"]["name"][15:],
+        )
         env = document["spec"]["template"]["spec"]["containers"][0]["env"]
         self.assertIn({"name": "ERROR_RATIO", "value": "0.5"}, env)
         self.assertIn({"name": "TRAFFIC", "value": "on"}, env)
         self.assertEqual(
             document["spec"]["strategy"]["canary"]["analysis"]["templates"],
-            [{"templateName": "error-rate"}],
+            [{"templateName": f"error-rate-{document['metadata']['name'][15:]}"}],
         )
 
     def test_deploy_probe_without_traffic(self):
@@ -410,24 +441,26 @@ class KubectlClusterTests(unittest.TestCase):
                 "name": "analysisrun.argoproj.io/analysis-probe-x7\n",
             }
         )
-        self.assertEqual(kubectl(runner).create_analysis_run(), "analysis-probe-x7")
+        cluster = kubectl(runner)
+        self.assertEqual(cluster.create_analysis_run(), "analysis-probe-x7")
         self.assertEqual(
             runner.calls[0][0][3:],
-            ["get", "analysistemplate", "error-rate", "-o", "json"],
+            ["get", "analysistemplate", f"error-rate-{cluster.run_id}", "-o", "json"],
         )
         manifest = json.loads(runner.calls[1][1])
         self.assertEqual(manifest["kind"], "AnalysisRun")
 
     def test_analysis_run_carries_the_template_metrics_and_filled_args(self):
         runner = Recorder({"analysistemplate": TEMPLATE_JSON})
-        kubectl(runner).create_analysis_run()
+        cluster = kubectl(runner)
+        cluster.create_analysis_run()
         spec = json.loads(runner.calls[1][1])["spec"]
         self.assertNotIn("templates", spec)
         self.assertEqual(spec["metrics"], TEMPLATE_SPEC["metrics"])
         self.assertEqual(
             spec["args"],
             [
-                {"name": "service", "value": "analysis-probe"},
+                {"name": "service", "value": f"analysis-probe-{cluster.run_id}"},
                 {"name": "window", "value": "5m"},
                 {"name": "env", "value": "local"},
             ],
@@ -494,6 +527,7 @@ class KubectlClusterTests(unittest.TestCase):
     def test_cleanup_deletes_what_it_created(self):
         runner = Recorder({"json": json.dumps({"status": {}})})
         cluster = kubectl(runner)
+        selector = f"{ad.RUN_LABEL}={cluster.run_id}"
         cluster.cleanup()
         deleted = [call[0][4] for call in runner.calls]
         self.assertEqual(deleted, ["analysisrun", "rollout", "service"])
@@ -501,11 +535,55 @@ class KubectlClusterTests(unittest.TestCase):
         runner.calls.clear()
         cluster.cleanup()
         self.assertEqual(
-            runner.calls[-1][0][4:], ["-f", "tmpl", "--ignore-not-found=true"]
+            runner.calls[-1][0][4:],
+            ["analysistemplate", "-l", selector, "--ignore-not-found=true"],
         )
+        # nothing is ever deleted by the shared app label or by the input directory
+        self.assertTrue(all(selector in call[0] for call in runner.calls))
+        self.assertTrue(all("tmpl" not in call[0] for call in runner.calls))
         runner.calls.clear()
         cluster.cleanup()
         self.assertEqual(len(runner.calls), 3)
+
+    def test_templates_are_applied_under_a_run_name_with_the_run_label(self):
+        runner = Recorder({"json": json.dumps({"status": {}})})
+        cluster = kubectl(runner)
+        cluster.reset_probe()
+        applied = [
+            json.loads(c[1])
+            for c in runner.calls
+            if c[1] and json.loads(c[1]).get("kind") == "List"
+        ]
+        items = applied[0]["items"]
+        self.assertEqual([i["kind"] for i in items], ["AnalysisTemplate"])
+        self.assertEqual(items[0]["metadata"]["name"], f"error-rate-{cluster.run_id}")
+        self.assertEqual(items[0]["metadata"]["labels"][ad.RUN_LABEL], cluster.run_id)
+        self.assertNotEqual(ad.KubectlCluster("c", PROFILE, "d").run_id, cluster.run_id)
+
+    def test_a_single_template_document_is_accepted(self):
+        single = json.dumps(
+            {"kind": "AnalysisTemplate", "metadata": {"name": "t"}, "spec": {}}
+        )
+        runner = Recorder(
+            {"--dry-run=client": single, "json": json.dumps({"status": {}})}
+        )
+        cluster = ad.KubectlCluster(LOCAL, PROFILE, "tmpl", runner)
+        cluster.reset_probe()
+        items = json.loads(runner.calls[1][1])["items"]
+        self.assertEqual(items[0]["metadata"]["name"], f"t-{cluster.run_id}")
+
+    def test_unreadable_or_empty_template_directories_are_refused(self):
+        for text in (
+            "not json",
+            "[]",
+            json.dumps({"kind": "AnalysisTemplate"}),
+            json.dumps({"kind": "ConfigMap", "metadata": {"name": "x"}}),
+            json.dumps({"kind": "List", "items": [{"kind": "ConfigMap"}]}),
+        ):
+            runner = Recorder({"--dry-run=client": text})
+            cluster = ad.KubectlCluster(LOCAL, PROFILE, "tmpl", runner)
+            with self.subTest(text=text), self.assertRaises(ad.ClusterError):
+                cluster.reset_probe()
 
     def test_each_deploy_has_its_own_service_label_that_the_run_queries(self):
         runner = Recorder(
@@ -517,23 +595,23 @@ class KubectlClusterTests(unittest.TestCase):
         manifest = json.loads(runner.calls[1][1])
         self.assertEqual(
             manifest["spec"]["template"]["metadata"]["labels"]["service"],
-            "analysis-probe-2",
+            f"analysis-probe-{cluster.run_id}-2",
         )
         self.assertIn(
-            {"name": "SERVICE", "value": "analysis-probe-2"},
+            {"name": "SERVICE", "value": f"analysis-probe-{cluster.run_id}-2"},
             manifest["spec"]["template"]["spec"]["containers"][0]["env"],
         )
         self.assertEqual(
             manifest["spec"]["strategy"]["canary"]["analysis"]["args"],
             [
-                {"name": "service", "value": "analysis-probe-2"},
+                {"name": "service", "value": f"analysis-probe-{cluster.run_id}-2"},
                 {"name": "env", "value": "local"},
             ],
         )
         cluster.create_analysis_run()
         run = json.loads(runner.calls[-1][1])
         values = {a["name"]: a.get("value") for a in run["spec"]["args"]}
-        self.assertEqual(values["service"], "analysis-probe-2")
+        self.assertEqual(values["service"], f"analysis-probe-{cluster.run_id}-2")
 
     def test_the_probe_service_is_applied_once(self):
         runner = Recorder({"json": json.dumps({"status": {}})})
@@ -547,7 +625,8 @@ class KubectlClusterTests(unittest.TestCase):
         ]
         self.assertEqual(len(services), 1)
         self.assertEqual(
-            json.loads(services[0][1])["spec"]["selector"], {"app": "analysis-probe"}
+            json.loads(services[0][1])["spec"]["selector"],
+            {"app": "analysis-probe", ad.RUN_LABEL: cluster.run_id},
         )
 
     def test_failed_call_raises(self):

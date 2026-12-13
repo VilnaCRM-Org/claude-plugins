@@ -271,6 +271,7 @@ class ParseTests(Base):
             good.replace(row, "| issue | PASS | 3f2a9c1 | x | 2026-12-01T09:12:44Z |"),
             good.replace(row, "| issue | PASS | 3f2a9c1 | 1 | now |"),
             good.replace("COUNTERS: issue=1", "COUNTERS: issue=x"),
+            good.replace("COUNTERS: issue=1", "COUNTERS: issue=\u00b2"),
             good.replace("finish-pr=A1.B0", "finish-pr=A1.B"),
             good.replace(",finish-pr=", ",other="),
             good.replace("issue=1,plan=1", "plan=1,issue=1"),
@@ -383,6 +384,39 @@ class ReadStateTests(Base):
             cache.write_text("x", encoding="utf-8")
             with self.assertRaises(sc.StateError):
                 sc.read_state(REPO, 7, gh.default_runner, cache)
+
+    def test_a_cache_copy_of_another_issue_or_schema_is_refused(self) -> None:
+        cache = self.root / "state" / "7.json"
+        sc.sync(
+            ledger(),
+            REPO,
+            gate1_login=None,
+            allow_network=True,
+            cache=cache,
+            runner=gh.default_runner,
+        )
+        good = json.loads(cache.read_text(encoding="utf-8"))
+        with mock.patch.dict(os.environ, {"GH_FAKE_FAIL": "1"}):
+            self.assertEqual(
+                sc.read_state(REPO, 7, gh.default_runner, cache)[1], "cache"
+            )
+            for changes, text in (
+                ({"issue": 8}, "for issue 8, not 7"),
+                ({"issue": True}, "for issue True"),
+                ({"issue": "7"}, "for issue 7"),
+                ({"schema_version": 2}, "not a state cache copy"),
+                ({"schema_version": True}, "not a state cache copy"),
+                ({"body": 5}, "not a state cache copy"),
+            ):
+                cache.write_text(json.dumps({**good, **changes}), encoding="utf-8")
+                with self.subTest(changes=changes):
+                    with self.assertRaisesRegex(sc.StateError, text):
+                        sc.read_state(REPO, 7, gh.default_runner, cache)
+            for key in ("issue", "schema_version"):
+                partial = {k: v for k, v in good.items() if k != key}
+                cache.write_text(json.dumps(partial), encoding="utf-8")
+                with self.assertRaisesRegex(sc.StateError, "unreadable"):
+                    sc.read_state(REPO, 7, gh.default_runner, cache)
 
 
 class SyncTests(Base):

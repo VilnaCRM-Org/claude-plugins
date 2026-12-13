@@ -730,7 +730,11 @@ def _check_unique_metrics(index: Index, out: list[Finding]) -> None:
 def _check_analysis(canary: dict, where: str, index: Index, out: list[Finding]) -> None:
     listed = _dig(canary, "analysis", "templates")
     listed = listed if isinstance(listed, list) else []
-    referenced = {item.get("templateName") for item in listed if isinstance(item, dict)}
+    referenced = {
+        item["templateName"]
+        for item in listed
+        if isinstance(item, dict) and isinstance(item.get("templateName"), str)
+    }
     for name in ANALYSIS_TEMPLATES:
         template = index.get(("AnalysisTemplate", name))
         if template is None:

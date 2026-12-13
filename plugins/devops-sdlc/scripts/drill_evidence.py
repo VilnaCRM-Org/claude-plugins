@@ -5,12 +5,15 @@ The recorded restore and failure drills run in CI of the platform repository. Th
 script only reads what they left behind; it never starts a drill, and no form of it
 sends anything but a read request.
 
-``drill_evidence.py fetch --repo R --profile F --out DIR --allow-network`` finds, for
-every artifact named in the profile block ``drills.<name>.records``, the newest
-unexpired artifact of that name with ``gh api`` GET requests only and unpacks it
-with ``zipfile`` into ``DIR/<artifact>/``, the contained output path. An unsafe zip
-entry (``..``, an absolute path, a symbolic link) unpacks nothing and exits 1. A
-drill artifact that does not exist prints ``not run (drill evidence missing)``.
+``drill_evidence.py fetch --repo R --profile F --out DIR --allow-network [--branch B]``
+finds, for every artifact named in the profile block ``drills.<name>.records``, the
+newest unexpired artifact of that name that a CI run of the trusted branch ``B``
+(default ``main``) of the repository itself produced, with ``gh api`` GET requests
+only (an artifact of a pull request, a fork or another branch is ignored), and
+unpacks it with ``zipfile`` into ``DIR/<artifact>/``, the contained output path. An
+unsafe zip entry (``..``, an absolute path, a symbolic link) unpacks nothing and
+exits 1. A drill artifact that does not exist prints
+``not run (drill evidence missing)``.
 
 ``drill_evidence.py check PROFILE RECORDS_DIR CLUSTER NOW PHASE COMPONENTS`` decides
 row DE from the unpacked records. The arguments are positional because the
@@ -32,8 +35,10 @@ or an unsafe artifact, 2 usage, input or ``gh`` error.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import re
+import stat
 import sys
 import zipfile
 from collections.abc import Callable
@@ -45,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import hosting_scope  # noqa: E402
 import miniyaml  # noqa: E402
+import validate_profile  # noqa: E402
 from gh_comments import GhError  # noqa: E402
 from redaction import redact  # noqa: E402
 
@@ -74,6 +80,7 @@ RESULTS = ("pass", "fail")
 SECONDS_PER_DAY = 86400
 _ARTIFACT = re.compile(r"[A-Za-z0-9._-]+")
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+_BRANCH = re.compile(r"[A-Za-z0-9_./-]+")
 
 
 class RecordError(Exception):
@@ -99,7 +106,11 @@ def _number(value: Any) -> bool:
 def parse_time(value: Any, field: str) -> datetime:
     """Parse an ISO 8601 timestamp, taking a zone-less one as UTC."""
     try:
-        parsed = datetime.fromisoformat(str(value))
+        text = str(value)
+        if text[-1:] in ("Z", "z"):
+            # datetime.fromisoformat takes a Z suffix only from Python 3.11.
+            text = text[:-1] + "+00:00"
+        parsed = datetime.fromisoformat(text)
     except ValueError as error:
         raise RecordError(f"{field}: not an ISO 8601 timestamp") from error
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
@@ -139,8 +150,13 @@ def load_drills(profile: Path) -> dict[str, Any]:
     """The ``drills`` mapping of a profile; ``ValueError`` when unusable."""
     doc = miniyaml.loads(profile.read_text(encoding="utf-8"))
     drills = doc.get("drills") if isinstance(doc, dict) else None
-    if not isinstance(drills, dict):
+    if not isinstance(drills, dict) or not drills:
         raise ValueError("the profile has no drills block")
+    findings: list[validate_profile.Finding] = []
+    validate_profile._check_drills(drills, findings)
+    if findings:
+        path, reason = findings[0]
+        raise ValueError(f"the drills block is invalid: {path}: {reason}")
     return drills
 
 
@@ -181,8 +197,17 @@ def _components_of(name: str, entry: Any) -> list[str]:
     return components
 
 
-def find_newest(artifacts: list[Any], key: str) -> int | None:
-    """Id of the newest unexpired artifact named ``key``."""
+def _trusted_run(item: dict[str, Any], branch: str) -> bool:
+    """True when the artifact came from a run of ``branch`` of this repository."""
+    run = item.get("workflow_run")
+    if not isinstance(run, dict) or run.get("head_branch") != branch:
+        return False
+    source, head = run.get("repository_id"), run.get("head_repository_id")
+    return source is not None and source == head
+
+
+def find_newest(artifacts: list[Any], key: str, branch: str = "main") -> int | None:
+    """Id of the newest unexpired artifact named ``key`` of a trusted run."""
     ids = [
         item["id"]
         for item in artifacts
@@ -190,14 +215,15 @@ def find_newest(artifacts: list[Any], key: str) -> int | None:
         and item.get("name") == key
         and not item.get("expired")
         and isinstance(item.get("id"), int)
+        and _trusted_run(item, branch)
     ]
     return max(ids) if ids else None
 
 
-def _newest_id(runner: Runner, repo: str, key: str) -> int | None:
+def _newest_id(runner: Runner, repo: str, key: str, branch: str = "main") -> int | None:
     for page in range(1, hosting_scope.MAX_PAGES + 1):
         listed = hosting_scope.listing(runner, repo, key, page)
-        found = find_newest(listed, key)
+        found = find_newest(listed, key, branch)
         if found is not None or len(listed) < hosting_scope.PAGE_SIZE:
             return found
     return None
@@ -212,22 +238,42 @@ def _artifact_names(drills: dict[str, Any]) -> list[str]:
     return names
 
 
+def _refuse_links(data: bytes) -> None:
+    """Refuse a zip that holds a member marked as a symbolic link."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for info in archive.infolist():
+            if stat.S_ISLNK(info.external_attr >> 16):
+                raise hosting_scope.UnsafeZipError(
+                    f"unsafe zip entry {info.filename!r}: a symbolic link"
+                )
+
+
+def _check_fetch_args(repo: str, branch: str, out: Path) -> None:
+    if not _REPO.fullmatch(repo) or ".." in repo.split("/"):
+        raise ValueError(f"repository must look like owner/name, got {repo!r}")
+    if not _BRANCH.fullmatch(branch) or ".." in branch:
+        raise ValueError(f"--branch must be a plain branch name, got {branch!r}")
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
+
+
 def fetch(
-    repo: str, drills: dict[str, Any], out: Path, runner: Runner | None = None
+    repo: str,
+    drills: dict[str, Any],
+    out: Path,
+    runner: Runner | None = None,
+    branch: str = "main",
 ) -> tuple[list[str], list[str]]:
     """Download and unpack each drill artifact; GET requests only.
 
     Returns the unpacked and the missing artifact names.
     """
-    if not _REPO.fullmatch(repo) or ".." in repo.split("/"):
-        raise ValueError(f"repository must look like owner/name, got {repo!r}")
-    if out.exists() and (not out.is_dir() or any(out.iterdir())):
-        raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
+    _check_fetch_args(repo, branch, out)
     gh = runner or hosting_scope.default_runner
     fetched: list[str] = []
     missing: list[str] = []
     for key in _artifact_names(drills):
-        artifact_id = _newest_id(gh, repo, key)
+        artifact_id = _newest_id(gh, repo, key, branch)
         if artifact_id is None:
             missing.append(key)
             continue
@@ -239,6 +285,7 @@ def fetch(
                 f"repos/{repo}/actions/artifacts/{artifact_id}/zip",
             ]
         )
+        _refuse_links(data)
         hosting_scope.unpack(data, out / key)
         fetched.append(key)
     return fetched, missing
@@ -310,7 +357,8 @@ def check(
             if PHASES.index(record["required_from"]) > PHASES.index(phase):
                 continue
             artifact = record["artifact"]
-            found = load_record(records_dir / artifact, name, cluster, components)
+            needed = [item for item in components if item in touched]
+            found = load_record(records_dir / artifact, name, cluster, needed)
             outcome = _judge(found, now, record["max_age_days"])
             verdicts.append(Verdict(name, artifact, outcome))
     return verdicts
@@ -354,7 +402,10 @@ def _cmd_fetch(args: argparse.Namespace) -> int:
         return 2
     try:
         fetched, missing = fetch(
-            args.repo, load_drills(Path(args.profile)), Path(args.out)
+            args.repo,
+            load_drills(Path(args.profile)),
+            Path(args.out),
+            branch=args.branch,
         )
     except (hosting_scope.UnsafeZipError, zipfile.BadZipFile) as error:
         print(redact(f"ERROR: unusable drill artifact: {error}"), file=sys.stderr)
@@ -375,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
     fetch_cmd.add_argument("--repo", required=True)
     fetch_cmd.add_argument("--profile", required=True)
     fetch_cmd.add_argument("--out", required=True)
+    fetch_cmd.add_argument("--branch", default="main")
     fetch_cmd.add_argument("--allow-network", action="store_true")
     fetch_cmd.set_defaults(func=_cmd_fetch)
     check_cmd = commands.add_parser("check", help="decide row DE")

@@ -14,6 +14,7 @@ import importlib
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping
@@ -250,6 +251,7 @@ def undeclared(
     """Components in the tree that are neither in the base set nor in the manifest."""
     data = manifest or load_manifest()
     declared = {e["path"] for e in data["additions"]}
+    declared |= set(components(base_files(root, base)))
     added = [p for p, s in classify(root, base).items() if s == ADDED]
     return sorted({c for c in components(added) if c not in declared})
 
@@ -466,6 +468,10 @@ def composed_bytes(root: Path, selection: object, prompt: str) -> int:
     total = len(prompt.encode("utf-8"))
     for path in adapter.selected_component_paths(root, selection):
         body = adapter.read_bounded(path, adapter.MAX_CONTEXT)
+        if re.search(r"!\s*`", body):  # the loader's rule in read_plugin_components
+            raise adapter.AdapterError(
+                "Evaluation cannot load dynamic shell prompt expansion."
+            )
         total += len(adapter.component_chunk(root, path, body).encode("utf-8"))
     return total
 
@@ -488,10 +494,8 @@ def budget_main(args: argparse.Namespace) -> int:
     """Measure one session against the per-session ceiling (ADR-46); 2 on usage."""
     adapter = load_module("agent_cli", SCRIPTS)
     try:
-        selection = json.loads(args.selection.read_text(encoding="utf-8"))
-        prompt = (
-            args.prompt_file.read_text(encoding="utf-8") if args.prompt_file else ""
-        )
+        selection = json.loads(adapter.read_bounded(args.selection))
+        prompt = adapter.read_bounded(args.prompt_file) if args.prompt_file else ""
         size = composed_bytes(args.root.resolve(), selection, prompt)
     except (OSError, ValueError, adapter.AdapterError) as error:
         print(f"usage: {error}", file=sys.stderr)

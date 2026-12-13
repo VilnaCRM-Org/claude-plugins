@@ -20,12 +20,12 @@ The profile `.claude/devops-sdlc.yml` may hold a `companions` list. Each entry p
 | `source` | The HTTPS URL of the upstream repository. |
 | `commit` | The 40-hex commit. A branch or a tag is refused, because it moves. |
 | `tree_sha256` | The hash of the allowed skill files, as computed by `companion_check.py` (its module text states the exact recipe). |
-| `licence` | The SPDX id read from the LICENSE file of the repository, from the allow-list MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and ISC. |
+| `licence` | The SPDX id read from the LICENSE file of the repository, from the allow-list MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and ISC. The case-by-case licences MPL-2.0 and CC-BY-4.0 are accepted only with the optional key `licence_reason`, a written reason; without it the validator refuses the entry. |
 | `skills_allow` | The skill names that may be used; only files below `skills/<skill>/` of these skills are hashed. |
 | `tier` | `T0`: Markdown only. |
 | `reviewed_on`, `reviewed_by` | The date and the maintainer id of the last rubric run; when the run is made by the project automation for the whole organisation, the organisation id (`vilnacrm-org`) stands for the maintainer. |
 
-The keys `hooks`, `mcp` and `bin` must be absent: `validate_profile.py` exits 1 for a profile that names one of them, and for a `commit` that is not 40 hex characters.
+The keys `hooks`, `mcp` and `bin` must be absent. The tree check also refuses, at any depth, the names `hooks`, `bin`, `monitors`, `.mcp.json`, `.lsp.json`, `settings.json` and `settings.local.json`, and any symbolic link: `validate_profile.py` exits 1 for a profile that names one of them, and for a `commit` that is not 40 hex characters.
 
 A change to a file outside `skills_allow` leaves the hash unchanged; a changed, added or removed allowed file makes the companion unavailable and records an escalation. There is no fallback to an unverified copy.
 
@@ -49,14 +49,14 @@ The rubric is re-run before a companion is first pinned and at least every 90 da
 
 ## The rubric
 
-Every candidate must pass every gate in order; the first failure ends the run.
+Every candidate must pass every gate in order; the first failure decides the result. The record may still read the later gates for information, but they never change the result.
 
 | Gate | Question |
 | --- | --- |
 | L | Is the licence in the LICENSE file on the allow-list? |
 | P | Is the publisher the project or a named owner of a public repository? |
 | M | Is there a commit within 90 days, or does the repository say it is stable and content only? A history of dependency bumps alone counts as stale after 90 days. |
-| E | Is the execution tier T0? Hooks, MCP servers, executables and install steps are refused. |
+| E | Is the execution tier T0? Hooks, MCP servers, monitors, LSP configuration, settings files, executables, symbolic links and install steps are refused. |
 | S | Does the content avoid instructing what this plugin refuses? |
 | F | Does it map to named components and a stage? |
 | Q | Is it structured, tested and reviewed? |

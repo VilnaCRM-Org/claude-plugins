@@ -283,6 +283,43 @@ class TokenTests(unittest.TestCase):
         record, _ = self.send({"OBS_TOKEN": TOKEN}, body=f"seen {TOKEN}".encode())
         self.assertNotIn(TOKEN, json.dumps(record))
 
+    def test_encoded_token_in_the_url_is_refused(self) -> None:
+        from urllib.parse import quote
+
+        opener, calls = opener_for()
+        for path in (
+            f"/q?query={TOKEN}",
+            f"/q?query={quote(TOKEN, safe='')}",
+            "/q?query=" + "".join(f"%{ord(c):02X}" for c in TOKEN),
+            f"/q?query={quote(quote(TOKEN, safe='-'), safe='')}",
+            f"/q/{TOKEN}",
+        ):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(
+                    observe.ObserveError, "must not be placed in the URL"
+                ),
+            ):
+                observe.query(
+                    profile(BASE, "OBS_TOKEN"),
+                    "test",
+                    "victoriametrics",
+                    path,
+                    allow_network=True,
+                    environ={"OBS_TOKEN": TOKEN},
+                    opener=opener,
+                )
+        self.assertEqual(calls, [])
+
+    def test_unescaped_json_token_is_scrubbed(self) -> None:
+        escaped = "".join(f"\\u{ord(c):04x}" for c in TOKEN)
+        body = (
+            '{"a": "' + escaped + '", "' + escaped + '": [1, "x ' + escaped + '"]}'
+        ).encode()
+        record, _ = self.send({"OBS_TOKEN": TOKEN}, body=body)
+        self.assertNotIn(TOKEN, json.dumps(record))
+        self.assertEqual(record["response"]["a"], "[REDACTED]")
+
     def test_environment_is_the_default_source(self) -> None:
         opener, calls = opener_for()
         with mock.patch.dict("os.environ", {"OBS_TOKEN": TOKEN}):

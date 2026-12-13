@@ -218,6 +218,21 @@ CASES: list[tuple[str, Mutator, str]] = [
         "C-03: tentative glob 'elsewhere/**' is not one of globs",
     ),
     (
+        "tentative globs null",
+        set_key(3, "tentative_globs", None),
+        "C-03: tentative_globs must be a non-empty list",
+    ),
+    (
+        "layer is a list",
+        set_key(18, "layer", ["L1"]),
+        "C-18: layer must be",
+    ),
+    (
+        "layer is a mapping",
+        set_key(19, "layer", {"a": 1}),
+        "C-19: layer must be",
+    ),
+    (
         "tentative globs empty",
         set_key(3, "tentative_globs", []),
         "C-03: tentative_globs must be a non-empty list",
@@ -504,6 +519,18 @@ class ShowAndGuideRows(unittest.TestCase):
         self.assertEqual(code, 0)
         rows = out.splitlines()
         self.assertEqual(len(rows), 2)
+        expected = {
+            skill: ", ".join(
+                sorted(
+                    c["id"]
+                    for c in make_catalog()["components"]
+                    if c["owning_skill"] == skill
+                )
+            )
+            for skill in SKILLS
+        }
+        for row, skill in zip(rows, sorted(SKILLS)):
+            self.assertTrue(row.endswith(f"Components: {expected[skill]}."), row)
         self.assertTrue(
             rows[0].startswith("- [alpha](alpha/SKILL.md) — Use when alpha")
         )
@@ -524,6 +551,15 @@ class ShowAndGuideRows(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(out.splitlines()), 1)
         self.assertIn(component_catalog.FALLBACK_DESCRIPTION, out)
+
+    def test_guide_rows_missing_skill_folder(self) -> None:
+        space = Workspace(self)
+        (space.skills / "alpha" / "SKILL.md").unlink()
+        (space.skills / "alpha").rmdir()
+        code, out, err = run_cli(*space.args("guide-rows"))
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("owning skill folder missing", err)
+        self.assertIn("alpha", err)
 
     def test_guide_rows_unreadable_catalog(self) -> None:
         space = Workspace(self)

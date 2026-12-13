@@ -34,7 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +84,8 @@ def _number(value: Any, key: str, *, positive: bool = True) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise InputError(f"{key}: missing or not a number")
     number = Decimal(str(value))
+    if not number.is_finite():
+        raise InputError(f"{key}: must be a finite number")
     if number < 0 or (positive and number == 0):
         raise InputError(f"{key}: must be {'positive' if positive else 'not negative'}")
     return number
@@ -196,7 +198,7 @@ def _node_figures(node: Any, index: int) -> dict[str, Any]:
 
 
 def _percent(requests: Decimal, available: Decimal) -> Decimal:
-    return (requests * HUNDRED / available).quantize(CENT, ROUND_HALF_UP)
+    return (requests * HUNDRED / available).quantize(CENT, ROUND_CEILING)
 
 
 def _over(used: Decimal, total: Decimal, limit: Decimal) -> bool:

@@ -37,6 +37,7 @@ Exit codes: 0 all companions verified or listed, 1 a companion is unavailable,
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -51,7 +52,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import miniyaml  # noqa: E402
 from redaction import redact  # noqa: E402
 
-__all__ = ["main", "tree_hash", "forbidden_paths", "verify_companion"]
+__all__ = [
+    "main",
+    "tree_hash",
+    "forbidden_paths",
+    "non_markdown_files",
+    "verify_companion",
+]
 
 FORBIDDEN_NAMES = frozenset(
     {
@@ -77,14 +84,19 @@ class CompanionError(ValueError):
     """A profile or option that cannot be used; maps to exit code 2."""
 
 
+def _raise(error: OSError) -> None:
+    """``os.walk`` error handler: an unreadable directory makes the tree unavailable."""
+    raise error
+
+
 def forbidden_paths(tree: Path) -> list[str]:
     """Relative paths below ``tree`` that a Markdown-only companion must not hold."""
     found: list[str] = []
-    for current, dirs, files in os.walk(tree):
+    for current, dirs, files in os.walk(tree, onerror=_raise):
         dirs[:] = sorted(name for name in dirs if name not in SKIPPED_DIRS)
         for name in sorted(dirs + files):
             path = Path(current, name)
-            if name in FORBIDDEN_NAMES or path.is_symlink():
+            if name.casefold() in FORBIDDEN_NAMES or path.is_symlink():
                 found.append(path.relative_to(tree).as_posix())
     return sorted(set(found))
 
@@ -93,8 +105,21 @@ def _allowed_files(tree: Path, skills: list[str]) -> list[Path]:
     files: list[Path] = []
     for skill in skills:
         base = tree / "skills" / skill
+        if not base.is_dir():
+            raise FileNotFoundError(
+                errno.ENOENT, "an allowed skill directory is missing", str(base)
+            )
         files.extend(path for path in base.rglob("*") if path.is_file())
     return sorted(files, key=lambda path: path.relative_to(tree).as_posix())
+
+
+def non_markdown_files(tree: Path, skills: list[str]) -> list[str]:
+    """Allowed skill files that are not Markdown or that carry an execute bit (T0)."""
+    return [
+        path.relative_to(tree).as_posix()
+        for path in _allowed_files(tree, skills)
+        if path.suffix.lower() != ".md" or path.stat().st_mode & 0o111
+    ]
 
 
 def tree_hash(tree: Path, skills: list[str]) -> str:
@@ -162,6 +187,11 @@ def verify_companion(entry: dict[str, Any], root: Path) -> str | None:
         if bad:
             return "the tree holds a path a Markdown-only companion must not hold: " + (
                 ", ".join(bad)
+            )
+        loose = non_markdown_files(tree, entry["skills_allow"])
+        if loose:
+            return "an allowed skill holds content that is not plain Markdown: " + (
+                ", ".join(loose)
             )
         if tree_hash(tree, entry["skills_allow"]) != entry["tree_sha256"]:
             return "the tree hash does not match tree_sha256"

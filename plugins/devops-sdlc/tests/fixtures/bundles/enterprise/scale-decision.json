@@ -1,7 +1,16 @@
 {
   "signals": {
-    "S1": 1,
-    "S2": false
+    "S1": 3,
+    "S2": false,
+    "S3": "additive",
+    "S4": false,
+    "S5": false,
+    "S6": false,
+    "S7": 640
   },
-  "scale": "x"
+  "scale": "enterprise",
+  "reason": "S1 reaches the enterprise minimum of three services",
+  "label": null,
+  "label_ignored": false,
+  "degrade_notes": []
 }

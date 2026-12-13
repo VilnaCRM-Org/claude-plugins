@@ -49,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import component_catalog  # noqa: E402
 import miniyaml  # noqa: E402
+import redaction  # noqa: E402
 
 __all__ = [
     "DiscoveryError",
@@ -529,7 +530,11 @@ def _read_profile_blocks(root: Path) -> dict[str, Any]:
 
 def _safe(value: Any) -> str:
     """A name or id for display; anything else is shown as ``?``."""
-    if isinstance(value, str) and _SAFE_NAME.fullmatch(value):
+    if (
+        isinstance(value, str)
+        and _SAFE_NAME.fullmatch(value)
+        and redaction.redact(value) == value
+    ):
         return value
     return "?"
 

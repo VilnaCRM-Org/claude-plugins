@@ -36,7 +36,13 @@ class OrgIds(unittest.TestCase):
         self.assertGreater(len(rows), 500)
         self.assertEqual(len(rows), len(set(rows)))
         for row in rows:
-            self.assertRegex(row, ID_SHAPE)
+            self.assertIsNotNone(ID_SHAPE.fullmatch(row), row)
+
+    def test_the_id_shape_is_a_full_match(self) -> None:
+        for good in ("FR-1", "NFR-20", "ADR-5", "E3", "S1.1"):
+            self.assertIsNotNone(ID_SHAPE.fullmatch(good), good)
+        for bad in ("FR-1-extra", "xFR-1", "S1.1.2", "E3 ", "FR-"):
+            self.assertIsNone(ID_SHAPE.fullmatch(bad), bad)
 
     def test_the_shipped_catalog_cites_only_listed_ids(self) -> None:
         code, out, err = run_validate("--org-export", str(ORG_IDS))

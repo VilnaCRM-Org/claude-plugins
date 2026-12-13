@@ -181,7 +181,7 @@ def _scalar_rules() -> tuple[tuple[str, str, str, Callable[[Any], bool]], ...]:
             "schema_version",
             "schema-version",
             f"must be {SCHEMA_VERSION}",
-            lambda v: v == SCHEMA_VERSION,
+            lambda v: _is_int(v) and v == SCHEMA_VERSION,
         ),
         ("status", "status", f"must be one of {STATUSES}", lambda v: v in STATUSES),
         (
@@ -464,9 +464,12 @@ def _bootstrap_contract_problems(
     problems: list[str] = []
     if (contract.get("stack") or {}).get("status") == "available":
         problems.append("stack.status is available, bootstrap mode is forbidden")
-    ceiling = (profile.get("bootstrap") or {}).get("contract_version_ceiling")
+    # An omitted ceiling is 1, the default of the profile validator.
+    ceiling = (profile.get("bootstrap") or {}).get("contract_version_ceiling", 1)
     version = contract.get("contract_version")
-    if isinstance(ceiling, int) and isinstance(version, int) and version > ceiling:
+    if not _positive(ceiling):
+        problems.append("contract_version_ceiling must be a positive integer")
+    elif _positive(version) and version > ceiling:
         problems.append("contract_version is above contract_version_ceiling")
     return problems
 
@@ -712,6 +715,21 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
+# The bootstrap findings that ``validate`` rechecks against the record and the
+# contract at run time. Every other finding, a missing or mistyped field included,
+# keeps the profile invalid, so a malformed entry never reaches the waiver check.
+_RECHECKED_BOOTSTRAP_FINDINGS = frozenset(
+    {
+        ("bootstrap", "forbidden: stack.status is available"),
+        ("bootstrap", "forbidden: make.stack_test is set"),
+        ("bootstrap", "platform contract unreadable"),
+        ("bootstrap.contract_version_ceiling", "below the contract_version"),
+        ("bootstrap.until", "expired"),
+        ("bootstrap.repositories", "the current repository is not listed"),
+    }
+)
+
+
 def _load_profile_for_waiver(path: str) -> dict[str, Any]:
     """Load a profile; bootstrap findings stay data for the R3 waiver check."""
     try:
@@ -721,7 +739,7 @@ def _load_profile_for_waiver(path: str) -> dict[str, Any]:
     findings = [
         finding
         for finding in validate_profile.validate(profile)
-        if not finding[0].startswith("bootstrap")
+        if finding not in _RECHECKED_BOOTSTRAP_FINDINGS
     ]
     if findings or not isinstance(profile, dict):
         raise RecordError(f"profile is invalid: {findings}")

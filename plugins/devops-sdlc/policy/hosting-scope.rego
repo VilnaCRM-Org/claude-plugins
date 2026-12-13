@@ -55,3 +55,8 @@ deny contains msg if {
 	not is_object(step)
 	msg := "hosting scope: malformed preview: a step is not a mapping"
 }
+
+deny contains msg if {
+	not is_array(input.steps)
+	msg := "hosting scope: malformed preview: steps is not a list"
+}

@@ -171,10 +171,9 @@ EMPTY_KUBECONFIG = "apiVersion: v1\nkind: Config\ncontexts: []\n"
 MAX_OUTPUT = 200_000
 RULESET_PAGE = 100
 DEFAULT_TIMEOUT = 600
-WRITE_VERBS = frozenset(
-    ("create", "update", "patch", "delete", "deletecollection")
-    + ("escalate", "bind", "impersonate", "*")
-)
+# Only these verbs are read-only; any other verb (a write verb, an unusual one such as
+# approve, sign, connect or use, or the wildcard) fails the preflight.
+READ_VERBS = frozenset(("get", "list", "watch"))
 SELF_REVIEW = frozenset(
     ("selfsubjectreviews", "selfsubjectaccessreviews", "selfsubjectrulesreviews")
 )
@@ -464,7 +463,8 @@ def _run_tool(args: argparse.Namespace) -> int:
 def _run_exec(args: argparse.Namespace) -> int:
     root = devops.repository(args.repo)
     profile = validate_profile.load_profile(args.profile, root)
-    if args.make_key not in validate_profile.MAKE_KEYS:
+    known = (*validate_profile.MAKE_KEYS, *validate_profile.EXTRA_MAKE_KEYS)
+    if args.make_key not in known:
         raise devops.Invalid(f"Unknown make key {args.make_key}.")
     target = (profile.get("make") or {}).get(args.make_key)
     if target is None:
@@ -520,7 +520,7 @@ def _write_findings(raw: bytes) -> list[str]:
             continue
         if row["resource"].split(".")[0] in SELF_REVIEW:
             continue
-        bad = WRITE_VERBS.intersection(row["verbs"].split())
+        bad = set(row["verbs"].split()) - READ_VERBS
         if bad:
             where = row["resource"] or "non-resource URLs"
             reasons.append(f"can {', '.join(sorted(bad))} on {where}")

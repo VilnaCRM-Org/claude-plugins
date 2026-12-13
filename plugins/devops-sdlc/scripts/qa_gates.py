@@ -604,11 +604,20 @@ class Context:
             return bool(globs)
         return any(scale_select._matches(path, globs) for path in self.paths)
 
+    def _no_time(self, gate: str, label: str) -> Step:
+        detail = f"the {self.args.budget} s static budget is spent"
+        return Step(gate, label, NOT_RUN, "timeout", detail)
+
+    def spent(self, gate: str, label: str) -> Step | None:
+        """The ``not run (timeout)`` step when no time is left, else ``None``."""
+        if math.ceil(self.deadline - time.monotonic()) >= 1:
+            return None
+        return self._no_time(gate, label)
+
     def make_step(self, gate: str, key: str) -> Step:
         left = math.ceil(self.deadline - time.monotonic())
         if left < 1:
-            detail = f"the {self.args.budget} s static budget is spent"
-            return Step(gate, f"make.{key}", NOT_RUN, "timeout", detail)
+            return self._no_time(gate, f"make.{key}")
         run = self.adapters.exec_factory(
             self.root, self.profile_path, min(self.args.timeout, left)
         )
@@ -616,6 +625,9 @@ class Context:
         return Step(gate, f"make.{key}", outcome, reason, detail)
 
     def lint_step(self, gate: str, label: str, name: str, argv: list[str]) -> Step:
+        refused = self.spent(gate, label)
+        if refused is not None:
+            return refused
         outcome, reason, detail = classify_plugin(self.adapters.plugin(name, argv))
         return Step(gate, label, outcome, reason, detail)
 
@@ -666,6 +678,9 @@ def _inside(root: Path, relative: str) -> Path:
 
 
 def _fetch_step(ctx: Context) -> Step:
+    refused = ctx.spent("G7", "preview fetch")
+    if refused is not None:
+        return refused
     repo, sha, key = _preview_inputs(ctx)
     out = _inside(ctx.root, PREVIEW_DIR)
     if out.is_dir() and not out.is_symlink():
@@ -963,6 +978,20 @@ def post_status(report: dict[str, Any], repo: str, sha: str, runner: gh.Runner) 
 # --- the runtime gates R1 to R4 and RS ----------------------------------------------
 
 
+def _unused_log(directory: Path, stem: str) -> Path:
+    """Return ``<stem>.log``, or ``<stem>-N.log``, that no earlier call has used.
+
+    The stamp has a resolution of one second, so a rerun of the same run id could
+    otherwise truncate the log of the call before it.
+    """
+    number = 1
+    log = directory / f"{stem}.log"
+    while log.exists() or log.with_suffix(".err").exists():
+        number += 1
+        log = directory / f"{stem}-{number}.log"
+    return log
+
+
 class Runtime:
     """Inputs, adapters and progress of one runtime run."""
 
@@ -1023,7 +1052,9 @@ class Runtime:
         argv += ["--profile", str(self.profile_path), "--timeout", str(timeout)]
         argv += ["--make-key", key]
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-        log = _inside(self.root, LOG_DIR) / f"{self.run}-{gate}-{key}-{stamp}.log"
+        log = _unused_log(
+            _inside(self.root, LOG_DIR), f"{self.run}-{gate}-{key}-{stamp}"
+        )
         result = self.adapters.launch(argv, env, log, timeout + GRACE_SECONDS)
         outcome, reason, detail = classify_exec(result)
         if outcome == PASSED and key in LAST_LINE_KEYS:

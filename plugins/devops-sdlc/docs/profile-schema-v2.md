@@ -100,7 +100,7 @@ Every key of this section is optional. A violation names the key.
 | Key | Rule |
 | --- | --- |
 | `components.phase` | One of `P0`, `P1`, `P2`, `P3`, `P4`. |
-| `components.decisions` | A list of repository-relative paths; a path with `..` or an absolute path is refused. |
+| `components.decisions` | A list of repository-relative paths; a path with `..` or an absolute path is refused. A record counts for a spike only when its file name starts with the spike id (`E26-relay.md` for `E26`) and it holds a `Status: accepted` line. |
 | `components.org_ids_file` | A repository-relative path; a path outside the repository is refused. |
 | `components.non_component_globs` | A list of repository-relative globs that compile; an empty glob and an unbalanced bracket or opening brace are refused; a `]` right after `[` or `[!` is a literal, as in fnmatch. |
 | `drills.<name>` | `<name>` is `pitr-restore`, `node-loss`, `etcd-restore`, `state-export-restore`, `destroy-and-recreate` or `full-rebuild`. The entry holds `components` (a non-empty list of catalog ids `C-01` to `C-37`) and `records` (a non-empty list). A drill may hold several records, such as the manual `P1` and weekly `P3` records of `pitr-restore`. |
@@ -134,18 +134,25 @@ All three blocks are optional and start nothing: a profile that lists no compani
 | `mcp.servers[].credential_path` | Only `proxy`. `launcher` is refused as deferred and a path to a credential file is refused. |
 | `mcp.servers[].endpoint` | Optional; a map from a declared context to the base URL of that target, with no credentials, query, fragment, `$`, `{` or `}`, and a port of 1 to 65535. |
 | `mcp.servers[].endpoint` (scheme) | A shared target needs `https`; the `local` URL may use `http`. |
-| `mcp.servers[].endpoint` (local host) | The `local` URL names a local host only: `host.docker.internal`, `localhost`, a loopback address, or a name ending in `.test` or `.localhost`. The profile validator refuses a loopback host or a `.localhost` name for `local`, because the instance runs in a container and `host.docker.internal` is the name that the `-local` launch maps to the host. |
+| `mcp.servers[].endpoint` (local host) | The `local` URL names a local host only: `host.docker.internal` or a name ending in `.test`. The profile validator refuses `localhost`, a loopback address and a `.localhost` name for `local`, because the instance runs in a container and `host.docker.internal` is the name that the `-local` launch maps to the host. |
 | `mcp.servers[].endpoint` (required) | A server whose contract entry has `endpoint_env` (Argo CD: `ARGOCD_BASE_URL`) needs one URL for every declared context; the profile validator and `mcp_guard.py config` both refuse a profile that lacks one, and each URL passes the same rule again at launch. |
 | `mcp.servers[].endpoint` (kubeconfig) | A server whose contract entry has `kubeconfig_file` (Kubernetes) needs one URL for each shared context (`rehearsal`, `main`); `mcp_guard.py config` writes it into the generated kubeconfig of that instance, next to the token placeholder, and prints the file texts under `files`. The `local` instance mounts the isolated k3d kubeconfig and needs none. |
 | Read-only config file | A shared instance of a server whose contract entry has `readonly_toml` and `config_flag` (Kubernetes) mounts the directory `target/do-sdlc/mcp/<instance>` read-only at `/etc/mcp` and starts with `--config /etc/mcp/config.toml`, which holds `read_only = true`; the server has no runtime flag for it. The setup step writes the files that `config` prints. |
 | Credential placeholder | Every instance of a server whose contract entry has `credential_placeholder_env` (Argo CD: `ARGOCD_API_TOKEN`) gets `-e NAME=held-by-network-proxy`, shared instances included, because the server refuses a call without a token. |
 | Credential holder | The network proxy holds the real token of each target (a read-only project role for rehearsal and main, a local k3d account for `-local`) and replaces the placeholder on the wire; no agent variable carries a value and `mcp_guard.py verify` does not read it. |
 | Container egress | The launch passes no proxy variable and no CA mount: the container reaches the network proxy through the proxy settings of the container runtime (the docker client proxy configuration and CA bundle) or a transparent proxy of the host. |
-| Cluster CA | The generated kubeconfig of a shared instance holds the server URL and the token placeholder and no `certificate-authority` entry, and the launch mounts no CA. A k3s API server presents a certificate of its private cluster CA, so the shared call works only when the network proxy terminates TLS with a CA that the container runtime trusts (the same CA bundle as the egress row), or when the endpoint is served with a publicly trusted certificate. The setup step (Story 5.9, with Story 8.34) must say which of the two applies to each shared target; a per-target CA path is not generated. |
-| Local default config | A server whose contract entry has `default_config_env` (Kubernetes: `MCP_CONFIG_PATH`) names a default config file in its image, and that file sets a port, so the server would serve HTTP and not stdio. The `-local` launch passes no `--config`, so it sets that variable empty with `-e NAME=` and the server uses its built-in defaults (stdio). Shared instances pass `--config` and are not affected. |
+| Cluster CA | The generated kubeconfig of a shared instance holds the server URL and the token placeholder and no `certificate-authority` entry; see the notes below the table. |
+| Local default config | The `-local` launch of a server with `default_config_env` sets that variable empty, so the server uses its built-in stdio defaults; see the notes below the table. |
 | Manifest argument | The guard reads the `resource` argument (the manifest of `resources_create_or_update`) by its `kind` fields, not by substring, so `secretKeyRef` and `imagePullSecrets` in a Deployment are allowed and a manifest of the kind `Secret` is denied. A value with no `kind` field keeps the substring rule. |
 | `mcp.servers[].pin` | Optional; a non-empty pin reference for the server image. |
 | any `mcp` key | A string that has the shape of a token (a cloud access key, a source-host token, a JWT, a bearer value or a prefixed API key) is refused. |
+
+Notes on the table:
+
+- Cluster CA: the launch mounts no CA. A k3s API server presents a certificate of its private cluster CA, so the shared call works only when the network proxy terminates TLS with a CA that the container runtime trusts (the same CA bundle as the egress row), or when the endpoint is served with a publicly trusted certificate.
+  The setup step (Story 5.9, with Story 8.34) must say which of the two applies to each shared target; a per-target CA path is not generated.
+- Local default config: a server whose contract entry has `default_config_env` (Kubernetes: `MCP_CONFIG_PATH`) names a default config file in its image, and that file sets a port, so the server would serve HTTP and not stdio.
+  The `-local` launch passes no `--config`, so it sets that variable empty with `-e NAME=` and the server uses its built-in defaults (stdio). Shared instances pass `--config` and are not affected.
 
 ## Contexts and engines
 

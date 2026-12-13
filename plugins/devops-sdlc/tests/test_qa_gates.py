@@ -244,6 +244,23 @@ class OrderTests(Case):
         detail = {f["step"]: f["detail"] for f in report["findings"]}
         self.assertIn("static budget is spent", detail["make.kube_linter"])
 
+    def test_in_process_steps_are_not_started_after_the_budget_is_spent(self) -> None:
+        clock = iter([0.0] + [5000.0] * 200)
+        with unittest.mock.patch.object(
+            qa_gates.time, "monotonic", side_effect=lambda: next(clock)
+        ):
+            code, report, _ = self.run_static("--sha", SHA, paths=HOSTING)
+        self.assertEqual(self.make.calls, [])
+        self.assertEqual(self.plugin.calls, [])
+        self.assertEqual(self.fetch.calls, [])
+        self.assertEqual(code, 1)
+        outcomes = self.outcomes(report)
+        for gate in ("G7", "G7-pulumi", "G8"):
+            self.assertEqual(outcomes[gate], ("not run", "timeout"), gate)
+        steps = {f["step"] for f in report["findings"]}
+        self.assertIn("preview fetch", steps)
+        self.assertIn("lint-makefile", steps)
+
     def test_budget_outside_the_allowed_range_exits_2(self) -> None:
         for value in ("0", "3601"):
             with self.subTest(value=value):
@@ -2190,6 +2207,36 @@ class RealRuntimeTests(RuntimeCase):
                 )
             )
         )
+
+
+class LogNameTests(RuntimeCase):
+    def test_a_rerun_in_the_same_second_never_reuses_a_log(self) -> None:
+        with unittest.mock.patch.object(
+            qa_gates.time, "strftime", return_value="20260101T000000Z"
+        ):
+            self.run_runtime(run="same")
+            first = list(self.cluster.logs)
+            for log in first:
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text("earlier call\n", encoding="utf-8")
+            self.cluster.logs.clear()
+            self.run_runtime(run="same")
+        second = list(self.cluster.logs)
+        self.assertTrue(first and second)
+        self.assertFalse(set(first) & set(second))
+        for log in first:
+            self.assertEqual(log.read_text("utf-8"), "earlier call\n")
+
+    def test_unused_log_counts_up_over_log_and_error_files(self) -> None:
+        directory = self.root / "logs"
+        directory.mkdir()
+        first = qa_gates._unused_log(directory, "a")
+        self.assertEqual(first.name, "a.log")
+        first.with_suffix(".err").write_text("", encoding="utf-8")
+        second = qa_gates._unused_log(directory, "a")
+        self.assertEqual(second.name, "a-2.log")
+        second.write_text("", encoding="utf-8")
+        self.assertEqual(qa_gates._unused_log(directory, "a").name, "a-3.log")
 
 
 class LastLineTests(RuntimeCase):

@@ -66,5 +66,6 @@ spec:
   selector:
     app.kubernetes.io/name: billing
   ports:
-    - port: 80
+    - name: http
+      port: 80
       targetPort: 8080

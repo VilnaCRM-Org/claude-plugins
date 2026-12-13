@@ -280,6 +280,11 @@ class RegoTests(NoNetworkCase):
         self.assertIn("not is_object(step)", text)
         self.assertIn("a step is not a mapping", text)
 
+    def test_policy_denies_a_preview_without_a_steps_list(self):
+        text = (PLUGIN / "policy" / "hosting-scope.rego").read_text("utf-8")
+        self.assertIn("not is_array(input.steps)", text)
+        self.assertIn("steps is not a list", text)
+
     def test_policy_lists_every_prefix(self):
         text = hosting_scope.render_rego(["contabo:", "github:"])
         self.assertIn('"contabo:"', text)
@@ -531,6 +536,21 @@ class FetchTests(NoNetworkCase):
         gh = FakeGh(listing(artifact(7)), self.good)
         code, _, _ = self.run_fetch(gh)
         self.assertEqual(code, 2)
+        self.assertEqual(gh.calls, [])
+
+    def test_a_symbolic_link_as_out_is_refused_before_any_request(self):
+        outside = self.out.parent / "outside"
+        outside.mkdir()
+        self.out.symlink_to(outside, target_is_directory=True)
+        gh = FakeGh(listing(artifact(7)), self.good)
+        code, _, err = self.run_fetch(gh)
+        self.assertEqual(code, 2)
+        self.assertIn("symbolic link", err)
+        self.assertEqual(gh.calls, [])
+        self.assertEqual(list(outside.iterdir()), [])
+        self.out.unlink()
+        self.out.symlink_to(outside / "missing")
+        self.assertEqual(self.run_fetch(gh)[0], 2)
         self.assertEqual(gh.calls, [])
 
     def test_an_existing_empty_out_directory_is_accepted(self):

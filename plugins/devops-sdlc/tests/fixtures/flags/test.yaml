@@ -22,10 +22,12 @@ user.checkout-copy:
     hypothesis: The shorter copy raises checkout completion.
     owner: growth
     primary_metric: checkout_completion_ratio
-    guardrail_metrics: [error_ratio, p95_seconds]
+    guardrail_metrics: [error_ratio, p95_seconds, conversion_rate, payment_failure_ratio]
     variants: [control, treatment]
     control: control
     start_date: 2026-12-01
     max_duration: 14d
     min_sample_size: 5000
     kill_rule: error_ratio above 0.01 for 5m
+    weights: {control: 50, treatment: 50}
+    tracking_key: user.checkout-copy

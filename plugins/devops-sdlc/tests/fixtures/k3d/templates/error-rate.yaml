@@ -1,5 +1,6 @@
 # Smoke AnalysisTemplate for the k3d job: the metrics of the platform contract, read
-# from the fixture Prometheus. `initialDelay` leaves room for the first scrapes, the
+# from the fixture Prometheus (the error metric reads the recording rule the fixture
+# Prometheus configures). `initialDelay` leaves room for the first scrapes, the
 # traffic metric sets a successCondition and a failureCondition of "false", so no
 # samples or too little traffic match neither and the measurement is Inconclusive; the
 # error metric sets both conditions too, so an empty result is never a success.
@@ -32,6 +33,4 @@ spec:
       provider:
         prometheus:
           address: http://prometheus.monitoring.svc:9090
-          query: >-
-            sum(rate(http_server_requests_total{service="{{args.service}}",env="{{args.env}}",status=~"5.."}[30s]))
-            / sum(rate(http_server_requests_total{service="{{args.service}}",env="{{args.env}}"}[30s]))
+          query: service:http_error_ratio:rate5m{service="{{args.service}}",env="{{args.env}}"}

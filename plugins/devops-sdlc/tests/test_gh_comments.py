@@ -30,6 +30,74 @@ def raw(comment_id: int, body: str, stamp: str, login: str = "bot") -> dict:
     }
 
 
+class RacingGh:
+    """An in-memory gh in which a rival comment appears while this writer posts."""
+
+    def __init__(self, rival_first: bool) -> None:
+        self.comments: list[dict] = []
+        self.rival_first = rival_first
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args: list[str], stdin: str | None = None) -> str:
+        self.calls.append(args)
+        if args[1] == "user":
+            return "bot\n"
+        method = args[args.index("-X") + 1] if "-X" in args else "GET"
+        route = args[-3] if "--input" in args else args[-1]
+        if method == "GET":
+            return json.dumps([self.comments])
+        if method == "POST":
+            mine = raw(2 if self.rival_first else 1, json.loads(stdin)["body"], "t1")
+            rival = raw(1 if self.rival_first else 2, f"{MARKER}\nrival", "t0")
+            self.comments.extend([rival, mine])
+            self.comments.sort(key=lambda c: c["id"])
+            return json.dumps(mine)
+        comment_id = int(route.rsplit("/", 1)[1])
+        if method == "DELETE":
+            self.comments = [c for c in self.comments if c["id"] != comment_id]
+            return ""
+        target = next(c for c in self.comments if c["id"] == comment_id)
+        target["body"] = json.loads(stdin)["body"]
+        return json.dumps(target)
+
+
+class ConcurrentCreateTests(unittest.TestCase):
+    def upsert(self, runner: RacingGh):
+        return gh.upsert(
+            REPO, 7, MARKER, "bot", f"{MARKER}\nmine", allow_network=True, runner=runner
+        )
+
+    def test_a_younger_duplicate_is_removed_and_the_oldest_gets_the_body(self) -> None:
+        runner = RacingGh(rival_first=True)
+        stored = self.upsert(runner)
+        self.assertEqual([c["id"] for c in runner.comments], [1])
+        self.assertEqual(runner.comments[0]["body"], f"{MARKER}\nmine")
+        self.assertEqual((stored["id"], stored["created"]), (1, False))
+        self.assertIn(
+            ["api", "-X", "DELETE", f"repos/{REPO}/issues/comments/2"], runner.calls
+        )
+
+    def test_the_oldest_duplicate_is_kept_by_its_own_writer(self) -> None:
+        runner = RacingGh(rival_first=False)
+        stored = self.upsert(runner)
+        self.assertEqual([c["id"] for c in runner.comments], [1, 2])
+        self.assertEqual((stored["id"], stored["created"]), (1, True))
+        self.assertFalse(any("DELETE" in call for call in runner.calls))
+
+    def test_a_listing_that_does_not_show_the_new_comment_keeps_it(self) -> None:
+        runner = RacingGh(rival_first=False)
+        original = runner.__call__
+
+        def blind(args, stdin=None):
+            out = original(args, stdin)
+            if args[-1].endswith("/comments") and "-X" not in args:
+                return json.dumps([[]])
+            return out
+
+        stored = self.upsert(blind)  # type: ignore[arg-type]
+        self.assertTrue(stored["created"])
+
+
 class FakeGhCase(unittest.TestCase):
     """Runs the real default runner against the fake gh executable."""
 

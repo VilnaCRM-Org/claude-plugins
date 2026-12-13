@@ -67,7 +67,10 @@ An issue label `scale:<name>` may raise the result (order `quick-flow`, `bmad-me
 
 At every scale `prd.md` needs headings that begin with `Executive Summary`, `Functional Requirements`, `Non-Functional Requirements` and `Product Scope`. Each finding is one line `MISSING: <file>` or `MISSING: prd.md heading: <name>`.
 
-When `--ledger FILE` is given for an enterprise bundle, the ledger must also record a `rollout-safety-reviewer` pass, otherwise `MISSING: ledger entry: rollout-safety-reviewer pass` is printed.
+When `--ledger FILE` is given for an enterprise bundle, the ledger must also mention `rollout-safety-reviewer`.
+The check is by name only: it looks for the reviewer name anywhere in the ledger and does not read a verdict,
+so a FAILED or SKIPPED entry still satisfies it until the ledger schema lands and the check can read the verdict.
+When the name is absent `MISSING: ledger entry: rollout-safety-reviewer pass` is printed.
 
 The ledger writer is a later story, so the check stays opt-in until the ledger schema lands. Until then an enterprise run without `--ledger` prints `degrade_notes: enterprise: rollout-safety-reviewer pass not checked, no --ledger` and still exits 0. The follow-up is to make the ledger mandatory for enterprise once Epic 5 and Epic 6 define it.
 

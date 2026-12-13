@@ -9,14 +9,14 @@ spec:
       failureCondition: "false"
       provider:
         prometheus:
-          query: sum(rate(http_server_requests_total{service="billing"}[5m]))
+          query: sum(rate(http_server_requests_total{service="billing",env="prod"}[5m]))
     - name: error-rate
       successCondition: "len(result) > 0 && result[0] < 0.01"
       failureCondition: "len(result) > 0 && result[0] >= 0.01"
       failureLimit: 1
       provider:
         prometheus:
-          query: service:http_error_ratio:rate5m{service="billing"}
+          query: service:http_error_ratio:rate5m{service="billing",env="prod"}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
@@ -29,14 +29,14 @@ spec:
       failureCondition: "false"
       provider:
         prometheus:
-          query: sum(rate(http_server_requests_total{service="billing"}[5m]))
+          query: sum(rate(http_server_requests_total{service="billing",env="prod"}[5m]))
     - name: latency-p95
       successCondition: "len(result) > 0 && result[0] < 0.5"
       failureCondition: "len(result) > 0 && result[0] >= 0.5"
       failureLimit: 1
       provider:
         prometheus:
-          query: service:http_server_request_duration_seconds:p95_5m{service="billing"}
+          query: service:http_server_request_duration_seconds:p95_5m{service="billing",env="prod"}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
@@ -49,11 +49,11 @@ spec:
       failureCondition: "false"
       provider:
         prometheus:
-          query: sum(rate(http_server_requests_total{service="billing"}[5m]))
+          query: sum(rate(http_server_requests_total{service="billing",env="prod"}[5m]))
     - name: restarts
       successCondition: "len(result) > 0 && result[0] < 3"
       failureCondition: "len(result) > 0 && result[0] >= 3"
       failureLimit: 1
       provider:
         prometheus:
-          query: service:container_restarts:increase15m{service="billing"}
+          query: service:container_restarts:increase15m{service="billing",env="prod"}

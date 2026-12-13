@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import copy
+import dataclasses
 import io
 import json
 import runpy
@@ -183,6 +184,19 @@ class FixtureTests(unittest.TestCase):
                 code, out, _ = run([*base, str(paths[name]), record])
                 self.assertEqual(code, 1, name)
                 self.assertIn(text, out)
+            # a malformed bootstrap entry is a profile fault, never a waiver
+            for name, changes in (
+                ("noceiling", {"contract_version_ceiling": None}),
+                ("strceiling", {"contract_version_ceiling": "2"}),
+                ("nowaive", {"waive": "R3"}),
+            ):
+                profile = copy.deepcopy(data)
+                profile["bootstrap"].update(changes)
+                path = Path(tmp) / f"{name}.yml"
+                path.write_text(miniyaml.dumps(profile), encoding="utf-8")
+                code, _, err = run([*base, str(path), record])
+                self.assertEqual(code, 2, name)
+                self.assertIn("profile is invalid", err)
             code, _, err = run([*base, str(paths["broken"]), record])
             self.assertEqual(code, 2)
             self.assertIn("profile is invalid", err)
@@ -258,6 +272,8 @@ class ValidateTests(unittest.TestCase):
     def test_scalar_rules(self) -> None:
         for key, bad in (
             ("schema_version", 2),
+            ("schema_version", True),
+            ("schema_version", 1.0),
             ("status", "DONE"),
             ("worker", "Bad Worker"),
             ("worker", 4),
@@ -445,8 +461,20 @@ class ValidateTests(unittest.TestCase):
         self.check(record, "bootstrap-waiver", ctx(contract=newer))
         unversioned = {"stack": {"status": "planned"}}
         self.assertEqual(rr.validate(record, ctx(contract=unversioned)), [])
-        no_ceiling = ctx(entry={"contract_version_ceiling": None})
-        self.assertEqual(rr.validate(record, no_ceiling), [])
+        for ceiling in (None, True, 0, "2"):
+            with self.subTest(ceiling=ceiling):
+                self.check(
+                    record,
+                    "bootstrap-waiver",
+                    ctx(entry={"contract_version_ceiling": ceiling}),
+                )
+        # an omitted ceiling is 1: contract version 1 passes, 3 is above it
+        omitted = ctx()
+        del omitted.profile["bootstrap"]["contract_version_ceiling"]
+        self.assertEqual(rr.validate(record, omitted), [])
+        self.check(
+            record, "bootstrap-waiver", dataclasses.replace(omitted, contract=newer)
+        )
         for notes in ([], ["bootstrap-mode: other"], ["note acme/platform#12"], "x"):
             changed = {**record, "degrade_notes": notes}
             with self.subTest(notes=notes):

@@ -174,4 +174,38 @@ def upsert(
         created = False
     stored = _comment(_json(runner(["api", *route, "--input", "-"], payload)))
     stored["created"] = created
+    if created:
+        stored = _reconcile(repo, issue, marker, author, text, stored, runner)
     return stored
+
+
+def _reconcile(
+    repo: str,
+    issue: int,
+    marker: str,
+    author: str,
+    text: str,
+    stored: dict[str, Any],
+    runner: Runner,
+) -> dict[str, Any]:
+    """Keep one marker comment when two writers both saw none and both created one.
+
+    The oldest comment wins in every writer, so the writers agree without a lock:
+    a writer whose comment is not the oldest deletes it and writes its body into the
+    oldest one.
+    """
+    winner = find(repo, issue, marker, author, runner)
+    if winner is None or winner["id"] == stored["id"]:
+        return stored
+    comments = f"repos/{repo}/issues/comments"
+    runner(["api", "-X", "DELETE", f"{comments}/{stored['id']}"], None)
+    edited = _comment(
+        _json(
+            runner(
+                ["api", "-X", "PATCH", f"{comments}/{winner['id']}", "--input", "-"],
+                json.dumps({"body": text}),
+            )
+        )
+    )
+    edited["created"] = False
+    return edited

@@ -214,6 +214,11 @@ def _too_young(
     if day <= change - timedelta(days=MIN_AGE_DAYS):
         return None
     age = (change - day).days
+    if age < 0:
+        return (
+            f"{name} {tool['version']}: resolved {day.isoformat()}, after the change "
+            f"date {change.isoformat()}, minimum age {MIN_AGE_DAYS} days"
+        )
     return (
         f"{name} {tool['version']}: resolved {day.isoformat()}, {age} days before "
         f"{change.isoformat()}, minimum {MIN_AGE_DAYS}"

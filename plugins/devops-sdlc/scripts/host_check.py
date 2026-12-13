@@ -109,6 +109,19 @@ def _enabled(flags: dict[str, list[str]], key: str) -> bool:
     return bool(values) and values[-1].lower() in TRUTHY
 
 
+_CRON_FIELD = re.compile(r"^[0-9A-Za-z*/,?#-]+$")
+_CRON_MACROS = ("@hourly", "@daily", "@weekly", "@monthly", "@yearly", "@annually")
+
+
+def _schedule_ok(value: str) -> bool:
+    """True for a cron expression of five fields or an ``@`` macro, not a bare flag."""
+    text = value.strip()
+    if text.lower() in _CRON_MACROS:
+        return True
+    fields = text.split()
+    return len(fields) == 5 and all(_CRON_FIELD.match(item) for item in fields)
+
+
 def check_flags(text: str) -> list[Finding]:
     flags = parse_flags(text)
     disabled = {item.lower() for item in flags.get("disable", [])}
@@ -130,7 +143,7 @@ def check_flags(text: str) -> list[Finding]:
         )
     if not _enabled(flags, "etcd-s3"):
         findings.append(("etcd-s3-missing", "etcd-s3 is not set to true"))
-    if not flags.get("etcd-snapshot-schedule-cron"):
+    if not _schedule_ok(",".join(flags.get("etcd-snapshot-schedule-cron", []))):
         findings.append(
             ("snapshot-schedule-missing", "etcd-snapshot-schedule-cron is not set")
         )
@@ -278,11 +291,12 @@ def _too_wide(network: Network) -> bool:
     return network.prefixlen < (16 if network.version == 4 else 48)
 
 
-def _peer_networks(sets: Sets) -> list[Network]:
-    """The elements of the declared sets that are no wider than a site range."""
+def _peer_networks(sets: Sets, table: str) -> list[Network]:
+    """The elements of the sets of ``table`` that are no wider than a site range."""
     return [
         network
-        for elements in sets.values()
+        for (owner, _), elements in sets.items()
+        if owner == table
         for network in elements or []
         if not _too_wide(network)
     ]
@@ -307,22 +321,39 @@ def _outside_peers(network: Network, peers: list[Network]) -> bool:
     return _too_wide(network) or not any(_inside(network, peer) for peer in peers)
 
 
+def _range_networks(word: str) -> list[Network] | None:
+    """The networks that cover an ``a-b`` address range, or None when not a range."""
+    low, _, high = word.partition("-")
+    try:
+        first, last = ipaddress.ip_address(low), ipaddress.ip_address(high)
+        return list(ipaddress.summarize_address_range(first, last))
+    except (ValueError, TypeError):
+        return None
+
+
+def _word_outside(word: str, table: str, sets: Sets, peers: list[Network]) -> bool:
+    """True when a source word is not a readable, narrow address of a peer set."""
+    if word.startswith("@"):
+        return not _named_set_ok(word[1:], table, sets)
+    network = _network(word)
+    if network is not None:
+        return _outside_peers(network, peers)
+    parts = _range_networks(word)
+    if parts is None:
+        return True
+    return any(_outside_peers(part, peers) for part in parts)
+
+
 def _words_from_any(words: list[str], table: str, sets: Sets) -> bool:
-    peers = _peer_networks(sets)
-    for word in words:
-        network = _network(word)
-        if word.startswith("@") and not _named_set_ok(word[1:], table, sets):
-            return True
-        if network is not None and _outside_peers(network, peers):
-            return True
-    return False
+    peers = _peer_networks(sets, table)
+    return any(_word_outside(word, table, sets, peers) for word in words)
 
 
 def _from_any(line: str, table: str, sets: Sets) -> bool:
     match = _SADDR.search(line)
     if match is None or match[1]:
         return True
-    words = match[2].strip("{} ").replace(",", " ").split()
+    words = match[2].strip("{} ").replace(",", " ").replace(";", " ").split()
     return any(source in match[2] for source in ANY_SOURCES) or _words_from_any(
         words, table, sets
     )
@@ -351,7 +382,11 @@ def _established_only(line: str) -> bool:
     return states <= CT_EXEMPT
 
 
-def _rule_finding(line: str, table: str, sets: Sets) -> tuple[str, str] | None:
+_COMMENT = re.compile(r"\bcomment\s+(?:\"[^\"]*\"|\S+)")
+
+
+def _rule_finding(raw: str, table: str, sets: Sets) -> tuple[str, str] | None:
+    line = _COMMENT.sub("", raw)
     if not re.search(r"\baccept\b", line):
         return None
     if _LOOPBACK.search(line) or _established_only(line):
