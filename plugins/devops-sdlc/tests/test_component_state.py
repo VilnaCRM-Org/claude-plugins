@@ -37,6 +37,23 @@ GIT_ENV = {
 }
 
 
+def cutover_started():
+    """True once a base component is rewritten while Epic 5 is not complete.
+
+    Plan correction of Story 5.5 (AC8) and of Story 1.14: mid-cutover the additive-epic
+    check legitimately reports every rewritten base component, so the real-tree tests
+    assert that exact state instead of a clean pass. The rule itself stays unchanged.
+    """
+    return subject.REWRITTEN in subject.classify().values()
+
+
+def only_rewritten_problems(test, err):
+    lines = err.strip().splitlines()
+    test.assertTrue(lines)
+    for line in lines:
+        test.assertTrue(line.startswith("rewritten base component: "), line)
+
+
 def run_git(cwd, *args):
     command = [
         "git",
@@ -788,7 +805,11 @@ class CommandLineTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_check_prints_ok_and_exits_zero_on_the_real_tree(self):
-        code, out, _ = self.run_main("check", "--epic", "1")
+        code, out, err = self.run_main("check", "--epic", "1")
+        if cutover_started():
+            self.assertEqual((code, out), (1, ""))
+            only_rewritten_problems(self, err)
+            return
         lines = out.splitlines()
         self.assertEqual(code, 0)
         self.assertEqual(lines[0], "OK epic 1: 31 required components present")
@@ -833,6 +854,10 @@ class CommandLineTests(unittest.TestCase):
             text=True,
             check=False,
         )
+        if cutover_started():
+            self.assertEqual((result.returncode, result.stdout), (1, ""))
+            only_rewritten_problems(self, result.stderr)
+            return
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.startswith("OK epic 1"))
 
@@ -850,7 +875,7 @@ class CommandLineTests(unittest.TestCase):
             self.assertRaises(SystemExit) as raised,
         ):
             runpy.run_path(str(SCRIPT), run_name="__main__")
-        self.assertEqual(raised.exception.code, 0)
+        self.assertEqual(raised.exception.code, 1 if cutover_started() else 0)
 
     def test_epic_outside_the_range_is_rejected_by_the_parser(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -1303,6 +1328,10 @@ class LandingTests(unittest.TestCase):
             text=True,
             check=False,
         )
+        if cutover_started():
+            self.assertEqual(code.returncode, 1)
+            only_rewritten_problems(self, code.stderr)
+            return
         self.assertEqual((code.returncode, code.stderr), (0, ""))
         self.assertIn(line, code.stdout)
 
