@@ -105,7 +105,7 @@ KINDS: dict[str, tuple[str, str, Any]] = {
     "SealedSecret": (
         "bitnami.com",
         "v1alpha1",
-        {"encryptedData": {"token": "AgBy3i4OJSWK"}},
+        {"encryptedData": {"sample": "Ag" + "A" * 10}},
     ),
     "Application": (
         "argoproj.io",
