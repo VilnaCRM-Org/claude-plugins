@@ -75,6 +75,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import miniyaml  # noqa: E402
 import validate_profile  # noqa: E402
+from redaction import redact  # noqa: E402
 
 __all__ = [
     "ANALYSIS_TEMPLATES",
@@ -918,7 +919,7 @@ def _cmd_lint_manifests(args: argparse.Namespace) -> int:
     try:
         pattern = _profile_pattern(args.profile)
     except (OSError, UnicodeDecodeError, ValueError) as error:
-        print(f"ERROR: cannot read the profile: {error}", file=sys.stderr)
+        print(redact(f"ERROR: cannot read the profile: {error}"), file=sys.stderr)
         return 2
     try:
         findings: list[Finding] = []
@@ -927,13 +928,13 @@ def _cmd_lint_manifests(args: argparse.Namespace) -> int:
         if args.compare:
             findings.extend(_compare_sets(args.compare))
     except UnsupportedInput as error:
-        print(f"{NOT_RUN}: {error}")
+        print(redact(f"{NOT_RUN}: {error}"))
         return 1
     except OSError as error:
-        print(f"ERROR: cannot read manifests: {error}", file=sys.stderr)
+        print(redact(f"ERROR: cannot read manifests: {error}"), file=sys.stderr)
         return 2
     for rule, detail in findings:
-        print(f"VIOLATION: {rule}: {detail}")
+        print(redact(f"VIOLATION: {rule}: {detail}"))
     if findings:
         return 1
     print("OK")

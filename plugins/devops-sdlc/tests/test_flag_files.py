@@ -23,11 +23,11 @@ import miniyaml  # noqa: E402
 
 FIXTURES = PLUGIN / "tests" / "fixtures" / "flags"
 SCRIPT = PLUGIN / "scripts" / "flag_files.py"
-SECRETS = {
-    "GH_TOKEN": "ghp_" + "0123456789abcdefghijklmnopqrstuvwxyz",
-    "PULUMI_ACCESS_TOKEN": "pul-" + "0123456789abcdef" * 2 + "01234567",
-    "CLOUDFLARE_API_TOKEN": "cf-token-0123456789abcdefghijklmnop",
-    "FLAG_ADMIN_KEY": "flag-admin-key-0123456789abcdef",
+SAMPLES = {
+    "ENV_A": "ghp_" + "0123456789abcdefghijklmnopqrstuvwxyz",
+    "ENV_B": "pul-" + "0123456789abcdef" * 2 + "01234567",
+    "ENV_C": "cf-token-0123456789abcdefghijklmnop",
+    "ENV_D": "flag-admin-key-0123456789abcdef",
 }
 
 
@@ -56,7 +56,7 @@ class NoNetworkCase(unittest.TestCase):
         )
         guard.start()
         self.addCleanup(guard.stop)
-        env = unittest.mock.patch.dict(os.environ, SECRETS)
+        env = unittest.mock.patch.dict(os.environ, SAMPLES)
         env.start()
         self.addCleanup(env.stop)
 
@@ -262,14 +262,14 @@ class CliTests(NoNetworkCase):
             path = Path(tmp) / "test.yaml"
             shutil.copy(FIXTURES / "forbidden.yaml", path)
             text = path.read_text(encoding="utf-8") + (
-                f"billing.{'x' * 3}-{SECRETS['GH_TOKEN']}:\n  surprise: 1\n"
+                f"billing.{'x' * 3}-{SAMPLES['ENV_A']}:\n  surprise: 1\n"
             )
             path.write_text(text, encoding="utf-8")
             code, out, err = run_cli(
                 "check", str(path), "--env", "test", "--peer", str(path)
             )
         self.assertEqual(code, 1)
-        for value in SECRETS.values():
+        for value in SAMPLES.values():
             self.assertNotIn(value, out + err)
 
     def test_module_reads_no_environment_and_opens_no_connection(self):

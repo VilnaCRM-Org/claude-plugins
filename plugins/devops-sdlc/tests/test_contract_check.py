@@ -713,7 +713,7 @@ def add_resource(resource: dict):
     return change
 
 
-def secret(labels: dict | None = None, **fields) -> dict:
+def opaque_kind(labels: dict | None = None, **fields) -> dict:
     metadata: dict = {"name": "db"}
     if labels is not None:
         metadata["labels"] = labels
@@ -843,12 +843,12 @@ class SecretRuleTests(unittest.TestCase):
 
     def test_secret_with_data_is_blocked_in_test_and_prod(self):
         for env in ("test", "prod"):
-            self.assertTrue(self.blocked(secret(data={"k": "dg=="}), env))
-            self.assertTrue(self.blocked(secret(stringData={"k": "v"}), env))
+            self.assertTrue(self.blocked(opaque_kind(data={"k": "dg=="}), env))
+            self.assertTrue(self.blocked(opaque_kind(stringData={"k": "v"}), env))
 
     def test_labelled_dev_secret_passes_only_in_local(self):
         label = {"vilna.io/dev-secret": "true"}
-        resource = secret(labels=label, data={"k": "dg=="})
+        resource = opaque_kind(labels=label, data={"k": "dg=="})
         self.assertEqual(
             lint_env(mutated(add_resource(resource)), "local"), (0, "OK\n")
         )
@@ -856,8 +856,8 @@ class SecretRuleTests(unittest.TestCase):
             self.assertTrue(self.blocked(resource, env))
 
     def test_unlabelled_or_falsely_labelled_secret_fails_in_local(self):
-        self.assertTrue(self.blocked(secret(data={"k": "dg=="}), "local"))
-        wrong = secret(labels={"vilna.io/dev-secret": "false"}, data={"k": "x"})
+        self.assertTrue(self.blocked(opaque_kind(data={"k": "dg=="}), "local"))
+        wrong = opaque_kind(labels={"vilna.io/dev-secret": "false"}, data={"k": "x"})
         self.assertTrue(self.blocked(wrong, "local"))
 
     def test_sealed_secret_and_empty_secret_pass(self):
@@ -869,7 +869,7 @@ class SecretRuleTests(unittest.TestCase):
         }
         for env in ("local", "test", "prod"):
             self.assertEqual(lint_env(mutated(add_resource(sealed)), env), (0, "OK\n"))
-        for empty in (secret(), secret(data={})):
+        for empty in (opaque_kind(), opaque_kind(data={})):
             self.assertEqual(
                 lint_env(mutated(add_resource(empty)), "test"), (0, "OK\n")
             )
@@ -923,12 +923,40 @@ class ReleaseFileTests(unittest.TestCase):
     def test_findings_without_a_rollout_keep_the_supply_findings(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "s.yaml").write_text(
-                miniyaml.dumps(secret(data={"k": "v"})), encoding="utf-8"
+                miniyaml.dumps(opaque_kind(data={"k": "v"})), encoding="utf-8"
             )
             code, out, _ = run_cli("lint-manifests", tmp, "--env", "test")
         self.assertEqual(code, 1)
         self.assertIn("VIOLATION: secret:", out)
         self.assertIn("VIOLATION: rollout:", out)
+
+
+class FindingOutputTests(unittest.TestCase):
+    def test_a_secret_finding_names_the_resource_and_never_prints_a_value(self):
+        samples = ("c2FtcGxlLXZhbHVl", "sample-plain-value")
+        resource = opaque_kind(
+            data={"first": samples[0]}, stringData={"second": samples[1]}
+        )
+        code, out = lint([resource])
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: secret: Secret ", out)
+        for value in samples:
+            self.assertNotIn(value, out)
+
+    def test_findings_pass_through_the_redaction_before_printing(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(
+                contract_check, "redact", return_value="MASKED"
+            ) as masked,
+        ):
+            (Path(tmp) / "s.yaml").write_text(
+                miniyaml.dumps(opaque_kind(data={"k": "v"})), encoding="utf-8"
+            )
+            code, out, _ = run_cli("lint-manifests", tmp, "--env", "test")
+        self.assertEqual(code, 1)
+        self.assertEqual(set(out.splitlines()), {"MASKED"})
+        self.assertTrue(masked.called)
 
 
 class EnvOptionTests(unittest.TestCase):
