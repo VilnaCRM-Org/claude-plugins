@@ -1,0 +1,163 @@
+{
+  "good": {
+    "description": "Every gate passes on the three render sets.",
+    "tools": {},
+    "rule": null,
+    "fails": [],
+    "gates": {
+      "G1": "passed",
+      "G2": "passed",
+      "G3": "passed",
+      "G4": "passed",
+      "G5": "passed",
+      "G6": "passed",
+      "G7": "passed",
+      "G8": "passed",
+      "G7-pulumi": "not run (no hosting layer)"
+    }
+  },
+  "bad/one-replica": {
+    "description": "One replica in test; kube-linter and the manifest lint both fail.",
+    "tools": {
+      "kube_linter": "failed"
+    },
+    "rule": "replicas",
+    "fails": [
+      "G3",
+      "G8"
+    ],
+    "gates": {
+      "G1": "passed",
+      "G2": "passed",
+      "G3": "failed",
+      "G4": "passed",
+      "G5": "passed",
+      "G6": "passed",
+      "G7": "passed",
+      "G8": "failed",
+      "G7-pulumi": "not run (no hosting layer)"
+    }
+  },
+  "bad/missing-pdb": {
+    "description": "No PodDisruptionBudget in test.",
+    "tools": {},
+    "rule": "pdb",
+    "fails": [
+      "G8"
+    ],
+    "gates": {
+      "G1": "passed",
+      "G2": "passed",
+      "G3": "passed",
+      "G4": "passed",
+      "G5": "passed",
+      "G6": "passed",
+      "G7": "passed",
+      "G8": "failed",
+      "G7-pulumi": "not run (no hosting layer)"
+    }
+  },
+  "bad/missing-probe": {
+    "description": "No readiness probe in test.",
+    "tools": {
+      "kube_linter": "failed"
+    },
+    "rule": "readiness probe",
+    "fails": [
+      "G3",
+      "G8"
+    ],
+    "gates": {
+      "G1": "passed",
+      "G2": "passed",
+      "G3": "failed",
+      "G4": "passed",
+      "G5": "passed",
+      "G6": "passed",
+      "G7": "passed",
+      "G8": "failed",
+      "G7-pulumi": "not run (no hosting layer)"
+    }
+  },
+  "bad/tag-only-image": {
+    "description": "Tag-only image reference in test.",
+    "tools": {
+      "policy_test": "failed"
+    },
+    "rule": "image digest",
+    "fails": [
+      "G4",
+      "G8"
+    ],
+    "gates": {
+      "G1": "passed",
+      "G2": "passed",
+      "G3": "passed",
+      "G4": "failed",
+      "G5": "passed",
+      "G6": "passed",
+      "G7": "passed",
+      "G8": "failed",
+      "G7-pulumi": "not run (no hosting layer)"
+    }
+  },
+  "bad/unsigned-image": {
+    "description": "Digest-pinned but unsigned image; only the signature policy sees it.",
+    "tools": {
+      "policy_test": "failed"
+    },
+    "rule": null,
+    "fails": [
+      "G4"
+    ],
+    "gates": {
+      "G1": "passed",
+      "G2": "passed",
+      "G3": "passed",
+      "G4": "failed",
+      "G5": "passed",
+      "G6": "passed",
+      "G7": "passed",
+      "G8": "passed",
+      "G7-pulumi": "not run (no hosting layer)"
+    }
+  },
+  "bad/plain-secret": {
+    "description": "Secret with data in the test render set.",
+    "tools": {},
+    "rule": "secret",
+    "fails": [
+      "G8"
+    ],
+    "gates": {
+      "G1": "passed",
+      "G2": "passed",
+      "G3": "passed",
+      "G4": "passed",
+      "G5": "passed",
+      "G6": "passed",
+      "G7": "passed",
+      "G8": "failed",
+      "G7-pulumi": "not run (no hosting layer)"
+    }
+  },
+  "bad/local-image-in-test": {
+    "description": "Local registry image in the test render set.",
+    "tools": {},
+    "rule": "image registry",
+    "fails": [
+      "G8"
+    ],
+    "gates": {
+      "G1": "passed",
+      "G2": "passed",
+      "G3": "passed",
+      "G4": "passed",
+      "G5": "passed",
+      "G6": "passed",
+      "G7": "passed",
+      "G8": "failed",
+      "G7-pulumi": "not run (no hosting layer)"
+    }
+  }
+}

@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import runpy
 import shutil
 import subprocess
@@ -1170,6 +1171,175 @@ class RealCliContractTests(Case):
     def deploy_files(self) -> None:
         (self.root / "pr.diff").write_text("", encoding="utf-8")
         (self.root / "body.md").write_text("body\n", encoding="utf-8")
+
+
+CHART_FIXTURES = FIXTURES / "charts"
+EXPECTED = json.loads((CHART_FIXTURES / "expected.json").read_text("utf-8"))
+RECORDED = {
+    "failed": lambda: failed("recorded failure"),
+    "missing": lambda: failed("make: *** [x] Error 127", 2),
+    "timeout": lambda: with_status("TIMEOUT"),
+    "absent": lambda: with_status("CAPABILITY_ABSENT", 0),
+}
+
+
+class FixtureChartTests(Case):
+    """Good and bad rendered charts with the gate outcomes of ``expected.json``."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        shutil.rmtree(self.root / qa_gates.RENDER_DIR)
+        self.flags()
+        shutil.copy(FIXTURES / "makefiles" / "good.mk", self.root / "Makefile")
+        self.lints: list[tuple[list[str], int]] = []
+
+    def adapters(self) -> qa_gates.Adapters:
+        def plugin(name: str, argv: list[str]) -> qa_gates.ExecResult:
+            result = qa_gates.run_plugin(name, argv)
+            if argv[0] == "lint-manifests":
+                self.lints.append((argv, result.code))
+            return result
+
+        return qa_gates.Adapters(self.make.factory, plugin, self.fetch, self.gh)
+
+    def load(self, name: str, tools: dict[str, str] | None = None) -> None:
+        """Copy the good render sets, overlay the fixture, record the tool outputs."""
+        render = self.root / qa_gates.RENDER_DIR
+        shutil.copytree(CHART_FIXTURES / "render" / "good", render)
+        if name != "good":
+            shutil.copytree(
+                CHART_FIXTURES / "render" / name, render, dirs_exist_ok=True
+            )
+        recorded = EXPECTED[name]["tools"] if tools is None else tools
+        self.make.answers = {key: RECORDED[how]() for key, how in recorded.items()}
+
+    def states(self, report: dict) -> dict[str, str]:
+        return {
+            name: outcome if not reason else f"{outcome} ({reason})"
+            for name, (outcome, reason) in self.outcomes(report).items()
+        }
+
+    def test_expected_json_names_every_fixture_and_closed_outcomes(self) -> None:
+        on_disk = {"good"} | {
+            f"bad/{path.name}" for path in (CHART_FIXTURES / "render" / "bad").iterdir()
+        }
+        self.assertEqual(set(EXPECTED), on_disk)
+        for name, entry in EXPECTED.items():
+            with self.subTest(fixture=name):
+                self.assertEqual(
+                    entry["fails"],
+                    [g for g, v in entry["gates"].items() if v == "failed"],
+                )
+                for state in entry["gates"].values():
+                    self.assertRegex(
+                        state, r"^(passed|failed|not run \(no hosting layer\))$"
+                    )
+                for how in entry["tools"].values():
+                    self.assertIn(how, RECORDED)
+
+    def test_good_chart_passes_every_gate_in_every_environment(self) -> None:
+        self.load("good")
+        code, report, _ = self.run_static()
+        self.assertEqual(self.states(report), EXPECTED["good"]["gates"])
+        self.assertEqual((code, report["status"], report["findings"]), (0, "PASS", []))
+        envs = {a[a.index("--env") + 1] for a, _ in self.lints if "--env" in a}
+        self.assertEqual(envs, {"local", "test", "prod"})
+        self.assertTrue(any("--compare" in a for a, _ in self.lints))
+        self.assertTrue(all(c == 0 for _, c in self.lints))
+
+    def test_each_bad_chart_fails_exactly_the_expected_gates(self) -> None:
+        for name, entry in EXPECTED.items():
+            if name == "good":
+                continue
+            with self.subTest(fixture=name):
+                self.setUp()
+                self.load(name)
+                code, report, _ = self.run_static()
+                self.assertEqual(self.states(report), entry["gates"])
+                self.assertEqual((code, report["status"]), (1, "FAILED"))
+                failed_gates = [
+                    r["name"] for r in report["rows"] if r["outcome"] == "failed"
+                ]
+                self.assertEqual(failed_gates, entry["fails"])
+                if entry["rule"]:
+                    detail = " ".join(f["detail"] for f in report["findings"])
+                    self.assertIn(f"VIOLATION: {entry['rule']}", detail)
+
+    def test_plain_secret_fixture_carries_both_data_keys_and_both_are_found(
+        self,
+    ) -> None:
+        self.load("bad/plain-secret")
+        _, report, _ = self.run_static()
+        detail = " ".join(f["detail"] for f in report["findings"])
+        self.assertIn("billing-dev", detail)
+        self.assertIn("billing-encoded", detail)
+        text = (
+            CHART_FIXTURES / "render" / "bad" / "plain-secret" / "test" / "secret.yaml"
+        ).read_text("utf-8")
+        self.assertIn("stringData:", text)
+        self.assertRegex(text, r"(?m)^data:$")
+
+    def test_unsigned_image_fixture_digest_is_pinned_and_not_a_known_good_digest(
+        self,
+    ) -> None:
+        digest = r"@sha256:[0-9a-f]{64}"
+        bad = (
+            CHART_FIXTURES
+            / "render"
+            / "bad"
+            / "unsigned-image"
+            / "test"
+            / "rollout.yaml"
+        ).read_text("utf-8")
+        found = re.findall(r"image: \S+" + digest, bad)
+        self.assertEqual(len(found), 1)
+        known = "".join(
+            path.read_text("utf-8")
+            for path in (CHART_FIXTURES / "render" / "good").rglob("*.yaml")
+        )
+        self.assertNotIn(found[0].split("@")[1], known)
+
+    def test_a_gate_that_cannot_run_on_a_bad_chart_is_not_run_never_passed(
+        self,
+    ) -> None:
+        cases = {
+            "missing": "tool missing",
+            "timeout": "timeout",
+            "absent": "capability absent",
+        }
+        for how, reason in cases.items():
+            with self.subTest(how=how):
+                self.setUp()
+                self.load("bad/one-replica", {"kube_linter": how})
+                code, report, _ = self.run_static()
+                outcomes = self.outcomes(report)
+                self.assertEqual(outcomes["G3"], ("not run", reason))
+                self.assertEqual(outcomes["G8"], ("failed", ""))
+                self.assertEqual((code, report["status"]), (1, "FAILED"))
+                for row in report["rows"]:
+                    if row["outcome"] == "not run":
+                        self.assertIn(row["reason"], qa_gates.REASONS)
+
+    def test_local_dev_image_and_secret_pass_g8_but_not_in_the_test_set(self) -> None:
+        local = (CHART_FIXTURES / "render" / "good" / "local").rglob("*.yaml")
+        text = "".join(path.read_text("utf-8") for path in local)
+        self.assertIn("k3d-registry.localhost:5000/billing:dev", text)
+        self.assertIn('vilna.io/dev-secret: "true"', text)
+        self.load("good")
+        _, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["G8"], ("passed", ""))
+        self.setUp()
+        self.load("bad/local-image-in-test")
+        _, report, _ = self.run_static()
+        self.assertEqual(self.outcomes(report)["G8"], ("failed", ""))
+        steps = {
+            f["step"]: f["detail"] for f in report["findings"] if f["gate"] == "G8"
+        }
+        self.assertEqual(list(steps), ["lint-manifests test"])
+        self.assertIn("VIOLATION: image registry", steps["lint-manifests test"])
+        self.assertIn(
+            "k3d-registry.localhost:5000/billing:dev", steps["lint-manifests test"]
+        )
 
 
 if __name__ == "__main__":

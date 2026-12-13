@@ -1,0 +1,53 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: error-rate
+spec:
+  metrics:
+    - name: min-traffic
+      inconclusiveCondition: "result[0] < 1"
+      provider:
+        prometheus:
+          query: sum(rate(http_server_requests_total{service="billing"}[5m]))
+    - name: error-rate
+      successCondition: "result[0] < 0.01"
+      failureLimit: 1
+      provider:
+        prometheus:
+          query: service:http_error_ratio:rate5m{service="billing"}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: latency-p95
+spec:
+  metrics:
+    - name: min-traffic
+      inconclusiveCondition: "result[0] < 1"
+      provider:
+        prometheus:
+          query: sum(rate(http_server_requests_total{service="billing"}[5m]))
+    - name: latency-p95
+      successCondition: "result[0] < 0.5"
+      failureLimit: 1
+      provider:
+        prometheus:
+          query: service:http_server_request_duration_seconds:p95_5m{service="billing"}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: restarts
+spec:
+  metrics:
+    - name: min-traffic
+      inconclusiveCondition: "result[0] < 1"
+      provider:
+        prometheus:
+          query: sum(rate(http_server_requests_total{service="billing"}[5m]))
+    - name: restarts
+      successCondition: "result[0] < 3"
+      failureLimit: 1
+      provider:
+        prometheus:
+          query: service:container_restarts:increase15m{service="billing"}
