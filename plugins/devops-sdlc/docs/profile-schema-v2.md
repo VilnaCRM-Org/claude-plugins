@@ -74,7 +74,7 @@ Every key of this section is optional. A missing `rollout` key takes the shipped
 | `versions_unverified` | A list of tool names the pin tool could not resolve, without repeats. Written by the pin tool. |
 | `images.local_registry_pattern` | Starts with `k3d-`, `localhost` or `*.localhost`, and its host is a local registry; any other registry, GHCR included, is refused. |
 | `hosting_scope.preview_artifact` | With `pulumi` in `engines`, a bare name matching `^[A-Za-z0-9._-]+$` without `..`. |
-| `hosting_scope.extra_allow` | A list of `{prefix, approved_by, approval_ref}`. The prefix is a resource-type prefix such as `digitalocean:` with no wildcard. A protected-config entry that only a maintainer adds. |
+| `hosting_scope.extra_allow` | A list of `{prefix, approved_by, approval_ref}`. The prefix is a resource-type prefix such as `digitalocean:` with no wildcard. A protected-config entry that only a maintainer adds. Only `hosting_scope.py check` honours it; the generated conftest policy covers the allowlist alone. |
 | `bootstrap` | `null`, or the R3 waiver of ADR-31 described below. |
 
 A `bootstrap` entry holds `waive`, `repositories`, `until`, `approved_by` and `approval_ref`, and optionally `contract_version_ceiling` (a positive integer).

@@ -1,0 +1,11 @@
+diff --git a/platform/versions.yaml b/platform/versions.yaml
+--- a/platform/versions.yaml
++++ b/platform/versions.yaml
+@@ -1,6 +1,6 @@
+ addons:
+   - name: cert-manager
+-    version: 1.19.0
++    version: 1.19.1
+   - name: argo-rollouts
+-    version: 1.8.0
++    version: 1.8.1

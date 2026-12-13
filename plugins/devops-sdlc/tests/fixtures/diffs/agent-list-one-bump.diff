@@ -1,0 +1,8 @@
+diff --git a/platform/versions.yaml b/platform/versions.yaml
+--- a/platform/versions.yaml
++++ b/platform/versions.yaml
+@@ -1,4 +1,4 @@
+ addons:
+   - name: cert-manager
+-    version: 1.19.0
++    version: 1.19.1

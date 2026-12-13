@@ -39,7 +39,8 @@ set. ``--compare LOCAL TEST PROD`` compares the chart reference and chart digest
 render sets; image digests are not compared. ``lint-deploy-diff <diff> --opener
 agent|app --body FILE`` checks a pull request diff against the ownership rule of the
 release path: the release file is App-owned, an App diff stays inside the release,
-ref and flag-file shapes, and an agent diff changes one add-on pin.
+ref and flag-file shapes, and an agent diff changes one add-on pin. The body file is
+reserved for a later check; it is only read to prove that it exists.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ import fnmatch
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -762,9 +764,13 @@ def _local_image(image: str, pattern: str) -> bool:
     pattern_host, pattern_slash, pattern_rest = pattern.partition("/")
     if not (slash and pattern_slash):
         return False
-    return fnmatch.fnmatchcase(host, pattern_host) and fnmatch.fnmatchcase(
-        rest, pattern_rest
-    )
+    return _host_matches(host, pattern_host) and fnmatch.fnmatchcase(rest, pattern_rest)
+
+
+def _host_matches(host: str, pattern: str) -> bool:
+    """Match a host to a pattern whose ``*`` stands for digits only (a port)."""
+    regex = r"[0-9]*".join(re.escape(part) for part in pattern.split("*"))
+    return re.fullmatch(regex, host) is not None
 
 
 def _image_finding(image: str, env: str, pattern: str) -> Finding | None:
@@ -829,10 +835,20 @@ def _chart_pairs(resources: list[dict]) -> set[tuple[str, str]]:
     return pairs
 
 
+def _chart_baseline(charts: dict[str, tuple[str, str]]) -> str:
+    """Return the environment whose chart most sets share, ``test`` first on a tie."""
+    votes = Counter(charts.values())
+    top = max(votes.values())
+    return next(
+        env for env in ("test", *charts) if env in charts and votes[charts[env]] == top
+    )
+
+
 def compare_charts(sets: dict[str, list[dict]]) -> list[Finding]:
     """Compare the chart reference and chart digest of the render sets.
 
-    ``test`` is the baseline; a set that differs from it is named. Image digests
+    The baseline is the chart most sets share (``test`` on a tie); each set that
+    differs from it is named, so the odd one out is the one reported. Image digests
     are never compared (NFR-11).
     """
     out: list[Finding] = []
@@ -845,13 +861,16 @@ def compare_charts(sets: dict[str, list[dict]]) -> list[Finding]:
             )
         else:
             charts[env] = next(iter(pairs))
-    base = charts.get("test")
+    if not charts:
+        return out
+    base_env = _chart_baseline(charts)
+    base = charts[base_env]
     for env, (ref, digest) in charts.items():
-        if base is not None and (ref, digest) != base:
+        if (ref, digest) != base:
             out.append(
                 (
                     "chart parity",
-                    f"{env}: chart {ref} {digest} differs from test"
+                    f"{env}: chart {ref} {digest} differs from {base_env}"
                     f" {base[0]} {base[1]}",
                 )
             )
@@ -916,6 +935,8 @@ _FILE_RE = re.compile(r"^(?:\+\+\+ b|--- a)/(\S+)$")
 _FLAG_FILE_RE = re.compile(r"^deploy/flags/(?:test|prod)\.yaml$")
 _KEY_RE = re.compile(r"^(\s*)([A-Za-z0-9_.-]+):(?:\s+(\S.*))?$")
 _HUNK_HEAD_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@(?: (.*))?$")
+_SEQ_RE = re.compile(r"^\s*-(?:\s|$)")
+PIN_FIELDS = ("version", "chart", "tag", "digest")
 UNKNOWN_SCOPE = "unknown"
 
 
@@ -927,14 +948,18 @@ def _unparsed_header(line: str) -> bool:
 def _diff_files(lines: list[str]) -> list[str]:
     """Return the sorted paths a unified diff touches."""
     paths: set[str] = set()
+    in_header = True  # a headerless diff is still read, then refused by the caller
     for line in lines:
         git = _GIT_RE.match(line)
         if git:
             paths.update(git.groups())
-            continue
-        named = _FILE_RE.match(line)
-        if named:
-            paths.add(named.group(1))
+            in_header = True
+        elif _HUNK_HEAD_RE.match(line):
+            in_header = False
+        elif in_header:
+            named = _FILE_RE.match(line)
+            if named:
+                paths.add(named.group(1))
     return sorted(paths)
 
 
@@ -1065,19 +1090,54 @@ def _library_scopes(lines: list[str]) -> set[str]:
     return scopes
 
 
+def _has_sequence(lines: list[str], head: list[str] | None) -> bool:
+    """Return whether ``versions.yaml`` shows a list item, so add-ons are entries."""
+    texts = list(head or [])
+    for line in lines:
+        hunk = _HUNK_HEAD_RE.match(line)
+        if hunk:
+            texts.append(hunk.group(2) or "")
+        elif line[:1] in (" ", "+", "-"):
+            texts.append(line[1:])
+    return any(_SEQ_RE.match(text) for text in texts)
+
+
 def _head_versions(head: str | None) -> list[str] | None:
     if head is None:
         return None
     return (Path(head) / VERSIONS_PATH).read_text(encoding="utf-8").splitlines()
 
 
-def _staging_findings(lines: list[str], head: str | None = None) -> list[Finding]:
+def _readability_findings(
+    changes: list[tuple[str, str | None]],
+    versions: list[str],
+    head_lines: list[str] | None,
+) -> list[Finding]:
+    """Refuse a changed pin whose add-on cannot be read reliably."""
     out: list[Finding] = []
-    try:
-        changes = _pin_changes(_versions_lines(lines), _head_versions(head))
-    except (OSError, UnicodeDecodeError) as error:
-        return [("staging order", f"cannot read {VERSIONS_PATH} of the head: {error}")]
-    addons = sorted({addon for addon, _ in changes})
+    if changes and _has_sequence(versions, head_lines):
+        out.append(
+            (
+                "staging order",
+                f"{VERSIONS_PATH} lists add-ons as sequence entries; "
+                "the add-on of a changed pin cannot be read, so the diff is refused",
+            )
+        )
+    unreadable = sorted({name for name, _ in changes if name in PIN_FIELDS})
+    if unreadable:
+        out.append(
+            (
+                "staging order",
+                f"cannot tell the add-on of a changed {', '.join(unreadable)} line",
+            )
+        )
+    return out
+
+
+def _addon_findings(
+    addons: list[str], changes: list[tuple[str, str | None]]
+) -> list[Finding]:
+    out: list[Finding] = []
     if len(addons) > 1:
         out.append(
             (
@@ -1098,6 +1158,19 @@ def _staging_findings(lines: list[str], head: str | None = None) -> list[Finding
             out.append(
                 ("staging order", f"add-on {addon} changes in test and prod at once")
             )
+    return out
+
+
+def _staging_findings(lines: list[str], head: str | None = None) -> list[Finding]:
+    versions = _versions_lines(lines)
+    try:
+        head_lines = _head_versions(head)
+    except (OSError, UnicodeDecodeError) as error:
+        return [("staging order", f"cannot read {VERSIONS_PATH} of the head: {error}")]
+    changes = _pin_changes(versions, head_lines)
+    addons = sorted({addon for addon, _ in changes})
+    out = _readability_findings(changes, versions, head_lines)
+    out.extend(_addon_findings(addons, changes))
     if _library_scopes(lines) >= set(SCOPES):
         out.append(
             (
@@ -1110,12 +1183,11 @@ def _staging_findings(lines: list[str], head: str | None = None) -> list[Finding
 
 _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _TOP_KEY_RE = re.compile(r"^[^\s#][^:]*:")
-OFF = "off"
-Hunk = tuple[list[str], set[int]]
+Hunk = tuple[list[str], set[int], set[int]]
 
 
 def _flag_hunks(lines: list[str]) -> dict[str, list[Hunk]]:
-    """Return the post-image lines and changed line numbers of each flag file hunk."""
+    """Return the post-image, changed line numbers and added post-image indexes."""
     found: dict[str, list[Hunk]] = {}
     path, inside, number = "", False, 0
     for line in lines:
@@ -1126,11 +1198,13 @@ def _flag_hunks(lines: list[str]) -> dict[str, list[Hunk]]:
         elif hunk:
             inside, number = _FLAG_FILE_RE.match(path) is not None, int(hunk.group(1))
             if inside:
-                found.setdefault(path, []).append(([], set()))
+                found.setdefault(path, []).append(([], set(), set()))
         elif inside and line[:1] in (" ", "+", "-"):
-            post, changed = found[path][-1]
+            post, changed, added = found[path][-1]
             if line[0] != " ":
                 changed.add(number)
+            if line[0] == "+":
+                added.add(len(post))
             if line[0] != "-":
                 post.append(line[1:])
                 number += 1
@@ -1150,18 +1224,31 @@ def _post_doc(text: str) -> Any:
     return doc if isinstance(doc, dict) else None
 
 
-def _hunk_flags(post: list[str], changed: set[int]) -> tuple[Any, list[str]]:
-    """Return the parsed post-image of one hunk and the flags it names."""
+def _hunk_flags(
+    post: list[str], changed: set[int], added: set[int]
+) -> tuple[Any, list[str]]:
+    """Return the parsed post-image of one hunk and the flags it changes.
+
+    A hunk is judged alone only when every flag it shows is a one-line scalar. A
+    flag with a body (variations, rules, a code default) may continue beyond the
+    hunk with targeting rules that still serve the treatment, so a hunk that shows
+    an indented line is refused and the caller must pass ``--head``. Only the flags
+    of added lines are judged; a flag shown as unchanged context is not. A hunk
+    that only removes lines names no flag and is refused too.
+    """
     body = [line for line in post if line.strip()]
-    if not changed or not body or body[0][:1] in (" ", "-", "#"):
+    if not added or any(line[:1] in (" ", "-", "#") for line in body):
         return None, []
     doc = _post_doc("\n".join(post))
-    return doc, list(doc) if doc is not None else []
+    if doc is None:
+        return None, []
+    keys = (post[index].split(":", 1)[0].strip().strip("'\"") for index in added)
+    return doc, [key for key in dict.fromkeys(keys) if key in doc]
 
 
 def _flags_from_head(path: str, hunks: list[Hunk], head: str) -> tuple[Any, list[str]]:
     text = (Path(head) / path).read_text(encoding="utf-8")
-    numbers = sorted({n for _, changed in hunks for n in changed})
+    numbers = sorted({n for _, changed, _ in hunks for n in changed})
     keys = [_key_at(text.splitlines(), number) for number in numbers]
     names = list(dict.fromkeys(key for key in keys if key))
     if None in keys:
@@ -1172,8 +1259,6 @@ def _flags_from_head(path: str, hunks: list[Hunk], head: str) -> tuple[Any, list
 def _kill_findings(path: str, doc: dict, key: str) -> list[Finding]:
     from flag_files import kill_shape_findings  # deferred: flag_files imports us
 
-    if doc.get(key) in (OFF, False):
-        return []
     env = Path(path).stem
     return [
         ("app shape", f"{path}: {name}: {detail}")
@@ -1189,7 +1274,7 @@ def _flag_file_findings(
         if head is not None:
             parts = [_flags_from_head(path, hunks, head)]
         else:
-            parts = [_hunk_flags(post, changed) for post, changed in hunks]
+            parts = [_hunk_flags(*hunk) for hunk in hunks]
     except (OSError, UnicodeDecodeError, miniyaml.YamlError) as error:
         return [("app shape", f"{path}: cannot read the flag file: {error}")]
     out: list[Finding] = []
@@ -1265,7 +1350,7 @@ def lint_deploy_diff(
 def _cmd_lint_deploy_diff(args: argparse.Namespace) -> int:
     try:
         lines = Path(args.diff).read_text(encoding="utf-8").splitlines()
-        Path(args.body).read_text(encoding="utf-8")
+        Path(args.body).read_text(encoding="utf-8")  # reserved; checked readable
     except (OSError, UnicodeDecodeError) as error:
         print(f"ERROR: cannot read the input: {error}", file=sys.stderr)
         return 2

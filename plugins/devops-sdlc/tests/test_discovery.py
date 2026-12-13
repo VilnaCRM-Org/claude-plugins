@@ -256,6 +256,33 @@ class MakeIsNeverRunTests(TempCase):
         self.assertEqual(make["kubeconform"], "kubeconform")
         self.assertIsNone(make["kube_linter"])
 
+    def test_rule_lines_with_leading_spaces_are_found_but_recipes_are_not(self) -> None:
+        write(
+            self.root,
+            "Makefile",
+            "  k3d-up:\n\thelm-lint:\n  helm-template: x\n",
+        )
+        make = discovery.discover(self.root)["make"]
+        self.assertEqual(make["k3d_up"], "k3d-up")
+        self.assertEqual(make["helm_template"], "helm-template")
+        self.assertIsNone(make["helm_lint"])
+
+    def test_kind_and_api_are_matched_within_one_document(self) -> None:
+        write(
+            self.root,
+            "k8s/mixed.yaml",
+            "apiVersion: argoproj.io/v1alpha1\nkind: Application\n---\n"
+            "apiVersion: apps/v1\nkind: Rollout\n",
+        )
+        write(
+            self.root,
+            "k8s/same.yaml",
+            "apiVersion: v1\nkind: ConfigMap\n---\n"
+            "apiVersion: argoproj.io/v1alpha1\nkind: Rollout\n",
+        )
+        report = discovery.discover(self.root)
+        self.assertEqual(report["rollouts"], ["k8s/same.yaml"])
+
     def test_modules_start_no_process(self) -> None:
         for name in ("discovery.py", "devops_k8s.py"):
             text = (PLUGIN / "scripts" / name).read_text(encoding="utf-8")
@@ -502,6 +529,7 @@ class BuildProfileTests(unittest.TestCase):
         self.assertEqual(discovery.default_sections(), migrate_profile._defaults())
         self.assertEqual(discovery.MAKE_KEYS, validate_profile.MAKE_KEYS)
         self.assertEqual(discovery.DEFAULT_GATES, validate_profile.DEFAULT_GATES)
+        self.assertEqual(discovery.DEFAULT_MODELS, migrate_profile.DEFAULT_MODELS)
         self.assertEqual(
             discovery.TARGET_ORDER,
             tuple(

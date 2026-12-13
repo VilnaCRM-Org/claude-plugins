@@ -49,3 +49,9 @@ deny contains msg if {
 	urn := object.get(step, "urn", "-")
 	msg := sprintf("hosting scope: step %s names no resource type", [urn])
 }
+
+deny contains msg if {
+	some step in input.steps
+	not is_object(step)
+	msg := "hosting scope: malformed preview: a step is not a mapping"
+}

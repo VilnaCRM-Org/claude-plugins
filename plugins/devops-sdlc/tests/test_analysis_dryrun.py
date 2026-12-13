@@ -54,6 +54,9 @@ class FakeCluster:
         self.ratio = error_ratio
         self.case = {0.0: "good", 0.5: "bad", None: "nodata"}[error_ratio]
 
+    def await_canary(self) -> None:
+        self.calls.append("await-canary")
+
     def create_analysis_run(self) -> str:
         self.calls.append("run")
         self.polls = 0
@@ -102,6 +105,13 @@ class EngineTests(unittest.TestCase):
         self.assertIn("deploy:0.5", cluster.calls)
         self.assertIn("deploy:None", cluster.calls)
         self.assertEqual(cluster.calls[-1], "cleanup")
+
+    def test_the_canary_is_awaited_before_the_analysis_run_is_created(self):
+        cluster = FakeCluster()
+        ad.run_cases(cluster, ["good"], lambda _s: None)
+        calls = cluster.calls
+        self.assertLess(calls.index("deploy:0.0"), calls.index("await-canary"))
+        self.assertLess(calls.index("await-canary"), calls.index("run"))
 
     def test_polls_until_terminal_and_sleeps_between(self):
         sleeps: list[float] = []
@@ -221,6 +231,16 @@ class MainTests(unittest.TestCase):
         self.assertEqual(json.loads(out)["status"], "failed")
         self.assertEqual(json.loads(out)["error"], "no cluster")
         self.assertIn("no cluster", err)
+
+    def test_missing_kubectl_exits_two_as_not_run(self):
+        cluster = FakeCluster()
+        cluster.reset_probe = mock.Mock(side_effect=ad.ToolMissingError("no kubectl"))
+        code, out, err = run_main(base_args(), cluster)
+        self.assertEqual(code, 2)
+        last = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual(last["status"], "not run (tool missing)")
+        self.assertEqual(last["cases"], {})
+        self.assertIn("not run (tool missing)", err)
 
     def test_non_local_context_is_refused(self):
         for context in ("acme-main", "unknown-ctx"):
@@ -426,11 +446,32 @@ class KubectlClusterTests(unittest.TestCase):
             with self.assertRaises(ad.ClusterError, msg=text):
                 kubectl(Recorder({"analysistemplate": text})).create_analysis_run()
 
+    def test_a_template_arg_without_value_or_known_name_is_refused(self):
+        spec = {"metrics": [{"name": "m"}], "args": [{"name": "cohort"}]}
+        runner = Recorder({"analysistemplate": json.dumps({"spec": spec})})
+        with self.assertRaises(ad.ClusterError) as raised:
+            kubectl(runner).create_analysis_run()
+        self.assertIn("arg cohort", str(raised.exception))
+
+    def test_a_template_arg_with_a_value_source_is_kept(self):
+        arg = {"name": "token", "valueFrom": {"secretKeyRef": {"name": "s"}}}
+        spec = {"metrics": [{"name": "m"}], "args": [arg]}
+        runner = Recorder({"analysistemplate": json.dumps({"spec": spec})})
+        kubectl(runner).create_analysis_run()
+        self.assertEqual(json.loads(runner.calls[1][1])["spec"]["args"], [arg])
+
     def test_a_template_without_args_gives_a_run_without_args(self):
         text = json.dumps({"spec": {"metrics": [{"name": "m"}]}})
         runner = Recorder({"analysistemplate": text})
         kubectl(runner).create_analysis_run()
         self.assertEqual(json.loads(runner.calls[1][1])["spec"]["args"], [])
+
+    def test_await_canary_waits_for_the_pause_step(self):
+        runner = Recorder()
+        kubectl(runner).await_canary()
+        argv = runner.calls[0][0]
+        self.assertIn("wait", argv)
+        self.assertIn("--for=jsonpath={.status.currentStepIndex}=1", argv)
 
     def test_analysis_phase_and_empty_phase(self):
         self.assertEqual(
@@ -536,11 +577,15 @@ class SubprocessRunnerTests(unittest.TestCase):
         with mock.patch.object(ad.subprocess, "run", return_value=done):
             self.assertEqual(ad.subprocess_runner(["kubectl"], None), (1, "err"))
 
-    def test_os_error_and_timeout_raise_cluster_error(self):
-        for error in (OSError("missing"), subprocess.TimeoutExpired("kubectl", 1)):
-            with mock.patch.object(ad.subprocess, "run", side_effect=error):
-                with self.assertRaises(ad.ClusterError):
-                    ad.subprocess_runner(["kubectl"], None)
+    def test_os_error_raises_tool_missing_and_timeout_a_plain_cluster_error(self):
+        with mock.patch.object(ad.subprocess, "run", side_effect=OSError("missing")):
+            with self.assertRaises(ad.ToolMissingError):
+                ad.subprocess_runner(["kubectl"], None)
+        timeout = subprocess.TimeoutExpired("kubectl", 1)
+        with mock.patch.object(ad.subprocess, "run", side_effect=timeout):
+            with self.assertRaises(ad.ClusterError) as caught:
+                ad.subprocess_runner(["kubectl"], None)
+        self.assertNotIsInstance(caught.exception, ad.ToolMissingError)
 
 
 if __name__ == "__main__":

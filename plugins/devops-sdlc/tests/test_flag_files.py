@@ -406,6 +406,23 @@ class LadderStepTests(NoNetworkCase):
                 code, _, _ = ladder("step-qa.yaml", "step-1.yaml", FLAG, body=body)
                 self.assertEqual(code, 0)
 
+    def test_a_flag_removed_after_its_last_step_passes(self):
+        for step in ("100", 100, "kill"):
+            with self.subTest(step=step):
+                base = {FLAG: {"ladderStep": step}}
+                for head in ({}, {"other.flag": {"ladderStep": "1"}}):
+                    self.assertEqual(
+                        flag_files.ladder_findings(base, head, FLAG, [], ""), []
+                    )
+
+    def test_a_flag_removed_mid_ladder_or_never_present_is_refused(self):
+        for base in ({FLAG: {"ladderStep": "25"}}, {FLAG: "text"}, {}, [], None):
+            with self.subTest(base=base):
+                found = flag_files.ladder_findings(base, {}, FLAG, [], "")
+                self.assertEqual(
+                    found, [("ladder", FLAG, "flag is not in the head file")]
+                )
+
     def test_flag_missing_from_the_head_is_refused(self):
         code, out, _ = ladder("step-1.yaml", "step-5.yaml", "billing.absent", body=SOAK)
         self.assertEqual(code, 1)
@@ -472,6 +489,14 @@ class LadderExposureTests(NoNetworkCase):
         self.assertIn("ladder step mismatch", found(odd))
         self.assertNotIn("ladder step mismatch", found({**odd, "targeting": "no"}))
         self.assertEqual(flag_files._exposure({"targeting": [{"name": "r"}]}), None)
+        cohort = {"query": "beta eq true", "variation": "on"}
+        self.assertNotIn("ladder step mismatch", found({**base, "targeting": [cohort]}))
+        rollout = {"query": "beta eq true", "percentage": {"on": 25, "off": 75}}
+        self.assertIn("ladder step mismatch", found({**base, "targeting": [rollout]}))
+        self.assertIn(
+            "ladder step mismatch",
+            found({**base, "targeting": [{"variation": "on"}]}),
+        )
         exp = {"experiment": {"variants": ["c", "t"], "control": "c"}}
         self.assertEqual(
             flag_files._exposure(
@@ -727,7 +752,7 @@ class KillShapeTests(NoNetworkCase):
             "default is not the control",
         )
 
-    def test_rule_level_rollout_steps_are_refused_but_not_in_forced_rules(self):
+    def test_rule_level_rollout_steps_are_refused_in_every_rule(self):
         find = flag_files.kill_shape_findings
         for name in flag_files.ROLLOUT_STEPS:
             flag = {
@@ -738,7 +763,26 @@ class KillShapeTests(NoNetworkCase):
                 ],
             }
             details = [d for _, _, d in find({"a.b": flag}, "test", "a.b")]
-            self.assertEqual(details, [f"rule cohort still holds {name}"])
+            self.assertEqual(
+                details,
+                [
+                    f"rule cohort still holds {name}",
+                    f"rule qa-forced-a still holds {name}",
+                ],
+            )
+
+    def test_forced_rule_in_test_holds_no_percentage(self):
+        flag = {
+            "defaultRule": {"variation": "off"},
+            "targeting": [
+                {"name": "qa-forced-a", "variation": "on"},
+                {"name": "qa-forced-b", "percentage": {"on": 50, "off": 50}},
+            ],
+        }
+        details = [
+            d for _, _, d in flag_files.kill_shape_findings({"a.b": flag}, "test")
+        ]
+        self.assertEqual(details, ["rule qa-forced-b holds a percentage"])
 
     def test_unreadable_flag_file(self):
         code, out, err = self.kill("absent.yaml")

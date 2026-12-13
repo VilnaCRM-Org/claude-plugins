@@ -18,8 +18,8 @@ is polled until it ends. The expected phases are fixed:
 ``analysis_dryrun.py --context C --template-dir D --cases good,bad,nodata``
 prints the last-line JSON ``{"command": "rollout-dryrun", "status": ...,
 "cases": {...}}``. Exit codes: 0 every case as expected, 1 a case differs, a
-cluster call failed or the profile is invalid, 2 the context is not local or
-the usage is wrong.
+cluster call failed or the profile is invalid, 2 the context is not local, the
+usage is wrong or kubectl is missing (status ``not run (tool missing)``).
 
 The cluster is reached only through the ``Cluster`` interface. ``KubectlCluster``
 is the real one: every ``kubectl`` vector is decided by ``allowlist.decide``
@@ -60,6 +60,7 @@ __all__ = [
     "ClusterError",
     "KubectlCluster",
     "RolloutState",
+    "ToolMissingError",
     "main",
     "run_cases",
 ]
@@ -88,6 +89,10 @@ class ClusterError(RuntimeError):
     """A cluster call was refused or failed (exit 1)."""
 
 
+class ToolMissingError(ClusterError):
+    """The kubectl binary could not be launched (exit 2: not run, never a pass)."""
+
+
 class RolloutState(NamedTuple):
     """What the probe Rollout shows after a case."""
 
@@ -103,6 +108,9 @@ class Cluster(Protocol):
 
     def deploy_probe(self, error_ratio: float | None) -> None:
         """Roll out a canary revision serving ``error_ratio`` (None: no traffic)."""
+
+    def await_canary(self) -> None:
+        """Return once the canary pods of the last rollout are available."""
 
     def create_analysis_run(self) -> str:
         """Create an AnalysisRun with the template's metrics; return its name."""
@@ -131,7 +139,9 @@ def subprocess_runner(argv: list[str], stdin: str | None) -> tuple[int, str]:
             check=False,
             timeout=CALL_TIMEOUT_SECONDS,
         )  # nosec B603
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except OSError as exc:
+        raise ToolMissingError(f"cannot run {argv[0]}: {exc}") from exc
+    except subprocess.TimeoutExpired as exc:
         raise ClusterError(f"cannot run {argv[0]}: {exc}") from exc
     return done.returncode, done.stdout if done.returncode == 0 else done.stderr
 
@@ -197,9 +207,17 @@ def run_manifest(template: str, spec: dict[str, Any], service: str = PROBE) -> s
 
     An AnalysisRun has no field that names a template: it carries the metrics and
     the args itself, so both are copied from the template and the args the probe
-    knows (``RUN_ARGS``) are filled in.
+    knows (``RUN_ARGS``) are filled in. An arg with neither a default nor a known
+    name could not get a value, so the controller would reject the run: it is
+    refused here with the name of the arg.
     """
     values = {**RUN_ARGS, "service": service}
+    for arg in spec["args"]:
+        name = arg.get("name")
+        if name not in values and "value" not in arg and "valueFrom" not in arg:
+            raise ClusterError(
+                f"the AnalysisTemplate {template} arg {name} has no value or default"
+            )
     args = [
         {**arg, **({"value": values[arg["name"]]} if arg.get("name") in values else {})}
         for arg in spec["args"]
@@ -292,6 +310,20 @@ class KubectlCluster:
         manifest = probe_manifest(error_ratio, self.template, self.image, self._service)
         self._kubectl("apply", "-f", "-", stdin=manifest)
 
+    def await_canary(self) -> None:
+        """Wait for the canary step to be reached, which needs the canary pods ready.
+
+        The pods still need a scrape interval to show samples; the templates under
+        test keep a ``min-traffic`` inconclusive condition or an ``initialDelay``
+        for that, as the Story 3.7 k3d smoke job shows.
+        """
+        self._kubectl(
+            "wait",
+            f"rollout/{PROBE}",
+            "--for=jsonpath={.status.currentStepIndex}=1",
+            "--timeout=120s",
+        )
+
     def create_analysis_run(self) -> str:
         text = self._kubectl("get", "analysistemplate", self.template, "-o", "json")
         manifest = run_manifest(
@@ -373,6 +405,7 @@ def run_case(
     """Run one case and return its phase and the problem found, if any."""
     baseline = cluster.reset_probe()
     cluster.deploy_probe(RATIOS[case])
+    cluster.await_canary()
     phase = poll_phase(cluster, cluster.create_analysis_run(), sleep, interval, polls)
     if phase != CASES[case]:
         return phase, f"{case}: expected {CASES[case]}, got {phase}"
@@ -501,6 +534,10 @@ def main(
         outcome = run_cases(
             engine, args.cases.split(","), sleep, args.interval, args.polls
         )
+    except ToolMissingError as error:
+        print(f"not run (tool missing): {error}", file=sys.stderr)
+        _emit("not run (tool missing)", {}, error=str(error))
+        return 2
     except ClusterError as error:
         print(f"failed: {error}", file=sys.stderr)
         _emit("failed", {}, error=str(error))

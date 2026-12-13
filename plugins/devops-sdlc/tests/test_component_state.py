@@ -611,16 +611,19 @@ class CommandLineTests(unittest.TestCase):
         lines = out.splitlines()
         self.assertEqual(code, 0)
         self.assertEqual(lines[0], "OK epic 1: 31 required components present")
-        # Fix to the 1.14 suite: the count and the ceiling follow the additions that
-        # exist; 460000 is the additive ceiling (ADR-42) once an Epic 4 skill exists.
-        present = sum(
-            (subject.PLUGIN / entry["path"]).is_file()
-            for entry in subject.load_manifest()["additions"]
+        # Correction of Story 1.14 (AC4, AC5, transition tolerance): the count and the
+        # ceiling follow the additions on disk. 460000 is the additive ceiling (ADR-42)
+        # once an Epic 4 skill exists; 326104 is the base ceiling.
+        additions = subject.load_manifest()["additions"]
+        present = sum((subject.PLUGIN / e["path"]).is_file() for e in additions)
+        lifted = any(
+            e["epic"] == 4 and (subject.PLUGIN / e["path"]).is_file() for e in additions
         )
+        ceiling = 460000 if lifted else 326104
         self.assertRegex(
             lines[1],
             rf"^CORPUS: \d+ bytes over {31 + present} components, "
-            rf"ceiling 460000, headroom \d+$",
+            rf"ceiling {ceiling}, headroom \d+$",
         )
         self.assertRegex(
             lines[2],

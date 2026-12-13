@@ -45,7 +45,9 @@ needs one experiment block with two variants, ``weights`` 50 and 50 and a
 The percentages the rules serve the treatment (outside ``qa-forced-`` rules) must
 equal the rung ``ladderStep`` declares (0, 1, 5 or 25; ``50-ab`` is governed by its
 weights) or the finding is ``ladder step mismatch``; a flag whose rules give no
-percentage and serve no treatment is not measured. ``--env`` defaults to the name
+percentage and serve no treatment is not measured. A flag removed from the head
+file passes when its base step is ``100`` or ``kill`` (the clean-up pull request)
+and is refused at any other step. ``--env`` defaults to the name
 of the head file, as for ``kill-shape``.
 RULES.yml is the profile (or its ``rollout`` block); every
 ``rollout.business_guardrails`` name must be listed in the experiment block's
@@ -385,13 +387,19 @@ def _kill_rule(
         out.append(("kill shape", key, f"rule {index} is not a mapping"))
         return
     label = f"rule {rule.get('name', index)}"
-    if str(rule.get("name", "")).startswith(FORCED_PREFIX):
-        if env != "test":
-            out.append(("kill shape", key, f"{label} is a forced-variant rule in prod"))
+    forced = str(rule.get("name", "")).startswith(FORCED_PREFIX)
+    if forced and env != "test":
+        out.append(("kill shape", key, f"{label} is a forced-variant rule in prod"))
         return
     for name in ROLLOUT_STEPS:
         if name in rule:
             out.append(("kill shape", key, f"{label} still holds {name}"))
+    if forced:
+        # A forced rule serves a fixed variation to QA: it holds no rollout step
+        # or percentage, but it may serve the treatment.
+        if "percentage" in rule:
+            out.append(("kill shape", key, f"{label} holds a percentage"))
+        return
     if rule.get("variation", control) != control:
         out.append(("kill shape", key, f"{label} still serves {rule['variation']}"))
     _percentages(key, label, rule, control, out)
@@ -409,6 +417,8 @@ def _kill_rollouts(key: str, flag: dict, out: list[Finding]) -> None:
 
 
 def _kill_flag(key: str, flag: Any, env: str, out: list[Finding]) -> None:
+    if flag in ("off", False) and not isinstance(flag, (dict, list)):
+        return  # a scalar off flag is already killed
     if not isinstance(flag, dict):
         out.append(("kill shape", key, "flag is not a mapping"))
         return
@@ -489,11 +499,23 @@ def _served(node: Any, treatments: set[Any]) -> int | float | None:
     return 100 if node.get("variation") in treatments else None
 
 
+def _counts_toward_exposure(rule: dict) -> bool:
+    """Return whether a targeting rule is a rollout rather than a QA or cohort rule."""
+    if str(rule.get("name", "")).startswith(FORCED_PREFIX):
+        return False
+    return "query" not in rule or isinstance(rule.get("percentage"), dict)
+
+
 def _exposure(flag: dict) -> int | float | None:
-    """Return the percent of traffic the rules serve the treatment, outside QA rules."""
+    """Return the percent of traffic the rules serve the treatment.
+
+    ``qa-forced-`` rules are left out. A targeted rule that serves a query cohort
+    without a ``percentage`` (for example ``beta eq true``) is a cohort rule, not a
+    rollout, and is left out too; a rule with a ``percentage`` or with no query counts.
+    """
     rules = flag.get("targeting")
     nodes = [r for r in rules if isinstance(r, dict)] if isinstance(rules, list) else []
-    nodes = [r for r in nodes if not str(r.get("name", "")).startswith(FORCED_PREFIX)]
+    nodes = [r for r in nodes if _counts_toward_exposure(r)]
     nodes.append(flag.get("defaultRule"))
     treatments = _treatments(flag)
     served = [v for v in (_served(n, treatments) for n in nodes) if v is not None]
@@ -553,6 +575,11 @@ def _check_final(key: str, base: Any, flag: dict, out: list[Finding]) -> None:
 def _check_guardrails(
     key: str, flag: dict, names: list[str], out: list[Finding]
 ) -> None:
+    """Require each business guardrail among the metrics of the flag experiment.
+
+    The rule applies only to a flag with an ``experiment`` block; a plain boolean
+    flag has no metrics to guard and puts no requirement on the profile.
+    """
     block = flag.get("experiment")
     if not isinstance(block, dict):
         return
@@ -561,6 +588,18 @@ def _check_guardrails(
     for name in names:
         if name not in listed:
             out.append(("business guardrail", key, f"{name} is not a guardrail metric"))
+
+
+def _clean_up(base: Any, head: Any, key: str) -> bool:
+    """Return whether the flag was removed from a head file after its last step.
+
+    A removed flag passes only when the base had it at step ``100`` or ``kill``;
+    a flag that is absent from both files, or removed mid-ladder, is refused.
+    """
+    if not isinstance(head, dict) or not isinstance(base, dict):
+        return False
+    before = base.get(key)
+    return isinstance(before, dict) and _step_of(before) in (FINAL_STEP, KILL)
 
 
 def ladder_findings(
@@ -573,6 +612,8 @@ def ladder_findings(
 ) -> list[Finding]:
     """Return the findings of one flag moving from ``base`` to ``head``."""
     if not isinstance(head, dict) or not isinstance(head.get(key), dict):
+        if _clean_up(base, head, key):
+            return []
         return [("ladder", key, "flag is not in the head file")]
     flag = head[key]
     before = base.get(key) if isinstance(base, dict) else None

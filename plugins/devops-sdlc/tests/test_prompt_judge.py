@@ -183,6 +183,8 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(subject.expected_artifacts(root), 31)
             (root / "skills/new/SKILL.md").unlink()
             self.assertEqual(subject.expected_artifacts(root), 30)
+        # Correction of Story 1.14 (AC4, AC5): the count follows the manifest additions
+        # on disk; see Wave Corrections in the run summary.
         manifest = subject.component_state.load_manifest()
         added = sum(
             (subject.PLUGIN / entry["path"]).is_file()

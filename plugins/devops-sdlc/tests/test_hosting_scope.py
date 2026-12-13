@@ -70,7 +70,7 @@ class FakeGh:
 
     def __call__(self, args: list[str]) -> bytes:
         self.calls.append(args)
-        route = args[1]
+        route = args[-1]
         if route.endswith("/zip"):
             return self.archive
         return self.artifacts
@@ -135,10 +135,18 @@ class CheckFixtureTests(NoNetworkCase):
                 self.assertEqual(code, 1)
                 self.assertIn("digitalocean:index/droplet:Droplet", out)
 
-    def test_aws_cannot_be_exempted(self):
+    def test_aws_is_admitted_only_by_an_approved_prefix(self):
         profile = str(FIXTURES / "profiles" / "aws.yml")
-        file = FIXTURES / "disallowed" / "aws-sqs-queue-queue.json"
-        self.assertEqual(check_file(file, "--profile", profile)[0], 1)
+        narrow = str(FIXTURES / "profiles" / "aws-sqs.yml")
+        sqs = FIXTURES / "disallowed" / "aws-sqs-queue-queue.json"
+        self.assertEqual(check_file(sqs)[0], 1)
+        self.assertEqual(check_file(sqs, "--profile", profile)[:2], (0, "OK\n"))
+        self.assertEqual(check_file(sqs, "--profile", narrow)[:2], (0, "OK\n"))
+        for file in sorted((FIXTURES / "mail-and-iam").glob("*.json")):
+            with self.subTest(file=file.name):
+                code, out, _ = check_file(file, "--profile", narrow)
+                self.assertEqual(code, 1)
+                self.assertIn("VIOLATION: hosting scope: aws:", out)
 
     def test_same_and_read_steps_are_ignored_and_creates_block(self):
         self.assertEqual(
@@ -234,13 +242,14 @@ class AllowlistTests(NoNetworkCase):
     def test_approved_prefix_rules(self):
         entry = {"prefix": "do:", "approved_by": "m", "approval_ref": "a/b#1"}
         self.assertEqual(hosting_scope.approved_prefix(entry), "do:")
+        aws = {**entry, "prefix": "aws:ec2/"}
+        self.assertEqual(hosting_scope.approved_prefix(aws), "aws:ec2/")
         for bad in (
             "text",
             {**entry, "approval_ref": ""},
             {**entry, "approved_by": None},
             {**entry, "prefix": "do"},
             {**entry, "prefix": "do*:"},
-            {**entry, "prefix": "aws:ec2/"},
         ):
             with self.subTest(entry=bad):
                 self.assertIsNone(hosting_scope.approved_prefix(bad))
@@ -265,6 +274,11 @@ class RegoTests(NoNetworkCase):
         text = (PLUGIN / "policy" / "hosting-scope.rego").read_text("utf-8")
         self.assertIn("not step_type(step)", text)
         self.assertIn("names no resource type", text)
+
+    def test_policy_denies_a_step_that_is_not_a_mapping(self):
+        text = (PLUGIN / "policy" / "hosting-scope.rego").read_text("utf-8")
+        self.assertIn("not is_object(step)", text)
+        self.assertIn("a step is not a mapping", text)
 
     def test_policy_lists_every_prefix(self):
         text = hosting_scope.render_rego(["contabo:", "github:"])
@@ -336,11 +350,20 @@ class FetchTests(NoNetworkCase):
             [
                 [
                     "api",
+                    "--method",
+                    "GET",
                     "repos/acme/platform/actions/artifacts?name=pulumi-preview&per_page=100",
                 ],
-                ["api", "repos/acme/platform/actions/artifacts/7/zip"],
+                [
+                    "api",
+                    "--method",
+                    "GET",
+                    "repos/acme/platform/actions/artifacts/7/zip",
+                ],
             ],
         )
+        for call in gh.calls:
+            self.assertEqual(call[:3], ["api", "--method", "GET"])
         flat = [arg for call in gh.calls for arg in call]
         self.assertNotIn("-X", flat)
         self.assertNotIn("--input", flat)
@@ -353,15 +376,15 @@ class FetchTests(NoNetworkCase):
 
         class Paged(FakeGh):
             def __call__(self, args: list[str]) -> bytes:
-                if not args[1].endswith("/zip"):
+                if not args[-1].endswith("/zip"):
                     self.artifacts = pages.pop(0)
                 return super().__call__(args)
 
         gh = Paged(b"", self.good)
         code, _, _ = self.run_fetch(gh)
         self.assertEqual(code, 0)
-        self.assertTrue(gh.calls[1][1].endswith("&per_page=100&page=2"))
-        self.assertTrue(gh.calls[2][1].endswith("/artifacts/9/zip"))
+        self.assertTrue(gh.calls[1][-1].endswith("&per_page=100&page=2"))
+        self.assertTrue(gh.calls[2][-1].endswith("/artifacts/9/zip"))
 
     def test_fetch_stops_after_the_page_limit(self):
         full = listing(
@@ -374,14 +397,15 @@ class FetchTests(NoNetworkCase):
 
     def test_generated_rego_parses_where_opa_is_installed(self):
         opa = shutil.which("opa")
-        if opa:
-            done = subprocess.run(  # noqa: S603
-                [opa, "check", str(PLUGIN / "policy" / "hosting-scope.rego")],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(done.returncode, 0, done.stderr)
+        if not opa:
+            self.skipTest("opa not installed")
+        done = subprocess.run(  # noqa: S603
+            [opa, "check", str(PLUGIN / "policy" / "hosting-scope.rego")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_missing_stale_expired_and_other_name_record_not_run(self):
         cases = {
@@ -424,9 +448,10 @@ class FetchTests(NoNetworkCase):
         for name in ("nested/two.json", "preview.json"):
             with self.subTest(name=name):
                 archive = make_zip({name: b"{}"})
-                code, _, err = self.run_fetch(FakeGh(listing(artifact(1)), archive))
-                self.assertEqual(code, 1)
-                self.assertIn("symbolic link", err)
+                with self.assertRaisesRegex(
+                    hosting_scope.UnsafeZipError, "symbolic link"
+                ):
+                    hosting_scope.unpack(archive, self.out)
                 self.assertEqual(list(outside.iterdir()), [])
 
     def test_oversized_zip_is_refused(self):
@@ -479,6 +504,7 @@ class FetchTests(NoNetworkCase):
             ("o/r/../../x", SHA, "pulumi-preview"),
             ("nope", SHA, "pulumi-preview"),
             ("a/b", "xyz", "pulumi-preview"),
+            ("a/b", SHA[:7], "pulumi-preview"),
             ("a/b", SHA, "a/b"),
             ("a/b", SHA, ".."),
         )
@@ -489,6 +515,29 @@ class FetchTests(NoNetworkCase):
             ):
                 hosting_scope.fetch(repo, sha, key, self.out, gh)
         self.assertEqual(gh.calls, [])
+
+    def test_a_non_empty_out_directory_is_refused_before_any_request(self):
+        self.out.mkdir()
+        (self.out / "stale.json").write_text("{}", encoding="utf-8")
+        gh = FakeGh(listing(artifact(7)), self.good)
+        code, _, err = self.run_fetch(gh)
+        self.assertEqual(code, 2)
+        self.assertIn("new or empty directory", err)
+        self.assertEqual(gh.calls, [])
+        self.assertEqual([p.name for p in self.out.iterdir()], ["stale.json"])
+
+    def test_an_out_path_that_is_a_file_is_refused(self):
+        self.out.write_text("x", encoding="utf-8")
+        gh = FakeGh(listing(artifact(7)), self.good)
+        code, _, _ = self.run_fetch(gh)
+        self.assertEqual(code, 2)
+        self.assertEqual(gh.calls, [])
+
+    def test_an_existing_empty_out_directory_is_accepted(self):
+        self.out.mkdir()
+        gh = FakeGh(listing(artifact(7)), self.good)
+        code, _, _ = self.run_fetch(gh)
+        self.assertEqual(code, 0)
 
 
 class RunnerTests(NoNetworkCase):

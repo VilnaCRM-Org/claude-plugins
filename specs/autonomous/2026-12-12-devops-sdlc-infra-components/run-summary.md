@@ -97,3 +97,13 @@ The residual weaknesses stay as the readiness report states them: the corpus and
 
 The edits of the Integration section of `epics.md` were applied to the 0.2.0 bundle: the new edges (Stories 5.1 to 5.5 to Story 8.53, Story 7.5 to Story 8.54), the counts, the merged Wave Plan of 41 waves, the Epic List with Epic 8, the release-point rules, the amendments of A2, A6, A14 and A16, the notes on Stories 1.14 to 1.17, 4.2, 5.4 to 5.18, 6.1 to 6.8 and 7.1 to 7.5, a
 pointer section in the 0.2.0 architecture and the inventory of the 0.2.0 PRD. The 0.2.0 readiness report carries a dated note that this bundle extends the plan and has its own verdict.
+
+## Wave Corrections
+
+Corrections found by the wave reviews, recorded against the story that owns the defect.
+
+- W5, Story 1.14: `tests/test_prompt_judge.py` and `tests/test_component_state.py` hard-coded the component count (31) and the corpus ceiling of the real tree, so they were not transition tolerant (1.14 AC4 and AC5).
+  They now derive both from the manifest additions on disk.
+- W5, Story 4.1: AC4 (retained suites pass unedited) is met only after that 1.14 correction.
+- W5, Stories 2.3 and 2.9: cross-story touches outside their Files lists. `scripts/validate_profile.py` renamed `_local_registry_reason` to the public `local_registry_reason`, and `docs/profile-schema-v2.md` and `docs/platform-contract.md` gained prose.
+  Stories 8.3 and 8.4 start from the renamed function.

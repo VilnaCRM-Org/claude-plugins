@@ -13,6 +13,13 @@ bounded and without following symlinks, and reports:
 * the flag files ``deploy/flags/test.yaml`` and ``deploy/flags/prod.yaml``;
 * the ``make.*`` map, read from the text of the root Makefile (Make is never run).
 
+A platform root is found at any depth, but ``deploy_dirs``, ``flag_files`` and the
+Makefile are looked up at the repository root only: a platform repository nested in
+a monorepo is reported in ``platform_roots`` and its flags are not read until the
+repository is discovered from that directory. The empty repository has no golden
+profile on purpose: ``generate-profile`` exits 1 there because a profile needs one
+target.
+
 ``build_profile(report, ...)`` turns that report into the version 2 profile, a plain
 mapping in a fixed key order so ``miniyaml.dumps`` writes the same bytes every time
 (NFR-20). Nothing in this module starts a process, opens a socket or writes a file.
@@ -119,15 +126,17 @@ DEFAULT_MODELS = {
 }
 DEFAULT_PLATFORM_CONTRACT = "contract/platform-contract.yml"
 
-# A rule line: one or more target names, optional spaces, then a colon that does not
+# A rule line: optional leading spaces (a tab starts a recipe line, so it is not
+# allowed), one or more target names, optional spaces, then a colon that does not
 # start an assignment (``:=``, ``::=``). Pattern rules and ``.PHONY`` do not start
 # with a letter or digit and never match.
 _MAKE_RULE = re.compile(
-    r"^([A-Za-z0-9][A-Za-z0-9_.-]*(?:[ \t]+[A-Za-z0-9][A-Za-z0-9_.-]*)*)"
+    r"^ *([A-Za-z0-9][A-Za-z0-9_.-]*(?:[ \t]+[A-Za-z0-9][A-Za-z0-9_.-]*)*)"
     r"[ \t]*:(?!:?=)",
     re.MULTILINE,
 )
 _KIND = re.compile(r"^kind:[ \t]*['\"]?([A-Za-z]+)['\"]?[ \t]*(?:#.*)?$", re.MULTILINE)
+_DOCUMENT_SPLIT = re.compile(r"^---[ \t]*(?:#.*)?$", re.MULTILINE)
 _API = re.compile(r"^apiVersion:[ \t]*['\"]?([A-Za-z0-9./-]+)", re.MULTILINE)
 _LIBRARY = re.compile(r"^type:[ \t]*['\"]?library['\"]?[ \t]*(?:#.*)?$", re.MULTILINE)
 _ORIGIN = re.compile(r'^\[remote "origin"\]\s*$')
@@ -232,7 +241,16 @@ class _Collector:
             self.library_charts.add(directory)
 
     def _sniff(self, relative: str, directory: str, path: Path) -> None:
-        text = _text(path)
+        """Match ``kind`` and ``apiVersion`` inside each YAML document of the file.
+
+        A document is the text between ``---`` lines, so an API group named in one
+        document never classifies a kind of another. Items nested in a
+        ``kind: List`` wrapper are not found.
+        """
+        for document in _DOCUMENT_SPLIT.split(_text(path)):
+            self._sniff_document(relative, directory, document)
+
+    def _sniff_document(self, relative: str, directory: str, text: str) -> None:
         kinds = set(_KIND.findall(text))
         apis = _API.findall(text)
         argo = _has_api(apis, "argoproj.io/")

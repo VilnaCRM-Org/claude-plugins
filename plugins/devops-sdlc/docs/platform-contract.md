@@ -63,20 +63,28 @@ Each template reads exactly one recording rule and carries a minimum-traffic con
 ### Checks of a render set and of a deploy diff
 
 - `contract_check.py lint-manifests DIR --env local|test|prod [--profile FILE]` applies the image, Secret and policy rules above for the named environment; a call with DIR and without `--env` exits 2 (`--compare` alone needs no `--env`). Rule names: `image registry`, `image digest`, `secret`, `policy kind` (any Kyverno kind) and `release file` (a `release.yaml` inside a render set).
-- `--compare LOCAL TEST PROD` takes the three render set directories and compares the annotations `vilna.io/chart-ref` and `vilna.io/chart-digest` of their resources, with test as the baseline. The rule is `chart parity` and the finding names the environment that differs.
+- `--compare LOCAL TEST PROD` takes the three render set directories and compares the annotations `vilna.io/chart-ref` and `vilna.io/chart-digest` of their resources, with the chart that most sets share as the baseline (test on a tie). The rule is `chart parity` and each finding names an environment that differs from it, so a test set that is the odd one out is named itself.
 - `contract_check.py lint-deploy-diff DIFF --opener agent|app --body FILE [--head DIR]` refuses an agent diff that touches the release file or `deploy/prod` (`release file is App-owned`).
 - The same command refuses an agent diff that changes more than one add-on pin in `platform/versions.yaml`, the same add-on in test and in prod, or the `vilna-service` chart reference in test and prod at once (`staging order`).
 - For that check, a nested key counts as its top add-on; the wrapper keys `addons`, `add-ons`, `versions`, `platform` and `charts` are skipped, and a `test` or `prod` key anywhere on the path, including the changed key itself, is the scope.
 - The scope of a pin comes from the section text of its hunk header, or from `platform/versions.yaml` of `--head DIR`; a pin whose scope neither shows is refused with `cannot tell the scope`. A diff without `diff --git` headers, or with a header whose path is quoted or holds a space, is refused (`diff format`).
 - An App diff that changes the release file and a flag file together is refused (`app shape`): they are two shapes, so they go in two pull requests.
 - For an App diff the same command refuses (`app shape`) any file outside the release file, `deploy/prod` and `deploy/flags/<env>.yaml`. A change of a flag file passes only when every flag it touches is in the kill shape of `flag_files.py kill-shape`.
-  An App diff that raises a rollout percentage is therefore refused. `--head DIR` names the head checkout and judges the whole flag; without it a hunk that does not show the flag key is refused.
+  An App diff that raises a rollout percentage is therefore refused. `--head DIR` names the head checkout and judges the whole flag. Without it only a hunk of one-line scalar flags is judged, and only the flags of its added lines; a flag that shows only as unchanged context is not judged. A hunk that shows an indented line, adds no line, or does not show the flag key, is refused with `cannot tell which flag changes; pass --head`. A flag that a hunk removes next to an added line is not judged without `--head`.
+  A `platform/versions.yaml` that lists add-ons as sequence entries is refused even for a single-pin bump (`staging order`), because the add-on of the changed pin cannot be read; this is deliberate and fails closed.
 
 ## Flags, ladder and health
 
 - A flag key is `<service>.<feature>` and matches `^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$`. `billing.new-invoice-view` is valid; `Billing.New`, `billing.`, `.x` and `a.b.c` are not.
 - Flags are defined in `deploy/flags/test.yaml` and `deploy/flags/prod.yaml`, changed only by pull request, default off, and evaluated fail-closed.
 - The exposure ladder, in this order: `qa-cohort`, `1`, `5`, `25`, `50-ab`, `100`.
+- Ladder conventions that `flag_files.py ladder` reads from a flag file and the pull request body:
+  - `ladderStep` names the rung, `kill` included.
+  - A rule whose name starts with `qa-forced-` is a forced-variant QA rule: it is allowed in `test`, refused in `prod`, and not counted in the rung percentage.
+  - The rung percentage is the largest share that the `defaultRule` and the targeting rules give the treatment. A targeting rule with a `query` and no `percentage` serves a named cohort (for example `beta eq true`) and is not counted; a rule with a `percentage`, or with no `query`, is counted.
+  - A step after `qa-cohort` needs a `Soak note: <text>` line in the pull request body.
+  - The `50-ab` rung needs an `experiment` block with `weights` of 50 and 50 and a `tracking_key` equal to the flag key.
+  - A flag removed from the head file passes only when its base step is `100` or `kill`; a removal at any other step is refused.
 - Health: liveness `/ping`, readiness `/api/health`, startup probe `/ping`.
 
 ## Rules named by validate

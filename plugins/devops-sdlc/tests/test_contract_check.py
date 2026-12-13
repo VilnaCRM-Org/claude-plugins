@@ -823,6 +823,12 @@ class ImageRuleTests(unittest.TestCase):
         )
         self.assertFalse(match("localhost:5000/x", "localhost*"))
         self.assertFalse(match("localhost.evil/x/y", "localhost:*/*"))
+        self.assertFalse(
+            match("k3d-registry.localhost:x.evil.com/img", "k3d-registry.localhost:*/*")
+        )
+        self.assertTrue(
+            match("k3d-registry.localhost:/img", "k3d-registry.localhost:*/*")
+        )
 
     def test_image_finding_names_the_resource(self):
         _, out = lint_env(mutated(with_image("nginx")), "test")
@@ -999,6 +1005,28 @@ class ChartParityTests(unittest.TestCase):
         )
         self.assertNotIn("parity: prod", out)
 
+    def test_no_readable_chart_gives_no_parity_comparison(self):
+        self.assertEqual(contract_check.compare_charts({}), [])
+
+    def test_odd_one_out_test_set_is_named_not_local_and_prod(self):
+        test = annotate(**{"vilna.io/chart-digest": "sha256:" + "2" * 64})
+        code, out = self.compare(test=test)
+        self.assertEqual(code, 1)
+        self.assertIn("chart parity: test: chart", out)
+        self.assertIn("differs from local", out)
+        self.assertNotIn("parity: local", out)
+        self.assertNotIn("parity: prod", out)
+
+    def test_three_different_charts_keep_test_as_the_baseline(self):
+        local = annotate(**{"vilna.io/chart-digest": "sha256:" + "2" * 64})
+        prod = annotate(**{"vilna.io/chart-digest": "sha256:" + "3" * 64})
+        code, out = self.compare(local=local, prod=prod)
+        self.assertEqual(code, 1)
+        self.assertIn("chart parity: local:", out)
+        self.assertIn("chart parity: prod:", out)
+        self.assertIn("differs from test", out)
+        self.assertNotIn("parity: test", out)
+
     def test_different_chart_digest_names_prod(self):
         prod = annotate(**{"vilna.io/chart-digest": "sha256:" + "2" * 64})
         code, out = self.compare(prod=prod)
@@ -1073,6 +1101,15 @@ class ChartParityTests(unittest.TestCase):
 NOT_RUN = "not run (unsupported input)"
 
 
+def run_cli_flag_files(path: Path) -> tuple[int, str, str]:
+    import flag_files
+
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = flag_files.main(["kill-shape", str(path), "--env", "test"])
+    return code, out.getvalue(), err.getvalue()
+
+
 def deploy(name: str, opener: str, body: Path = BODY) -> tuple[int, str, str]:
     return run_cli(
         "lint-deploy-diff", str(DIFFS / name), "--opener", opener, "--body", str(body)
@@ -1103,11 +1140,89 @@ class DeployDiffTests(unittest.TestCase):
     def test_app_kill_and_ref_diff_passes(self):
         self.assertEqual(deploy("app-kill.diff", "app")[:2], (0, "OK\n"))
 
-    def test_app_kill_of_a_flag_mapping_passes(self):
-        self.assertEqual(deploy("app-kill-mapping.diff", "app")[:2], (0, "OK\n"))
+    def test_scalar_off_flag_agrees_between_lint_and_kill_shape(self):
+        post = "a.b: off\n"
+        diff = "@@ -1 +1 @@\n-a.b: on\n+a.b: off\n"
+        findings = contract_check.lint_deploy_diff(
+            (TEST_FLAGS_HEADER + diff).splitlines(), "app", head=None
+        )
+        self.assertEqual(findings, [])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.yaml"
+            path.write_text(post, encoding="utf-8")
+            code, out, _ = run_cli_flag_files(path)
+        self.assertEqual((code, out), (0, "OK\n"))
+
+    def deploy_with_head(self, name: str, post: str) -> tuple[int, str, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            flags = Path(tmp) / "deploy" / "flags"
+            flags.mkdir(parents=True)
+            (flags / "prod.yaml").write_text(post, encoding="utf-8")
+            return run_cli(
+                "lint-deploy-diff",
+                str(DIFFS / name),
+                "--opener",
+                "app",
+                "--body",
+                str(BODY),
+                "--head",
+                tmp,
+            )
+
+    def test_app_kill_of_a_flag_mapping_passes_with_the_head(self):
+        post = (
+            "billing.new-invoice-view:\n  variations: {on: true, off: false}\n"
+            "  defaultRule: {variation: off, percentage: {on: 0, off: 100}}\n"
+        )
+        code, out, _ = self.deploy_with_head("app-kill-mapping.diff", post)
+        self.assertEqual((code, out), (0, "OK\n"))
+
+    def test_app_kill_beside_a_live_scalar_flag_in_the_context_passes(self):
+        diff = "@@ -1,2 +1,2 @@\n a.live: on\n-a.b: on\n+a.b: off\n"
+        findings = contract_check.lint_deploy_diff(
+            (TEST_FLAGS_HEADER + diff).splitlines(), "app"
+        )
+        self.assertEqual(findings, [])
+
+    def test_app_kill_still_refuses_a_live_changed_flag_beside_context(self):
+        diff = "@@ -1,2 +1,2 @@\n a.live: on\n-a.b: off\n+a.b: on\n"
+        findings = contract_check.lint_deploy_diff(
+            (TEST_FLAGS_HEADER + diff).splitlines(), "app"
+        )
+        self.assertEqual(findings[0][0], "app shape")
+        self.assertIn("a.b", findings[0][1])
+        self.assertNotIn("a.live", findings[0][1])
+
+    def test_app_hunk_that_only_removes_a_flag_needs_the_head(self):
+        diff = "@@ -1,2 +1 @@\n a.live: off\n-a.b: on\n"
+        findings = contract_check.lint_deploy_diff(
+            (TEST_FLAGS_HEADER + diff).splitlines(), "app"
+        )
+        self.assertIn("cannot tell which flag", findings[0][1])
+
+    def test_app_hunk_of_a_flag_with_a_body_needs_the_head(self):
+        for name in ("app-kill-mapping.diff", "app-percentage-raise.diff"):
+            code, out, _ = deploy(name, "app")
+            self.assertEqual(code, 1)
+            self.assertIn("cannot tell which flag changes; pass --head", out)
+
+    def test_app_truncated_hunk_changing_only_the_default_rule_is_refused(self):
+        text = (
+            TEST_FLAGS_HEADER
+            + "@@ -1,4 +1,4 @@\n a.b:\n-  defaultRule: {variation: on}\n"
+            + "+  defaultRule: {variation: off}\n"
+            + "   variations: {on: true, off: false}\n   codeDefault: false\n"
+        )
+        findings = contract_check.lint_deploy_diff(text.splitlines(), "app")
+        self.assertEqual(findings[0][0], "app shape")
+        self.assertIn("cannot tell which flag", findings[0][1])
 
     def test_app_diff_raising_a_percentage_is_refused(self):
-        code, out, _ = deploy("app-percentage-raise.diff", "app")
+        post = (
+            "billing.new-invoice-view:\n  variations: {on: true, off: false}\n"
+            "  defaultRule: {variation: off, percentage: {on: 100, off: 0}}\n"
+        )
+        code, out, _ = self.deploy_with_head("app-percentage-raise.diff", post)
         self.assertEqual(code, 1)
         self.assertIn("VIOLATION: app shape: deploy/flags/prod.yaml: billing", out)
         self.assertIn("gives on 100 percent", out)
@@ -1130,6 +1245,11 @@ class DeployDiffTests(unittest.TestCase):
 
     def test_app_hunk_that_is_not_a_mapping_cannot_be_judged(self):
         text = TEST_FLAGS_HEADER + "@@ -1 +1 @@\n+- a\n"
+        findings = contract_check.lint_deploy_diff(text.splitlines(), "app")
+        self.assertIn("cannot tell which flag", findings[0][1])
+
+    def test_app_hunk_of_a_plain_scalar_cannot_be_judged(self):
+        text = TEST_FLAGS_HEADER + "@@ -1 +1 @@\n+just text\n"
         findings = contract_check.lint_deploy_diff(text.splitlines(), "app")
         self.assertIn("cannot tell which flag", findings[0][1])
 
@@ -1190,6 +1310,53 @@ class DeployDiffTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("VIOLATION: staging order:", out)
         self.assertIn("argo-rollouts, cert-manager", out)
+
+    def test_list_form_versions_file_with_two_bumps_is_refused(self):
+        code, out, _ = deploy("agent-list-two-bumps.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: staging order:", out)
+        self.assertIn("sequence entries", out)
+
+    def test_list_form_versions_file_is_refused_even_for_one_bump(self):
+        code, out, _ = deploy("agent-list-one-bump.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertIn("sequence entries", out)
+
+    def test_a_pin_field_without_an_add_on_is_refused(self):
+        code, out, _ = deploy("agent-bare-version.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertIn("cannot tell the add-on of a changed version line", out)
+
+    def test_list_form_in_the_head_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            versions = Path(tmp) / "platform"
+            versions.mkdir()
+            (versions / "versions.yaml").write_text(
+                "addons:\n  - name: cert-manager\n    version: 1.19.0\n",
+                encoding="utf-8",
+            )
+            code, out, _ = run_cli(
+                "lint-deploy-diff",
+                str(DIFFS / "agent-one-pin.diff"),
+                "--opener",
+                "agent",
+                "--body",
+                str(BODY),
+                "--head",
+                tmp,
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("sequence entries", out)
+
+    def test_hunk_header_with_a_list_item_is_refused(self):
+        lines = [
+            "diff --git a/platform/versions.yaml b/platform/versions.yaml",
+            "@@ -5,2 +5,2 @@ - name: cert-manager",
+            "-    version: 1.19.0",
+            "+    version: 1.19.1",
+        ]
+        findings = contract_check.lint_deploy_diff(lines, "agent")
+        self.assertTrue(any("sequence entries" in detail for _, detail in findings))
 
     def test_one_add_on_pin_passes(self):
         self.assertEqual(deploy("agent-one-pin.diff", "agent")[:2], (0, "OK\n"))
@@ -1319,6 +1486,22 @@ class DeployDiffTests(unittest.TestCase):
                 str(BODY),
             )
         self.assertEqual((code, out), (0, "OK\n"))
+
+    def test_hunk_body_lines_that_look_like_file_headers_are_not_paths(self):
+        lines = [
+            "diff --git a/deploy/flags/test.yaml b/deploy/flags/test.yaml",
+            "--- a/deploy/flags/test.yaml",
+            "+++ b/deploy/flags/test.yaml",
+            "@@ -1,2 +1,2 @@",
+            "--- a/deploy/prod/x",
+            "+++ b/deploy/prod/y",
+            " keep",
+        ]
+        self.assertEqual(contract_check._diff_files(lines), ["deploy/flags/test.yaml"])
+        again = [*lines, "diff --git a/b b/b", "--- a/b", "+++ b/b"]
+        self.assertEqual(
+            contract_check._diff_files(again), ["b", "deploy/flags/test.yaml"]
+        )
 
     def test_plain_flag_diff_without_git_headers_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

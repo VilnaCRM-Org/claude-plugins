@@ -7,12 +7,15 @@ created or changed resource whose type is outside ``policy/hosting-allowlist.jso
 (FR-31, ADR-18, ADR-26). Only steps whose ``op`` is not ``same`` and not ``read``
 are inspected, so the preview of an unchanged stack passes. The Pulumi stack
 type and the provider resources of allowed providers are always in scope. Every
-``aws:`` type is blocking and cannot be exempted (ADR-44: greenfield, no AWS
-fallback; stricter than the plan text, kept for owner confirmation), a ``delete``
-step included (it is judged on its old state): a stack that still holds a legacy
+``aws:`` type is blocking unless an approved ``extra_allow`` entry covers it
+(ADR-44: greenfield, no AWS fallback), a ``delete`` step included (it is judged on
+its old state): a stack that still holds a legacy
 resource of a type outside the scope is not converged, so its removal is done
 outside this preview check. The generated policy applies the same rule to the same
-steps. A profile entry
+steps, but only to the allowlist: it knows nothing of ``extra_allow``, which only
+this script honours, so conftest and this check can differ for an approved extra
+prefix.
+A profile entry
 ``hosting_scope.extra_allow`` with ``prefix``, ``approved_by`` and ``approval_ref``
 admits one more provider prefix; an entry without all three is ignored. With
 ``--expect-no-changes`` any step that is not ``same`` or ``read`` is drift and is
@@ -63,12 +66,11 @@ PROVIDER_TYPE = "pulumi:providers:"
 PAGE_SIZE = 100
 MAX_PAGES = 10
 QUIET_OPS = ("same", "read")
-NEVER_EXEMPT = ("aws:",)
 APPROVAL_FIELDS = ("approved_by", "approval_ref")
 _ALLOWED_PREFIX = re.compile(r"[a-z][a-z0-9_-]*:")
 _EXTRA_PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*")
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-_SHA = re.compile(r"[0-9a-fA-F]{7,64}")
+_SHA = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
 _ARTIFACT = re.compile(r"[A-Za-z0-9._-]+")
 _DRIVE = re.compile(r"[A-Za-z]:")
 MAX_UNPACKED_BYTES = 64 * 1024 * 1024
@@ -116,7 +118,7 @@ def approved_prefix(entry: Any) -> str | None:
         return None
     if not _EXTRA_PREFIX.fullmatch(prefix) or ":" not in prefix:
         return None
-    return None if prefix.startswith(NEVER_EXEMPT) else prefix
+    return prefix
 
 
 def hosting_scope_node(profile: Path) -> dict[str, Any]:
@@ -225,6 +227,11 @@ def render_rego(allowed: list[str]) -> str:
         "\tnot step_type(step)\n"
         '\turn := object.get(step, "urn", "-")\n'
         '\tmsg := sprintf("hosting scope: step %s names no resource type", [urn])\n'
+        "}\n\n"
+        "deny contains msg if {\n"
+        "\tsome step in input.steps\n"
+        "\tnot is_object(step)\n"
+        '\tmsg := "hosting scope: malformed preview: a step is not a mapping"\n'
         "}\n"
     )
 
@@ -249,7 +256,12 @@ def default_runner(args: list[str]) -> bytes:
 def _listing(runner: Runner, repo: str, key: str, page: int = 1) -> list[Any]:
     more = f"&page={page}" if page > 1 else ""
     raw = runner(
-        ["api", f"repos/{repo}/actions/artifacts?name={key}&per_page={PAGE_SIZE}{more}"]
+        [
+            "api",
+            "--method",
+            "GET",
+            f"repos/{repo}/actions/artifacts?name={key}&per_page={PAGE_SIZE}{more}",
+        ]
     )
     try:
         artifacts = json.loads(raw.decode("utf-8")).get("artifacts")
@@ -314,21 +326,29 @@ def _find_paged(runner: Runner, repo: str, key: str, sha: str) -> int | None:
     return None
 
 
+def _check_fetch_arguments(repo: str, sha: str, key: str, out: Path) -> None:
+    if not _REPO.fullmatch(repo) or ".." in repo.split("/"):
+        raise ValueError(f"repository must look like owner/name, got {repo!r}")
+    if not _SHA.fullmatch(sha):
+        raise ValueError("sha must be a full 40 or 64 character hexadecimal commit id")
+    if not _ARTIFACT.fullmatch(key) or ".." in key:
+        raise ValueError("preview artifact name must be a bare name")
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
+
+
 def fetch(
     repo: str, sha: str, key: str, out: Path, runner: Runner | None = None
 ) -> list[str]:
     """Download and unpack the preview artifact; GET requests only."""
-    if not _REPO.fullmatch(repo) or ".." in repo.split("/"):
-        raise ValueError(f"repository must look like owner/name, got {repo!r}")
-    if not _SHA.fullmatch(sha):
-        raise ValueError("sha must be a hexadecimal commit id")
-    if not _ARTIFACT.fullmatch(key) or ".." in key:
-        raise ValueError("preview artifact name must be a bare name")
+    _check_fetch_arguments(repo, sha, key, out)
     gh = runner or default_runner
     artifact_id = _find_paged(gh, repo, key, sha)
     if artifact_id is None:
         raise ArtifactMissingError(MISSING)
-    data = gh(["api", f"repos/{repo}/actions/artifacts/{artifact_id}/zip"])
+    data = gh(
+        ["api", "--method", "GET", f"repos/{repo}/actions/artifacts/{artifact_id}/zip"]
+    )
     return unpack(data, out)
 
 
