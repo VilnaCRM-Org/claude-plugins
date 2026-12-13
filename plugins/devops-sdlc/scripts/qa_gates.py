@@ -120,33 +120,56 @@ print a last line of JSON (Story 3.6, FR-20, NFR-18): a call that exits 0 is
 line makes the gate ``failed``. The recorded output is cut at 200000 bytes by
 ``devops_k8s.py exec``, so a target that prints more loses its last line and fails.
 
-``report [--ledger FILE ...] [--epics FILE | --append FILE]`` folds the ledgers
-(default ``static-service.json`` and, when it exists, ``runtime.json`` under
-``target/do-sdlc/qa``; a gate without a row is recorded ``not run (upstream gate
+``conditional --selection FILE [--static-ledger FILE] [--base-versions F --head-versions
+F | --diff A..B] [--mode suc|image] [--records DIR --cluster C --now T --phase P]`` runs
+the conditional rows (Story 8.20, FR-66, FR-67, NFR-27, NFR-28). FILE is the output of
+``component_catalog.py select``. The rows required are exactly those that a selected
+component lists in ``proof`` and that ``quality.conditional_gates`` names, in the order
+G7-host, R5, R5-cluster, R6, R7, DE. G7-host is read from the static ledger (a missing
+row is ``not run (upstream gate failed)``); R5 and R5-cluster run ``addon_proof.py``, R6
+``datatier_proof.py``, R7 ``pipeline_proof.py`` and DE ``drill_evidence.py check``, each
+in this process through the ``proof`` adapter and one after the other, so that one
+cluster exists at a time (NFR-19). A DE row without a drill record is ``not run (drill
+evidence missing)`` and its owner is the maintainer. The seconds of the proofs are
+summed and compared with ``quality.max_qa_minutes`` (150 by default): a row reached
+above the limit is ``not run (timeout)`` and is not started, and a sum above the
+limit adds the row ``budget`` as ``not run (timeout)``. Every required row is listed
+with its reason, none is dropped. A required row that did not run (any reason but the
+``not applicable`` that a proof reports itself, and the ``G7-host`` row ``not run (no
+hosting layer)``) ends the run ``ESCALATED``, a ``failed`` row ``FAILED``. The report
+judges the folded conditional rows by the same rule.
+The ledger is ``target/do-sdlc/qa/conditional.json``; the exit code is 0 PASS, 1 FAILED,
+3 ESCALATED, 2 usage or unreadable input.
+
+``report [--ledger FILE ...] [--epics FILE | --append FILE]`` folds the ledgers (default
+``static-service.json`` and, when they exist, ``runtime.json`` and ``conditional.json``
+under ``target/do-sdlc/qa``; a gate without a row is recorded ``not run (upstream gate
 failed)``) into the verdict (Story 3.6, FR-19, FR-20, FR-39). The verdict is ``PASS``
-only when every gate is ``passed``, with two accepted ``not run`` rows: RS ``not
-applicable`` (re-checked against the change list when ``--paths`` or ``--base`` and
-``--head`` are given: it holds only at S1 = 0) and R3 under a valid bootstrap waiver,
-which is a ``capability absent`` R3 while the profile ``bootstrap`` entry and the
-platform contract allow it; the row is then printed ``not run (not applicable:
+only when every gate is ``passed``, with accepted ``not run`` rows (a conditional row
+that a proof reports as ``not applicable``, as in the conditional run) and two more:
+RS ``not applicable`` (re-checked against the change list when ``--paths`` or ``--base``
+and ``--head`` are given: it holds only at S1 = 0) and R3 under a valid bootstrap
+waiver, which is a ``capability absent`` R3 while the profile ``bootstrap`` entry and
+the platform contract allow it; the row is then printed ``not run (not applicable:
 bootstrap, stack not yet available)`` and a ``bootstrap-mode:`` note is added. Every
-other gate stays required, also under the waiver. Any other ``not run`` row ends the
-run ``ESCALATED``, a ``failed`` row ``FAILED``. The report prints the verdict, the
-evidence table (one row per gate), the notes and, for a ``FAIL``, the block ``###
-Story <E>.<k>: Fix QA findings <n>`` with one Given/When/Then line per open gate, then
-a last line of JSON. ``--epics`` or ``--append`` name the epics file that gives the next
-numbers (without one the block keeps the placeholders). ``--append`` is the only writer
-of the fix story: it appends the block once at the end of the file, a second run with
-the same lines prints ``already present`` and appends nothing, a ``PASS`` appends
-nothing, and a missing, unreadable or unwritable file exits 2 with the file untouched.
-Exit codes: 0 ``PASS`` (or any run with ``--append`` that did not fail on its
-file), 1 not ``PASS`` without ``--append``, 2 usage or unreadable input.
+other gate stays required, also under the waiver. Any other ``not run`` row ends the run
+``ESCALATED``, a ``failed`` row ``FAILED``. The report prints the verdict, the evidence
+table (one row per gate), the notes and, for a ``FAIL``, the block ``### Story <E>.<k>:
+Fix QA findings <n>`` with one Given/When/Then line per open gate, then a last line of
+JSON. ``--epics`` or ``--append`` name the epics file that gives the next numbers
+(without one the block keeps the placeholders). ``--append`` is the only writer of the
+fix story: it appends the block once at the end of the file, a second run with the same
+lines prints ``already present`` and appends nothing, a ``PASS`` appends nothing, and a
+missing, unreadable or unwritable file exits 2 with the file untouched. Exit codes: 0
+``PASS`` (or any run with ``--append`` that did not fail on its file), 1 not ``PASS``
+without ``--append``, 2 usage or unreadable input.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import importlib
 import io
 import json
 import math
@@ -171,6 +194,7 @@ import contract_check  # noqa: E402
 import cost_check  # noqa: E402
 import devops  # noqa: E402
 import devops_k8s  # noqa: E402
+import drill_evidence  # noqa: E402
 import flag_files  # noqa: E402
 import gh_comments as gh  # noqa: E402
 import host_check  # noqa: E402
@@ -194,6 +218,7 @@ REASONS = (
     "unsupported input",
     "no hosting layer",
     "preview artifact missing",
+    "drill evidence missing",
 )
 STATIC_GATES = ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")
 DEPLOY_GATES = ("G1", "G2", "G3", "G4", "G8")
@@ -426,6 +451,15 @@ def list_leftovers(run: str) -> list[str]:
     return found
 
 
+def run_proof(name: str, argv: list[str]) -> ExecResult:
+    """Run the ``main`` of one runtime proof module in this process, output captured.
+
+    The proof modules import this module, so they are loaded on the first call and
+    not at import time (Story 8.20).
+    """
+    return _capture(importlib.import_module(name).main, argv)
+
+
 class Adapters(NamedTuple):
     """The outside world of the runner; unit tests replace every field."""
 
@@ -438,6 +472,7 @@ class Adapters(NamedTuple):
     leftovers: Leftovers = list_leftovers
     clock: Clock = time.monotonic
     sleep: Sleep = time.sleep
+    proof: Plugin = run_proof
 
 
 def make_row(name: str, outcome: str, reason: str = "") -> dict[str, str]:
@@ -1449,6 +1484,391 @@ def _terminable(rt: Runtime) -> Iterator[None]:
 
 # --- the QA verdict and the fix story ----------------------------------------------
 
+# --- the conditional rows (Story 8.20) ----------------------------------------------
+
+CONDITIONAL_ORDER = ("G7-host", "R5", "R5-cluster", "R6", "R7", "DE")
+PROOF_MODULES = {
+    "R5": "addon_proof",
+    "R5-cluster": "addon_proof",
+    "R6": "datatier_proof",
+    "R7": "pipeline_proof",
+    "DE": "drill_evidence",
+}
+DRILL_MISSING = "drill evidence missing"
+# The rows that may end ``not run (not applicable)`` without blocking a run: R6 and R7
+# (AM-41), DE when no component needs a drill (FR-66), and R5 and R5-cluster when their
+# own proof selects nothing (assumption AS-8.20: the recommended default of the plan,
+# since a no-add-on R5 is the same case as an untouched R6 or R7).
+NOT_APPLICABLE_GATES = ("R5", "R5-cluster", "R6", "R7", "DE")
+BUDGET_ROW = "budget"
+DEFAULT_QA_MINUTES = 150
+CONDITIONAL_LEDGER = "conditional.json"
+EXIT_NOT_RUN = 3
+OWNER_DEFAULT = "agent"
+OWNER_BY_REASON = {DRILL_MISSING: "maintainer"}
+_NOT_RUN_LINE = re.compile(r"not run \(([^)]+)\)")
+
+
+class Conditional(NamedTuple):
+    """Inputs of one conditional run: who is required, which budget, which adapters."""
+
+    args: argparse.Namespace
+    root: Path
+    profile_path: Path
+    run: str
+    required: dict[str, list[str]]
+    components: list[str]
+    limit: float
+    adapters: Adapters
+
+
+def _components_of(path: str) -> list[tuple[str, list[str]]]:
+    """The id and the ``proof`` list of every selected component."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    items = data.get("components") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise LedgerError(
+            "--selection must be the output of component_catalog.py select"
+        )
+    found: list[tuple[str, list[str]]] = []
+    for item in items:
+        name = item.get("id") if isinstance(item, dict) else None
+        proof = item.get("proof") if isinstance(item, dict) else None
+        if not (
+            isinstance(name, str)
+            and isinstance(proof, list)
+            and all(isinstance(gate, str) for gate in proof)
+        ):
+            raise LedgerError("a selected component needs an id and a proof list")
+        found.append((name, proof))
+    return found
+
+
+def read_selection(
+    path: str, gates: tuple[str, ...]
+) -> tuple[dict[str, list[str]], list[str]]:
+    """Return the required rows and the ids of the selected components.
+
+    ``path`` is the output of ``component_catalog.py select``. A row is required when
+    a selected component lists it in ``proof`` and the profile names it in
+    ``quality.conditional_gates``; a proof entry such as ``DE pitr-restore`` counts for
+    the gate of its first word, ``DE``, as the budget tally does; the rows come in the
+    fixed order ``CONDITIONAL_ORDER`` and a profile gate that the order does not know
+    follows it, sorted (FR-67).
+    """
+    listed: dict[str, set[str]] = {}
+    ids: list[str] = []
+    for name, proof in _components_of(path):
+        ids.append(name)
+        for entry in proof:
+            gate = entry.split()[0] if entry.split() else ""
+            if gate in gates:
+                listed.setdefault(gate, set()).add(name)
+    known = [gate for gate in CONDITIONAL_ORDER if gate in listed]
+    order = known + sorted(set(listed) - set(CONDITIONAL_ORDER))
+    return {gate: sorted(listed[gate]) for gate in order}, sorted(set(ids))
+
+
+def _json_tail(text: str) -> dict[str, Any] | None:
+    """The JSON object that a proof prints after its summary lines."""
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith("{"):
+            return _record("\n".join(lines[index:]))
+    return None
+
+
+def _guarded(
+    gate: str, outcome: Any, reason: Any, detail: str
+) -> tuple[dict[str, str], str]:
+    """A proof row that the closed vocabulary rejects is ``failed`` (fail closed)."""
+    try:
+        return make_row(gate, outcome, reason or ""), detail
+    except LedgerError as error:
+        return make_row(gate, FAILED), f"malformed proof row: {error}"
+
+
+def _exit_row(gate: str, result: ExecResult) -> tuple[dict[str, str], str]:
+    """The row of a proof that printed no row of its own, read from its exit code."""
+    detail = _tail(result.stdout, result.stderr)
+    if result.code == EXIT_NOT_RUN:
+        found = _NOT_RUN_LINE.search(result.stdout)
+        reason = found.group(1) if found else ""
+        return make_row(
+            gate, NOT_RUN, reason if reason in REASONS else "unsupported input"
+        ), detail
+    if result.code == 2:
+        return make_row(gate, NOT_RUN, "unsupported input"), detail
+    return make_row(gate, FAILED), detail
+
+
+def _idle_report(gate: str, report: dict[str, Any], result: ExecResult) -> bool:
+    """True for a proof that ran, passed and holds no row: it had nothing to prove."""
+    return (
+        gate in NOT_APPLICABLE_GATES
+        and result.code == 0
+        and report.get("status") == "PASS"
+        and report.get("rows") == []
+    )
+
+
+def _named_row(report: dict[str, Any], gate: str) -> dict[str, Any] | None:
+    """The row of ``report`` named ``gate``, or None when the proof printed none."""
+    for row in report.get("rows") or []:
+        if isinstance(row, dict) and row.get("name") == gate:
+            return row
+    return None
+
+
+def proof_row(gate: str, result: ExecResult) -> tuple[dict[str, str], str]:
+    """The row ``gate`` of one proof report, or the row its exit code implies.
+
+    A proof that passes with no row at all is on its own "not selected" path (R5 with
+    no add-on touched): the row is ``not run (not applicable)`` and the notes of the
+    proof are the detail. Exit 0 with no readable report stays ``failed``.
+    """
+    report = _json_tail(result.stdout) or {}
+    row = _named_row(report, gate)
+    if row is not None:
+        detail = "; ".join(str(line) for line in report.get("lines") or [])
+        return _guarded(gate, row.get("outcome"), row.get("reason"), _tail(detail))
+    if _idle_report(gate, report, result):
+        notes = "; ".join(str(note) for note in report.get("degrade_notes") or [])
+        return make_row(gate, NOT_RUN, "not applicable"), _tail(notes)
+    return _exit_row(gate, result)
+
+
+def drill_row(result: ExecResult) -> tuple[dict[str, str], str]:
+    """Row DE from ``drill_evidence.py check``: a missing record is its own reason."""
+    detail = _tail(result.stdout, result.stderr)
+    if result.code == 2:
+        return make_row("DE", NOT_RUN, "unsupported input"), detail
+    if result.code == 0:
+        if drill_evidence.NOT_APPLICABLE in result.stdout:
+            return make_row("DE", NOT_RUN, "not applicable"), detail
+        return make_row("DE", PASSED), detail
+    failed = any(
+        x.endswith(f": {drill_evidence.FAILED}") for x in result.stdout.splitlines()
+    )
+    if drill_evidence.MISSING in result.stdout and not failed:
+        return make_row("DE", NOT_RUN, DRILL_MISSING), detail
+    return make_row("DE", FAILED), detail
+
+
+def _host_row(cx: Conditional) -> tuple[dict[str, str], str]:
+    """``G7-host`` is decided by the static run; read its row from the static ledger."""
+    ledger = cx.args.static_ledger
+    rows = _read_rows([Path(ledger)])[0] if ledger else {}
+    if "G7-host" in rows:
+        return rows["G7-host"], "read from the static ledger"
+    detail = "the static ledger holds no G7-host row"
+    return make_row("G7-host", NOT_RUN, "upstream gate failed"), detail
+
+
+def _proof_args(cx: Conditional, command: str) -> list[str]:
+    argv = [command, "--selection", cx.args.selection, "--repo", str(cx.root)]
+    argv += ["--profile", str(cx.profile_path), "--run", cx.run]
+    if cx.args.static_ledger:
+        argv += ["--static-ledger", cx.args.static_ledger]
+    return argv
+
+
+def _addon_args(cx: Conditional) -> list[str]:
+    argv = _proof_args(cx, "run")
+    for flag, value in (
+        ("--base-versions", cx.args.base_versions),
+        ("--head-versions", cx.args.head_versions),
+        ("--diff", cx.args.diff),
+    ):
+        if value:
+            argv += [flag, value]
+    return argv
+
+
+def _drill_row(cx: Conditional) -> tuple[dict[str, str], str]:
+    args = cx.args
+    if not args.records:
+        return make_row("DE", NOT_RUN, DRILL_MISSING), "no drill records were passed"
+    if not (args.cluster and args.now and args.phase):
+        detail = "DE needs --cluster, --now and --phase"
+        return make_row("DE", NOT_RUN, "unsupported input"), detail
+    argv = ["check", str(cx.profile_path), args.records, args.cluster, args.now]
+    argv += [args.phase, ",".join(cx.components)]
+    return drill_row(cx.adapters.proof("drill_evidence", argv))
+
+
+def _proof_call(cx: Conditional, gate: str) -> tuple[dict[str, str], str]:
+    module = PROOF_MODULES[gate]
+    if gate == "R5":
+        argv = _addon_args(cx)
+    elif gate == "R5-cluster":
+        argv = [*_proof_args(cx, "cluster"), "--mode", cx.args.mode]
+    else:
+        argv = _proof_args(cx, "run")
+    return proof_row(gate, cx.adapters.proof(module, argv))
+
+
+def _gate_row(cx: Conditional, gate: str) -> tuple[dict[str, str], str]:
+    if gate == "G7-host":
+        return _host_row(cx)
+    if gate == "DE":
+        return _drill_row(cx)
+    if gate in PROOF_MODULES:
+        return _proof_call(cx, gate)
+    return make_row(
+        gate, NOT_RUN, "capability absent"
+    ), "no proof module runs this gate"
+
+
+def _safe_gate_row(cx: Conditional, gate: str) -> tuple[dict[str, str], str]:
+    """``_gate_row``, with an exception of a proof turned into a failed row."""
+    try:
+        return _gate_row(cx, gate)
+    except Exception as error:  # a proof must never end the run without a row
+        return make_row(gate, FAILED), f"the proof raised {type(error).__name__}"
+
+
+def _line(row: dict[str, str]) -> str:
+    text = f"not run ({row['reason']})" if row["outcome"] == NOT_RUN else row["outcome"]
+    return f"{row['name']}: {text}"
+
+
+def _escalation(row: dict[str, str], detail: str) -> dict[str, str]:
+    owner = OWNER_BY_REASON.get(row["reason"], OWNER_DEFAULT)
+    return {
+        "row": row["name"],
+        "reason": row["reason"],
+        "owner": owner,
+        "detail": detail,
+    }
+
+
+def _idle_row(name: str, reason: str) -> bool:
+    """A conditional row that is ``not applicable`` and may be so (AM-41, FR-66)."""
+    return reason == "not applicable" and name in NOT_APPLICABLE_GATES
+
+
+def _open_conditional(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The ``not run`` rows that end a conditional run ESCALATED."""
+    return [
+        row
+        for row in rows
+        if row["outcome"] == NOT_RUN
+        and not _idle_row(row["name"], row["reason"])
+        and not _allowed_not_run(row["name"], row["reason"])
+    ]
+
+
+def _conditional_report(
+    cx: Conditional,
+    rows: list[dict[str, str]],
+    details: dict[str, str],
+    seconds: dict[str, float],
+    spent: float,
+) -> dict[str, Any]:
+    """The report of a conditional run: status, rows, escalations and the budget."""
+    if spent > cx.limit:
+        rows.append(make_row(BUDGET_ROW, NOT_RUN, "timeout"))
+        details[BUDGET_ROW] = (
+            f"{round(spent)} s is above the budget of {round(cx.limit)} s"
+        )
+    open_rows = _open_conditional(rows)
+    failed = any(row["outcome"] == FAILED for row in rows)
+    status = "FAILED" if failed else "ESCALATED" if open_rows else "PASS"
+    return {
+        "scope": "conditional",
+        "run": cx.run,
+        "status": status,
+        "selected": cx.required,
+        "rows": rows,
+        "lines": [_line(row) for row in rows],
+        "escalations": [_escalation(row, details[row["name"]]) for row in open_rows],
+        "details": details,
+        "budget": {
+            "limit_seconds": cx.limit,
+            "used_seconds": round(spent, 1),
+            "rows": seconds,
+        },
+        "degrade_notes": [],
+    }
+
+
+def run_conditional(cx: Conditional) -> dict[str, Any]:
+    """Run the required rows one after the other and fold them into one report.
+
+    One cluster exists at a time (NFR-19): a proof starts only after the one before it
+    ended. The seconds of every proof are summed and compared with
+    ``quality.max_qa_minutes``; a row reached after the sum is above the limit is
+    ``not run (timeout)`` and is not started, and a sum above the limit adds the row
+    ``budget`` as ``not run (timeout)`` (NFR-27). Every required row is listed with
+    its reason, none is dropped (FR-67).
+    """
+    clock = cx.adapters.clock
+    rows: list[dict[str, str]] = []
+    details: dict[str, str] = {}
+    seconds: dict[str, float] = {}
+    spent = 0.0
+    for gate in cx.required:
+        if spent > cx.limit:
+            row = make_row(gate, NOT_RUN, "timeout")
+            details[gate] = "the QA budget was spent before this row"
+        else:
+            start = clock()
+            row, details[gate] = _safe_gate_row(cx, gate)
+            took = clock() - start
+            seconds[gate] = round(took, 1)
+            spent += took
+        rows.append(row)
+    return _conditional_report(cx, rows, details, seconds, spent)
+
+
+def _conditional_problem(args: argparse.Namespace) -> str | None:
+    if not _RUN_ID.fullmatch(args.run or "a"):
+        return "--run must be 1 to 23 characters of a-z, 0-9 and -"
+    return None
+
+
+def _default_static_ledger(args: argparse.Namespace, root: Path) -> None:
+    """Without ``--static-ledger``, read the static ledger of the run when it exists."""
+    if not args.static_ledger:
+        path = _inside(root, LEDGER_DIR) / "static-service.json"
+        if path.exists():
+            args.static_ledger = str(path)
+
+
+def _run_conditional(args: argparse.Namespace, adapters: Adapters) -> int:
+    problem = _conditional_problem(args)
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
+    root = devops.repository(args.repo)
+    profile_path = (
+        Path(args.profile) if args.profile else root / validate_profile.PROFILE_PATH
+    )
+    profile = validate_profile.load_profile(profile_path, root)
+    quality = profile.get("quality") or {}
+    gates = tuple(
+        quality.get("conditional_gates") or validate_profile.DEFAULT_CONDITIONAL_GATES
+    )
+    minutes = quality.get("max_qa_minutes") or DEFAULT_QA_MINUTES
+    try:
+        required, components = read_selection(args.selection, gates)
+    except ValueError as error:
+        print(f"error: {redaction.redact(str(error))}", file=sys.stderr)
+        return 2
+    run = args.run or secrets.token_hex(4)
+    _default_static_ledger(args, root)
+    cx = Conditional(
+        args, root, profile_path, run, required, components, minutes * 60, adapters
+    )
+    report = run_conditional(cx)
+    _write_ledger(root, report, CONDITIONAL_LEDGER)
+    for line in report["lines"]:
+        print(line)
+    print(json.dumps(report, indent=2))
+    return {"PASS": 0, "FAILED": 1}.get(report["status"], EXIT_NOT_RUN)
+
+
 STORY_HEADING = re.compile(r"^### Story (\d+)\.(\d+):", re.MULTILINE)
 FIX_ROW_DETAIL = 160
 WAIVER_REASON = result_record.R3_REASON
@@ -1520,12 +1940,23 @@ def _waiver_row(
     return make_waived(row), ""
 
 
+def _accepted_not_run(name: str, outcome: str, reason: str) -> bool:
+    """A ``not run`` row that never blocks the verdict.
+
+    The allowed rows, and a conditional row (one outside ``EXPECTED_ROWS``) that a
+    proof reports as ``not applicable``: the rule of ``_open_conditional``.
+    """
+    if outcome != NOT_RUN:
+        return False
+    return _idle_row(name, reason) or _allowed_not_run(name, reason)
+
+
 def _judge(
     name: str, row: dict[str, str], ctx: result_record.Context, notes: list[str]
 ) -> tuple[dict[str, str], str]:
     """Return the evidence row and the problem that keeps it open ("" when none)."""
     outcome, reason = row["outcome"], row["reason"]
-    if outcome == PASSED or _allowed_not_run(name, reason):
+    if outcome == PASSED or _accepted_not_run(name, outcome, reason):
         return row, ""
     if outcome == FAILED:
         return row, "the gate failed"
@@ -1642,8 +2073,11 @@ def _ledger_paths(args: argparse.Namespace, root: Path) -> list[Path]:
         return [Path(name) for name in args.ledger]
     directory = _inside(root, LEDGER_DIR)
     paths = [directory / "static-service.json"]
-    runtime = directory / "runtime.json"
-    return [*paths, *([runtime] if runtime.exists() else [])]
+    for name in ("runtime.json", CONDITIONAL_LEDGER):
+        extra = directory / name
+        if extra.exists():
+            paths.append(extra)
+    return paths
 
 
 def _report_context(args: argparse.Namespace, root: Path) -> result_record.Context:
@@ -1834,6 +2268,22 @@ def _parser() -> argparse.ArgumentParser:
     runtime.add_argument("--paths", help="file listing the changed paths")
     runtime.add_argument("--base", help="base ref of the change")
     runtime.add_argument("--head", help="head ref of the change")
+    cond = commands.add_parser(
+        "conditional", help="run G7-host, R5, R5-cluster, R6, R7 and DE for a selection"
+    )
+    cond.add_argument("--selection", required=True, help="component_catalog output")
+    cond.add_argument("--repo", default=".", help="repository root")
+    cond.add_argument("--profile", help="profile file (default the repo profile)")
+    cond.add_argument("--run", help="run id of the cluster names and the label")
+    cond.add_argument("--static-ledger", help="static ledger (G7-host, failed rows)")
+    cond.add_argument("--base-versions", help="base platform/versions.yaml (R5)")
+    cond.add_argument("--head-versions", help="head platform/versions.yaml (R5)")
+    cond.add_argument("--diff", help="BASE..HEAD range of platform/versions.yaml (R5)")
+    cond.add_argument("--mode", choices=("suc", "image"), default="suc")
+    cond.add_argument("--records", help="directory of the unpacked drill records (DE)")
+    cond.add_argument("--cluster", help="cluster the drill records name (DE)")
+    cond.add_argument("--now", help="head commit date (DE)")
+    cond.add_argument("--phase", help="catalog phase P0 to P4 (DE)")
     report = commands.add_parser("report", help="turn the ledgers into a QA verdict")
     report.add_argument("--repo", default=".", help="repository root")
     report.add_argument("--profile", help="profile file (default the repo profile)")
@@ -1859,7 +2309,10 @@ def main(argv: list[str] | None = None, adapters: Adapters | None = None) -> int
     try:
         if args.command == "report":
             return _guarded_report(args)
-        route = _run_runtime if args.command == "runtime" else _run_static
+        route = {
+            "runtime": _run_runtime,
+            "conditional": _run_conditional,
+        }.get(args.command, _run_static)
         return route(args, adapters or default_adapters())
     except validate_profile.ProfileError as error:
         for key, reason in error.findings:

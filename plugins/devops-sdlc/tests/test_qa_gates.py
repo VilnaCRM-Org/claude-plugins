@@ -90,7 +90,9 @@ def with_status(status: str, code: int = 1) -> qa_gates.ExecResult:
 class FakeMake:
     """Fake of ``devops_k8s.py exec``: records the keys, answers per key."""
 
-    def __init__(self, answers: dict[str, qa_gates.ExecResult] | None = None) -> None:
+    def __init__(
+        self, answers: dict[str, qa_gates.ExecResult | Exception] | None = None
+    ) -> None:
         self.answers = answers or {}
         self.calls: list[str] = []
         self.timeouts: list[int] = []
@@ -2464,6 +2466,51 @@ class VerdictTests(ReportCase):
         self.assertIn("| X1 | failed | - |", out)
         self.assertIn("R1 has no ledger row", out)
 
+    def test_the_conditional_ledger_is_folded_when_it_exists(self) -> None:
+        self.ledgers()
+        _, out, _ = self.report()
+        self.assertNotIn("| R6 |", out)
+        directory = self.root / qa_gates.LEDGER_DIR
+        rows = [qa_gates.make_row("R6", "failed")]
+        (directory / "conditional.json").write_text(
+            json.dumps({"scope": "conditional", "rows": rows}), "utf-8"
+        )
+        code, out, _ = self.report()
+        self.assertEqual(code, 1)
+        self.assertIn("| R6 | failed | - |", out)
+
+    def write_conditional(self, rows: list[dict]) -> None:
+        directory = self.root / qa_gates.LEDGER_DIR
+        (directory / "conditional.json").write_text(
+            json.dumps({"scope": "conditional", "rows": rows}), "utf-8"
+        )
+
+    def test_a_conditional_not_applicable_row_does_not_block_the_report(self) -> None:
+        self.ledgers()
+        self.write_conditional(
+            [
+                qa_gates.make_row("DE", "not run", "not applicable"),
+                qa_gates.make_row("G7-host", "not run", "no hosting layer"),
+            ]
+        )
+        code, out, _ = self.report()
+        self.assertEqual(code, 0)
+        self.assertIn("PASS", out)
+
+    def test_a_conditional_budget_timeout_escalates_the_report(self) -> None:
+        self.ledgers()
+        self.write_conditional([qa_gates.make_row("budget", "not run", "timeout")])
+        code, out, _ = self.report()
+        self.assertEqual(code, 1)
+        self.assertIn("ESCALATED", out)
+        self.assertIn("budget", out)
+
+    def test_a_base_row_not_applicable_still_escalates(self) -> None:
+        self.ledgers(runtime={"R1": ("not run", "not applicable")})
+        code, out, _ = self.report()
+        self.assertEqual(code, 1)
+        self.assertIn("ESCALATED", out)
+
     def test_explicit_ledgers_are_merged_later_wins(self) -> None:
         self.ledgers(runtime=FAILING)
         directory = self.root / qa_gates.LEDGER_DIR
@@ -3198,6 +3245,460 @@ class AllowedNotRunTests(Case):
         verdict = qa_gates.verdict_of(rows, context)
         self.assertEqual(verdict.status, "ESCALATED")
         self.assertIn("G7-host", verdict.open_rows)
+
+
+def proof_report(
+    gate: str,
+    outcome: str = "passed",
+    reason: str = "",
+    code: int = 0,
+    extra: list[dict[str, str]] | None = None,
+) -> qa_gates.ExecResult:
+    """What a proof script prints: summary lines, then its JSON report."""
+    row = {"name": gate, "outcome": outcome, "reason": reason}
+    report = {"rows": [*(extra or []), row], "lines": [f"{gate}: {outcome}"]}
+    return qa_gates.ExecResult(code, f"{gate}: {outcome}\n{json.dumps(report)}\n", "")
+
+
+class FakeProof:
+    """Fake proof modules: records every call and answers per module and command."""
+
+    def __init__(
+        self, answers: dict[str, qa_gates.ExecResult | Exception] | None = None
+    ) -> None:
+        self.answers = answers or {}
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def __call__(self, name: str, argv: list[str]) -> qa_gates.ExecResult:
+        self.calls.append((name, argv))
+        key = f"{name}:{argv[0]}"
+        if key in self.answers:
+            answer = self.answers[key]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        gate = {
+            "addon_proof:run": "R5",
+            "addon_proof:cluster": "R5-cluster",
+            "datatier_proof:run": "R6",
+            "pipeline_proof:run": "R7",
+        }.get(key, "DE")
+        return proof_report(gate)
+
+    @property
+    def order(self) -> list[str]:
+        return [f"{name}:{argv[0]}" for name, argv in self.calls]
+
+
+ALL_GATES = ["G7-host", "R5", "R5-cluster", "R6", "R7", "DE"]
+PASSED_HOST = {"rows": [{"name": "G7-host", "outcome": "passed", "reason": ""}]}
+
+
+class ConditionalTests(Case):
+    def setUp(self) -> None:
+        super().setUp()
+        self.proof = FakeProof()
+        self.seconds = 1.0
+        self.ticks = 0.0
+
+    def clock(self) -> float:
+        value = self.ticks
+        self.ticks += self.seconds
+        return value
+
+    def adapters(self) -> qa_gates.Adapters:
+        return qa_gates.Adapters(
+            self.make.factory,
+            self.plugin,
+            self.fetch,
+            self.gh,
+            clock=self.clock,
+            proof=self.proof,
+        )
+
+    def selection(self, *gates: str, ids: tuple[str, ...] = ("C-05", "C-29")) -> str:
+        items = [{"id": ids[0], "proof": list(gates[:3])}]
+        items.append({"id": ids[1], "proof": list(gates[2:] + ("R1",))})
+        target = self.root / "selection.json"
+        target.write_text(json.dumps({"components": items}), encoding="utf-8")
+        return str(target)
+
+    def ledger(self, document: dict | None) -> str:
+        target = self.root / "static.json"
+        target.write_text(json.dumps(document or PASSED_HOST), encoding="utf-8")
+        return str(target)
+
+    def conditional(self, selection: str, *extra: str) -> tuple[int, dict, str]:
+        argv = ["conditional", "--repo", str(self.root), "--selection", selection]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = qa_gates.main([*argv, *extra], self.adapters())
+        text = out.getvalue()
+        body = text[text.index("{") :] if "{" in text else ""
+        return code, json.loads(body) if body else {}, err.getvalue()
+
+    def full(self, *extra: str) -> tuple[int, dict, str]:
+        selection = self.selection(*ALL_GATES)
+        args = ["--static-ledger", self.ledger(None), "--diff", "a..b"]
+        args += ["--records", "recs", "--cluster", "test", "--phase", "P2"]
+        args += ["--now", "2026-12-12T00:00:00Z"]
+        return self.conditional(selection, *args, *extra)
+
+    def test_the_new_reason_is_part_of_the_closed_set(self) -> None:
+        self.assertIn("drill evidence missing", qa_gates.REASONS)
+        self.assertEqual(qa_gates.CONDITIONAL_ORDER, tuple(ALL_GATES))
+        self.assertIs(qa_gates.default_adapters().proof, qa_gates.run_proof)
+
+    def test_the_selected_rows_run_in_the_fixed_order_and_pass(self) -> None:
+        code, report, _ = self.full()
+        self.assertEqual(code, 0)
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual([r["name"] for r in report["rows"]], ALL_GATES)
+        self.assertEqual(
+            self.proof.order,
+            [
+                "addon_proof:run",
+                "addon_proof:cluster",
+                "datatier_proof:run",
+                "pipeline_proof:run",
+                "drill_evidence:check",
+            ],
+        )
+        self.assertEqual(report["selected"]["R5-cluster"], ["C-05", "C-29"])
+        self.assertEqual(report["lines"][0], "G7-host: passed")
+        self.assertTrue(
+            (self.root / qa_gates.LEDGER_DIR / "conditional.json").is_file()
+        )
+
+    def test_only_the_proofs_that_the_selection_lists_are_required(self) -> None:
+        selection = self.selection("R6", "R7", "R6", ids=("C-30", "C-31"))
+        code, report, _ = self.conditional(selection)
+        self.assertEqual(code, 0)
+        self.assertEqual([r["name"] for r in report["rows"]], ["R6", "R7"])
+        self.assertEqual(self.proof.order, ["datatier_proof:run", "pipeline_proof:run"])
+
+    def test_a_drill_entry_with_its_name_requires_the_de_row(self) -> None:
+        items = [
+            {"id": "C-03", "proof": ["DE full-rebuild", "DE state-export-restore"]},
+            {"id": "C-29", "proof": ["DE pitr-restore", "G2", "R6", "  "]},
+        ]
+        target = self.root / "real.json"
+        target.write_text(json.dumps({"components": items}), encoding="utf-8")
+        code, report, _ = self.conditional(str(target))
+        self.assertEqual(code, 3)
+        self.assertEqual([r["name"] for r in report["rows"]], ["R6", "DE"])
+        self.assertEqual(report["selected"]["DE"], ["C-03", "C-29"])
+        self.assertEqual(
+            self.outcomes(report)["DE"], ("not run", "drill evidence missing")
+        )
+        self.assertEqual(report["escalations"][0]["owner"], "maintainer")
+
+    def test_the_selection_of_the_real_catalog_requires_the_de_row(self) -> None:
+        import component_catalog
+
+        changes = self.root / "none.txt"
+        changes.write_text("", encoding="utf-8")
+        out = io.StringIO()
+        argv = ["select", "--changes", str(changes), "--hints", "C-29,C-03,C-25"]
+        with contextlib.redirect_stdout(out):
+            component_catalog.main([*argv, "--root", str(self.root)])
+        target = self.root / "catalog.json"
+        target.write_text(out.getvalue(), encoding="utf-8")
+        code, report, _ = self.conditional(str(target))
+        self.assertEqual(code, 3)
+        names = [r["name"] for r in report["rows"]]
+        self.assertEqual(names, ["R5", "R6", "R7", "DE"])
+        self.assertEqual(report["selected"]["DE"], ["C-03", "C-29"])
+
+    def test_a_proof_that_raises_is_a_failed_row_with_its_detail(self) -> None:
+        self.proof.answers = {"datatier_proof:run": OSError("disk")}
+        selection = self.selection("R6", "R7", "R7", ids=("C-30", "C-31"))
+        code, report, _ = self.conditional(selection)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.outcomes(report)["R6"], ("failed", ""))
+        self.assertEqual(self.outcomes(report)["R7"], ("passed", ""))
+        self.assertEqual(report["details"]["R6"], "the proof raised OSError")
+        self.assertTrue(
+            (self.root / qa_gates.LEDGER_DIR / "conditional.json").is_file()
+        )
+
+    def test_a_selection_without_a_conditional_proof_requires_nothing(self) -> None:
+        target = self.root / "none.json"
+        target.write_text('{"components": []}', encoding="utf-8")
+        code, report, _ = self.conditional(str(target))
+        self.assertEqual((code, report["rows"], self.proof.calls), (0, [], []))
+        self.assertNotIn("budget", report["details"])
+
+    def test_the_profile_decides_which_listed_gates_are_conditional(self) -> None:
+        self.edit_profile(
+            "  required_gates:",
+            "  conditional_gates: [G7-host, R5, R5-cluster, R6, R7, DE, X1]\n"
+            "  max_qa_minutes: 100\n  required_gates:",
+        )
+        selection = self.selection("X1", "R6", "R6")
+        code, report, _ = self.conditional(selection)
+        self.assertEqual(code, 3)
+        self.assertEqual([r["name"] for r in report["rows"]], ["R6", "X1"])
+        self.assertEqual(self.outcomes(report)["X1"], ("not run", "capability absent"))
+        self.assertEqual(report["budget"]["limit_seconds"], 6000)
+
+    def test_the_proof_arguments_carry_the_inputs(self) -> None:
+        code, report, _ = self.full("--mode", "image", "--run", "r1")
+        calls = dict(((n, a[0]), a) for n, a in self.proof.calls)
+        addon = calls[("addon_proof", "run")]
+        self.assertEqual(addon[addon.index("--diff") + 1], "a..b")
+        self.assertIn("--static-ledger", addon)
+        self.assertEqual(addon[addon.index("--run") + 1], "r1")
+        cluster = calls[("addon_proof", "cluster")]
+        self.assertEqual(cluster[cluster.index("--mode") + 1], "image")
+        drill = calls[("drill_evidence", "check")]
+        self.assertEqual(
+            drill[2:], ["recs", "test", "2026-12-12T00:00:00Z", "P2", "C-05,C-29"]
+        )
+        selection = self.selection("R5", "R5", "R5")
+        self.proof.calls.clear()
+        self.conditional(
+            selection, "--base-versions", "b.yaml", "--head-versions", "h.yaml"
+        )
+        argv = self.proof.calls[0][1]
+        self.assertEqual(argv[argv.index("--base-versions") + 1], "b.yaml")
+        self.assertEqual(argv[argv.index("--head-versions") + 1], "h.yaml")
+        self.assertNotIn("--static-ledger", argv)
+        self.assertNotIn("--diff", argv)
+
+    def test_a_failed_proof_fails_the_run_and_later_rows_still_run(self) -> None:
+        self.proof.answers["datatier_proof:run"] = proof_report("R6", "failed")
+        code, report, _ = self.full()
+        self.assertEqual((code, report["status"]), (1, "FAILED"))
+        self.assertEqual(self.outcomes(report)["R7"], ("passed", ""))
+
+    def test_a_required_proof_that_does_not_run_escalates(self) -> None:
+        reply = proof_report("R7", "not run", "no container engine", 3)
+        self.proof.answers["pipeline_proof:run"] = reply
+        code, report, _ = self.full()
+        self.assertEqual((code, report["status"]), (3, "ESCALATED"))
+        escalation = report["escalations"][0]
+        self.assertEqual(escalation["row"], "R7")
+        self.assertEqual(escalation["owner"], "agent")
+        self.assertEqual(report["lines"][4], "R7: not run (no container engine)")
+
+    def test_a_not_applicable_proof_is_listed_and_does_not_escalate(self) -> None:
+        reply = proof_report("R6", "not run", "not applicable")
+        self.proof.answers["datatier_proof:run"] = reply
+        code, report, _ = self.full()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.outcomes(report)["R6"], ("not run", "not applicable"))
+        self.assertEqual(report["escalations"], [])
+
+    def test_r5_with_no_add_on_is_not_applicable_and_does_not_fail(self) -> None:
+        output = {
+            "scope": "R5",
+            "status": "PASS",
+            "rows": [],
+            "lines": [],
+            "degrade_notes": ["R5 is not selected: no add-on is touched"],
+        }
+        self.proof.answers["addon_proof:run"] = qa_gates.ExecResult(
+            0, json.dumps(output) + "\n", ""
+        )
+        code, report, _ = self.full()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.outcomes(report)["R5"], ("not run", "not applicable"))
+        self.assertIn("no add-on is touched", report["details"]["R5"])
+        self.assertEqual(report["escalations"], [])
+
+    def test_exit_zero_with_no_report_stays_failed(self) -> None:
+        self.proof.answers["addon_proof:run"] = qa_gates.ExecResult(0, "ok\n", "")
+        _, report, _ = self.full()
+        self.assertEqual(self.outcomes(report)["R5"], ("failed", ""))
+
+    def test_a_passing_report_without_rows_is_not_idle_for_other_gates(self) -> None:
+        empty = {"status": "PASS", "rows": []}
+        self.proof.answers["addon_proof:run"] = qa_gates.ExecResult(
+            0, json.dumps({**empty, "status": "FAILED"}), ""
+        )
+        _, report, _ = self.full()
+        self.assertEqual(self.outcomes(report)["R5"], ("failed", ""))
+        row, _ = qa_gates.proof_row("G9", qa_gates.ExecResult(0, json.dumps(empty), ""))
+        self.assertEqual(row["outcome"], "failed")
+
+    def test_not_applicable_blocks_a_row_that_may_not_be_idle(self) -> None:
+        self.assertTrue(qa_gates._idle_row("R6", "not applicable"))
+        self.assertFalse(qa_gates._idle_row("X9", "not applicable"))
+        self.assertFalse(qa_gates._idle_row("R6", "capability absent"))
+        self.assertFalse(qa_gates._accepted_not_run("X9", "not run", "not applicable"))
+        self.assertTrue(qa_gates._accepted_not_run("DE", "not run", "not applicable"))
+
+    def test_the_static_ledger_of_the_run_is_the_default(self) -> None:
+        directory = self.root / qa_gates.LEDGER_DIR
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "static-service.json").write_text(
+            json.dumps(PASSED_HOST), encoding="utf-8"
+        )
+        selection = self.selection("G7-host", "G7-host", "G7-host")
+        code, report, _ = self.conditional(selection)
+        self.assertEqual((code, report["status"]), (0, "PASS"))
+        self.assertEqual(self.outcomes(report)["G7-host"], ("passed", ""))
+
+    def test_g7_host_is_read_from_the_static_ledger(self) -> None:
+        selection = self.selection("G7-host", "G7-host", "G7-host")
+        code, report, _ = self.conditional(selection)
+        self.assertEqual(code, 3)
+        row = self.outcomes(report)["G7-host"]
+        self.assertEqual(row, ("not run", "upstream gate failed"))
+        self.assertEqual(self.proof.calls, [])
+        layer = {
+            "rows": [
+                {"name": "G7-host", "outcome": "not run", "reason": "no hosting layer"}
+            ]
+        }
+        code, report, _ = self.conditional(
+            selection, "--static-ledger", self.ledger(layer)
+        )
+        self.assertEqual(
+            self.outcomes(report)["G7-host"], ("not run", "no hosting layer")
+        )
+        self.assertEqual((code, report["status"]), (0, "PASS"))
+        self.assertEqual(report["escalations"], [])
+        other = self.ledger({"rows": [{"name": "G1", "outcome": "passed"}]})
+        code, report, _ = self.conditional(selection, "--static-ledger", other)
+        self.assertEqual(self.outcomes(report)["G7-host"][1], "upstream gate failed")
+
+    def test_de_without_a_record_is_drill_evidence_missing_for_the_maintainer(
+        self,
+    ) -> None:
+        selection = self.selection("DE", "DE", "DE")
+        code, report, _ = self.conditional(selection)
+        self.assertEqual(code, 3)
+        self.assertEqual(
+            self.outcomes(report)["DE"], ("not run", "drill evidence missing")
+        )
+        escalation = report["escalations"][0]
+        self.assertEqual(
+            (escalation["row"], escalation["reason"], escalation["owner"]),
+            ("DE", "drill evidence missing", "maintainer"),
+        )
+        self.assertEqual(self.proof.calls, [])
+
+    def test_de_needs_its_cluster_date_and_phase(self) -> None:
+        selection = self.selection("DE", "DE", "DE")
+        code, report, _ = self.conditional(selection, "--records", "recs")
+        self.assertEqual(code, 3)
+        self.assertEqual(self.outcomes(report)["DE"], ("not run", "unsupported input"))
+        self.assertEqual(self.proof.calls, [])
+
+    def test_de_rows_read_the_drill_evidence_output(self) -> None:
+        missing = qa_gates.drill_evidence.MISSING
+        cases = [
+            (qa_gates.ExecResult(0, "DE a [x]: pass\n", ""), ("passed", "")),
+            (
+                qa_gates.ExecResult(0, "DE: not run (not applicable)\n", ""),
+                ("not run", "not applicable"),
+            ),
+            (
+                qa_gates.ExecResult(1, f"DE a [x]: {missing}\n", ""),
+                ("not run", "drill evidence missing"),
+            ),
+            (
+                qa_gates.ExecResult(1, f"DE a [x]: {missing}\nDE b [y]: failed\n", ""),
+                ("failed", ""),
+            ),
+            (qa_gates.ExecResult(1, "", "ERROR: bad drill record: x"), ("failed", "")),
+            (
+                qa_gates.ExecResult(2, "", "ERROR: usage"),
+                ("not run", "unsupported input"),
+            ),
+        ]
+        for result, want in cases:
+            with self.subTest(result=result):
+                row, _ = qa_gates.drill_row(result)
+                self.assertEqual((row["outcome"], row["reason"]), want)
+
+    def test_proof_rows_without_a_report_follow_the_exit_code(self) -> None:
+        cases = [
+            (
+                qa_gates.ExecResult(3, "R6: not run (timeout)\n", ""),
+                ("not run", "timeout"),
+            ),
+            (
+                qa_gates.ExecResult(3, "R6: not run (odd)\n", ""),
+                ("not run", "unsupported input"),
+            ),
+            (qa_gates.ExecResult(3, "nothing\n", ""), ("not run", "unsupported input")),
+            (qa_gates.ExecResult(2, "", "usage"), ("not run", "unsupported input")),
+            (qa_gates.ExecResult(1, "", "boom"), ("failed", "")),
+            (qa_gates.ExecResult(0, "{}\n", ""), ("failed", "")),
+            (qa_gates.ExecResult(0, "{broken\n", ""), ("failed", "")),
+        ]
+        for result, want in cases:
+            with self.subTest(result=result):
+                row, _ = qa_gates.proof_row("R6", result)
+                self.assertEqual((row["outcome"], row["reason"]), want)
+
+    def test_a_proof_row_outside_the_vocabulary_fails_closed(self) -> None:
+        reply = proof_report("R6", "not run", "because", 3)
+        row, detail = qa_gates.proof_row("R6", reply)
+        self.assertEqual((row["outcome"], row["reason"]), ("failed", ""))
+        self.assertIn("malformed proof row", detail)
+
+    def test_the_gate_row_is_picked_among_the_rows_of_a_report(self) -> None:
+        extra = [{"name": "R5-cert-manager", "outcome": "failed", "reason": ""}, "x"]
+        row, _ = qa_gates.proof_row("R5", proof_report("R5", extra=extra))
+        self.assertEqual(row["outcome"], "passed")
+
+    def test_two_runtime_rows_sum_up_against_max_qa_minutes(self) -> None:
+        self.seconds = 4000.0
+        selection = self.selection("R5", "R5-cluster", "R6", ids=("C-05", "C-29"))
+        code, report, _ = self.conditional(selection)
+        self.assertEqual(code, 3)
+        self.assertEqual(
+            [r["name"] for r in report["rows"]], ["R5", "R5-cluster", "R6", "budget"]
+        )
+        self.assertEqual(self.outcomes(report)["R6"], ("passed", ""))
+        self.assertEqual(self.outcomes(report)["budget"], ("not run", "timeout"))
+        self.assertEqual(report["budget"]["used_seconds"], 12000.0)
+        self.assertEqual(report["budget"]["limit_seconds"], 9000)
+
+    def test_a_row_reached_over_the_budget_is_not_started(self) -> None:
+        self.seconds = 6000.0
+        selection = self.selection("R5", "R5-cluster", "R6")
+        code, report, _ = self.conditional(selection)
+        self.assertEqual(self.proof.order, ["addon_proof:run", "addon_proof:cluster"])
+        self.assertEqual(self.outcomes(report)["R6"], ("not run", "timeout"))
+        self.assertEqual(report["status"], "ESCALATED")
+
+    def test_a_sum_exactly_at_the_limit_is_within_the_budget(self) -> None:
+        self.seconds = 4500.0
+        selection = self.selection("R5", "R5-cluster", "R5-cluster")
+        code, report, _ = self.conditional(selection)
+        self.assertEqual((code, report["budget"]["used_seconds"]), (0, 9000.0))
+        self.assertNotIn("budget", self.outcomes(report))
+
+    def test_unusable_selections_and_run_ids_are_usage_errors(self) -> None:
+        bad = self.root / "bad.json"
+        for text in (
+            "[]",
+            '{"components": [{"id": "C-1"}]}',
+            '{"components": [1]}',
+            "x",
+        ):
+            bad.write_text(text, encoding="utf-8")
+            with self.subTest(text=text):
+                code, _, err = self.conditional(str(bad))
+                self.assertEqual(code, 2)
+                self.assertIn("error:", err)
+        code, _, err = self.conditional(
+            self.selection("R6", "R6", "R6"), "--run", "Bad_Run"
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("--run", err)
+
+    def test_the_real_adapter_runs_a_proof_module_in_process(self) -> None:
+        target = self.root / "empty.json"
+        target.write_text('{"components": []}', encoding="utf-8")
+        result = qa_gates.run_proof("addon_proof", ["plan", "--selection", str(target)])
+        self.assertEqual(result.code, 0)
+        self.assertEqual(json.loads(result.stdout), {"addons": []})
 
 
 if __name__ == "__main__":

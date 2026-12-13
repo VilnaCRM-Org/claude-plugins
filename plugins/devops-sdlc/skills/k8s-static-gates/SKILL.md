@@ -47,6 +47,7 @@ Each gate is recorded `passed`, `failed` or `not run (<reason>)`. The reason com
 | `unsupported input` | The input cannot be read or does not have the expected shape. |
 | `no hosting layer` | The change touches no `scale.hosting_globs` path. |
 | `preview artifact missing` | CI uploaded no Pulumi preview for the head commit. |
+| `drill evidence missing` | Row DE found no fresh passing drill record; the owner is the maintainer. |
 
 A `not run` gate is never `passed`: a run with one ends `ESCALATED`, and a `failed` gate ends it `FAILED`.
 
