@@ -154,7 +154,9 @@ class Context:
 def record_path(issue: int, slug: str) -> str:
     """Return the per-issue path every run writes its record to."""
     if not SLUG_PATTERN.fullmatch(slug):
-        raise RecordError("slug must be lowercase letters, digits and hyphens")
+        raise RecordError(
+            "slug must be lowercase letters and digits, separated by single hyphens"
+        )
     if not _is_int(issue) or issue < 1:
         raise RecordError("issue must be a positive integer")
     return f"{RESULT_DIR}/{issue}-{slug}.json"
@@ -1021,10 +1023,13 @@ def _run_render(args: argparse.Namespace) -> str:
     )
     record = render(facts)
     text = json.dumps(record, indent=2) + "\n"
-    if args.slug and args.out:
+    if args.slug is not None and args.out is not None:
         raise RecordError("--slug and --out exclude each other")
-    out = Path(record_path(record["issue"], args.slug)) if args.slug else args.out
-    if out:
+    if args.slug is not None:
+        out = Path(record_path(record["issue"], args.slug))
+    else:
+        out = args.out
+    if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text, encoding="utf-8")
     return human_report(record, args.task) if args.format == "report" else text

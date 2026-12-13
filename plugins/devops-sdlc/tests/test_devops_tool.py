@@ -393,6 +393,7 @@ class ExecRouteTests(Base):
         self.assertNotIn(b"BEGIN", window)
         out = devops_k8s._text(raw)
         self.assertNotIn("ZQXPEMBODY", out)
+        self.assertTrue(out.endswith(filler[-200:]))
 
     def test_a_pem_block_inside_the_window_is_masked(self) -> None:
         dashes = "-" * 5

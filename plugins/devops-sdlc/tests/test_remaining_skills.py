@@ -46,7 +46,22 @@ class EvidenceAndCoverageTests(unittest.TestCase):
         text = skill("evidence-and-coverage")
         raw = (SKILLS / "evidence-and-coverage" / "SKILL.md").read_text()
         families = re.findall(r"^\| `([a-z-]+)` \|", raw, re.M)
-        self.assertGreaterEqual(len(families), 8)
+        self.assertEqual(len(families), len(set(families)), "a family row is repeated")
+        self.assertEqual(
+            set(families),
+            {
+                "chart-change",
+                "rollout-and-flag",
+                "migration",
+                "contract-change",
+                "platform-addon",
+                "hosting-change",
+                "observability-change",
+                "incident-handling",
+                "local-environment",
+                "cost-check",
+            },
+        )
         for needle in (
             "`observed`",
             "`simulated`",

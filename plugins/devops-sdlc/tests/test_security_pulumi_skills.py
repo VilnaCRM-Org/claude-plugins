@@ -103,7 +103,11 @@ class SecurityPulumiSkillTests(unittest.TestCase):
 
     def test_pulumi_commands_are_refused_not_instructed(self) -> None:
         text = read("python-pulumi")
-        self.assertIn("never run `pulumi preview`, `pulumi up`", text)
+        self.assertIn(
+            "never run `pulumi preview`, `pulumi up`, `pulumi refresh`, "
+            "`pulumi import` or `pulumi destroy`",
+            text,
+        )
 
 
 if __name__ == "__main__":

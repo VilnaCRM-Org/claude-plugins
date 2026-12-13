@@ -9,7 +9,7 @@ An incident is handled through reads and pull requests. The agent reads the clus
 
 ## Profile keys consumed
 
-- `contexts`: the read-only cluster contexts (`local`, `main`, `rehearsal`). The read-only kubeconfig is the only credential for the cluster; a context that allows a write verb is `BLOCKED`.
+- `contexts`: the cluster contexts. `main` and `rehearsal` are read-only and the read-only kubeconfig is the only credential for them; a `main` or `rehearsal` context that allows a write verb is `BLOCKED`. `local` is the isolated k3d context and allows every verb.
 - `observability.endpoints.<env>`: the endpoints that `observe.py query` may call (VictoriaMetrics, VictoriaLogs, Alertmanager and the Argo CD read API).
 - `flags.files`: the flag files of `test` and `prod`, read to find the flag that a kill pull request must put in the kill shape.
 - `org_app`: the org GitHub App that runs the release and rollback workflows.

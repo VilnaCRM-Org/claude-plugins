@@ -30,6 +30,15 @@ def _docs(path: Path) -> list[dict]:
     return [d for d in yaml.safe_load_all(path.read_text("utf-8")) if d]
 
 
+def _selectors(query: str) -> list[str]:
+    """The label matcher body of every vector selector of a query."""
+    return re.findall(r"\{([^{}]*)\}", query)
+
+
+def _env_matcher(env: str) -> str:
+    return rf'(?:^|,)\s*env="{re.escape(env)}"\s*(?:,|$)'
+
+
 class ChartFixtureTests(unittest.TestCase):
     def test_service_monitor_port_names_a_service_port(self):
         for label, (_, base) in CHART_SETS.items():
@@ -48,8 +57,21 @@ class ChartFixtureTests(unittest.TestCase):
                 for doc in _docs(base / "analysis.yaml"):
                     for metric in doc["spec"]["metrics"]:
                         query = metric["provider"]["prometheus"]["query"]
-                        label = rf'[{{,]\s*env="{re.escape(env)}"\s*[,}}]'
-                        self.assertRegex(query, label)
+                        self.assertTrue(_selectors(query), "no vector selector")
+                        for selector in _selectors(query):
+                            self.assertRegex(selector, _env_matcher(env))
+
+    def test_the_environment_scope_check_rejects_an_unscoped_selector(self):
+        scoped = 'a{service="x",env="test"}'
+        mixed = scoped + ' / b{service="x"}'
+        self.assertEqual(len(_selectors(mixed)), 2)
+        self.assertTrue(
+            all(re.search(_env_matcher("test"), s) for s in _selectors(scoped))
+        )
+        self.assertFalse(
+            all(re.search(_env_matcher("test"), s) for s in _selectors(mixed))
+        )
+        self.assertEqual(_selectors("up"), [])
 
     def test_network_policy_is_default_deny_with_explicit_allows(self):
         for label, (_, base) in CHART_SETS.items():

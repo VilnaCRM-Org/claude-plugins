@@ -158,6 +158,7 @@ class FlagsTest(HostCheckCase):
     def test_hash_inside_a_quoted_value_is_not_a_comment(self) -> None:
         text = GOOD_FLAGS + 'etcd-s3-folder: "a#b"\n' + "etcd-s3: true # note\n"
         self.assertEqual(self.flag_names(text), [])
+        self.assertEqual(host_check.parse_flags(text)["etcd-s3-folder"], ["a#b"])
         text = GOOD_FLAGS.replace("etcd-s3: true", "etcd-s3: 'x' # c\n# etcd-s3: true")
         self.assertEqual(self.flag_names(text), ["etcd-s3-missing"])
 

@@ -303,6 +303,7 @@ class ReaderTests(unittest.TestCase):
         self.put("scripts/extra.py", b"x")
         self.write_hashes(extra)
         result, output = self.run_reader()
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output["status"], "VERIFIED", result.stdout)
 
     def test_relative_parent_and_noncanonical_paths(self):
@@ -436,12 +437,12 @@ class GuideNamesTests(unittest.TestCase):
     def test_skill_names_in_prose_exist(self):
         folders = {p.name for p in (PLUGIN / "skills").iterdir() if p.is_dir()}
         section = GUIDE.split("## Cycle and flows", 1)[1].split("## Shared rules", 1)[0]
-        named = {
-            word
-            for word in re.findall(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\b", section)
-            if word in folders
-        }
-        self.assertGreaterEqual(len(named), 8)
+        prose = set(re.findall(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\b", section))
+        plain = {"add-on", "add-ons", "component-ownership", "platform-repository"}
+        agents = {p.stem for p in (PLUGIN / "agents").glob("*.md")}
+        commands = {p.stem for p in (PLUGIN / "commands").glob("*.md")}
+        self.assertEqual(sorted(prose - plain - agents - commands - folders), [])
+        self.assertGreaterEqual(len(prose & folders), 8)
 
 
 if __name__ == "__main__":

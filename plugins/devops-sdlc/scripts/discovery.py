@@ -611,8 +611,11 @@ def main(argv: list[str] | None = None) -> int:
     if not Path(args.repo).is_dir():
         print(f"error: {args.repo} is not a directory", file=sys.stderr)
         return 2
-    if (Path(args.repo) / PROFILE_FILE).is_symlink():
-        print(f"note: {PROFILE_FILE} is a symlink and is ignored", file=sys.stderr)
+    repo = Path(args.repo)
+    for linked in (repo / ".claude", repo / PROFILE_FILE):
+        if linked.is_symlink():
+            name = linked.relative_to(repo).as_posix()
+            print(f"note: {name} is a symlink and is ignored", file=sys.stderr)
     try:
         for line in platform_blocks(args.repo):
             print(line)

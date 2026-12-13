@@ -219,6 +219,13 @@ class VerifyTests(Base):
         with self.assertRaises(OSError):
             companion_check.tree_hash(self.tree, ["review"])
 
+    def test_tree_hash_refuses_a_symlinked_allowed_file(self) -> None:
+        os.symlink(
+            self.tree / "skills/other/SKILL.md", self.tree / "skills/review/l.md"
+        )
+        with self.assertRaises(OSError):
+            companion_check.tree_hash(self.tree, ["review"])
+
     def test_symlink_is_refused(self) -> None:
         os.symlink(self.tree / "skills/other/SKILL.md", self.tree / "link.md")
         self.assert_unavailable("link.md")

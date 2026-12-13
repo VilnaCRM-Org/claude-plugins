@@ -32,7 +32,7 @@ Exit 0 is within the limits, 1 a finding, 2 a usage error or an unreadable figur
 
 ## What a change must state
 
-- Requests, limits and replica counts: for every workload the change adds or edits, read `resources.requests`, `resources.limits` and the replica count per environment from the chart values. Replicas are at least 2 in test and production; a request above its limit, a missing request or a missing limit is a finding.
+- Requests, limits and replica counts: for every workload the change adds or edits, read `resources.requests`, `resources.limits` and the replica count per environment from the chart values. Replica counts follow the chart-values baseline of `helm-chart-conventions`, and this skill states no count; a request above its limit, a missing request or a missing limit is a finding.
 - The sum of the requests of all workloads is the input of the capacity check, with one node down. A change that raises it names the new sum and the check result.
 - The grow rule: capacity grows by raising a request or a replica count first, then by a larger node of the same provider, and only after the cap check passes with the new figure. A fourth main node, a second region or an extra paid component is not a rightsizing step; it is an owner decision with the money check attached.
 - Nothing outside the approved providers is priced or proposed; a resource outside the hosting scope is a blocking finding of `security-iam`.

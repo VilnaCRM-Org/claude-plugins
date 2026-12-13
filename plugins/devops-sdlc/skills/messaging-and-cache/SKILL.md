@@ -92,7 +92,7 @@ N5 (Y): files `platform/versions.yaml`; rule: the Valkey image digest changes in
 N6 (-): no backup is claimed; the loss is accepted and drilled by the R6 `valkey` proof
 N7 (Y): files `platform/observability/rules/valkey-alerts.yml`; rule: an alert fires when a replica lags or is missing, when the memory passes its `maxmemory` share and when a store has no master; signal the valkey replication and memory metrics; evidence is the rule test of the G6 gate.
 N8 (Y): files `platform/addons/valkey/**`; rule: no secret in git, the password is a SealedSecret scoped to the one store, a network policy admits only the labelled clients, the replica and the scrape, and the image is pinned by digest and signed with cosign; evidence is the G2 gate record.
-N9 (Y): runbook, start with `observe.py query`. Lagging replica: compare the replication offset with the memory share and fix the limit in a pull request. Store without a master: read the Sentinel state; for `valkey-history` the human approves the scripted promotion. The agent opens a fix pull request; human steps are below.
+N9 (Y): runbook, start with `observe.py query`. Lagging replica: compare master and replica offsets in the INFO replication output, then memory against `maxmemory`. Store without a master: read the Sentinel state; for `valkey-history` the human approves the scripted promotion. The agent opens a fix pull request; human steps are below.
 
 | Step | Owner role | Evidence |
 | --- | --- | --- |

@@ -26,7 +26,7 @@ Every skill receives a verdict; no silent skips.
 Exactly two operations belong to the agent:
 
 1. Offline validation through make.pulumi_validate, the `pulumi_validate` target of the profile `make` mapping. It needs no credential and no `pulumi` CLI.
-2. Fetching the CI preview artifact of the head commit with `hosting_scope.py fetch --repo R --sha S --profile F --out DIR`, then checking it with `hosting_scope.py check DIR`.
+2. Fetching the CI preview artifact of the head commit with `hosting_scope.py fetch --repo R --sha S --profile F --out DIR`, then checking it with `hosting_scope.py check DIR --profile F`.
 
 Refused for the agent, everything else: never run `pulumi preview`, `pulumi up`, `pulumi refresh`, `pulumi import` or `pulumi destroy`, never read or print a Pulumi Cloud token or a provider credential, never use `--show-secrets` or a raw state export, and never dispatch a workflow.
 

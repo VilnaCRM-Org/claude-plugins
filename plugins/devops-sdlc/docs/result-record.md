@@ -60,7 +60,7 @@ Run them with `python3 -I plugins/devops-sdlc/scripts/result_record.py`.
 | `validate [--profile P] [--base B --head H or --changes FILE] RECORD` | Prints `VALID` and exits 0, or one `VIOLATION: <rule>: <detail>` line per broken rule and exits 1. |
 | `post [--profile P] [--base B --head H or --changes FILE] [--repo R] [--mcp-log FILE] --issue N [--pr M] [--allow-network] RECORD` | Validates first with the same inputs and refuses to post an invalid record (exit 1). A record that carries an `mcp` summary needs `--mcp-log`: without it the post is refused, and with it the summary must equal the summary of the log. Then writes one comment on the issue and one on the pull request. The repository comes from `--repo` or `project.repo` of the profile. |
 
-Note: `--slug` takes lowercase letters, digits and hyphens and cannot be combined with `--out`. Both create missing parent directories; `--out` applies no issue scoping, so a run that uses it must pass its own path or overlapping runs overwrite each other.
+Note: `--slug` takes lowercase letters and digits, separated by single hyphens, and cannot be combined with `--out`. Both create missing parent directories; `--out` applies no issue scoping, so a run that uses it must pass its own path or overlapping runs overwrite each other.
 
 Exit codes: 0 success, 1 invalid record or failure, 2 usage, unreadable input or posting without `--allow-network`, 3 comment conflict.
 

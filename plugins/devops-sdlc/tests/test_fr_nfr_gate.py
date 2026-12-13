@@ -17,6 +17,7 @@ from unittest import mock
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "scripts"))
 
+import agent_cli  # noqa: E402
 import fr_nfr_gate as gate  # noqa: E402
 import gh_comments  # noqa: E402
 
@@ -269,7 +270,8 @@ class FailClosedTests(GateCase):
         self.assertIn("unknown", err)
 
     def test_malformed_answers(self):
-        good = {"id": "FRN-1", "blocking": True, "summary": "s"}
+        good = {"id": "FRN-1", "blocking": True, "requirement": "FR-1", "summary": "s"}
+        missing = {k: v for k, v in good.items() if k != "requirement"}
         answers = [
             None,
             {"findings": "x", "verdicts": []},
@@ -279,6 +281,8 @@ class FailClosedTests(GateCase):
             {"findings": [{**good, "id": 1}], "verdicts": []},
             {"findings": [{**good, "blocking": "yes"}], "verdicts": []},
             {"findings": [{**good, "summary": 1}], "verdicts": []},
+            {"findings": [{**good, "requirement": 1}], "verdicts": []},
+            {"findings": [missing], "verdicts": []},
             {"findings": [], "verdicts": ["x"]},
         ]
         for answer in answers:
@@ -560,7 +564,8 @@ class HelperTests(unittest.TestCase):
         self.assertLessEqual(len(cut.encode("utf-8")), 60)
         self.assertIn("[... truncated; read it]", cut)
         tiny = gate.bound("x" * 100, 5, "a long note that exceeds the limit")
-        self.assertTrue(tiny.endswith("exceeds the limit]"))
+        self.assertLessEqual(len(tiny.encode("utf-8")), 5)
+        self.assertEqual(gate.bound("x" * 100, 0, "n"), "")
 
     def test_fence_neutralizes_the_delimiters(self):
         self.assertEqual(gate.fence("<<< >>>"), "< < < > > >")
@@ -573,13 +578,13 @@ class HelperTests(unittest.TestCase):
         no_req = gate.comment_body([{**finding(), "requirement": None}], [], SHA, 1, 3)
         self.assertIn("[blocking] : the requirement", no_req)
 
-    def test_the_bundle_budget_applies(self):
+    def test_a_bundle_over_the_budget_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             for index in range(8):
                 Path(tmp, f"{index}.md").write_text("w" * 11_000, encoding="utf-8")
-            text = gate.read_bundle(tmp)
-        self.assertLessEqual(len(text.encode("utf-8")), gate.BUNDLE_LIMIT)
-        self.assertIn("the rest of the bundle is omitted", text)
+            with self.assertRaises(gate.GateError) as raised:
+                gate.read_bundle(tmp)
+        self.assertIn("bundle too large", str(raised.exception))
 
     def test_the_status_description_is_capped(self):
         calls = []
@@ -824,6 +829,12 @@ class PlatformFailClosedTests(PlatformCase):
             self.assert_missing(code, err, gh, "scale-decision.json scale")
             self.assertEqual(session.calls, [])
 
+    def test_an_oversized_scale_decision_fails_closed(self):
+        decision = self.bundle / "scale-decision.json"
+        decision.write_text(" " * (agent_cli.MAX_BYTES + 1), encoding="utf-8")
+        code, _, err, gh, _ = self.run_platform()
+        self.assert_missing(code, err, gh, "scale-decision.json")
+
     def test_a_scale_that_needs_more_files(self):
         decision = {"scale": "enterprise", "signals": {"S2": False}}
         (self.bundle / "scale-decision.json").write_text(json.dumps(decision))
@@ -915,7 +926,14 @@ class PlatformBodyPathTests(PlatformCase):
         self.assertEqual(session.calls, [])
 
     def test_the_tail_is_compared_on_path_components(self):
-        for given in ("/tmp/x/notbundle", "/tmp/x/bundle2", "bundle/sub"):
+        other = self.root.parent / "other-root" / "bundle"
+        for given in (
+            "/tmp/x/notbundle",
+            "/tmp/x/bundle2",
+            "bundle/sub",
+            str(other),
+            "x/bundle",
+        ):
             code, _, err, _, _ = self.run_platform(
                 pull=self.pull("Bundle: bundle\n"), extra=["--bundle", given]
             )

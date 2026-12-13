@@ -21,7 +21,7 @@ Apply when the requested action matches this skill's description above. Otherwis
 
 ## Row families
 
-Each row of the inventory carries a `family` label from this list. The accepted baseline fixes the set of rows before execution.
+Each row of the inventory may carry a `family` label; this list is the recommended label set, and the reporter groups by whatever label a row holds without validating it against the list. The accepted baseline fixes the set of rows before execution.
 
 | Family | An end-to-end operation of this family |
 | --- | --- |
@@ -41,7 +41,7 @@ Each row of the inventory carries a `family` label from this list. The accepted 
 - `observed`: the row is applicable, its outcome is `complete`, its evidence kind is `actual` with a reference to a pull request, a CI run, a status or an artifact, and a reviewer other than the author inspected that reference. Only these rows enter the numerator, and only with `execution_mode` autonomous, a full source revision, an owner and a supported workflow.
 - `simulated`: the evidence kind is `fixture`, `mock`, `simulated` or `documentation`. It stays in the denominator and never counts toward the rate.
 - `blocked`: the outcome is `blocked`, `failed`, `incomplete` or `skipped` for an applicable row, or a gate that did not run. It stays in the denominator with its reason; it is never rewritten as passed.
-- A zero denominator is undefined, not 100%. Without a reviewed nonempty baseline there is no target verdict.
+- A zero denominator is undefined, not 100%. With no matching baseline there is no target verdict (`null`). A matching empty baseline gives `reported_automation_target_met: false` with null percentages.
 - A hash detects a change; it does not establish authorship, approval or safety. The report sets `externally_verified: false`; an independent reviewer inspects the references before anyone asserts attainment.
 
 ## Procedure

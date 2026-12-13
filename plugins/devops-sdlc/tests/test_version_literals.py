@@ -30,6 +30,7 @@ DELTA_DOCS = (
     PLUGIN / "docs" / "org-plan-findings.md",
     PLUGIN / "docs" / "testing" / "epic-8-measurements.md",
 )
+URL_SPAN = re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s<>()\[\]\"'`]+", re.I)
 SEPARATOR = " -- "
 SCOPE = "::"
 
@@ -92,8 +93,11 @@ def find_literals(text: str) -> list[tuple[int, str, str]]:
     """Return (line, kind, text) for each version-shaped literal of the text."""
     found: list[tuple[int, str, str]] = []
     for number, line in enumerate(text.splitlines(), 1):
+        # A URL path such as https://example.com/api:release is a link, not an image.
+        bare = URL_SPAN.sub(lambda m: " " * len(m.group(0)), line)
         for kind, pattern in PATTERNS:
-            found.extend((number, kind, m.group(0)) for m in pattern.finditer(line))
+            subject = bare if kind == "image tag" else line
+            found.extend((number, kind, m.group(0)) for m in pattern.finditer(subject))
     return found
 
 
@@ -191,6 +195,11 @@ class FixtureTests(unittest.TestCase):
         for text in ("rule service:http_error_ratio", "iam:PassRole is allowed"):
             with self.subTest(text=text):
                 self.assertEqual(self.scan(text), [])
+
+    def test_a_url_path_is_not_an_image_tag(self) -> None:
+        self.assertEqual(self.scan("See https://example.com/api:release for it."), [])
+        self.assertEqual(self.scan("Link (http://example.com/a/b:stable)."), [])
+        self.assertTrue(self.scan("see https://example.com/x and ghcr.io/org/app:prod"))
 
     def test_a_core_api_version_fails_without_matching_a_semantic_version(self) -> None:
         for text in ("apiVersion: v1", "apiVersion: v1beta1", "kind v2alpha3 only"):

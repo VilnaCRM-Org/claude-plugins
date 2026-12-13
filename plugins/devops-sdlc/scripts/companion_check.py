@@ -130,7 +130,7 @@ def tree_hash(tree: Path, skills: list[str]) -> str:
     """The pinned hash of the allowed skill files of ``tree``."""
     digest = hashlib.sha256()
     for path in _allowed_files(tree, skills):
-        if not path.is_file():
+        if path.is_symlink() or not path.is_file():
             raise OSError(
                 errno.EINVAL, "an allowed skill entry is not a regular file", str(path)
             )

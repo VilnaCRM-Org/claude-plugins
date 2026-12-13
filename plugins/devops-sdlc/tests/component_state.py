@@ -575,6 +575,11 @@ def landing_coverage(root: Path) -> tuple[int, int, list[str]]:
     expected = {f"C-{number:02d}" for number in range(1, LANDING_COMPONENTS + 1)}
     seen: set[str] = set()
     for cid, skill in pairs:
+        if not isinstance(cid, str) or not isinstance(skill, str):
+            found.append(
+                f"landing: a catalog entry has a malformed id or owner: {cid!r}"
+            )
+            continue
         if cid in seen:
             found.append(f"landing: {cid} is listed more than once in the catalog")
             continue

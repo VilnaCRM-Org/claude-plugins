@@ -44,7 +44,35 @@ def cutover_started():
     check legitimately reports every rewritten base component, so the real-tree tests
     assert that exact state instead of a clean pass. The rule itself stays unchanged.
     """
-    return subject.REWRITTEN in subject.classify().values()
+    rewritten = {
+        path for path, state in subject.classify().items() if state == subject.REWRITTEN
+    }
+    return rewritten_in_plan(rewritten)
+
+
+# Base components the 0.2.0 plan rewrites in place; any other rewrite is an accident.
+PLANNED_REWRITES = frozenset(
+    {
+        "agents/fr-nfr-reviewer.md",
+        "skills/AI-AGENT-GUIDE.md",
+        "skills/SKILL-DECISION-GUIDE.md",
+        "skills/backup-recovery/SKILL.md",
+        "skills/bmad-autonomous-planning/SKILL.md",
+        "skills/cost-optimization/SKILL.md",
+        "skills/drift-management/SKILL.md",
+        "skills/environment-lifecycle/SKILL.md",
+        "skills/evidence-and-coverage/SKILL.md",
+        "skills/incident-response/SKILL.md",
+        "skills/observability/SKILL.md",
+        "skills/python-pulumi/SKILL.md",
+        "skills/security-iam/SKILL.md",
+    }
+)
+
+
+def rewritten_in_plan(rewritten):
+    """True when some base component is rewritten and every rewrite is a planned one."""
+    return bool(rewritten) and set(rewritten) <= PLANNED_REWRITES
 
 
 def only_rewritten_problems(test, err):
@@ -170,6 +198,17 @@ class Fixture:
 
     def problems(self, epic):
         return subject.problems(epic, self.plugin, manifest=self.manifest)
+
+
+class CutoverGateTests(unittest.TestCase):
+    def test_only_a_planned_rewrite_counts_as_the_cutover_state(self):
+        self.assertFalse(rewritten_in_plan(set()))
+        self.assertTrue(rewritten_in_plan({"skills/python-pulumi/SKILL.md"}))
+        self.assertFalse(
+            rewritten_in_plan(
+                {"skills/python-pulumi/SKILL.md", "skills/other/SKILL.md"}
+            )
+        )
 
 
 class ClassificationTests(unittest.TestCase):
@@ -1488,6 +1527,20 @@ class LandingTests(unittest.TestCase):
                     "landing: C-99 is not a component of the catalog range",
                 ],
             )
+
+    def test_a_malformed_catalog_id_is_a_finding_and_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            (root / "contract").mkdir()
+            (root / "contract" / "component-catalog.yml").write_text(
+                "components:\n- id: 7\n  owning_skill: a\n"
+                "- id: C-01\n  owning_skill: 7\n",
+                encoding="utf-8",
+            )
+            covered, total, found = subject.landing_coverage(root)
+            self.assertEqual((covered, total), (0, 2))
+            self.assertEqual(len(found), 2)
+            self.assertTrue(all("malformed id or owner" in line for line in found))
 
     def test_a_component_with_two_sections_in_its_skill_fails(self):
         with tempfile.TemporaryDirectory() as name:

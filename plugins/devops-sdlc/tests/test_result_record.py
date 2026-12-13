@@ -684,6 +684,11 @@ class CliTests(unittest.TestCase):
                 ["render", facts, "--slug", "canary", "--out", "x.json"]
             )
             code_bad, _, err_bad = run(["render", facts, "--slug", "../x"])
+            code_empty, _, err_empty = run(["render", facts, "--slug", ""])
+            code_empty_both, _, _ = run(
+                ["render", facts, "--slug", "", "--out", "y.json"]
+            )
+            code_out_empty, _, _ = run(["render", facts, "--slug", "a", "--out", ""])
         finally:
             os.chdir(cwd)
         self.assertEqual(code, 0)
@@ -694,6 +699,11 @@ class CliTests(unittest.TestCase):
         self.assertIn("exclude each other", err)
         self.assertEqual(code_bad, 2)
         self.assertIn("slug must be", err_bad)
+        self.assertEqual(code_empty, 2)
+        self.assertIn("slug must be", err_empty)
+        self.assertEqual(code_empty_both, 2)
+        self.assertEqual(code_out_empty, 2)
+        self.assertFalse((self.tmp / "y.json").exists())
 
     def test_render_slug_rejects_an_unusable_issue(self) -> None:
         cwd = Path.cwd()

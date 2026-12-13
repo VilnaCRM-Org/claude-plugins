@@ -1,6 +1,6 @@
 ---
 name: infrastructure-best-practices
-description: "Use when a reviewer judges a diff against the best-practice catalog, records rule verdicts, or must decide who owns a rule or how to record covered. NOT for gate runs (use k8s-static-gates) nor lint and test targets (use infrastructure-quality)."
+description: "Use when a reviewer judges a diff against the best-practice catalog, records rule verdicts, or must decide who owns a rule or how to record covered. NOT for gate runs or lint and test targets (use k8s-static-gates)."
 ---
 
 # Infrastructure best practices

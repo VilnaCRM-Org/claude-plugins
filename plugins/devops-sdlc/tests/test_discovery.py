@@ -832,6 +832,17 @@ class PlatformBlocksTests(TempCase):
         self.assertEqual((code, out.getvalue()), (0, ""))
         self.assertIn("is a symlink and is ignored", err.getvalue())
 
+    def test_main_notes_a_symlinked_claude_directory(self) -> None:
+        elsewhere = self.root.parent / "elsewhere-claude"
+        elsewhere.mkdir(exist_ok=True)
+        self.addCleanup(elsewhere.rmdir)
+        (self.root / ".claude").symlink_to(elsewhere, target_is_directory=True)
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = discovery.main(["--repo", str(self.root)])
+        self.assertEqual((code, out.getvalue()), (0, ""))
+        self.assertIn("note: .claude is a symlink and is ignored", err.getvalue())
+
     def test_main_os_error_and_default_argv(self) -> None:
         self.profile("companions:\n  - name: alpha\n")
         err = io.StringIO()

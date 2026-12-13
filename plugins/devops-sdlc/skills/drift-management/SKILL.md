@@ -23,16 +23,16 @@ Apply when the task compares deployed state with declared state or plans a recon
 
 ## Signal 1: Argo CD state
 
-- Read the application list through the Argo CD read API with `observe.py query --allow-network`, or `kubectl get applications` with the read-only kubeconfig.
+- Read the application list through the Argo CD read API with `observe.py query --env ENV --endpoint NAME --path /api/v1/applications --allow-network`, where ENV is the environment and NAME an endpoint of `observability.endpoints.<env>`, or `kubectl get applications` with the read-only kubeconfig.
 - `OutOfSync` means the live state differs from git. Record the application, the resources that differ and the time since the first difference.
 - `Degraded`, `Missing` and `Unknown` health are separate findings.
-- A resource that is not owned by any application, or that carries no `app.kubernetes.io/name` label, is a manual resource and a finding.
+- A workload or Service that is not tracked by any application (no Argo CD tracking metadata) is a manual resource and a finding. Cluster-scoped platform resources and other kinds are not judged by a label.
 - Self-heal and prune settings are read from the application manifest and are never changed to hide a drift.
 
 ## Signal 2: Pulumi drift result
 
 - Never hold a Pulumi Cloud or provider credential: the agent never runs `pulumi refresh` or `pulumi preview`.
-- The drift result is the preview artifact that the platform repository CI produced for the head commit. Fetch it with `hosting_scope.py fetch --repo R --sha S --profile F --out DIR`, then check it offline with `hosting_scope.py check`.
+- The drift result is the preview artifact that the platform repository CI produced for the head commit. Fetch it with `hosting_scope.py fetch --repo R --sha S --profile F --out DIR`, then check it offline with `hosting_scope.py check DIR --profile F`.
 - A missing artifact is `not run (preview artifact missing)` and the run ends `ESCALATED`. A preview that shows a change on an unchanged commit is a drift finding; a resource outside the allowed hosting scope is a blocking finding.
 - The second run with `--expect-no-changes` happens only in the protected environments and its record is read, never started.
 

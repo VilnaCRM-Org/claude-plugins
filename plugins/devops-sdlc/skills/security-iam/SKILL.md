@@ -1,6 +1,6 @@
 ---
 name: security-iam
-description: "Use when the hosting scope, RBAC, a NetworkPolicy, Pod Security Standards, an admission policy, an image signature, a secret or an ingress changes, or when a resource type outside the allowed providers appears in a program or a preview. Use supply-chain for images and signatures in depth and python-pulumi for the program itself."
+description: "Use when the hosting scope, RBAC, a NetworkPolicy, Pod Security Standards, an admission policy, an image signature, a secret, IAM or OIDC trust, privileged CI permissions or an ingress changes, or when a resource type outside the allowed providers appears in a program or a preview. Use supply-chain for images and signatures in depth and python-pulumi for the program itself."
 ---
 
 # Security and IAM
@@ -34,7 +34,7 @@ These types are blocking `SEC-n` findings, whatever the resource is for:
 - `aws:elasticache/*`
 - `aws:cloudfront/*`
 
-Any other `aws:` type is blocking as well. `hosting_scope.py check DIR` reads a preview offline and blocks every created or changed resource outside the allowlist. The only exception path is an entry of the protected `hosting_scope.extra_allow` list, with its approver and approval reference, added by a maintainer.
+Any other `aws:` type is blocking as well. `hosting_scope.py check DIR --profile F` reads a preview offline and blocks every created or changed resource outside the allowlist. The only exception path is an entry of the protected `hosting_scope.extra_allow` list, with its approver and approval reference, added by a maintainer.
 The agent never adds the entry, never edits the allowlist and never weakens the check to pass.
 
 ## Cluster security checks
@@ -46,13 +46,13 @@ Review each area against the platform contract and the render set; a missing con
 - Pod Security Standards: workload namespaces enforce the `restricted` level. A privileged container, host network, host path or added capability is blocking.
 - Admission policy: the signature policy and the ValidatingAdmissionPolicy rules stay in their scope. Weakening a policy, or moving a namespace out of its scope, is never a fix. A second admission engine is blocking.
 - Image signatures: every image is a GHCR reference by digest, verified at admission; the rules are in `supply-chain`.
-- Secrets: a Secret with data in git is a SealedSecret with a bring-your-own key held off-cluster. A plain Secret, a token in a values file or a credential in a workflow is blocking.
+- Secrets: in test and prod a Secret with data in git is a SealedSecret with a bring-your-own key held off-cluster. A plain Secret, a token in a values file or a credential in a workflow is blocking. The only exception is a local development Secret labelled `vilna.io/dev-secret: "true"` in the local render set.
 - Ingress: traffic enters through the edge and the gateway only; no `NodePort` or `LoadBalancer` outside the platform contract, and TLS terminates where the contract says. A public path that skips the gateway is blocking.
 
 ## Procedure
 
 1. Run `component_catalog.py select` over the changed paths and read the matching sections.
-2. For a hosting program change, fetch the CI preview artifact of the head commit with `hosting_scope.py fetch` and check it with `hosting_scope.py check DIR`. A missing artifact is `not run (preview artifact missing)` and the run ends `ESCALATED`.
+2. For a hosting program change, fetch the CI preview artifact of the head commit with `hosting_scope.py fetch ...` and check it with `hosting_scope.py check DIR --profile F`. A missing artifact is `not run (preview artifact missing)` and the run ends `ESCALATED`.
 3. For a cluster change, run the mapped render and policy targets and review RBAC, NetworkPolicy, Pod Security Standards, admission policy, signatures, secrets and ingress as above.
 4. Record each rejection as a security finding in `specs/<task-id>/run-summary.md`: the affected principal or resource, the rejected scope, the impact, the least-privilege remediation, the source SHA and the status. An independent reviewer closes it.
 5. Inspect metadata and sanitized summaries only. Raw state, decrypted config, environment dumps and tokens never enter logs, prompts, pull requests or artifacts.

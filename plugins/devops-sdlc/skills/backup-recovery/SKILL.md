@@ -31,7 +31,7 @@ Apply when the task assesses database backups, restore drills, RPO, RTO or disas
 ## Restore drills
 
 - A restore drill recovers a base backup plus the write-ahead log into a scratch cluster and compares a row count and a checksum with the source. It runs in the platform repository CI or by a human, never by the agent.
-- Each drill leaves an artifact. The agent reads it with `drill_evidence.py check`; a missing, stale or unsigned record is `not run (drill evidence missing)` and a required row that did not run ends the run `ESCALATED`.
+- Each drill leaves an artifact. The agent reads it with `drill_evidence.py check`; a missing or stale record is `not run (drill evidence missing)` and a required row that did not run ends the run `ESCALATED`.
 - RPO is the age of the newest archived segment and RTO is the measured duration of the last drill. Both come from records and telemetry, never from an assumption.
 - Local proof with the `datatier_proof` target shows that the procedure works; it does not prove the real R2 bucket, and only the fresh drill record does.
 
@@ -49,7 +49,7 @@ An alert fires when the last base backup is older than the age set in the rule f
 
 1. Read the backup configuration of the cluster values and the Pooler, and the alert rules, as files.
 2. Run the G2 and G6 gates through the make targets, and the mapped `datatier_proof` target for a changed component.
-3. Read the drill records with `drill_evidence.py check`; compare the age of each with `max_age_days`.
+3. Read the drill records through the mapped `drill_evidence` target, or run `drill_evidence.py check PROFILE RECORDS CLUSTER NOW PHASE COMPONENTS` with the profile file, the records directory, the cluster name, the head commit date, the phase and the comma-separated touched components; compare the age of each with `max_age_days`.
 4. Read live state only through `kubectl get` and `observe.py query` (the backup and archive series).
 5. Write any fix as a pull request; the human steps (the restore, the bucket and token steps, the drill dispatch) are named in it with their owner role.
 6. Return `PASSED`, `FAILED`, `SKIPPED`, `BLOCKED` or `ESCALATED` with the artifacts read.

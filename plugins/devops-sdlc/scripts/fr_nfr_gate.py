@@ -144,8 +144,10 @@ def bound(text: str, limit: int, note: str) -> str:
     if len(data) <= limit:
         return text
     suffix = f"\n[... truncated; {note}]"
-    keep = max(0, limit - len(suffix.encode("utf-8")))
-    return data[:keep].decode("utf-8", "ignore") + suffix
+    marker = suffix.encode("utf-8")
+    if len(marker) >= limit:
+        return marker[:limit].decode("utf-8", "ignore")
+    return data[: limit - len(marker)].decode("utf-8", "ignore") + suffix
 
 
 def fence(text: str) -> str:
@@ -215,7 +217,12 @@ def read_bundle(bundle: str) -> str:
         raise GateError(f"bundle unreadable: {type(error).__name__}") from error
     if not parts:
         raise GateError(f"bundle missing: {bundle} holds no requirement document")
-    return bound("\n".join(parts), BUNDLE_LIMIT, "the rest of the bundle is omitted")
+    text = "\n".join(parts)
+    if len(text.encode("utf-8")) > BUNDLE_LIMIT:
+        raise GateError(
+            f"bundle too large: more than {BUNDLE_LIMIT} bytes of requirement text"
+        )
+    return text
 
 
 def gh_json(runner: Runner, args: list[str]) -> Any:
@@ -281,8 +288,7 @@ def declared_bundle(args: argparse.Namespace, meta: dict[str, Any]) -> str:
     declared = confined(found.group(1))
     given = args.bundle
     if given is not None:
-        tail = Path(declared).parts
-        if Path(given).parts[-len(tail) :] != tail:
+        if Path(given).resolve() != (Path.cwd() / declared).resolve():
             raise GateError("the Bundle: line names another path than --bundle")
         return given
     return declared
@@ -310,9 +316,9 @@ def check_platform_bundle(path: str) -> None:
         raise GateError(f"missing item: bundle {path} cannot be read")
     scale = "quick-flow"
     try:
-        decision = json.loads((root / "scale-decision.json").read_text("utf-8"))
-        value = decision["scale"]
-    except (OSError, ValueError, KeyError, TypeError):
+        text = agent_cli.read_bounded(root / "scale-decision.json")
+        value = json.loads(text)["scale"]
+    except (agent_cli.AdapterError, OSError, ValueError, KeyError, TypeError):
         pass  # bundle_check names the missing or unreadable decision
     else:
         if value not in SCALES:
@@ -391,12 +397,13 @@ def check_verdicts(
 
 
 def well_formed(item: Any) -> bool:
-    """A finding holds an id ``FRN-n``, a boolean blocking flag and a summary."""
+    """A finding holds an id ``FRN-n``, a blocking flag, a requirement and a summary."""
     return (
         isinstance(item, dict)
         and isinstance(item.get("id"), str)
         and FINDING_ID.fullmatch(item["id"]) is not None
         and isinstance(item.get("blocking"), bool)
+        and isinstance(item.get("requirement"), str)
         and isinstance(item.get("summary"), str)
     )
 
