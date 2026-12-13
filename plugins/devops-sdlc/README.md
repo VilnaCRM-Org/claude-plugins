@@ -128,6 +128,10 @@ Existing VilnaCRM examples include `website-infrastructure` and
 or metadata-only programs do not prove a deployed service. Source evidence and
 revisions are recorded in the [BMAD research](../../specs/autonomous/2026-09-05-devops-sdlc-plugin/research.md).
 
+## Infrastructure components
+
+The [component catalog guide](docs/component-catalog.md) describes the catalog of infrastructure components, the selection of components from a diff, the owning-skill rule, the proofs and how to add a component. The [findings against the org plan](docs/org-plan-findings.md) list what a maintainer carries to the org plan owners; the plugin never edits the org plan.
+
 ## Evidence and automation target
 
 The target is true 90% coverage of a frozen eligible-task inventory, supported

@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import runpy
 import shutil
 import sys
@@ -477,6 +478,385 @@ class CompanionDocumentTests(unittest.TestCase):
                 code = validate_profile.main(["--profile", str(path)])
         self.assertEqual(code, 1)
         self.assertIn("commit", out.getvalue())
+
+
+class NoticesTests(unittest.TestCase):
+    """The notices file and its match with the adapted blocks (Story 8.50, FR-74)."""
+
+    FILE = PLUGIN / "THIRD_PARTY_NOTICES.md"
+    ALLOWED = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
+    CASE_BY_CASE = {"MPL-2.0", "CC-BY-4.0"}
+    SOURCES = ("X-07", "X-09", "X-12", "X-13", "X-17", "X-18", "X-21")
+    HEADER = re.compile(
+        r"<!-- Adapted from (?P<url>\S+)(?: \([^)]*\))?, commit (?P<sha>[0-9a-f]{40}),"
+        r" licence (?P<licence>[\w.-]+)\. Change: (?P<change>.+?) -->"
+    )
+    RECORD = re.compile(r"\bSource (X-\d+)\b")
+    PLACEHOLDER = re.compile(r"held by the authors|\btbd\b|\bto be added\b", re.I)
+    ENTRY = re.compile(r"^## (X-\d+) (\S+)\s*$", re.M)
+    FIELD = re.compile(r"^- ([A-Za-z ]+): (.*)$", re.M)
+    CANDIDATE = re.compile(r"<!--\s*adapted from.*?-->", re.I | re.S)
+    # A line is a prohibition when it opens with a negation (after list or table
+    # marks) or names itself the prohibition line; a "never" later in a sentence
+    # does not excuse the command in front of it.
+    PROHIBITION = re.compile(
+        r"^[\s>*|\-]*(?:never|refused|do not|must not|no)\b"
+        r"|not by the agent|prohibition line",
+        re.I,
+    )
+    # `pulumi up` is a command wherever it stands; `pulumi preview` is one when
+    # backticked or led by a verb, so the noun "Pulumi preview JSON" stays allowed.
+    PULUMI = re.compile(
+        r"pulumi up\b"
+        r"|`pulumi preview\b"
+        r"|\b(?:run|runs|execute|call|use|invoke)\s+pulumi preview\b"
+        r"|pulumi-delegation",
+        re.I,
+    )
+
+    @classmethod
+    def entries(cls, text: str) -> dict[str, dict[str, str]]:
+        """Entries of a notices text by source id, each with its fields."""
+        found: dict[str, dict[str, str]] = {}
+        matches = list(cls.ENTRY.finditer(text))
+        for index, match in enumerate(matches):
+            end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+            body = text[match.end() : end].split("\n## ", 1)[0]
+            fields = {k.lower(): v for k, v in cls.FIELD.findall(body)}
+            fields["repo"] = match.group(2)
+            found[match.group(1)] = fields
+        return found
+
+    @classmethod
+    def blocks(cls, skills: Path) -> tuple[list[dict[str, str]], set[str]]:
+        """Header comments and the source ids of the adapted source records."""
+        headers: list[dict[str, str]] = []
+        records: set[str] = set()
+        for path in sorted(skills.rglob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            headers += [m.groupdict() for m in cls.HEADER.finditer(text)]
+            parts = text.split("## Adapted source record")[1:]
+            for part in parts:
+                section = re.split(r"^## ", part, maxsplit=1, flags=re.M)[0]
+                records.update(cls.RECORD.findall(section))
+        return headers, records
+
+    @classmethod
+    def malformed(cls, skills: Path) -> list[str]:
+        """Adapted header comments that the strict pattern does not fully match."""
+        out: list[str] = []
+        for path in sorted(skills.rglob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            out += [
+                f"malformed adapted header in {path.parent.name}/{path.name}: "
+                f"{found.group(0)[:60]}"
+                for found in cls.CANDIDATE.finditer(text)
+                if not cls.HEADER.fullmatch(found.group(0))
+            ]
+        return out
+
+    @classmethod
+    def problems(cls, notices_text: str, skills: Path) -> list[str]:
+        """Every mismatch between the notices and the adapted blocks, both ways."""
+        entries = cls.entries(notices_text)
+        headers, records = cls.blocks(skills)
+        urls = {e.get("source", "").strip("<>"): i for i, e in entries.items()}
+        out: list[str] = cls.malformed(skills)
+        used: set[str] = set(records)
+        for header in headers:
+            if header["licence"] not in cls.ALLOWED | cls.CASE_BY_CASE:
+                out.append(
+                    f"header licence {header['licence']} is not on the allow-list"
+                )
+            ident = urls.get(header["url"])
+            if ident is None:
+                out.append(f"header without a notice entry: {header['url']}")
+                continue
+            used.add(ident)
+            entry = entries[ident]
+            if entry.get("commit", "") != header["sha"]:
+                out.append(f"{ident}: header commit differs from the notice")
+            if entry.get("licence", "").split(",")[0] != header["licence"]:
+                out.append(f"{ident}: header licence differs from the notice")
+            if header["licence"] in cls.CASE_BY_CASE:
+                out.append(f"{ident}: a case-by-case licence is a link only")
+        for ident in sorted(records - set(entries)):
+            out.append(f"source record without a notice entry: {ident}")
+        for ident, entry in sorted(entries.items()):
+            out += cls.entry_problems(ident, entry, notices_text)
+            if ident not in used:
+                out.append(f"{ident}: notice entry without an adapted block")
+        return out
+
+    @classmethod
+    def entry_problems(cls, ident: str, entry: dict[str, str], text: str) -> list[str]:
+        out: list[str] = []
+        licence = entry.get("licence", "").split(",")[0]
+        commit = entry.get("commit", "")
+        if not re.fullmatch(r"[0-9a-f]{40}", commit) and not commit.startswith(
+            "not recorded, because "
+        ):
+            out.append(f"{ident}: no commit and no reason for its absence")
+        if licence in cls.CASE_BY_CASE:
+            if not entry.get("reason"):
+                out.append(f"{ident}: {licence} needs a written reason")
+            if entry.get("use", "").strip() != "link only":
+                out.append(f"{ident}: {licence} is used as a link only")
+        elif licence not in cls.ALLOWED:
+            out.append(f"{ident}: licence {licence!r} is not on the allow-list")
+        elif f"## Licence text: {licence}" not in text:
+            out.append(f"{ident}: the text of {licence} is missing")
+        notice = entry.get("copyright notice", "")
+        if not notice:
+            out.append(f"{ident}: no copyright notice")
+        elif cls.PLACEHOLDER.search(notice):
+            out.append(f"{ident}: the copyright notice is a placeholder")
+        return out
+
+    def test_notices_file_matches_the_adapted_blocks(self) -> None:
+        text = self.FILE.read_text(encoding="utf-8")
+        self.assertEqual(self.problems(text, PLUGIN / "skills"), [])
+
+    def test_every_source_has_an_entry_and_the_licence_texts(self) -> None:
+        text = self.FILE.read_text(encoding="utf-8")
+        self.assertEqual(tuple(sorted(self.entries(text))), self.SOURCES)
+        self.assertIn("Apache License", text)
+        self.assertIn("Version 2.0, January 2004", text)
+        self.assertIn("Permission is hereby granted, free of charge", text)
+
+    def test_the_pinned_sources_carry_their_commit(self) -> None:
+        entries = self.entries(self.FILE.read_text(encoding="utf-8"))
+        for ident in self.SOURCES:
+            self.assertRegex(entries[ident]["commit"], r"^[0-9a-f]{40}$")
+        self.assertEqual(
+            entries["X-18"]["commit"], "3a8e52688150d4a6988345abe5491675b5f4f4b2"
+        )
+        self.assertIn("NOTICE text", self.FILE.read_text(encoding="utf-8"))
+        headers, _ = self.blocks(PLUGIN / "skills")
+        self.assertEqual(len(headers), 1)
+        self.assertEqual(headers[0]["sha"], entries["X-09"]["commit"])
+
+    def test_used_in_lists_every_skill_whose_record_names_the_source(self) -> None:
+        entries = self.entries(self.FILE.read_text(encoding="utf-8"))
+        for folder in sorted((PLUGIN / "skills").iterdir()):
+            if not folder.is_dir():
+                continue
+            _, records = self.blocks(folder)
+            for ident in records:
+                self.assertIn(
+                    f"skills/{folder.name}",
+                    entries[ident].get("used in", ""),
+                    f"{ident} is read by {folder.name}",
+                )
+
+    def fixture(self, header: str, entry: str) -> list[str]:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        skills = Path(tmp.name)
+        (skills / "one").mkdir()
+        (skills / "one" / "SKILL.md").write_text(header, encoding="utf-8")
+        text = "# Notices\n" + entry + "\n## Licence text: MIT\n\nterms\n"
+        return self.problems(text, skills)
+
+    SHA = "a" * 40
+    GOOD_HEADER = (
+        f"<!-- Adapted from https://example.org/x/y (skill s), commit {SHA}, "
+        "licence MIT. Change: rewritten. -->\n"
+    )
+    GOOD_ENTRY = (
+        "\n## X-99 x/y\n\n- Source: <https://example.org/x/y>\n"
+        f"- Commit: {SHA}\n- Licence: MIT\n"
+        "- Copyright notice: Copyright 2025 Example Authors\n"
+    )
+
+    def test_a_matching_pair_passes(self) -> None:
+        self.assertEqual(self.fixture(self.GOOD_HEADER, self.GOOD_ENTRY), [])
+
+    def test_a_block_with_no_notice_fails(self) -> None:
+        found = self.fixture(self.GOOD_HEADER, "")
+        self.assertEqual(
+            found, ["header without a notice entry: https://example.org/x/y"]
+        )
+
+    def test_a_record_with_no_notice_fails(self) -> None:
+        record = "## Adapted source record\n\nSource X-98, thing.\n"
+        self.assertEqual(
+            self.fixture(record, ""),
+            ["source record without a notice entry: X-98"],
+        )
+
+    def test_a_notice_with_no_block_fails(self) -> None:
+        found = self.fixture("no adapted text\n", self.GOOD_ENTRY)
+        self.assertEqual(found, ["X-99: notice entry without an adapted block"])
+
+    def test_a_record_section_ends_at_the_next_heading(self) -> None:
+        text = "## Adapted source record\n\nnone\n\n## Next\n\nSource X-97 here\n"
+        self.assertEqual(self.fixture(text, self.GOOD_ENTRY)[0][:4], "X-99")
+
+    def test_header_and_notice_must_agree(self) -> None:
+        header = self.GOOD_HEADER.replace(self.SHA, "b" * 40)
+        self.assertIn(
+            "X-99: header commit differs from the notice",
+            self.fixture(header, self.GOOD_ENTRY),
+        )
+        header = self.GOOD_HEADER.replace("licence MIT", "licence ISC")
+        self.assertIn(
+            "X-99: header licence differs from the notice",
+            self.fixture(header, self.GOOD_ENTRY),
+        )
+
+    def test_a_missing_commit_needs_a_reason(self) -> None:
+        entry = self.GOOD_ENTRY.replace(self.SHA, "not recorded")
+        self.assertIn(
+            "X-99: no commit and no reason for its absence",
+            self.fixture(self.GOOD_HEADER.replace(self.SHA, "a" * 40), entry),
+        )
+        ok = self.GOOD_ENTRY.replace(self.SHA, "not recorded, because none was read")
+        found = self.fixture(
+            "Source X-99 record\n## Adapted source record\n\nSource X-99\n", ok
+        )
+        self.assertEqual(found, [])
+
+    def test_a_licence_off_the_list_fails_and_a_missing_text_fails(self) -> None:
+        entry = self.GOOD_ENTRY.replace("Licence: MIT", "Licence: GPL-3.0")
+        found = self.fixture(self.GOOD_HEADER, entry)
+        self.assertIn("X-99: licence 'GPL-3.0' is not on the allow-list", found)
+        entry = self.GOOD_ENTRY.replace("Licence: MIT", "Licence: ISC")
+        found = self.fixture(self.GOOD_HEADER.replace("MIT", "ISC"), entry)
+        self.assertIn("X-99: the text of ISC is missing", found)
+
+    def test_a_malformed_header_is_reported_not_skipped(self) -> None:
+        bad = {
+            "short sha": self.GOOD_HEADER.replace(self.SHA, "abc123"),
+            "no licence": self.GOOD_HEADER.replace(" licence MIT", ""),
+            "uppercase sha": self.GOOD_HEADER.replace(self.SHA, "A" * 40),
+            "lowercase opener": self.GOOD_HEADER.replace("Adapted", "adapted"),
+            "evil": "<!-- Adapted from https://evil.example/x, commit abc123, "
+            "licence GPL-3.0. Change: copied. -->\n",
+        }
+        for name, header in bad.items():
+            found = self.fixture(header, "")
+            self.assertTrue(
+                any(f.startswith("malformed adapted header") for f in found),
+                f"{name}: {found}",
+            )
+
+    def test_a_well_formed_header_with_a_licence_off_the_list_fails(self) -> None:
+        header = self.GOOD_HEADER.replace("licence MIT", "licence GPL-3.0")
+        found = self.fixture(header, self.GOOD_ENTRY)
+        self.assertIn("header licence GPL-3.0 is not on the allow-list", found)
+
+    def test_a_placeholder_copyright_notice_fails(self) -> None:
+        entry = self.GOOD_ENTRY.replace(
+            "Copyright 2025 Example Authors",
+            "Copyright held by the authors of the source",
+        )
+        self.assertIn(
+            "X-99: the copyright notice is a placeholder",
+            self.fixture(self.GOOD_HEADER, entry),
+        )
+
+    def test_prose_lines_of_the_notices_stay_within_400_characters(self) -> None:
+        text = self.FILE.read_text(encoding="utf-8").split("## Licence text:")[0]
+        for number, line in enumerate(text.splitlines(), 1):
+            self.assertLessEqual(len(line), 400, f"line {number}")
+
+    def test_a_missing_copyright_notice_fails(self) -> None:
+        entry = self.GOOD_ENTRY.replace(
+            "- Copyright notice: Copyright 2025 Example Authors\n", ""
+        )
+        self.assertIn(
+            "X-99: no copyright notice", self.fixture(self.GOOD_HEADER, entry)
+        )
+
+    def test_a_case_by_case_licence_needs_a_reason_and_is_a_link_only(self) -> None:
+        for licence in ("MPL-2.0", "CC-BY-4.0"):
+            entry = self.GOOD_ENTRY.replace("Licence: MIT", f"Licence: {licence}")
+            record = "## Adapted source record\n\nSource X-99\n"
+            found = self.fixture(record, entry)
+            self.assertIn(f"X-99: {licence} needs a written reason", found)
+            self.assertIn(f"X-99: {licence} is used as a link only", found)
+            fixed = entry + "- Reason: the owner approved it\n- Use: link only\n"
+            self.assertEqual(self.fixture(record, fixed), [])
+
+    def test_a_case_by_case_licence_is_never_copied_text(self) -> None:
+        entry = self.GOOD_ENTRY.replace("Licence: MIT", "Licence: MPL-2.0")
+        entry += "- Reason: approved\n- Use: link only\n- Copied text: three lines\n"
+        header = self.GOOD_HEADER.replace("licence MIT", "licence MPL-2.0")
+        self.assertIn(
+            "X-99: a case-by-case licence is a link only", self.fixture(header, entry)
+        )
+
+    def test_a_case_by_case_header_is_copied_text_without_a_copied_field(self) -> None:
+        entry = self.GOOD_ENTRY.replace("Licence: MIT", "Licence: MPL-2.0")
+        entry += "- Reason: ok\n- Use: link only\n"
+        header = self.GOOD_HEADER.replace("licence MIT", "licence MPL-2.0")
+        self.assertIn(
+            "X-99: a case-by-case licence is a link only", self.fixture(header, entry)
+        )
+
+    def test_a_use_that_only_contains_link_only_fails(self) -> None:
+        entry = self.GOOD_ENTRY.replace("Licence: MIT", "Licence: MPL-2.0")
+        entry += "- Reason: ok\n- Use: not link only, copied\n"
+        record = "## Adapted source record\n\nSource X-99\n"
+        self.assertIn(
+            "X-99: MPL-2.0 is used as a link only", self.fixture(record, entry)
+        )
+
+    def test_the_last_entry_stops_at_the_licence_texts(self) -> None:
+        entries = self.entries(
+            "## X-01 a/b\n\n- Licence: MIT\n\n## Licence text: MIT\n- Foo: bar\n"
+        )
+        self.assertEqual(entries["X-01"], {"licence": "MIT", "repo": "a/b"})
+
+    def test_no_pulumi_command_or_delegation_outside_prohibition_lines(self) -> None:
+        found = []
+        for path in sorted((PLUGIN / "skills").rglob("*.md")):
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                if self.PULUMI.search(line) and not self.PROHIBITION.search(line):
+                    found.append(f"{path.relative_to(PLUGIN)}:{number}")
+        self.assertEqual(found, [])
+
+    def flagged(self, line: str) -> bool:
+        return bool(self.PULUMI.search(line)) and not self.PROHIBITION.search(line)
+
+    def test_the_scan_finds_a_planted_command(self) -> None:
+        for line in (
+            "run pulumi up now",
+            "Run Pulumi up now",
+            "Run `pulumi up` on the stack; it should never fail.",
+            "Then `PULUMI PREVIEW` shows the diff.",
+            "Run pulumi preview on the stack.",
+            "Hand the work to pulumi-delegation.",
+        ):
+            self.assertTrue(self.flagged(line), line)
+
+    def test_the_scan_excuses_a_prohibition_and_the_noun(self) -> None:
+        for line in (
+            "Never run `pulumi up`",
+            "- Never run `pulumi preview`, `pulumi up` or `pulumi destroy`.",
+            "| No | `pulumi up` is refused |",
+            "Refused: `pulumi up` on a node.",
+            "G7 | conftest on the Pulumi preview JSON of the head commit.",
+            "CI uploaded no Pulumi preview for the head commit.",
+            "no apply or `pulumi up` instruction remains outside a prohibition line.",
+        ):
+            self.assertFalse(self.flagged(line), line)
+
+    def test_no_apply_instruction_in_the_skills(self) -> None:
+        import test_skill_apply_rules
+
+        self.assertEqual(test_skill_apply_rules.scan_tree(PLUGIN / "skills"), [])
+
+    def test_the_notices_file_is_the_one_hashed_notices_component(self) -> None:
+        manifest = json.loads(
+            (PLUGIN / "tests/component_manifest.json").read_text(encoding="utf-8")
+        )
+        notices = [
+            c["path"] for c in manifest["deliverables"] if c["kind"] == "notices"
+        ]
+        self.assertEqual(notices, ["THIRD_PARTY_NOTICES.md"])
+        self.assertTrue(self.FILE.is_file())
 
 
 class EntrypointTests(unittest.TestCase):
