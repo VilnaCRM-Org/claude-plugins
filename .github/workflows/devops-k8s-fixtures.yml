@@ -110,7 +110,6 @@ jobs:
           echo "$KUBECTL_SHA256  $bin/kubectl" | sha256sum -c -
           chmod +x "$bin"/*
           echo "$bin" >> "$GITHUB_PATH"
-          echo "127.0.0.1 k3d-registry.localhost" | sudo tee -a /etc/hosts
       - name: Create the cluster
         run: |
           k3d cluster create "$CLUSTER" --wait \
@@ -120,8 +119,9 @@ jobs:
           kubectl config use-context "k3d-${CLUSTER}"
       - name: Build and push the probe image
         run: |
-          # Docker allows plain HTTP only for localhost, so the image is pushed through the
-          # published port; the cluster pulls the same registry as REGISTRY_HOST.
+          # Docker pushes over plain HTTP only to a loopback registry, so the image is
+          # pushed through the published port; the cluster pulls the same registry as
+          # REGISTRY_HOST.
           push_host="localhost:5000"
           docker build -t "${push_host}/vilna/analysis-probe:dryrun" plugins/devops-sdlc/tests/fixtures/k3d/probe
           docker push "${push_host}/vilna/analysis-probe:dryrun"
