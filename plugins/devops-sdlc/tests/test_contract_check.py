@@ -944,7 +944,7 @@ class ReleaseFileTests(unittest.TestCase):
 
 
 class FindingOutputTests(unittest.TestCase):
-    def test_a_secret_finding_names_the_resource_and_never_prints_a_value(self):
+    def test_an_opaque_data_finding_names_the_resource_and_never_prints_a_value(self):
         samples = ("c2FtcGxlLXZhbHVl", "sample-plain-value")
         resource = opaque_kind(
             data={"first": samples[0]}, stringData={"second": samples[1]}
@@ -1757,14 +1757,14 @@ class CredentialLintTests(unittest.TestCase):
         self.assertEqual(lint_make("good.mk", "--credentials")[0], 0)
 
     def test_comment_lines_are_not_scanned(self):
-        findings = contract_check._credential_findings(
+        findings = contract_check._key_material_findings(
             [(Path("/x/Makefile"), ["# pulumi up", "\t@# KUBECONFIG=/a"])],
             Path("/x"),
         )
         self.assertEqual([rule for rule, _ in findings], ["kubeconfig"])
 
     def test_a_file_outside_the_root_is_named_by_its_file_name(self):
-        findings = contract_check._credential_findings(
+        findings = contract_check._key_material_findings(
             [(Path("/elsewhere/Makefile"), ["\tpulumi up"])], Path("/x")
         )
         self.assertEqual(findings[0][1][:11], "Makefile:1:")

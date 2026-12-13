@@ -824,7 +824,7 @@ def _where(resource: dict) -> str:
     return f"{resource['kind']} {_dig(resource, 'metadata', 'name')!r}"
 
 
-def _secret_finding(resource: dict, env: str) -> Finding | None:
+def _opaque_data_finding(resource: dict, env: str) -> Finding | None:
     carries = any(
         isinstance(resource.get(key), dict) and resource[key]
         for key in ("data", "stringData")
@@ -853,7 +853,7 @@ def _supply_findings(
             if found:
                 out.append((found[0], f"{found[1]} (in {_where(resource)})"))
         if resource["kind"] == "Secret":
-            found = _secret_finding(resource, env)
+            found = _opaque_data_finding(resource, env)
             if found:
                 out.append(found)
         if _is_kyverno(resource):
@@ -1612,7 +1612,7 @@ def _strip(value: str) -> str:
     return value.strip("'\"")
 
 
-def _line_credentials(line: str) -> list[Finding]:
+def _line_key_material(line: str) -> list[Finding]:
     out: list[Finding] = []
     for match in _KUBECONFIG_RE.finditer(line):
         value = _strip(match.group(1))
@@ -1630,7 +1630,7 @@ def _line_credentials(line: str) -> list[Finding]:
     return out
 
 
-def _credential_findings(sources: list[Source], root: Path) -> list[Finding]:
+def _key_material_findings(sources: list[Source], root: Path) -> list[Finding]:
     out: list[Finding] = []
     for path, lines in sources:
         name = (
@@ -1643,7 +1643,7 @@ def _credential_findings(sources: list[Source], root: Path) -> list[Finding]:
                 continue
             out.extend(
                 (rule, f"{name}:{number}: {detail}")
-                for rule, detail in _line_credentials(line)
+                for rule, detail in _line_key_material(line)
             )
     return out
 
@@ -1660,7 +1660,7 @@ def lint_makefile(path: str | Path, credentials: bool = False) -> list[Finding]:
     out = _stack_findings(sources)
     if credentials:
         root = makefile.absolute().parent.resolve()
-        out += _credential_findings(sources, root) + unscanned
+        out += _key_material_findings(sources, root) + unscanned
     return out
 
 
