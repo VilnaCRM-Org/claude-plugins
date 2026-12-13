@@ -1,0 +1,14 @@
+rule_files:
+  - per-user.rules.yml
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service="billing",user_id="u1",http_response_status_code="500"}'
+        values: '0+1x20'
+    promql_expr_test:
+      - expr: service:http_error_ratio:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'service:http_error_ratio:rate5m{service="billing"}'
+            value: 0.0333333333

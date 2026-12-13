@@ -21,6 +21,7 @@ sys.path.insert(0, str(PLUGIN / "scripts"))
 
 import gh_comments  # noqa: E402
 import hosting_scope  # noqa: E402
+import miniyaml  # noqa: E402
 import qa_gates  # noqa: E402
 import result_record  # noqa: E402
 
@@ -1340,6 +1341,207 @@ class FixtureChartTests(Case):
         self.assertIn(
             "k3d-registry.localhost:5000/billing:dev", steps["lint-manifests test"]
         )
+
+
+POLICIES = FIXTURES / "policies"
+PROMTOOL = FIXTURES / "promtool"
+PREVIEWS = FIXTURES / "pulumi-previews"
+
+
+TOOL_FOR_KIND = {
+    "ClusterImagePolicy": "policy-tester",
+    "ValidatingAdmissionPolicy": "kubeconform",
+}
+CASE_TOOL_FOR_KIND = {
+    "ClusterImagePolicy": "policy-tester",
+    "ValidatingAdmissionPolicy": "kubectl-dry-run-server",
+}
+
+
+def load_documents(path: Path) -> list[dict]:
+    return [d for d in miniyaml.loads_all(path.read_text("utf-8")) if d]
+
+
+def scope_check(path: Path, *flags: str) -> tuple[int, str]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = hosting_scope.main(["check", str(path), *flags])
+    return code, out.getvalue()
+
+
+class PolicyFixtureTests(Case):
+    """Policy, rule and preview fixtures for the real tools (Story 3.3)."""
+
+    def test_each_policy_has_a_pass_and_a_fail_case_and_no_kyverno_kind(self) -> None:
+        listed = json.loads((POLICIES / "cases.json").read_text("utf-8"))["policies"]
+        kinds = set()
+        for name, entry in listed.items():
+            with self.subTest(policy=name):
+                policy = load_documents(POLICIES / name)
+                self.assertIn(entry["kind"], [d["kind"] for d in policy])
+                kinds.add(entry["kind"])
+                expects = {c["expect"] for c in entry["cases"]}
+                self.assertEqual(expects, {"fail", "pass"})
+                self.assertEqual(entry["tool"], TOOL_FOR_KIND[entry["kind"]])
+                for case in entry["cases"]:
+                    self.assertEqual(case["tool"], CASE_TOOL_FOR_KIND[entry["kind"]])
+                    self.assertNotEqual(case["tool"], "kubeconform")
+                for case in entry["cases"]:
+                    if entry["kind"] == "ClusterImagePolicy":
+                        self.assertRegex(
+                            case["image"], r"^ghcr\.io/[^@]+@sha256:[0-9a-f]{64}$"
+                        )
+                        self.assertNotIn("file", case)
+                    else:
+                        self.assertTrue((POLICIES / case["file"]).is_file())
+                        self.assertEqual(case["runs_in"], "k3d-smoke")
+        self.assertEqual(
+            listed["image/clusterimagepolicy.yaml"]["tool"], "policy-tester"
+        )
+        self.assertEqual(listed["admission/pod-rules.yaml"]["tool"], "kubeconform")
+        image = load_documents(POLICIES / "image/clusterimagepolicy.yaml")[0]
+        self.assertEqual(image["spec"]["mode"], "enforce")
+        self.assertEqual(kinds, {"ClusterImagePolicy", "ValidatingAdmissionPolicy"})
+        for path in POLICIES.rglob("*.yaml"):
+            with self.subTest(file=path.name):
+                for doc in load_documents(path):
+                    self.assertNotIn("kyverno", str(doc.get("apiVersion", "")))
+                    self.assertNotIn("kyverno", doc["kind"].lower())
+        on_disk = {p.relative_to(POLICIES).as_posix() for p in POLICIES.rglob("*.yaml")}
+        named = set(listed) | {
+            c["file"] for e in listed.values() for c in e["cases"] if "file" in c
+        }
+        self.assertEqual(on_disk, named)
+
+    def test_policy_cases_are_known_inputs_for_the_real_tools(self) -> None:
+        listed = json.loads((POLICIES / "cases.json").read_text("utf-8"))["policies"]
+        images = listed["image/clusterimagepolicy.yaml"]["cases"]
+        self.assertEqual(len({c["image"] for c in images}), 2)
+        text = (POLICIES / "image/clusterimagepolicy.yaml").read_text("utf-8")
+        self.assertNotIn("publish", text)
+        self.assertIn("issuer:", text)
+        pod = listed["admission/pod-rules.yaml"]["cases"]
+        self.assertIn("admission/fail-registry-pod.yaml", [c["file"] for c in pod])
+        self.assertIn("admission/secret-rules.yaml", listed)
+        self.assertIn("admission/topic-rules.yaml", listed)
+
+    def test_admission_rules_follow_the_secret_model_and_are_namespace_scoped(
+        self,
+    ) -> None:
+        for name in ("pod", "secret", "topic"):
+            docs = load_documents(POLICIES / f"admission/{name}-rules.yaml")
+            binding = [
+                d for d in docs if d["kind"] == "ValidatingAdmissionPolicyBinding"
+            ][0]
+            selector = binding["spec"]["matchResources"]["namespaceSelector"]
+            self.assertEqual(selector["matchLabels"], {"vilna.io/policy-test": "true"})
+        secret = (POLICIES / "admission/secret-rules.yaml").read_text("utf-8")
+        for text in ("SealedSecret", "vilna.io/dev-secret"):
+            self.assertIn(text, secret)
+        self.assertNotIn("external-secrets", secret.lower())
+        passed = (POLICIES / "admission/pass-secret.yaml").read_text("utf-8")
+        self.assertIn("SealedSecret", passed)
+        self.assertNotIn("external-secrets", passed.lower())
+
+    def test_recording_rule_fixtures_cover_the_three_standard_rules(self) -> None:
+        expected = json.loads((PROMTOOL / "expected.json").read_text("utf-8"))
+        good = expected["good"]
+        rules = miniyaml.loads((PROMTOOL / good["rules"]).read_text("utf-8"))
+        records = [r["record"] for g in rules["groups"] for r in g["rules"]]
+        self.assertEqual(records, good["records"])
+        self.assertEqual(
+            records,
+            [
+                "service:http_error_ratio:rate5m",
+                "service:http_server_request_duration_seconds:p95_5m",
+                "service:container_restarts:increase15m",
+            ],
+        )
+        tests = miniyaml.loads((PROMTOOL / good["tests"]).read_text("utf-8"))
+        self.assertEqual(tests["rule_files"], ["recording.rules.yml"])
+        tested = [e["expr"] for t in tests["tests"] for e in t["promql_expr_test"]]
+        self.assertEqual(tested, records)
+        for test in tests["tests"]:
+            for check in test["promql_expr_test"]:
+                self.assertTrue(check["exp_samples"])
+        self.assertEqual(good["expect"], "pass")
+
+    def test_bad_rule_file_has_a_promtool_test_that_fails_on_the_label(self) -> None:
+        bad = json.loads((PROMTOOL / "expected.json").read_text("utf-8"))["bad"]
+        self.assertTrue((PROMTOOL / bad["tests"]).is_file())
+        tests = miniyaml.loads((PROMTOOL / bad["tests"]).read_text("utf-8"))
+        self.assertEqual(tests["rule_files"], ["per-user.rules.yml"])
+        case = tests["tests"][0]
+        series = "\n".join(s["series"] for s in case["input_series"])
+        for label in bad["forbidden_labels"]:
+            self.assertIn(f'{label}="', series)
+        check = case["promql_expr_test"][0]
+        self.assertEqual(check["expr"], "service:http_error_ratio:rate5m")
+        for sample in check["exp_samples"]:
+            for label in bad["forbidden_labels"]:
+                self.assertNotIn(label, sample["labels"])
+
+    def test_bad_rule_file_has_a_per_user_label_and_is_expected_to_fail(self) -> None:
+        bad = json.loads((PROMTOOL / "expected.json").read_text("utf-8"))["bad"]
+        self.assertEqual(bad["expect"], "fail")
+        text = (PROMTOOL / bad["rules"]).read_text("utf-8")
+        for label in bad["forbidden_labels"]:
+            self.assertRegex(text, rf"by \([^)]*\b{label}\b")
+        good_text = (PROMTOOL / "good" / "recording.rules.yml").read_text("utf-8")
+        for label in bad["forbidden_labels"]:
+            self.assertNotIn(label, good_text)
+
+    def test_conftest_fixture_target_references_the_generated_rego(self) -> None:
+        conf = POLICIES / "conftest"
+        sets = json.loads((conf / "sets.json").read_text("utf-8"))
+        make = (conf / sets["makefile"]).read_text("utf-8")
+        self.assertRegex(make, r"(?m)^conftest:.*## ")
+        self.assertIn("hosting-scope.rego", make)
+        self.assertIn(f"--namespace {sets['namespace']}", make)
+        rego = PLUGIN / sets["rego"]
+        self.assertTrue(rego.is_file())
+        self.assertIn(f"package {sets['namespace']}", rego.read_text("utf-8"))
+        self.assertEqual(sets["target"], "conftest")
+        self.assertRegex(make, r"(?m)^conftest-disallowed:.*## ")
+        self.assertIn("disallowed/*.json", make)
+        self.assertRegex(make, r"(?m)^conftest-drifted:.*## ")
+        self.assertEqual(sets["expected_fail_target"], "conftest-disallowed")
+        recipe = {
+            m.group(1): m.group(2)
+            for m in re.finditer(r"(?m)^(POLICY|PREVIEWS) := (\S+)$", make)
+        }
+        self.assertEqual((conf / recipe["POLICY"]).resolve(), rego.parent)
+        self.assertEqual((conf / recipe["PREVIEWS"]).resolve(), PREVIEWS)
+        lines = {
+            m.group(1): m.group(0)
+            for m in re.finditer(r"(?m)^(conftest[a-z-]*):.*\n\t.*$", make)
+        }
+        self.assertNotIn("drifted", lines["conftest-disallowed"])
+        self.assertIn("drifted/*.json", lines["conftest-drifted"])
+
+    def test_preview_sets_are_tagged_and_behave_as_tagged(self) -> None:
+        sets = json.loads((POLICIES / "conftest" / "sets.json").read_text("utf-8"))
+        tags = {entry["tag"] for entry in sets["sets"].values()}
+        self.assertEqual(tags, {"allowed", "disallowed", "converged", "drifted"})
+        for name, entry in sets["sets"].items():
+            files = sorted((FIXTURES / entry["dir"]).glob("*.json"))
+            self.assertTrue(files, name)
+            flags = ["--expect-no-changes"] if entry.get("expect_no_changes") else []
+            for path in files:
+                with self.subTest(set=name, file=path.name):
+                    code, _ = scope_check(path, *flags)
+                    self.assertEqual(code, 0 if entry["expect"] == "pass" else 1)
+                    if name == "drifted":
+                        self.assertEqual(scope_check(path)[0], 0)
+                    if name == "disallowed":
+                        self.assertEqual(scope_check(path)[0], 1)
+
+    def test_converged_stack_reports_no_changes_on_a_second_preview(self) -> None:
+        path = PREVIEWS / "converged" / "converged.json"
+        steps = json.loads(path.read_text("utf-8"))["steps"]
+        self.assertTrue(steps)
+        self.assertEqual({s["op"] for s in steps}, {"same"})
+        self.assertEqual(scope_check(path, "--expect-no-changes"), (0, "OK\n"))
 
 
 if __name__ == "__main__":

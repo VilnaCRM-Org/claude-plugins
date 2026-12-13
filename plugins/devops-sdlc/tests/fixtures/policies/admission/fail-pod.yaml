@@ -1,0 +1,10 @@
+# Case: a tag-only image that runs as root; the policy rejects it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad
+  namespace: billing-test
+spec:
+  containers:
+    - name: billing
+      image: ghcr.io/vilnacrm-org/billing:latest

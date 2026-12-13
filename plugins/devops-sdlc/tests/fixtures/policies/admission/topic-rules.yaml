@@ -1,0 +1,28 @@
+# Topic names follow <domain>.<name>.v<N>, for example flags.evaluations.v1.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: vilna-topic-names
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["kafka.strimzi.io"]
+        apiVersions: ["v1beta2"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["kafkatopics"]
+  validations:
+    - expression: "has(object.spec.topicName) && object.spec.topicName.matches('^[a-z][a-z0-9-]*[.][a-z][a-z0-9-]*[.]v[0-9]+$')"
+      message: "a topic name must look like <domain>.<name>.v<N>"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: vilna-topic-names
+spec:
+  policyName: vilna-topic-names
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        vilna.io/policy-test: "true"

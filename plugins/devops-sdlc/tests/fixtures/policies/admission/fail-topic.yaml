@@ -1,0 +1,10 @@
+# Case: a topic name without a domain or a version; the policy rejects it.
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: evaluations
+  namespace: billing-test
+spec:
+  topicName: Evaluations
+  partitions: 3
+  replicas: 1

@@ -1,0 +1,10 @@
+# Case: a topic named <domain>.<name>.v1; the policy admits it.
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: flags-evaluations-v1
+  namespace: billing-test
+spec:
+  topicName: flags.evaluations.v1
+  partitions: 3
+  replicas: 1

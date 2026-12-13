@@ -1,0 +1,18 @@
+{
+  "good": {
+    "rules": "good/recording.rules.yml",
+    "tests": "good/recording.test.yml",
+    "records": [
+      "service:http_error_ratio:rate5m",
+      "service:http_server_request_duration_seconds:p95_5m",
+      "service:container_restarts:increase15m"
+    ],
+    "expect": "pass"
+  },
+  "bad": {
+    "rules": "bad/per-user.rules.yml",
+    "tests": "bad/per-user.test.yml",
+    "forbidden_labels": ["user_id"],
+    "expect": "fail"
+  }
+}

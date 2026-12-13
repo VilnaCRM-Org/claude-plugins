@@ -1,0 +1,6 @@
+groups:
+  - name: vilna-per-user
+    rules:
+      - record: service:http_error_ratio:rate5m
+        expr: |
+          sum by (service, user_id) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
