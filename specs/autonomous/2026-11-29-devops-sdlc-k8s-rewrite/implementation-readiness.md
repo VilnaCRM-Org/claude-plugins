@@ -28,9 +28,21 @@ mode: autonomous (menus answered by the surrogate; every decision recorded inlin
 >
 > Assumption: bmalph collects this file as the readiness report and refuses the transition when the report states a blocking verdict, so the outcome is stated only as the exact line in "Verdict".
 
+## Delta bundle note (2026-12-13)
+
+The delta bundle `specs/autonomous/2026-12-12-devops-sdlc-infra-components/` extends this plan with Epic 8 (Stories 8.1 to 8.54), FR-41 to FR-84, NFR-22 to NFR-38 and the new ids ADR-46 to ADR-60 and AM-30 to AM-67. It carries its own readiness report with its own findings (IR-55 and up) and its own `Verdict:` line, and that report decides the readiness of Epic 8; this report
+is not re-opened and keeps its verdict for Epics 1 to 7. Gate 1 approval (the label `gate-1-approved`) covers both bundles, so one approval releases the merged plan.
+
+The integration edits of readiness finding IR-82 were applied to this bundle on 2026-12-13: the new dependency edges of Stories 5.1 to 5.5 (to Story 8.53) and 7.5 (to Story 8.54), the merged Wave Plan, the counts, the amendments of A2, A6, A14 and A16, the notes on the Epic 5 to 7 stories, a pointer section in `architecture.md` and the inventory of `prd.md`. The merged plan has
+8 epics, 125 stories, 41 waves and 664 acceptance criteria; the final inventory is 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, 44 test modules, 5 contract files and `THIRD_PARTY_NOTICES.md`.
+
+Every figure below (stories, waves, criteria, modules, skills, ceilings and snapshot bounds) and every wave name W13 to W30 in the Releasability Audit describes the original 0.2.0 plan at the time of this audit, and they are kept as the record of that audit. In the merged plan the original waves W13 to W30 are W24 to W41, Story 8.54 is in W38, and the 'check --epic n' order is
+1, 2, 3, 4, 8, 5, 6, 7.
+
 ## Summary
 
-The bundle is ready for the BMAD implementation phase. The PRD (40 FRs, 21 NFRs), the architecture (44 ADRs, 29 amendments, the profile schema, 26 script contracts, the QA gate catalog and the safety model) and the epics (7 epics, 71 stories, 30 waves) agree after the first pass and after review rounds 1 and 2. The first audit found 4 defects, review round 1 added 19 findings
+The bundle is ready for the BMAD implementation phase. The PRD (40 FRs, 21 NFRs), the architecture (44 ADRs, 29 amendments, the profile schema, 26 script contracts in the original plan, the QA gate catalog and the safety model) and the epics (7 epics, 71 stories, 30 waves in the original plan) agree after the first pass and after review rounds 1 and 2. The first audit found 4
+defects, review round 1 added 19 findings
 (8 major, 11 minor) and review round 2 added 15 findings (6 major, 9 minor) round-fix 1 added 8 findings (1 blocker, 1 major, 6 minor) and round-fix 2 added 9 findings (2 blockers, 3 major, 4 minor; IR-30 to IR-38) and round-fix 3 added 6 findings (2 blockers, 4 minor; IR-39 to IR-44) and round-fix 4 (second review cycle) added 3 findings (1 major, 2 minor; IR-45 to IR-47) and
 final review rounds added 7 findings (6 major, 1 minor; IR-48 to IR-54), all
 fixed in the owning artifact; the report records 10 active observations (O1 to O6 and O8 to O11; O7 is withdrawn) and 11 risks.
@@ -162,7 +174,7 @@ Product-owner requirements to stories:
 - **Profile keys named by commands exist in the profile schema**: yes; Story 6.2 asserts it
 - **Exit strings identical in the stage command, `do-sdlc.md` and `docs/sdlc-loop.md`**: defined once in the architecture table; Story 5.18 and 6.2 assert it
 - **Agent roster, models and tools**: 10 agents; Sonnet for planner, implementer, ci-fixer and comment resolver; Opus for the QA tester, the four reviewers and the team lead; Story 6.2 asserts it
-- **Script modules each owned by one story with its tests**: 26 modules; listed in `epics.md` Validation
+- **Script modules each owned by one story with its tests**: 26 modules in the original plan; listed in `epics.md` Validation
 - **Safety model enforced by code**: `allowlist.py` (2.5) and `devops_k8s.py tool` (2.6), recorded by the scenario recorder (6.1)
 - **QA gate catalog implemented**: G1 to G8 in 3.1, R1 to R4 and RS in 3.4, dry-run in 3.5, verdict in 3.6
 - **Constraints section**: at most 4,500 characters (about 3,800 in the final revision); commit convention first, then the story verification rule
@@ -246,7 +258,7 @@ the renumbered Epic 5 keep it true); no criterion or verification line contains 
 - **IR-33**: Severity: major; Artifact: epics; Description: Story 1.13 changed the `devops.py discover` output that `test_runtime*.py`, `test_entrypoints.py` and the unchanged 0.1.0 setup command pin, and Story 1.5 rewrote `docs/profile-schema.md`, which the 0.1.0 setup command links; the "additive" claims of A2, ADR-25 and the Releasability row did not hold; Resolution:
   ADR-39, AM-23 and A15: profile generation is `devops_k8s.py generate-profile` (the 0.1.0 `discover` route, JSON shape and `DISCOVERED` status are untouched), the v2 schema is written to `docs/profile-schema-v2.md` and Story 5.9 moves it over the old document with the rewritten setup command; A2 now lists every retained file that Epics 1 to 4 change; Status: resolved
 - **IR-34**: Severity: major; Artifact: architecture; Description: ADR-36 rejected the four-file reader yet Epics 1 to 4 ship as 0.1.x with it, and Stories 1.13 and 2.6 would have made the verified `devops.py` import unverified sibling modules at every release point; Resolution: rule stated in ADR-36 and ADR-39 and in Stories 1.13 and 2.6: `devops.py` is edited only by Story
-  6.3 and imports no new module; the guarded `tool`, `exec` and `preflight` routes live in the new entry script `devops_k8s.py` (26 script modules), which no 0.1.0 command calls and which imports the verified `devops.py` machinery; `git diff --quiet` against the base ref in the verification of Stories 1.5, 1.13 and 2.6; Status: resolved
+  6.3 and imports no new module; the guarded `tool`, `exec` and `preflight` routes live in the new entry script `devops_k8s.py` (26 script modules in the original plan), which no 0.1.0 command calls and which imports the verified `devops.py` machinery; `git diff --quiet` against the base ref in the verification of Stories 1.5, 1.13 and 2.6; Status: resolved
 - **IR-35**: Severity: minor; Artifact: epics; Description: A6 omitted `docs/sdlc-loop.md` (5.18 and 7.2), named `README.md` as written by 1.5 without it being on that Files line, and Story 6.4 changed `scripts/automation_coverage.py` without listing it; Resolution: A6 rewritten from the Files lines (`README.md` 7.2, `repo/README.md` 7.3, `docs/profile-schema-v2.md` 1.5 and
   5.9, `docs/profile-schema.md` 5.9 and 7.2, `docs/sdlc-loop.md` 5.18 and 7.2), the script added to the Files line of Story 6.4 (data and row-family lists only; FR-35 class); Status: resolved
 - **IR-36**: Severity: minor; Artifact: epics; Description: Stories 1.5 (11 criteria), 2.8 (10) and 5.5 (10) exceeded the size that led to the split of the finish-pr story; Resolution: Story 1.5 split into 1.5 (core schema and model routing) and 1.16 (rollout, bootstrap, hosting scope, wait and guardrail rules); Story 2.8 into 2.8 (flag-file key and experiment rules) and 2.11
@@ -262,7 +274,7 @@ the renumbered Epic 5 keep it true); no criterion or verification line contains 
   `41858fd` resolves, so the retained suites would fail in the DevOps runtime job on every pull request and `CI green on head` (FR-18) could not be met; a local full clone hides it; Resolution: accepted decision recorded as ADR-41, AM-25 and in A10: Story 1.14 adds `repo/.github/workflows/devops-quality.yml` to its Files line and sets `fetch-depth: 0` on the `runtime` job
   checkout, with a workflow-text test and a shallow-clone fixture test of the named fail-closed message; Story 7.3 keeps the setting in its criterion; A6 chains the workflow file (1.14, 7.3); Status: resolved
 - **IR-41**: Severity: minor; Artifact: epics, architecture; Description: Stories 5.9 and 5.10 required the command to run every helper after the reader returned `VERIFIED` without depending on Story 5.4, which extends the reader to the new modules (Story 5.10 ran in the wave of Story 5.4), and `architecture.md` said every command except setup runs the reader while Story 5.9
-  had setup run it; Resolution: `Depends on` lines of Stories 5.9 and 5.10 now include 5.4, the Wave Plan was recomputed by script (5.9 W15, 5.10 W16, the later stories shift by one, 30 waves), and `architecture.md` now says every command including setup runs the reader and only setup skips `validate_profile.py`, matching Story 5.9; Status: resolved
+  had setup run it; Resolution: `Depends on` lines of Stories 5.9 and 5.10 now include 5.4, the Wave Plan was recomputed by script (5.9 W15, 5.10 W16, the later stories shift by one, 30 waves in the original plan), and `architecture.md` now says every command including setup runs the reader and only setup skips `validate_profile.py`, matching Story 5.9; Status: resolved
 - **IR-42**: Severity: minor; Artifact: architecture, prd, epics; Description: ADR-39 and A15 said every file that the 0.1.0 commands run is byte-identical although Story 1.15 changes `scripts/agent_cli.py`, which the 0.1.0 setup command runs and the 0.1.0 reader hash-verifies; FR-35 omitted the transition edits of `test_prompt_contracts.py`; the ADR-38 sum read 584,104 instead
   of 583,630 (326,104 + 125,000 + 51,000 + 81,526) and the retired components 55,713 instead of 55,983 as the loader counts them; Resolution: ADR-39, A15, FR-35, the reuse rows and the Releasability row now name the `agent_cli.py` constant and the new host-held `AGENT_CLI_SHA256` for every 0.1.x release point (also for the 0.1.x release notes), FR-35 lists the
   `test_prompt_contracts.py` transitions of Stories 1.14, 1.17 and 4.2, and the figures are corrected in ADR-38, A14 and Story 1.15 (the rounded ceilings do not change); Status: resolved
@@ -315,7 +327,7 @@ the renumbered Epic 5 keep it true); no criterion or verification line contains 
 ### Risks
 
 - **R1**: Risk: `miniyaml.py` rejects a construct in real helm output; Mitigation: rejected constructs end `not run (unsupported input)`; the fixtures workflow renders real charts
-- **R2**: Risk: 100% branch coverage on 26 modules slows stories; Mitigation: pure cores and injected runners; the criterion is in every script story
+- **R2**: Risk: 100% branch coverage on 26 modules (original plan) slows stories; Mitigation: pure cores and injected runners; the criterion is in every script story
 - **R3**: Risk: Relocating the redaction modules breaks imports; Mitigation: Story 1.4 moves tests and modules in one commit
 - **R4**: Risk: The flag service has no built-in automatic rollback, so guardrails are vmalert queries; Mitigation: the offline `flag_files.py` checks and the `feature-flags` skill limit the surface and the kill is a pull request the org App merges
 - **R5**: Risk: Rollouts Gateway API plugin is alpha; Mitigation: pinned versions; basic canary fallback
@@ -379,7 +391,7 @@ in the CI checkout (ADR-41). The snapshot figures of later waves are derived est
 - **W27**: Stories: 7.1; State of the prompt components and retained files: retired agents, skills and documents deleted (7.1, after 6.4); Retained suites and measurements: exact set 8, 10, 21, 2; corpus falls by 55,983 bytes; Snapshot and base ref: the tree shrinks; `check --epic <n>` at an epic's last wave: not an epic end; Result: V1 green
 - **W28**: Stories: 7.2; State of the prompt components and retained files: documentation set (7.2); Retained suites and measurements: unchanged; Snapshot and base ref: documents counted in the 170,000-byte estimate; `check --epic <n>` at an epic's last wave: not an epic end; Result: V1 green
 - **W29**: Stories: 7.3, 7.4; State of the prompt components and retained files: manifest, marketplace entry, tracker comments (7.3, 7.4); Retained suites and measurements: unchanged; Snapshot and base ref: 7.3 keeps `fetch-depth: 0`; `check --epic <n>` at an epic's last wave: not an epic end; Result: V1 green
-- **W30**: Stories: 7.5; State of the prompt components and retained files: release gate (7.5); Retained suites and measurements: `RELEASE_EPIC=7`, `component_state.py check --epic 7`: corpus at most 530,000, `SNAPSHOT` within 4,500,000 bytes and 600 files, 26 script modules; Snapshot and base ref: final tree measured, not estimated; `check --epic <n>` at an epic's last wave:
+- **W30**: Stories: 7.5; State of the prompt components and retained files: release gate (7.5); Retained suites and measurements: `RELEASE_EPIC=7`, `component_state.py check --epic 7`: corpus at most 530,000, `SNAPSHOT` within 4,500,000 bytes and 600 files, 26 script modules (original plan); Snapshot and base ref: final tree measured, not estimated; `check --epic <n>` at an epic's last wave:
   Epic 7 ends (7.5): `check --epic 7` passes: the exact 0.2.0 set, corpus at most 530,000; Result: released (0.2.0)
 
 Residual weaknesses, stated plainly: between Story 5.1 and Story 6.2 a rewritten component is not held to the 0.1.0 contract strings (its own criteria and the lint hold it); `test_release_points.py` does not exist before Story 4.2, so the ends of Epics 1 to 3 rely on `component_state.py check` (whose results at W5, W6 and W11 are derived from the stories, not run, because the

@@ -14,6 +14,7 @@ inputDocuments:
   - specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/research.md
   - specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/product-brief.md
   - specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/prd.md
+  - specs/autonomous/2026-12-12-devops-sdlc-infra-components/architecture.md (delta bundle; integrated 2026-12-13)
   - specs/autonomous/2026-11-11-rust-backend-sdlc-plugin/architecture.md (format and depth reference)
   - plugins/devops-sdlc (v0.1.0 source, read for script, test and CI facts)
   - .github/workflows/devops-quality.yml, python-quality.yml, ci.yml, prompt-quality.yml and pyproject.toml (the repository gates)
@@ -40,10 +41,10 @@ Path conventions: `repo/` = the marketplace root (`/home/user/claude-plugins`); 
 
 The stack of the plugin itself, not of the services it works on.
 
-- **Prompt components**: Technology and version floor: Markdown with YAML frontmatter in the Claude Code plugin format; Used for: 8 commands, 10 agents, 20 skills, 2 meta-guides
+- **Prompt components**: Technology and version floor: Markdown with YAML frontmatter in the Claude Code plugin format; Used for: 8 commands, 10 agents, 31 skills, 2 meta-guides
 - **Manifests and data**: Technology and version floor: JSON and a restricted YAML subset; Used for: `.claude-plugin/plugin.json`, the marketplace entry, `contract/platform-contract.yml`, `contract/result-record.core.schema.json`, the profile `.claude/devops-sdlc.yml`, `policy/hosting-allowlist.json`
-- **Scripts**: Technology and version floor: python3 >= 3.10 standard library only (`argparse`, `json`, `re`, `subprocess` with an argument vector, `urllib.request`, `hashlib`, `tempfile`); Used for: 26 modules under `scripts/`
-- **Test framework**: Technology and version floor: the standard library `unittest`, discovered with `unittest discover -s plugins/devops-sdlc/tests`; fake command-line tools written as executable files into a temporary directory placed first on `PATH`; Used for: 30 test modules and fixture trees
+- **Scripts**: Technology and version floor: python3 >= 3.10 standard library only (`argparse`, `json`, `re`, `subprocess` with an argument vector, `urllib.request`, `hashlib`, `tempfile`); Used for: 36 modules under `scripts/`
+- **Test framework**: Technology and version floor: the standard library `unittest`, discovered with `unittest discover -s plugins/devops-sdlc/tests`; fake command-line tools written as executable files into a temporary directory placed first on `PATH`; Used for: 44 test modules and fixture trees
 - **Quality tools (run through `uvx`, pinned)**: Technology and version floor: coverage 7.6.7 (branch, 100% floor), ruff 0.15.6 (complexity 10, line length 88), ty 0.0.21, bandit 1.8.6, xenon 0.9.3 (B, B, A); Used for: the `devops-quality.yml` gates [verified]
 - **Repository tooling**: Technology and version floor: `tools/plugin-quality/lint/lint_all.py` (rules L1 to L29, PyYAML 6.0.3 for the linter only), markdownlint-cli2 through `npx`, `claude plugin validate --strict`; Used for: prompt and structure lint
 - **CLIs the plugin drives in a target repository (always through a profile `make.*` target, except the guarded `devops_k8s.py tool`)**: Technology and version floor: make, git, gh >= 2.0, helm 4, kubectl, kubeconform, kube-linter, policy-tester, conftest, trivy, promtool, tilt, k3d, argocd (read verbs), cosign (verify), no `pulumi` command (validation is offline through
@@ -90,8 +91,8 @@ Binding rules for every story that implements this plugin (bmalph copies this se
 **Cross-cutting concerns** (one implementation each, referenced everywhere else): the profile as the single shared state between scripts, agents and commands; make-only execution (NFR-5); the 7-field escalation block; the closed result vocabulary `SUCCESS` and `ESCALATED` outward and `PASS`, `IN_PROGRESS`, `ESCALATED` in the state table; redaction before publishing (NFR-4);
 fail-closed gates (NFR-18); the write-path guard (ADR-8).
 
-**Scale of the change.** 0.1.0 has 8 commands, 7 agents, 14 skills and 2 guides, 3 scripts (2,633 lines) and about 10,900 lines of tests (9,484 counted in `tests/*.py`, 10,853 across `tests/`) [verified]. 0.2.0 has 8 commands, 10 agents, 20 skills and 2 guides, 26 script modules, 30 test modules, 2 contract files (`platform-contract.yml` and the vendored result-record core
-schema), 1 policy data file and 1 generated policy. Complexity: high (integration surface: GitHub, Kubernetes, GitOps, flags, hosting layer), but every surface is reached through a stdlib adapter that unit tests replace with a fake.
+**Scale of the change.** 0.1.0 has 8 commands, 7 agents, 14 skills and 2 guides, 3 scripts (2,633 lines) and about 10,900 lines of tests (9,484 counted in `tests/*.py`, 10,853 across `tests/`) [verified]. 0.2.0 has 8 commands, 10 agents, 31 skills and 2 guides, 36 script modules, 44 test modules, 5 contract files (`platform-contract.yml`, the vendored result-record core
+schema and the three files of Epic 8), `THIRD_PARTY_NOTICES.md`, 1 policy data file and 1 generated policy (the original plan before the delta bundle had 20 skills, 26 modules, 30 test modules and 2 contract files). Complexity: high (integration surface: GitHub, Kubernetes, GitOps, flags, hosting layer), but every surface is reached through a stdlib adapter that unit tests replace with a fake.
 
 **Starter.** The 0.1.0 plugin is the starter: its atomic ledger reference, redaction suite, `agent_cli.py`, judge engines and operational skills are kept (FR-35); the rust plugin (`rs/`) is the format and sibling-contract model for the state comment, the escalation block, the review triage and the FR/NFR gate.
 
@@ -105,10 +106,14 @@ plugins/devops-sdlc/
   README.md
   commands/                             8 files (below)
   agents/                               10 files (Agent Roster)
-  skills/                               21 skill folders + AI-AGENT-GUIDE.md + SKILL-DECISION-GUIDE.md
-  scripts/                              26 python3 modules (Script Contracts)
+  skills/                               31 skill folders + AI-AGENT-GUIDE.md + SKILL-DECISION-GUIDE.md (35 folders while the four retiring skills exist, AM-43 of the delta)
+  scripts/                              36 python3 modules (Script Contracts; ten of them from Epic 8)
   contract/platform-contract.yml        contract_version 1 (Platform Contract)
   contract/result-record.core.schema.json  vendored copy of the marketplace-root schemas/sdlc-result-record.schema.json (ADR-29)
+  contract/component-catalog.yml        Epic 8: infrastructure component catalog (delta ADR-47)
+  contract/best-practices.yml           Epic 8: best-practice rules (delta ADR-58)
+  contract/mcp-servers.yml              Epic 8: pinned MCP servers (delta ADR-59)
+  THIRD_PARTY_NOTICES.md                Epic 8: notices for adapted content (delta ADR-57)
   policy/hosting-allowlist.json         data: allowed Pulumi resource type prefixes
   policy/hosting-scope.rego             generated from the JSON, for conftest in consumer repositories
   docs/                                 sdlc-loop.md, profile-schema.md, platform-contract.md, gitops-write-path.md,
@@ -296,7 +301,8 @@ flag and contract files are required at every scale because every change ships b
 
 ## Kubernetes Target Architecture
 
-The plugin generates, reviews and verifies changes to this platform; it does not install it. The charts, the umbrella chart, the Pulumi hosting project and the local stack are built by this plugin acting as the worker during the platform phases P1 to P4 of the org platform plan (org architecture ADR-41 to ADR-46).
+The plugin authors, verifies and reviews the pull requests that build, change, upgrade and document this platform; CI, Argo CD, the org GitHub App or a human applies them, and the agent never applies anything live (AM-42 of the delta bundle replaces "it does not install it"). The charts, the umbrella chart, the Pulumi hosting project and the local stack are built by this plugin
+acting as the worker during the platform phases P1 to P4 of the org platform plan (org architecture ADR-41 to ADR-46).
 
 ```mermaid
 flowchart TB
@@ -685,10 +691,14 @@ All modules: python3 standard library, `from __future__ import annotations`, `ma
 - **`flag_files.py`**: CLI: `check <flags.yaml> --env E`, `kill-shape <old> <new>`, `ladder --base B --head H --flag K --rules F --pr-body FILE`; Purpose and key behavior: offline checker of the GO Feature Flag files (no network, no token): the `flags-lint` rules (schema, key regex, code default off or, for an experiment, the control variant, the experiment block with a maximum duration, no flag
   removed while code references it), the kill shape of org FR-45, and the ladder rules (order, soak spacing, guardrail rules in the chart no looser than the profile `rollout.*` values and one rule for each `rollout.business_guardrails` entry) (Safety Model, ADR-33)
 
-## Skill Library (20 skills, 2 guides)
+## Skill Library (31 skills, 2 guides)
 
 Each skill description begins `Use when`; folder, frontmatter `name` and H1 agree; the decision guide lists every skill with its triage rule and states "every verdict recorded, no silent skips". The skills `terraform-terraspace` and `state-migration` exist in 0.1.0 and are planned for removal in Epic 7 (Story 7.1) together with `infrastructure-quality` and
 `delivery-and-rollback`; no new content is written for them.
+
+The table below lists the skills of Epics 1 to 7 (ten retained or adapted and ten new). Epic 8 of the delta bundle adds 11 skills (`contabo-hosting`, `k3s-cluster`, `cluster-operations`, `cloudflare-edge`, `edge-gateway`, `gitops-platform`, `observability-stack`, `alert-path`, `postgres-platform`, `messaging-and-cache` and `infrastructure-best-practices`) and extends six of the
+Epic 4 skills (`helm-chart-conventions`, `progressive-delivery`, `feature-flags`, `supply-chain`, `local-stack`, `gitops-promotion`) with additive sections; the rows, bounds and owners are in the Skill design tables of the delta architecture. The final library has 31 skills; the folder listing at Story 5.4 is 35 (the 14 skills of 0.1.0, the 10 of Epic 4 and the 11 of Epic 8)
+and 31 remain after the four retiring skills are removed (AM-43). The Epic 5 ADAPT skills become non-owning rule sources (AM-44).
 
 | Skill                      | Class                                   | Scope                                                                                                                                                                                                                                                                                     |
 | -------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -892,8 +902,10 @@ Each ADR: decision, reason, alternatives rejected.
 - **41**: Decision: The `runtime` job of `.github/workflows/devops-quality.yml` checks out with `fetch-depth: 0` (Story 1.14; Story 7.3 keeps it), a workflow-text test asserts it and a shallow-clone fixture test asserts the fail-closed message of `component_state.py` when neither `RELEASE_BASE` nor commit `41858fd` resolves; Reason: `component_state.py` reads the 0.1.0 set with
   `git ls-tree` at `RELEASE_BASE` from Story 1.14 on; the tag `devops-sdlc-v0.1.0` is never pushed by Ralph (A10) and `actions/checkout` without `fetch-depth` makes a depth-1 clone of the pull-request merge commit in which neither the tag nor the commit resolves, so the suites that read the base ref, and with them the finish-pr rule `CI green on head`, would fail in the DevOps
   runtime job on every pull request until release, while the local full clone hides it; Alternatives rejected: an explicit `git fetch --no-tags origin 41858fd` step (works only while that commit stays reachable and adds a second place that names the ref); skip the base-ref suites when the ref is missing (fails open, rejected by A10); push the tag from CI (Ralph and CI never publish tags, A10)
-- **42**: Decision: Epics 1 to 4 form one cumulative 0.1.x line: the Wave Plan runs the Epic 4 skill stories (4.1 in W5, 4.3 in W6, 4.4 and 4.5 in W7) before Epics 2 and 3 end (W6, W11), so `component_state.py check --epic <n>` for n from 1 to 4 requires the components of epics up to n, tolerates every component of an additive epic (1 to 4) already on disk, exits 1 for a
-  component of epic 5 or later, and applies the corpus ceiling of the highest additive epic present (326,104 until the first Epic 4 skill exists, then 460,000); the end of each of Epics 1 to 4 is a release point that is a verification checkpoint with no tag and no version bump (`plugin.json` stays `0.1.0`, so the `MANIFEST_SHA256` of the 0.1.0 reader stays valid and the
+- **42** (amended by the delta bundle: the rank order of `check --epic n` is 1, 2, 3, 4, 8, 5, 6, 7, delta ADR-42 note and Story 8.2): Decision: Epics 1 to 4 form one cumulative 0.1.x line: the Wave Plan runs the Epic 4 skill stories (4.1 in W5, 4.3 in W6, 4.4 and 4.5 in W7) before Epics 2 and 3 end (W6, W11), so `component_state.py check --epic <n>` for n from 1 to 4 requires
+  the components of epics up to n, tolerates every component of an additive epic (1 to 4, and 8) already on disk, exits 1 for a
+  component of an epic of higher rank (5, 6 or 7), and applies the corpus ceiling of the highest additive epic present (326,104 until the first Epic 4 skill exists, then 460,000, then 746,000 once any Epic 8 deliverable is on disk, delta ADR-46);
+  the end of each of Epics 1 to 4 is a release point that is a verification checkpoint with no tag and no version bump (`plugin.json` stays `0.1.0`, so the `MANIFEST_SHA256` of the 0.1.0 reader stays valid and the
   `ci.yml` tag gate is not triggered; a tag with a version bump and a new manifest hash is a maintainer step outside Ralph's stories, A10; Story 7.3 owns the version change); the readiness audit runs the exact `check --epic <n>` at the last wave of each epic; Reason: the earlier rule (a later-epic component makes `check` exit 1, ceiling 326,104 for epics 1 to 3) contradicted
   the schedule: at W5 (end of Epic 1), W6 (end of Epic 2) and W11 (end of Epic 3) Epic 4 skills are already on disk and the corpus is 351,104 to 426,104, so the check would exit 1 at three claimed release points; no story owned the `plugin.json` bump that a published 0.1.x would need; Alternatives rejected: (a) make Epic 4 depend on the ends of Epics 1 to 3 (serializes the
   plan, Epic 4 starts in W12 and the wave count grows, with no safety gain because the Epic 4 skills touch no file of Epics 1 to 3); (c) claim only the end of Epic 4 as the first 0.1.x release point (drops the checkpoints of Epics 1 to 3 that detect corpus and snapshot regressions early); a version bump per checkpoint (needs a story that edits `plugin.json` and a new
@@ -912,7 +924,7 @@ Each ADR: decision, reason, alternatives rejected.
 | Id  | Risk                                                                                    | Mitigation                                                                                                                                                                                                                             |
 | --- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R1  | `miniyaml.py` cannot read some rendered manifest                                        | rejected constructs are `not run (unsupported input)` and escalate; the corpus test uses output of the pinned chart tools; the fixtures job renders real charts                                                                        |
-| R2  | 100% coverage on 26 modules is expensive                                                | pure cores and injected runners; every story ships its tests; the gate is per story                                                                                                                                                    |
+| R2  | 100% coverage on 36 modules is expensive                                                | pure cores and injected runners; every story ships its tests; the gate is per story                                                                                                                                                    |
 | R3  | The redaction relocation changes import paths                                           | Story 1.4 keeps module names and updates tests in the same commit                                                                                                                                                                      |
 | R4  | The GO Feature Flag providers differ in maturity per language (PHP, Rust, JavaScript)   | the `feature-flags` skill and the offline `flag_files.py` limit the surface; the providers are proven by the org spike E28                                                                                                             |
 | R5  | Rollouts Gateway API plugin is alpha                                                    | pinned versions; fallback to basic canary                                                                                                                                                                                              |
@@ -934,7 +946,8 @@ Each ADR: decision, reason, alternatives rejected.
 
 - **AM-1**: Amends: FR-9, FR-10, FR-18, FR-37; Change: `validate-profile`, `inject-governance`, `pin-versions` and `fr-nfr-gate.sh` are the python3 modules `validate_profile.py`, `inject_governance.py`, `pin_versions.py` and `fr_nfr_gate.py` (ADR-2, ADR-22); behavior, status context and last output line are unchanged
 - **AM-2**: Amends: the harness statement and every Verification line that named pytest, FR-18 "bats or pytest"; Change: the tests are `unittest` modules run by `unittest discover` (ADR-4)
-- **AM-3**: Amends: PRD Inventory; Change: scripts are 26 modules (the listed CLIs plus `devops_k8s.py` (ADR-39), `allowlist.py`, `miniyaml.py`, `validate_profile.py`, `migrate_profile.py`, `discovery.py`, `gh_comments.py`, `state_comment.py`, `hosting_scope.py`, `migration_lint.py`, `qa_gates.py`, `analysis_dryrun.py`, `observe.py`, `flag_files.py` and the redaction trio)
+- **AM-3**: Amends: PRD Inventory; Change: scripts are 26 modules in the original plan and 36 with the ten modules of Epic 8 (AM-50 of the delta) (the listed CLIs plus `devops_k8s.py` (ADR-39), `allowlist.py`, `miniyaml.py`, `validate_profile.py`, `migrate_profile.py`, `discovery.py`, `gh_comments.py`, `state_comment.py`, `hosting_scope.py`, `migration_lint.py`, `qa_gates.py`,
+  `analysis_dryrun.py`, `observe.py`, `flag_files.py` and the redaction trio)
 - **AM-4**: Amends: FR-9, NFR-13; Change: YAML is read and written by `miniyaml.py` (ADR-3)
 - **AM-5**: Amends: FR-4; Change: the state comment gains a `SCALE:` line (the PRD requires the scale to be recorded there) and a `GATE1:` line (`pending|approved by <login>`, FR-6)
 - **AM-6**: Amends: FR-35; Change: the redaction trio is relocated from `tests/` to `scripts/` and gains `redact()` as an alias of the 0.1.0 `redact_text`; relocation and the new alias are allowed change classes (ADR-28)
@@ -968,13 +981,33 @@ Every FR and NFR has at least one owning component in the table of Project Conte
 
 ### Cohesion check
 
-- Counts pinned: 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules, 2 contract files (the platform contract and the vendored result-record core schema); a structural test (Story 6.2) pins them and Story 7.5 re-checks them.
+- Counts pinned: 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, 44 test modules, 5 contract files (the platform contract, the vendored result-record core schema, `component-catalog.yml`, `best-practices.yml` and `mcp-servers.yml`) and `THIRD_PARTY_NOTICES.md`, 51 prompt-judge artifacts; a structural test (Story 6.2) pins them and Story 7.5 re-checks them (AM-43, AM-50,
+  AM-51 of the delta).
 - The three exit-string locations, the profile keys used by commands (every `make.*` key a command names exists in the Profile Schema), and the agent roster agree (checked by Story 6.2).
 - No story depends forward: the dependency graph of `epics.md` is acyclic and ordered by epic.
 
 ## Open Questions
 
 No product-owner decision is open for the plugin itself. One follow-up is open and tracked in `implementation-readiness.md` as O6: the acknowledgment of the notification-service tracker owner. Every other choice that the PRD left open is an ADR above or an `> Assumption:` line.
+
+## Infrastructure component delta (2026-12-12)
+
+The delta bundle `specs/autonomous/2026-12-12-devops-sdlc-infra-components/` (its `architecture.md`, `prd.md` and `epics.md`, with its own readiness verdict) extends this architecture with Epic 8: the infrastructure component catalog of 37 components, 11 new skills and six extended skills, ten new scripts, the best-practice catalog and reviewer, the companion-plugin policy and
+three guarded MCP servers. It continues the numbering of this document (ADR-46 to ADR-60 and AM-42 to AM-58, AM-66 and AM-67 of the architecture; AM-30 to AM-41 and AM-59 to AM-65 of the PRD) and renames no id of this document. Where a statement below differs from the text of this document, the delta wins and the statement is superseded as follows.
+
+| 0.2.0 statement                                                                                        | Superseded by the delta                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The Kubernetes Target Architecture sentence "it does not install it"                                   | The plugin authors, verifies and reviews the pull request; CI, Argo CD, the org GitHub App or a human applies it; the agent never applies live (AM-42, PRD AM-30) |
+| Plugin Layout, Skill Library and Story 5.4 ("21 target skills", "20 skills")                           | 31 target skills, 4 retiring, 35 folders at Story 5.4 (AM-43, AM-44)                                                                                              |
+| Counts: 26 script modules, 30 test modules, 2 contract files, 40 prompt-judge artifacts                | 36, 44 and 5 contract files plus `THIRD_PARTY_NOTICES.md`, 51 artifacts (AM-46, AM-50, AM-51)                                                                     |
+| ADR-38 and AM-22 (`MAX_CONTEXT` 600,000; ceilings 460,000, 592,000, 530,000)                           | `MAX_CONTEXT` 890,000; ceilings 746,000, 878,000, 816,000; session ceiling 540,000 bytes (ADR-46, AM-45, AM-67)                                                   |
+| ADR-40 and AM-24 (4,500,000 bytes and 600 files)                                                       | 6,500,000 bytes and 810 files (AM-46)                                                                                                                             |
+| ADR-42 (`check --epic n` ranks 1 to 7)                                                                 | the rank order is 1, 2, 3, 4, 8, 5, 6, 7; Epic 8 is on the 0.1.x additive line (A17 and A18 of the delta epics)                                                   |
+| ADR-8 and the write-path guard                                                                         | MCP tool classes, allowlist and guard entry written by setup (AM-57, AM-66, ADR-60)                                                                               |
+| ADR-36 (hash-verified reader)                                                                          | the verified set also holds the three new contract files and `THIRD_PARTY_NOTICES.md` (AM-58)                                                                     |
+| QA Gate Catalog, Profile Schema, Script Contracts, Test Architecture, Degrade Matrix, agent load lines | AM-47 to AM-49, AM-50 to AM-53 and AM-56 of the delta                                                                                                             |
+
+The Epic 8 stories land after the Epic 4 stories that they extend and before Story 5.4 and the Epic 5 cutover; `epics.md` of this bundle carries the edges, the merged Wave Plan of 41 waves and the changed counts. Gate 1 approval covers both bundles.
 
 ## Revision Log
 
@@ -985,8 +1018,9 @@ No product-owner decision is open for the plugin itself. One follow-up is open a
 - **4**: Date: 2026-11-29; Change: round-fix 1: trust contract kept (ADR-36, AM-18), transition-tolerant retained suites (ADR-37, AM-19, Story 1.14), QA fix story written by `qa_gates.py report --append` (AM-20), business guardrails in the profile (AM-21), recording rule renamed `service:http_server_request_duration_seconds:p95_5m`, test line count corrected to 9,484, finish-pr
   split into Stories 5.15 to 5.17 (team lead is 5.18)
 - **5**: Date: 2026-11-29; Change: round-fix 2: prompt-corpus budget of the retained agent CLI and a ceiling per release point (ADR-38, AM-22, Story 1.15), path-specific prompt-contract assertions follow the component state (ADR-37, Story 1.17), the new routes move to `devops_k8s.py` and the v2 schema to `docs/profile-schema-v2.md` so the additive release points never import
-  unverified modules (ADR-36, ADR-39, AM-23), redaction loader tests follow the relocation (Story 1.4), Story 1.5 split (1.16), Story 2.8 split (2.11), Story 5.5 split (5.6, Epic 5 renumbered to 5.18), 26 script modules
+  unverified modules (ADR-36, ADR-39, AM-23), redaction loader tests follow the relocation (Story 1.4), Story 1.5 split (1.16), Story 2.8 split (2.11), Story 5.5 split (5.6, Epic 5 renumbered to 5.18), 26 script modules in the original plan
 - **6**: Date: 2026-11-29; Change: round-fix 3: plugin-snapshot bounds of the retained prompt judge raised to a derived budget with a per-release-point check (ADR-40, AM-24, Story 1.14 and Story 1.15), CI base ref resolved with `fetch-depth: 0` (ADR-41, AM-25, Story 1.14 and Story 7.3), setup runs the reader (Stories 5.9 and 5.10 depend on Story 5.4), ADR-39 states the
   `agent_cli.py` hash exception, ADR-38 arithmetic corrected
 - **7**: Date: 2026-11-29; Change: second-review fix: Epics 1 to 4 form one cumulative 0.1.x line, `check --epic n` tolerates additive components on disk with a ceiling of the highest additive epic present, and 0.1.x release points are checkpoints without tag or version bump (ADR-42, AM-26, Stories 1.14 and 1.15)
 - **8**: Date: 2026-12-12; Change: aligned with the org platform plan: Contabo hosting, Pulumi only, GO Feature Flag, release-file promotion through the org GitHub App, the QA tester on Opus, owner principles (ADR-43 to ADR-45, AM-27 to AM-29, FR-40, NFR-21); see `run-summary.md`
+- **9**: Date: 2026-12-13; Change: integration of the delta bundle `2026-12-12-devops-sdlc-infra-components` (readiness finding IR-82): counts, Skill Library, Plugin Layout and the scope sentence of the Kubernetes Target Architecture updated, and the section 'Infrastructure component delta (2026-12-12)' added; no ADR or amendment of this document is renumbered
