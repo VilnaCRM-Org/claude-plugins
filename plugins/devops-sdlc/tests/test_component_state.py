@@ -471,6 +471,134 @@ class ProblemTests(unittest.TestCase):
         )
 
 
+PINNED_BASE = {
+    "commands/do-sdlc.md": "command",
+    "commands/do-sdlc-qa.md": "command",
+    "agents/qa-infrastructure-tester.md": "agent",
+    "agents/plain.md": "agent",
+    "skills/terraform-terraspace/SKILL.md": "skill",
+    "skills/python-pulumi/SKILL.md": "skill",
+}
+
+
+def pinned_fixture(test, lost=()):
+    """A base tree with the pinned components; `lost` names those without needles."""
+    files = {}
+    for path, kind in PINNED_BASE.items():
+        needles = "\n".join(contracts.CONTRACTS[kind].values())
+        files[path] = "# lost\n" if path in lost else needles + "\n"
+    fixture = Fixture(test, files)
+    fixture.manifest = {
+        "additions": [
+            {"path": "agents/fresh.md", "kind": "agent", "story": "5.8", "epic": 5},
+        ],
+        "retiring": [],
+    }
+    return fixture
+
+
+class BaseOrCurrentTests(unittest.TestCase):
+    def read(self, fixture, path):
+        return subject.base_or_current(path, fixture.plugin, manifest=fixture.manifest)
+
+    def test_unchanged_reads_the_tree_and_rewritten_or_retired_read_the_base(self):
+        fixture = pinned_fixture(self)
+        base_text = (fixture.plugin / "commands/do-sdlc.md").read_text()
+        self.assertEqual(self.read(fixture, "commands/do-sdlc.md"), base_text)
+        write(fixture.plugin, "commands/do-sdlc.md", "# rewritten\n")
+        write(fixture.plugin, "skills/python-pulumi/SKILL.md", "# rewritten\n")
+        (fixture.plugin / "agents/qa-infrastructure-tester.md").unlink()
+        for path in (
+            "commands/do-sdlc.md",
+            "skills/python-pulumi/SKILL.md",
+            "agents/qa-infrastructure-tester.md",
+        ):
+            self.assertNotIn("rewritten", self.read(fixture, path))
+        self.assertEqual(self.read(fixture, "commands/do-sdlc.md"), base_text)
+
+    def test_a_declared_addition_reads_the_tree_and_fails_when_missing(self):
+        fixture = pinned_fixture(self)
+        with self.assertRaises(subject.ComponentStateError) as raised:
+            self.read(fixture, "agents/fresh.md")
+        self.assertIn("agents/fresh.md", str(raised.exception))
+        write(fixture.plugin, "agents/fresh.md", "# fresh\n")
+        self.assertEqual(self.read(fixture, "agents/fresh.md"), "# fresh\n")
+
+    def test_a_path_in_neither_the_base_nor_the_manifest_fails_naming_it(self):
+        fixture = pinned_fixture(self)
+        write(fixture.plugin, "agents/rogue.md", "# rogue\n")
+        with self.assertRaises(subject.ComponentStateError) as raised:
+            self.read(fixture, "agents/rogue.md")
+        self.assertIn("agents/rogue.md", str(raised.exception))
+
+    def test_the_real_tree_reads_each_pinned_component(self):
+        for path in contracts.PINNED:
+            self.assertTrue(subject.base_or_current(path, PLUGIN))
+
+
+class PathSpecificFixtureTests(unittest.TestCase):
+    """Fixture trees built at test time; none is committed (ADR-37)."""
+
+    def problems(self, fixture):
+        return contracts.suite_problems(fixture.plugin)
+
+    def test_a_rewritten_skill_without_the_old_needle_passes(self):
+        fixture = pinned_fixture(self)
+        write(fixture.plugin, "skills/python-pulumi/SKILL.md", "# new text\n")
+        self.assertEqual(
+            self.problems(fixture),
+            {"unchanged": {}, "pinned": {}, "escalated": []},
+        )
+
+    def test_a_new_agent_containing_the_old_vocabulary_passes(self):
+        fixture = pinned_fixture(self)
+        write(fixture.plugin, "agents/fresh.md", "# fresh\nSUCCESS ESCALATED\n")
+        self.assertEqual(
+            self.problems(fixture),
+            {"unchanged": {}, "pinned": {}, "escalated": []},
+        )
+
+    def test_a_rewritten_command_passes(self):
+        fixture = pinned_fixture(self)
+        write(fixture.plugin, "commands/do-sdlc.md", "# rewritten\n")
+        write(fixture.plugin, "commands/do-sdlc-qa.md", "# rewritten\n")
+        self.assertEqual(
+            self.problems(fixture),
+            {"unchanged": {}, "pinned": {}, "escalated": []},
+        )
+
+    def test_a_retired_agent_passes(self):
+        fixture = pinned_fixture(self)
+        (fixture.plugin / "agents/qa-infrastructure-tester.md").unlink()
+        self.assertEqual(
+            self.problems(fixture),
+            {"unchanged": {}, "pinned": {}, "escalated": []},
+        )
+
+    def test_an_unchanged_skill_that_lost_its_needle_fails_with_atomic_reservation(
+        self,
+    ):
+        path = "skills/terraform-terraspace/SKILL.md"
+        fixture = pinned_fixture(self, lost=(path,))
+        found = self.problems(fixture)
+        self.assertIn("atomic reservation", found["pinned"][path])
+        self.assertIn("atomic reservation", found["unchanged"][path])
+
+    def test_an_unchanged_agent_with_the_old_vocabulary_is_listed(self):
+        fixture = pinned_fixture(self)
+        write(
+            fixture.plugin,
+            "agents/plain.md",
+            (fixture.plugin / "agents/plain.md").read_text() + "ESCALATED\n",
+        )
+        run_git(fixture.repo, "add", "-A")
+        run_git(fixture.repo, "commit", "-q", "-m", "second")
+        run_git(fixture.repo, "tag", "-f", subject.BASE_TAG)
+        self.assertEqual(
+            contracts.escalated_agents(fixture.plugin), ["agents/plain.md"]
+        )
+
+
 class CommandLineTests(unittest.TestCase):
     def run_main(self, *argv):
         out, err = io.StringIO(), io.StringIO()

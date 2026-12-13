@@ -1,0 +1,8 @@
+billing.new-invoice-view:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+  codeDefault: false
+  ignoreWarnings: true
+  metadata:
+    skipChecklist: true
+  surprise: 1

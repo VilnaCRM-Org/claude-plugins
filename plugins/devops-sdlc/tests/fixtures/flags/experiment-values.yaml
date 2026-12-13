@@ -1,0 +1,31 @@
+user.a-one:
+  defaultRule: {variation: control}
+  codeDefault: false
+  experiment:
+    id: ""
+    hypothesis: h
+    owner: o
+    primary_metric: m
+    guardrail_metrics: []
+    variants: [control]
+    control: other
+    start_date: 2026-13-45
+    max_duration: forever
+    min_sample_size: 0
+    kill_rule: k
+    extra: 1
+user.a-two:
+  defaultRule: {variation: control}
+  codeDefault: false
+  experiment:
+    id: x
+    hypothesis: h
+    owner: o
+    primary_metric: m
+    guardrail_metrics: [g]
+    variants: [control, treatment]
+    control: control
+    start_date: soon
+    max_duration: 2w
+    min_sample_size: true
+    kill_rule: k

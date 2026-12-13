@@ -151,6 +151,35 @@ def base_set(root: Path = PLUGIN, base: str | None = None) -> dict[str, list[str
     return grouped
 
 
+def base_or_current(
+    path: str,
+    root: Path = PLUGIN,
+    base: str | None = None,
+    manifest: Mapping[str, list[dict]] | None = None,
+) -> str:
+    """Return the text a path-specific assertion reads (ADR-37).
+
+    The working-tree text while the file is identical to the base ref or is a declared
+    addition; the blob at the base ref once it is rewritten or retired. A path that is
+    neither in the base set nor in the manifest fails closed, naming the path.
+    """
+    ref = base or resolve_base(root)
+    old = base_files(root, ref)
+    data = manifest or load_manifest()
+    if path not in old and path not in {e["path"] for e in data["additions"]}:
+        raise ComponentStateError(
+            f"Component is neither in the base set nor in the manifest: {path}"
+        )
+    if path in old and tree_files(root).get(path) != old[path]:
+        return git(root, "show", f"{ref}:./{path}")
+    file = root / path
+    if not file.is_file():
+        raise ComponentStateError(
+            f"Declared component is missing from the tree: {path}"
+        )
+    return file.read_text(encoding="utf-8")
+
+
 def load_manifest(path: Path | None = None) -> dict[str, list[dict]]:
     data = json.loads((path or MANIFEST).read_text(encoding="utf-8"))
     seen: set[str] = set()

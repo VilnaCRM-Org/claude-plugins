@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "project": {
+    "name": "Legacy",
+    "repo": "example/legacy"
+  },
+  "targets": [
+    {
+      "id": "legacy",
+      "stack_type": "terraform",
+      "root": "infra/legacy",
+      "environments": {
+        "test": {
+          "stack": "legacy-test",
+          "account_id": "111111111111",
+          "region": "us-east-1",
+          "backend": "s3://legacy-state"
+        }
+      },
+      "commands": {
+        "validate": {
+          "argv": [
+            "terraform",
+            "validate"
+          ],
+          "requires_credentials": false
+        },
+        "test": null,
+        "check": null,
+        "security": null,
+        "preview": null
+      }
+    }
+  ]
+}

@@ -107,6 +107,49 @@ def unchanged_violations(root, base=None):
     return found
 
 
+# Components that a retained assertion reads by path: each text comes from
+# component_state.base_or_current, so the detector keeps a pinned input at every
+# release point (ADR-37).
+PINNED = {
+    "commands/do-sdlc-qa.md": ("command", "active owner"),
+    "agents/qa-infrastructure-tester.md": ("agent", "real atomic host"),
+    "skills/terraform-terraspace/SKILL.md": ("skill", "active owner/token"),
+}
+
+
+def pinned_violations(root, base=None):
+    """Contract violations of the pinned texts, read from the base or the tree."""
+    found = {}
+    for path, (kind, _needle) in PINNED.items():
+        missing = contract_violations(
+            component_state.base_or_current(path, root, base), kind
+        )
+        if missing:
+            found[path] = missing
+    return found
+
+
+def escalated_agents(root, base=None):
+    """Agents that still carry the 0.1.0 vocabulary; only unchanged agents count."""
+    states = component_state.classify(root, base)
+    return sorted(
+        path
+        for path, state in states.items()
+        if path.startswith("agents/")
+        and state == component_state.UNCHANGED
+        and "ESCALATED" in (root / path).read_text()
+    )
+
+
+def suite_problems(root, base=None):
+    """Every path-specific assertion of this module, run on one plugin tree."""
+    return {
+        "unchanged": unchanged_violations(root, base),
+        "pinned": pinned_violations(root, base),
+        "escalated": escalated_agents(root, base),
+    }
+
+
 def description_of(path):
     line = next(
         line
@@ -166,14 +209,16 @@ class PromptContractTests(unittest.TestCase):
         self.assertEqual(guide_mismatches(PLUGIN), [])
 
     def test_counter_and_status_drift_is_detected(self):
-        command = (PLUGIN / "commands/do-sdlc.md").read_text()
+        command = component_state.base_or_current("commands/do-sdlc.md", PLUGIN)
         self.assertIn(
             "attempt limit",
             contract_violations(
                 command.replace("MAX_ITERATIONS=5", "MAX_ITERATIONS=6"), "command"
             ),
         )
-        skill = (PLUGIN / "skills/terraform-terraspace/SKILL.md").read_text()
+        skill = component_state.base_or_current(
+            "skills/terraform-terraspace/SKILL.md", PLUGIN
+        )
         self.assertIn(
             "status vocabulary",
             contract_violations(
@@ -183,6 +228,32 @@ class PromptContractTests(unittest.TestCase):
                 "skill",
             ),
         )
+
+    def test_no_prompt_path_is_read_except_through_the_component_state(self):
+        tree = ast.parse(pathlib.Path(__file__).read_text(encoding="utf-8"))
+        allowed = set()
+        for node in ast.walk(tree):
+            reads = (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "base_or_current"
+            )
+            pinned = isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "PINNED"
+                for target in node.targets
+            )
+            if reads or pinned:
+                allowed.update(id(part) for part in ast.walk(node))
+        literal = re.compile(r"^(commands|agents|skills)/.+")
+        stray = [
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and literal.match(node.value)
+            and id(node) not in allowed
+        ]
+        self.assertEqual(stray, [])
 
 
 REFERENCE_MODULES = (
@@ -599,8 +670,7 @@ class AtomicLedgerReferenceTests(unittest.TestCase):
                 before = (self.path / "attempts.json").read_bytes()
                 self.assertEqual(self.call("reserve")["decision"], expected)
                 self.assertEqual((self.path / "attempts.json").read_bytes(), before)
-        for path in (PLUGIN / "agents").glob("*.md"):
-            self.assertNotIn("ESCALATED", path.read_text())
+        self.assertEqual(escalated_agents(PLUGIN), [])
 
     def test_current_observation_under_lock_blocks_start_and_retains_stop(self):
         self.initialize()
@@ -833,17 +903,14 @@ class AtomicLedgerReferenceTests(unittest.TestCase):
                 self.assertEqual(self.read_entry()[1]["ralph"], "completed")
 
     def test_active_marker_and_atomic_contract_removal_is_detected(self):
-        for kind, path, needle in (
-            ("command", "commands/do-sdlc-qa.md", "active owner"),
-            ("agent", "agents/qa-infrastructure-tester.md", "real atomic host"),
-            ("skill", "skills/terraform-terraspace/SKILL.md", "active owner/token"),
-        ):
-            text = (PLUGIN / path).read_text()
+        for path, (kind, needle) in PINNED.items():
+            text = component_state.base_or_current(path, PLUGIN)
             self.assertEqual(contract_violations(text, kind), [])
             self.assertIn(
                 "atomic reservation",
                 contract_violations(text.replace(needle, "counter"), kind),
             )
+        self.assertEqual(pinned_violations(PLUGIN), {})
 
 
 if __name__ == "__main__":

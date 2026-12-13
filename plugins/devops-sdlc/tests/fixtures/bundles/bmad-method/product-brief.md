@@ -1,0 +1,3 @@
+# Product brief
+
+Fixture file.

@@ -1,0 +1,9 @@
+{
+  "files": [
+    {
+      "path": "charts/billing/values.yaml",
+      "lines": 4
+    }
+  ],
+  "contract_change": "none"
+}

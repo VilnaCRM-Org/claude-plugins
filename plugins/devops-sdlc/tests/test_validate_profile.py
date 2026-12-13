@@ -1,9 +1,10 @@
-"""Tests of the profile v2 validator: core schema and model routing (Story 1.5)."""
+"""Tests of the profile v2 validator: core schema (Story 1.5), rollout rules (1.16)."""
 
 from __future__ import annotations
 
 import contextlib
 import copy
+import datetime
 import io
 import runpy
 import subprocess
@@ -346,16 +347,489 @@ class RuleTests(unittest.TestCase):
         entry = {"version": "1.0.0", "date": "2026-12-01", "extra": 1}
         self.assertEqual(self.mutated("versions", {"a": entry}), ["versions.a.extra"])
 
-    def test_deferred_keys_are_known_without_value_rules(self):
+    def test_every_optional_key_may_be_absent(self):
         profile = valid()
-        profile["wait"] = {"interval_seconds": 1}
-        profile["bootstrap"] = {"anything": True}
+        for key in validate_profile.OPTIONAL_KEYS:
+            profile.pop(key, None)
+        self.assertEqual(validate_profile.validate(profile), [])
+
+    def test_versions_unverified_is_a_list_of_unique_names(self):
+        self.assertEqual(self.mutated("versions_unverified", ["vector"]), [])
+        for bad in ("vector", [1], [""]):
+            with self.subTest(bad=bad):
+                self.assertEqual(
+                    self.mutated("versions_unverified", bad), ["versions_unverified"]
+                )
+        self.assertEqual(
+            self.mutated("versions_unverified", ["vector", "vector"]),
+            ["versions_unverified"],
+        )
+
+    def test_observability_and_verification_have_no_value_rules(self):
+        profile = valid()
+        profile["observability"] = {"anything": True}
+        profile["verification"] = 3
         self.assertEqual(validate_profile.validate(profile), [])
 
     def test_profile_error_message_lists_findings(self):
         error = validate_profile.ProfileError([("a", "b"), ("c", "d")])
         self.assertEqual(str(error), "a: b; c: d")
         self.assertEqual(error.findings, [("a", "b"), ("c", "d")])
+
+
+def reasons(profile, **kwargs) -> list[str]:
+    return [
+        f"{key}: {reason}"
+        for key, reason in validate_profile.validate(profile, **kwargs)
+    ]
+
+
+class RolloutTests(unittest.TestCase):
+    def rollout(self, **values) -> list[str]:
+        profile = valid()
+        profile["rollout"].update(values)
+        return keys(profile)
+
+    def test_defaults_and_tighter_values_pass(self):
+        self.assertEqual(self.rollout(), [])
+        self.assertEqual(
+            self.rollout(
+                soak_seconds=3600,
+                min_requests=9000,
+                max_error_ratio=0,
+                max_p95_seconds=0.1,
+            ),
+            [],
+        )
+        profile = valid()
+        profile["rollout"] = {}
+        self.assertEqual(keys(profile), [])
+
+    def test_looser_values_name_their_key(self):
+        for key, value in (
+            ("soak_seconds", 1799),
+            ("min_requests", 4999),
+            ("max_error_ratio", 0.002),
+            ("max_p95_seconds", 0.31),
+            ("max_p95_seconds", 1),
+        ):
+            with self.subTest(key=key, value=value):
+                self.assertEqual(self.rollout(**{key: value}), [f"rollout.{key}"])
+
+    def test_wrong_types_are_refused(self):
+        for key, value in (
+            ("soak_seconds", "1800"),
+            ("soak_seconds", True),
+            ("soak_seconds", -1),
+            ("min_requests", 5000.5),
+            ("max_error_ratio", "x"),
+            ("max_p95_seconds", -0.1),
+            ("max_error_ratio", False),
+        ):
+            with self.subTest(key=key, value=value):
+                self.assertEqual(self.rollout(**{key: value}), [f"rollout.{key}"])
+
+    def test_shape_and_unknown_key(self):
+        profile = valid()
+        profile["rollout"] = []
+        self.assertEqual(keys(profile), ["rollout"])
+        self.assertEqual(self.rollout(extra=1), ["rollout.extra"])
+
+    def test_rollout_fixtures(self):
+        for name, key in (
+            ("loose-soak", "rollout.soak_seconds"),
+            ("bad-guardrail", "rollout.business_guardrails"),
+        ):
+            with self.subTest(fixture=name):
+                code, text = run_cli(
+                    "--profile", str(PROFILES / "rollout" / f"{name}.yml")
+                )
+                self.assertEqual(code, 1)
+                self.assertTrue(text.startswith(f"VIOLATION: {key}: "), text)
+
+
+class GuardrailTests(unittest.TestCase):
+    ENTRY = {
+        "name": "checkout",
+        "query": 'rate(x{service="{service}",env="{env}"}[5m])',
+        "comparator": "min",
+        "threshold": 0.5,
+    }
+
+    def guardrails(self, value) -> list[str]:
+        profile = valid()
+        profile["rollout"]["business_guardrails"] = value
+        return keys(profile)
+
+    def test_empty_and_sound_lists_pass(self):
+        self.assertEqual(self.guardrails([]), [])
+        second = {**self.ENTRY, "name": "signup", "comparator": "max", "threshold": 3}
+        self.assertEqual(self.guardrails([self.ENTRY, second]), [])
+
+    def test_each_defect_is_a_guardrail_violation(self):
+        missing = {k: v for k, v in self.ENTRY.items() if k != "threshold"}
+        cases = {
+            "not a list": "x",
+            "not a mapping": ["x"],
+            "missing field": [missing],
+            "extra field": [{**self.ENTRY, "extra": 1}],
+            "empty name": [{**self.ENTRY, "name": " "}],
+            "unknown comparator": [{**self.ENTRY, "comparator": "avg"}],
+            "string threshold": [{**self.ENTRY, "threshold": "1"}],
+            "boolean threshold": [{**self.ENTRY, "threshold": True}],
+            "no service": [{**self.ENTRY, "query": "up{env='{env}'}"}],
+            "no env": [{**self.ENTRY, "query": "up{service='{service}'}"}],
+            "query not text": [{**self.ENTRY, "query": 3}],
+            "duplicate name": [self.ENTRY, dict(self.ENTRY)],
+        }
+        for label, value in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(
+                    self.guardrails(value), ["rollout.business_guardrails"]
+                )
+
+
+class WaitAndRepoTests(unittest.TestCase):
+    def test_wait_bounds(self):
+        for interval, polls, expected in (
+            (60, 1, []),
+            (600, 6, []),
+            (59, 1, ["wait.interval_seconds"]),
+            (601, 6, ["wait.interval_seconds"]),
+            (60, 0, ["wait.polls"]),
+            (60, 7, ["wait.polls"]),
+            ("60", True, ["wait.interval_seconds", "wait.polls"]),
+        ):
+            with self.subTest(interval=interval, polls=polls):
+                profile = valid()
+                profile["wait"] = {"interval_seconds": interval, "polls": polls}
+                self.assertEqual(keys(profile), expected)
+
+    def test_wait_shape(self):
+        profile = valid()
+        profile["wait"] = {"extra": 1}
+        self.assertEqual(keys(profile), ["wait.extra"])
+        profile["wait"] = 3
+        self.assertEqual(keys(profile), ["wait"])
+
+    def test_platform_repo_needs_org_app(self):
+        profile = valid()
+        del profile["org_app"]
+        self.assertEqual(keys(profile), ["org_app"])
+        del profile["platform_repo"]
+        self.assertEqual(keys(profile), [])
+        profile["org_app"] = " "
+        self.assertEqual(keys(profile), ["org_app"])
+        profile = valid()
+        profile["platform_repo"] = "not a repo"
+        self.assertEqual(keys(profile), ["platform_repo"])
+
+    def test_contexts_naming_another_context_are_unknown_keys(self):
+        profile = valid()
+        profile["contexts"]["prod"] = ["acme-prod"]
+        self.assertEqual(keys(profile), ["contexts.prod"])
+
+    def test_flags_capability_needs_both_flag_files(self):
+        profile = valid()
+        del profile["flags"]["files"]["prod"]
+        self.assertEqual(keys(profile), ["capabilities.flags"])
+        profile["flags"] = {}
+        self.assertEqual(keys(profile), ["capabilities.flags"])
+        profile["flags"] = {"files": "x"}
+        self.assertEqual(keys(profile), ["flags.files", "capabilities.flags"])
+        profile["flags"] = 3
+        self.assertEqual(keys(profile), ["flags", "capabilities.flags"])
+        profile["capabilities"]["flags"] = False
+        self.assertEqual(keys(profile), ["flags"])
+
+    def test_flag_file_paths_and_capability_values(self):
+        profile = valid()
+        profile["flags"]["files"]["test"] = "../x"
+        profile["flags"]["files"]["extra"] = "y"
+        self.assertEqual(keys(profile), ["flags.files.extra", "flags.files.test"])
+        profile = valid()
+        profile["capabilities"] = {"run_in_container": "no"}
+        self.assertEqual(keys(profile), ["capabilities.run_in_container"])
+        profile["capabilities"] = []
+        self.assertEqual(keys(profile), ["capabilities"])
+
+
+class ImagesTests(unittest.TestCase):
+    def pattern(self, value) -> list[str]:
+        profile = valid()
+        profile["images"] = {"local_registry_pattern": value}
+        return keys(profile)
+
+    def test_local_patterns_pass(self):
+        for value in (
+            "k3d-registry.localhost:*/*",
+            "k3d-registry:5000/*",
+            "localhost:5000/*",
+            "localhost/*",
+            "*.localhost:*/*",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(self.pattern(value), [])
+
+    def test_other_registries_are_refused(self):
+        for value in (
+            "ghcr.io/*",
+            "docker.io/*",
+            "k3d-evil.example.com/*",
+            "localhost.evil.com/*",
+            "*/*",
+            "",
+            3,
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(self.pattern(value), ["images.local_registry_pattern"])
+
+    def test_shape_and_unknown_key(self):
+        profile = valid()
+        profile["images"] = {"extra": 1}
+        self.assertEqual(keys(profile), ["images.extra"])
+        profile["images"] = {}
+        self.assertEqual(keys(profile), [])
+        profile["images"] = "k3d-registry"
+        self.assertEqual(keys(profile), ["images"])
+
+
+class HostingScopeTests(unittest.TestCase):
+    APPROVED = {
+        "prefix": "digitalocean:",
+        "approved_by": "maintainer",
+        "approval_ref": "acme/platform#14",
+    }
+
+    def extra(self, value) -> list[str]:
+        profile = valid()
+        profile["hosting_scope"]["extra_allow"] = value
+        return keys(profile)
+
+    def test_approved_entry_passes(self):
+        self.assertEqual(self.extra([self.APPROVED]), [])
+
+    def test_each_defect_exits_with_its_key(self):
+        no_ref = {k: v for k, v in self.APPROVED.items() if k != "approval_ref"}
+        base = "hosting_scope.extra_allow[0]"
+        cases = {
+            "missing approval_ref": (no_ref, f"{base}.approval_ref"),
+            "empty prefix": ({**self.APPROVED, "prefix": ""}, f"{base}.prefix"),
+            "wildcard prefix": ({**self.APPROVED, "prefix": "*"}, f"{base}.prefix"),
+            "partial wildcard": ({**self.APPROVED, "prefix": "do*"}, f"{base}.prefix"),
+            "non-text prefix": ({**self.APPROVED, "prefix": 4}, f"{base}.prefix"),
+            "blank approver": (
+                {**self.APPROVED, "approved_by": " "},
+                f"{base}.approved_by",
+            ),
+        }
+        for label, (entry, key) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self.extra([entry]), [key])
+        self.assertEqual(self.extra(["x"]), [base])
+        self.assertEqual(self.extra("x"), ["hosting_scope.extra_allow"])
+
+    def test_preview_artifact_with_pulumi(self):
+        for value in ("pulumi-preview", "a.b_c-1"):
+            with self.subTest(value=value):
+                profile = valid()
+                profile["hosting_scope"]["preview_artifact"] = value
+                self.assertEqual(keys(profile), [])
+        for value in ("a/b", "a b", "..", "a..b", "a;b", "$X", "", "a\nb", 3):
+            with self.subTest(value=value):
+                profile = valid()
+                profile["hosting_scope"]["preview_artifact"] = value
+                self.assertEqual(keys(profile), ["hosting_scope.preview_artifact"])
+
+    def test_preview_artifact_is_not_checked_without_pulumi(self):
+        profile = valid()
+        profile["engines"] = []
+        profile["hosting_scope"]["preview_artifact"] = "a/b"
+        self.assertEqual(keys(profile), [])
+        profile["engines"] = "pulumi"
+        self.assertEqual(keys(profile), ["engines"])
+
+    def test_shape_and_unknown_key(self):
+        profile = valid()
+        profile["hosting_scope"] = {"extra": 1}
+        self.assertEqual(keys(profile), ["hosting_scope.extra"])
+        profile["hosting_scope"] = []
+        self.assertEqual(keys(profile), ["hosting_scope"])
+
+
+class BootstrapTests(unittest.TestCase):
+    REPO = PROFILES / "bootstrap"
+    TODAY = datetime.date(2027, 1, 15)
+
+    def boot(self) -> dict:
+        return miniyaml.loads((self.REPO / "valid.yml").read_text(encoding="utf-8"))
+
+    def found(self, profile, repo=None) -> list[str]:
+        findings = validate_profile.validate(
+            profile, repo=repo or self.REPO, today=self.TODAY
+        )
+        return [key for key, _ in findings]
+
+    def test_r3_waiver_with_approval_exits_zero(self):
+        code, text = run_cli(
+            "--profile", str(self.REPO / "valid.yml"), "--repo", str(self.REPO)
+        )
+        self.assertEqual((code, text), (0, "VALID\n"))
+        self.assertEqual(self.found(self.boot()), [])
+
+    def test_until_may_be_today_but_not_earlier(self):
+        profile = self.boot()
+        profile["bootstrap"]["until"] = "2027-01-15"
+        self.assertEqual(self.found(profile), [])
+        profile["bootstrap"]["until"] = "2027-01-14"
+        self.assertEqual(self.found(profile), ["bootstrap.until"])
+
+    def test_default_today_is_the_clock(self):
+        profile = self.boot()
+        findings = validate_profile.validate(profile, repo=self.REPO)
+        self.assertEqual(findings, [])
+        profile["bootstrap"]["until"] = "2000-01-01"
+        findings = validate_profile.validate(profile, repo=self.REPO)
+        self.assertEqual([key for key, _ in findings], ["bootstrap.until"])
+
+    def test_forbidden_cases_exit_one(self):
+        def mutate(change):
+            profile = self.boot()
+            change(profile)
+            return sorted(set(self.found(profile)))
+
+        cases = {
+            "other gate": (
+                lambda p: p["bootstrap"].update(waive=["R3", "G1"]),
+                "bootstrap.waive",
+            ),
+            "waive not a list": (
+                lambda p: p["bootstrap"].update(waive="R3"),
+                "bootstrap.waive",
+            ),
+            "empty waive": (
+                lambda p: p["bootstrap"].update(waive=[]),
+                "bootstrap.waive",
+            ),
+            "no approver": (
+                lambda p: p["bootstrap"].pop("approved_by"),
+                "bootstrap.approved_by",
+            ),
+            "no ref": (
+                lambda p: p["bootstrap"].pop("approval_ref"),
+                "bootstrap.approval_ref",
+            ),
+            "blank ref": (
+                lambda p: p["bootstrap"].update(approval_ref=""),
+                "bootstrap.approval_ref",
+            ),
+            "no until": (lambda p: p["bootstrap"].pop("until"), "bootstrap.until"),
+            "bad until": (
+                lambda p: p["bootstrap"].update(until="soon"),
+                "bootstrap.until",
+            ),
+            "no repositories": (
+                lambda p: p["bootstrap"].pop("repositories"),
+                "bootstrap.repositories",
+            ),
+            "empty repositories": (
+                lambda p: p["bootstrap"].update(repositories=[]),
+                "bootstrap.repositories",
+            ),
+            "other repository": (
+                lambda p: p["bootstrap"].update(repositories=["acme/other"]),
+                "bootstrap.repositories",
+            ),
+            "stack_test set": (
+                lambda p: p["make"].update(stack_test="stack-test"),
+                "bootstrap",
+            ),
+            "unknown key": (
+                lambda p: p["bootstrap"].update(extra=1),
+                "bootstrap.extra",
+            ),
+            "ceiling zero": (
+                lambda p: p["bootstrap"].update(contract_version_ceiling=0),
+                "bootstrap.contract_version_ceiling",
+            ),
+        }
+        for label, (change, key) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(mutate(change), [key])
+
+    def test_non_mapping_bootstrap_and_null(self):
+        profile = self.boot()
+        profile["bootstrap"] = "yes"
+        self.assertEqual(self.found(profile), ["bootstrap"])
+        profile["bootstrap"] = None
+        self.assertEqual(self.found(profile), [])
+
+    def test_available_stack_forbids_bootstrap(self):
+        lines = reasons(self.boot(), repo=self.REPO / "available", today=self.TODAY)
+        self.assertEqual(lines, ["bootstrap: forbidden: stack.status is available"])
+
+    def test_contract_version_above_the_ceiling_is_refused(self):
+        profile = self.boot()
+        profile["bootstrap"]["contract_version_ceiling"] = 1
+        self.assertEqual(self.found(profile), [])
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "contract" / "platform-contract.yml"
+            target.parent.mkdir()
+            target.write_text("contract_version: 2\nstack:\n  status: planned\n")
+            self.assertEqual(
+                self.found(profile, repo=directory),
+                ["bootstrap.contract_version_ceiling"],
+            )
+
+    def test_unreadable_contract_is_a_finding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.found(self.boot(), repo=directory), ["bootstrap"])
+            contract = Path(directory) / "contract" / "platform-contract.yml"
+            contract.parent.mkdir()
+            contract.write_text("- just\n- a list\n")
+            self.assertEqual(self.found(self.boot(), repo=directory), ["bootstrap"])
+            contract.write_text("a: 1\na: 2\n")
+            self.assertEqual(self.found(self.boot(), repo=directory), ["bootstrap"])
+        profile = self.boot()
+        profile["platform_contract"] = "../escape.yml"
+        self.assertEqual(self.found(profile), ["platform_contract", "bootstrap"])
+
+    def test_contract_without_stack_block_is_not_available(self):
+        with tempfile.TemporaryDirectory() as directory:
+            contract = Path(directory) / "contract" / "platform-contract.yml"
+            contract.parent.mkdir()
+            contract.write_text("contract_version: 1\nstack: planned\n")
+            self.assertEqual(self.found(self.boot(), repo=directory), [])
+
+    def test_missing_project_still_reports_the_repository(self):
+        profile = self.boot()
+        profile["project"] = []
+        self.assertEqual(
+            sorted(self.found(profile)), ["bootstrap.repositories", "project"]
+        )
+
+    def test_load_profile_takes_the_date_for_the_expiry(self):
+        profile = self.REPO / "valid.yml"
+        with tempfile.TemporaryDirectory() as directory:
+            text = profile.read_text(encoding="utf-8").replace(
+                "2999-12-31", "2027-01-01"
+            )
+            expired = Path(directory) / "expired.yml"
+            expired.write_text(text, encoding="utf-8")
+            with self.assertRaises(validate_profile.ProfileError):
+                validate_profile.load_profile(expired, repo=self.REPO, today=self.TODAY)
+            loaded = validate_profile.load_profile(
+                expired, repo=self.REPO, today=datetime.date(2026, 12, 1)
+            )
+            self.assertEqual(loaded["bootstrap"]["until"], "2027-01-01")
+
+    def test_load_profile_reads_the_contract_under_repo(self):
+        loaded = validate_profile.load_profile(self.REPO / "valid.yml", repo=self.REPO)
+        self.assertEqual(loaded["bootstrap"]["waive"], ["R3"])
+        with self.assertRaises(validate_profile.ProfileError):
+            validate_profile.load_profile(
+                self.REPO / "valid.yml", repo=self.REPO / "available"
+            )
 
 
 class LoadFailureTests(unittest.TestCase):
@@ -413,7 +887,7 @@ class ProfileSchemaDocTests(unittest.TestCase):
         text = (PLUGIN / "docs" / "profile-schema-v2.md").read_text(encoding="utf-8")
         for key in validate_profile.MAKE_KEYS:
             self.assertIn(f"`{key}`", text)
-        for key in validate_profile.REQUIRED_KEYS | validate_profile.DEFERRED_KEYS:
+        for key in validate_profile.REQUIRED_KEYS | validate_profile.OPTIONAL_KEYS:
             self.assertIn(f"`{key}`", text)
 
     def test_copy_isolation_of_fixture_loader(self):

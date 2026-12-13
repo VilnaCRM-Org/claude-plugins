@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "status": "ESCALATED",
+  "worker": "devops-sdlc",
+  "plugin_version": "0.2.0",
+  "issue": 31,
+  "pr": null,
+  "branch": "feat/31-add-canary-analysis",
+  "head_sha": "b81d0e4a3c9f5d7e2a1b4c6d8e0f1a2b3c4d5e6f",
+  "stages": [],
+  "gates": [],
+  "evidence": [],
+  "degrade_notes": [
+    "setup check failed: gh not authenticated"
+  ],
+  "escalation": {
+    "stage": "issue",
+    "exit_condition": "setup check passes",
+    "blocking_finding": "gh is not authenticated",
+    "recommended_action": "run gh auth login",
+    "owner": "maintainer"
+  },
+  "extensions": {}
+}

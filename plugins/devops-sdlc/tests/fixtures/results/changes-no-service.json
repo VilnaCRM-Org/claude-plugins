@@ -1,0 +1,13 @@
+{
+  "files": [
+    {
+      "path": "docs/readme.md",
+      "lines": 4
+    },
+    {
+      "path": "charts/README.md",
+      "lines": 2
+    }
+  ],
+  "contract_change": "none"
+}

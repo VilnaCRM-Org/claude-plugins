@@ -27,7 +27,7 @@ Every key below is allowed, any other key is a violation named after the key. Th
 | `engines` | yes | A list that holds only `pulumi`. |
 | `models` | yes | The four model-routing keys. |
 | `versions` | yes | Exact versions with a resolution date; may be empty. |
-| `platform_repo`, `org_app`, `observability`, `flags`, `images`, `rollout`, `wait`, `hosting_scope`, `verification`, `bootstrap`, `capabilities` | no | Known keys. Their value rules follow in the rollout, bootstrap, hosting scope and wait story of the plan; until then they are accepted as written. |
+| `platform_repo`, `org_app`, `observability`, `flags`, `images`, `rollout`, `wait`, `hosting_scope`, `verification`, `bootstrap`, `capabilities`, `versions_unverified` | no | Known keys. The rules of each are in the section Rollout, bootstrap, hosting scope and wait below; `observability` and `verification` have no value rules. |
 
 ## Targets
 
@@ -58,6 +58,32 @@ A profile may equal or tighten these values and never loosen them.
 | `scale.enterprise_min_services` | A non-negative integer, at most `3`. |
 | `scale.service_roots`, `migration_globs`, `hosting_globs`, `protected_globs`, `shared_globs` | Optional lists of non-empty strings. |
 
+## Rollout, bootstrap, hosting scope and wait
+
+Every key of this section is optional. A missing `rollout` key takes the shipped default, and the values below are the loosest allowed.
+
+| Key | Rule |
+| --- | --- |
+| `rollout.soak_seconds`, `rollout.min_requests` | Integers, at least `1800` and `5000`. A lower value is looser. |
+| `rollout.max_error_ratio`, `rollout.max_p95_seconds` | Non-negative numbers, at most `0.001` and `0.3`. A higher value is looser. |
+| `rollout.business_guardrails` | A list, empty by default. Each entry holds exactly `name` (non-empty, unique), `query` (PromQL containing both `{service}` and `{env}`), `comparator` (`min` or `max`) and `threshold` (a number). Every defect is `VIOLATION: rollout.business_guardrails`. A protected-config entry that only a maintainer changes. |
+| `wait.interval_seconds`, `wait.polls` | Integers from 60 to 600 and from 1 to 6. |
+| `platform_repo`, `org_app` | `platform_repo` is `owner/name` and needs `org_app`, a non-empty string. |
+| `flags.files` | `test` and `prod`, each a repository-relative path. `capabilities.flags: true` needs both. |
+| `capabilities` | A mapping whose values are `true` or `false`. |
+| `versions_unverified` | A list of tool names the pin tool could not resolve, without repeats. Written by the pin tool. |
+| `images.local_registry_pattern` | Starts with `k3d-`, `localhost` or `*.localhost`, and its host is a local registry; any other registry, GHCR included, is refused. |
+| `hosting_scope.preview_artifact` | With `pulumi` in `engines`, a bare name matching `^[A-Za-z0-9._-]+$` without `..`. |
+| `hosting_scope.extra_allow` | A list of `{prefix, approved_by, approval_ref}`. The prefix is a resource-type prefix such as `digitalocean:` with no wildcard. A protected-config entry that only a maintainer adds. |
+| `bootstrap` | `null`, or the R3 waiver of ADR-31 described below. |
+
+A `bootstrap` entry holds `waive`, `repositories`, `until`, `approved_by` and `approval_ref`, and optionally `contract_version_ceiling` (a positive integer).
+
+- It exits 0 only when `waive` is exactly `[R3]`, `repositories` lists the current repository (`project.repo`), `until` is a date that is today or later, both approval fields are non-empty, `make.stack_test` is `null` and the platform contract, when it can be read, does not say the stack is available.
+- It exits 1 when the contract says `stack.status: available`, or when the contract version is above `contract_version_ceiling`. A contract that is missing or unreadable under `--repo` is not a finding of this validator; the result-record validator reads its own `--contract`.
+- The contract is read under the `--repo` directory (default `.`). `validate(profile, repo, today)` takes the same two values for tests.
+- `bootstrap` is a protected-config entry that only a maintainer sets.
+
 ## Contexts and engines
 
 - Each of `contexts.local`, `contexts.main` and `contexts.rehearsal` is a list. An entry is a context name or a mapping `{name, writable}`.
@@ -84,6 +110,35 @@ Each `versions` entry is a mapping named after the tool, with `version`, `date` 
 - `version` is a quoted exact version such as `"4.0.0"`, with an optional leading `v` and an optional pre-release suffix. `latest`, `*`, `^`, `~`, `>=` and other ranges are refused.
 - `date` is the resolution date in `YYYY-MM-DD` form; a missing or invalid date is `VIOLATION: versions.<name>.date`.
 - The versions block is written by the pin tool, not by hand.
+
+`scripts/pin_versions.py` pins the tools the profile names: `argo_cd`, `argo_rollouts`, `argo_rollouts_gateway_api_plugin`, `helm`, `tilt`, `k3d`, `policy_controller`, `cosign`, `trivy`, `kubeconform`, `kube_linter`, `victoriametrics`, `victorialogs`, `vector`, `cert_manager`, `sealed_secrets`, `go_feature_flag`, `cloudnativepg`, `pulumi` and `kubernetes`.
+
+```text
+python3 -I scripts/pin_versions.py --profile .claude/devops-sdlc.yml --registry registry.json
+```
+
+- The registry is a JSON object `{"date": "YYYY-MM-DD", "tools": {<name>: {"version", "source", "date", "verified"}}}`. An entry date overrides the registry date. An entry with `"verified": false` is written with the source `unverified`.
+  A tool the registry does not mention is not written, an earlier entry of it is kept, the line `UNVERIFIED: <name>` is printed and the name is recorded in the optional top-level list `versions_unverified`, which the next run recomputes and removes when empty.
+- The date comes from the registry, never from the clock, and the profile is written with the shared YAML writer after validation, so a second run on the same input leaves identical bytes.
+- A registry URL is read only with `--allow-network` (https, or http on a loopback host). Without the flag the script exits 2 and opens no connection.
+- Exit 0 pinned. Exit 1 a finding: a malformed registry, or a floating range or `latest` that the validator rejects (nothing is written). Exit 2 a usage error, an unreadable input or a refused network read.
+
+## Migrating a version 1 profile
+
+`scripts/migrate_profile.py` converts the 0.1.0 JSON profile without dropping a value silently.
+
+```text
+python3 -I scripts/migrate_profile.py --json .claude/devops-sdlc.json --out .claude/devops-sdlc.yml
+```
+
+- `targets[].stack_type` becomes `kind`; the `id` and `root` are kept. A target of the removed `terraform` or `terraspace` engine is not migrated.
+- A command `["make", X]` becomes the value of the existing `make.*` key of the stage it served, only when X is a bare target name:
+  the `validate` stage of a pulumi target maps to `make.pulumi_validate`, and the `test` stage maps to `make.stack_test` only when the command is an end-to-end test (the target name says `e2e` or `end-to-end`).
+  A unit-test command is not mapped. The `check`, `security` and `preview` stages have no matching key.
+- Every command that is not mapped, every credentialed preview command, every dropped target and every environment entry (`stack`, `account_id`, `region`, `backend`) is printed as one `degrade_notes: <text>` line on standard output,
+  passed through the redaction filter first, so a token or a key inside an old argument vector is masked and the masked value still counts as listed. Nothing is copied into the profile unless it is a bare make target.
+- The keys the version 1 profile never had start from the shipped defaults. The result is checked with the validator before it is written, so the file always passes `validate_profile.py`, and a second run on the same input writes the same bytes.
+- Exit 0 prints the notes and `MIGRATED: <file>`. Exit 1 means nothing can be migrated, for example when no pulumi target remains; no file is written. Exit 2 is a usage error or an input that is not a version 1 profile.
 
 ## Example
 

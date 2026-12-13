@@ -11,11 +11,28 @@ paths.
 Exit 0 prints ``VALID``. Exit 1 prints one ``VIOLATION: <rule>: <detail>`` line
 for each finding. Exit 2 means the file cannot be read. The manifest, Makefile
 and deploy-diff commands follow in later stories of the plan.
+
+``lint-manifests <dir>`` (Story 2.2) reads the rendered
+manifests of a directory (YAML, multi-document, searched recursively) and checks
+the zero-downtime baseline of every Argo ``Rollout``: the four workload labels,
+the Rollout name equal to its service, the canary strategy with
+``maxUnavailable: 0``, two replicas, a PodDisruptionBudget, a readiness and a
+startup probe, a ``preStop`` sleep with a ``terminationGracePeriodSeconds``
+longer than the drain, a hostname topology spread, an HPA, a ServiceMonitor, a
+NetworkPolicy, the three AnalysisTemplates (referenced by the Rollout, each with
+a ``min-traffic`` metric that carries an ``inconclusiveCondition`` and a metric
+that reads its recording rule). Exit 0 prints ``OK``; exit 1 prints one
+``VIOLATION: <rule>: <detail>`` line per finding. A document the reader cannot
+parse (an anchor, a tag, an alias) prints ``not run (unsupported input)`` and
+exits 1, never a pass. Exit 2 means the directory cannot be read. A Deployment,
+StatefulSet or DaemonSet is a finding, because only a Rollout carries the
+baseline. The image, Secret, policy and chart-parity rules follow in Story 2.3.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -32,6 +49,7 @@ __all__ = [
     "LADDER",
     "RECORDING_RULES",
     "flag_key_valid",
+    "lint_manifests",
     "main",
     "validate",
     "validate_file",
@@ -399,6 +417,292 @@ def validate_file(path: str | Path) -> list[Finding]:
     return validate(doc)
 
 
+# --- lint-manifests (Story 2.2) -------------------------------------------------
+
+NOT_RUN = "not run (unsupported input)"
+SERVICE_LABEL = LABELS[0]
+MIN_TRAFFIC_METRIC = "min-traffic"
+SPREAD_KEY = "kubernetes.io/hostname"
+SPREAD_POLICY = "ScheduleAnyway"
+MIN_REPLICAS = 2
+MANIFEST_SUFFIXES = (".yaml", ".yml")
+COMPANIONS = (
+    ("pdb", "PodDisruptionBudget"),
+    ("hpa", "HorizontalPodAutoscaler"),
+    ("servicemonitor", "ServiceMonitor"),
+    ("networkpolicy", "NetworkPolicy"),
+)
+PROBES = (("readiness probe", "readinessProbe"), ("startup probe", "startupProbe"))
+_SLEEP_RE = re.compile(r"(?:^|[\s;&|/])sleep\s+(\d+)\b")
+
+Index = dict[tuple[str, str], dict]
+
+
+class UnsupportedInput(Exception):
+    """A manifest document that the reader cannot turn into a resource."""
+
+
+def _dig(node: Any, *path: str) -> Any:
+    """Return the value at ``path`` of nested mappings, or ``None``."""
+    for key in path:
+        if not isinstance(node, dict) or key not in node:
+            return None
+        node = node[key]
+    return node
+
+
+def _is_int(value: Any) -> bool:
+    return _type_ok(value, int)
+
+
+def _at_least(value: Any, floor: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= floor
+
+
+def _text(value: Any) -> bool:
+    return isinstance(value, str) and value != ""
+
+
+def _documents_of(path: Path, name: str) -> list[dict]:
+    try:
+        documents = miniyaml.loads_all(path.read_text(encoding="utf-8"))
+    except (miniyaml.YamlError, UnicodeDecodeError) as error:
+        raise UnsupportedInput(f"{name}: {error}") from error
+    for document in documents:
+        if not isinstance(document, dict) or not _text(document.get("kind")):
+            raise UnsupportedInput(f"{name}: a document is not a resource with a kind")
+    return documents
+
+
+def load_manifests(directory: str | Path) -> list[dict]:
+    """Return every resource of the YAML files under ``directory``, sorted by path.
+
+    Raise ``OSError`` if the directory is unreadable and ``UnsupportedInput`` if a
+    file cannot be read as a stream of resources.
+    """
+    root = Path(directory)
+    if not root.is_dir():
+        raise NotADirectoryError(f"{directory} is not a directory")
+    resources: list[dict] = []
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.suffix in MANIFEST_SUFFIXES:
+            resources.extend(_documents_of(path, str(path.relative_to(root))))
+    return resources
+
+
+def _index(resources: list[dict]) -> Index:
+    found: Index = {}
+    for resource in resources:
+        name = _dig(resource, "metadata", "name")
+        if _text(name):
+            found[(resource["kind"], name)] = resource
+    return found
+
+
+def _check_labels(resource: dict, where: str, out: list[Finding]) -> None:
+    labels = _dig(resource, "metadata", "labels")
+    labels = labels if isinstance(labels, dict) else {}
+    for label in LABELS:
+        if not _text(labels.get(label)):
+            out.append(("label", f"{where}: missing label {label}"))
+
+
+def _service_of(rollout: dict) -> str:
+    """Return the service name: the name label, else the Rollout name."""
+    label = _dig(rollout, "metadata", "labels", SERVICE_LABEL)
+    return label if _text(label) else str(_dig(rollout, "metadata", "name"))
+
+
+def _check_identity(rollout: dict, where: str, out: list[Finding]) -> None:
+    _check_labels(rollout, where, out)
+    service = _dig(rollout, "metadata", "labels", SERVICE_LABEL)
+    if _text(service) and service != _dig(rollout, "metadata", "name"):
+        out.append(("rollout name", f"{where}: name differs from service {service!r}"))
+
+
+def _check_strategy(rollout: dict, where: str, out: list[Finding]) -> dict:
+    """Check the canary strategy and return the canary mapping (empty if absent)."""
+    canary = _dig(rollout, "spec", "strategy", "canary")
+    if not isinstance(canary, dict):
+        out.append(("rollout strategy", f"{where}: strategy is not canary"))
+        canary = {}
+    else:
+        surge = canary.get("maxUnavailable")
+        if not (_is_int(surge) and surge == 0):
+            out.append(
+                ("max unavailable", f"{where}: maxUnavailable is {surge!r}, not 0")
+            )
+    replicas = _dig(rollout, "spec", "replicas")
+    if not _at_least(replicas, MIN_REPLICAS):
+        out.append(
+            ("replicas", f"{where}: replicas is {replicas!r}, need {MIN_REPLICAS}")
+        )
+    return canary
+
+
+def _sleep_seconds(hook: Any) -> int | None:
+    """Return the seconds a ``preStop`` hook sleeps, or ``None`` if it does not."""
+    seconds = _dig(hook, "sleep", "seconds")
+    if _is_int(seconds):
+        return seconds
+    command = _dig(hook, "exec", "command")
+    if isinstance(command, list):
+        match = _SLEEP_RE.search(" ".join(str(part) for part in command))
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _check_container(container: Any, where: str, out: list[Finding]) -> int:
+    """Check probes and ``preStop`` of one container; return its drain seconds."""
+    container = container if isinstance(container, dict) else {}
+    name = container.get("name", "?")
+    for rule, key in PROBES:
+        if not isinstance(container.get(key), dict):
+            out.append((rule, f"{where}: container {name} has no {key}"))
+    hook = _dig(container, "lifecycle", "preStop")
+    drain = _sleep_seconds(hook)
+    if drain is None:
+        out.append(("prestop", f"{where}: container {name} has no preStop sleep"))
+        return 0
+    return drain
+
+
+def _spread_ok(constraints: Any) -> bool:
+    return isinstance(constraints, list) and any(
+        isinstance(item, dict)
+        and item.get("topologyKey") == SPREAD_KEY
+        and item.get("whenUnsatisfiable") == SPREAD_POLICY
+        for item in constraints
+    )
+
+
+def _check_pod(rollout: dict, where: str, out: list[Finding]) -> None:
+    pod = _dig(rollout, "spec", "template", "spec")
+    pod = pod if isinstance(pod, dict) else {}
+    containers = pod.get("containers")
+    if not isinstance(containers, list) or not containers:
+        out.append(("containers", f"{where}: the pod template has no container"))
+        drains = [0]
+    else:
+        drains = [_check_container(item, where, out) for item in containers]
+    drain = max(drains)
+    grace = pod.get("terminationGracePeriodSeconds")
+    if not _at_least(grace, drain + 1):
+        out.append(
+            (
+                "grace period",
+                f"{where}: terminationGracePeriodSeconds {grace!r} is not longer"
+                f" than the drain of {drain}s",
+            )
+        )
+    if not _spread_ok(pod.get("topologySpreadConstraints")):
+        out.append(
+            (
+                "topology spread",
+                f"{where}: no {SPREAD_POLICY} spread over {SPREAD_KEY}",
+            )
+        )
+
+
+def _check_companions(service: str, index: Index, out: list[Finding]) -> None:
+    for rule, kind in COMPANIONS:
+        if (kind, service) not in index:
+            out.append((rule, f"{service}: no {kind} named {service}"))
+
+
+def _metrics_of(template: dict) -> list[dict]:
+    metrics = _dig(template, "spec", "metrics")
+    if not isinstance(metrics, list):
+        return []
+    return [metric for metric in metrics if isinstance(metric, dict)]
+
+
+def _check_template(name: str, template: dict, out: list[Finding]) -> None:
+    metrics = _metrics_of(template)
+    guard = [m for m in metrics if m.get("name") == MIN_TRAFFIC_METRIC]
+    if not any(_text(m.get("inconclusiveCondition")) for m in guard):
+        out.append(
+            (
+                "minimum traffic",
+                f"{name}: no {MIN_TRAFFIC_METRIC} metric with an inconclusiveCondition",
+            )
+        )
+    pinned = ANALYSIS_TEMPLATES[name]
+    reads = any(
+        pinned in json.dumps(m.get("provider"), default=str)
+        for m in metrics
+        if m.get("name") != MIN_TRAFFIC_METRIC
+    )
+    if not reads:
+        out.append(("analysis template", f"{name}: no metric reads {pinned}"))
+
+
+def _check_analysis(canary: dict, where: str, index: Index, out: list[Finding]) -> None:
+    listed = _dig(canary, "analysis", "templates")
+    listed = listed if isinstance(listed, list) else []
+    referenced = {item.get("templateName") for item in listed if isinstance(item, dict)}
+    for name in ANALYSIS_TEMPLATES:
+        template = index.get(("AnalysisTemplate", name))
+        if template is None:
+            out.append(
+                ("analysis template", f"{name}: no AnalysisTemplate of that name")
+            )
+        else:
+            _check_template(name, template, out)
+        if name not in referenced:
+            out.append(("analysis template", f"{where}: does not reference {name}"))
+
+
+OTHER_WORKLOADS = frozenset(("Deployment", "StatefulSet", "DaemonSet"))
+
+
+def lint_rollout(rollout: dict, index: Index, out: list[Finding]) -> None:
+    """Append the findings of one Rollout and its companion resources to ``out``."""
+    where = str(_dig(rollout, "metadata", "name"))
+    _check_identity(rollout, where, out)
+    canary = _check_strategy(rollout, where, out)
+    _check_pod(rollout, where, out)
+    _check_companions(_service_of(rollout), index, out)
+    _check_analysis(canary, where, index, out)
+
+
+def lint_manifests(directory: str | Path) -> list[Finding]:
+    """Return the zero-downtime findings of the manifests under ``directory``."""
+    resources = load_manifests(directory)
+    index = _index(resources)
+    out: list[Finding] = []
+    rollouts = [item for item in resources if item["kind"] == "Rollout"]
+    if not rollouts:
+        return [("rollout", "no Rollout in the rendered manifests")]
+    for rollout in rollouts:
+        lint_rollout(rollout, index, out)
+    for item in resources:
+        if item["kind"] in OTHER_WORKLOADS:
+            name = _dig(item, "metadata", "name")
+            out.append(("workload", f"{item['kind']} {name}: use an Argo Rollout"))
+    for service in (item for item in resources if item["kind"] == "Service"):
+        _check_labels(service, f"Service {_dig(service, 'metadata', 'name')}", out)
+    return out
+
+
+def _cmd_lint_manifests(args: argparse.Namespace) -> int:
+    try:
+        findings = lint_manifests(args.directory)
+    except UnsupportedInput as error:
+        print(f"{NOT_RUN}: {error}")
+        return 1
+    except OSError as error:
+        print(f"ERROR: cannot read {args.directory}: {error}", file=sys.stderr)
+        return 2
+    for rule, detail in findings:
+        print(f"VIOLATION: {rule}: {detail}")
+    if findings:
+        return 1
+    print("OK")
+    return 0
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
     try:
         findings = validate_file(args.file)
@@ -419,6 +723,9 @@ def main(argv: list[str] | None = None) -> int:
     check = commands.add_parser("validate", help="validate a contract file")
     check.add_argument("file", help="path of platform-contract.yml")
     check.set_defaults(func=_cmd_validate)
+    lint = commands.add_parser("lint-manifests", help="lint rendered manifests")
+    lint.add_argument("directory", help="directory of rendered YAML manifests")
+    lint.set_defaults(func=_cmd_lint_manifests)
     args = parser.parse_args(argv)
     return args.func(args)
 

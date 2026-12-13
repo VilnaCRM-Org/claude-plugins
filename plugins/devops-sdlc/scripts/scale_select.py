@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""Delivery-scale selection and bundle check (FR-6, FR-15).
+
+``scale_select.py --changes FILE --profile FILE [--label scale:NAME]`` reads the
+planned change list ``{"files": [{"path": P, "lines": N}], "contract_change":
+"none|additive|breaking"}`` and prints one JSON object::
+
+    {"signals": {"S1": 2, "S2": true, "S3": "additive", "S4": false, "S5": false,
+                 "S6": true, "S7": 640},
+     "scale": "enterprise", "reason": "...", "label": null,
+     "label_ignored": false, "degrade_notes": []}
+
+The signals come from the profile globs and never from judgement. The rule, in
+this order: ``enterprise`` when S4, S5 or S6 holds, or S1 reaches
+``scale.enterprise_min_services``, or S3 is ``breaking``; else ``quick-flow``
+when S1 is at most 1, none of S2 to S6 holds and S7 is at most
+``scale.quick_max_lines``; else ``bmad-method``. An issue label ``scale:NAME``
+may raise the result and never lowers it; a lowering label sets
+``label_ignored`` and adds a degrade note. ``reason`` names the branch that
+decided.
+
+``scale_select.py bundle-check --scale S --dir D [--ledger FILE]`` checks that a
+planning bundle holds the files and the ``prd.md`` headings its scale requires
+and lists what is missing. The ledger check for the ``rollout-safety-reviewer``
+pass of an enterprise bundle runs only when ``--ledger`` is given, because the
+ledger writer belongs to a later story.
+
+Exit codes: 0 success or complete bundle, 1 invalid profile or incomplete
+bundle, 2 usage error or unreadable input.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import validate_profile  # noqa: E402
+
+__all__ = ["bundle_check", "compute", "main"]
+
+SCALES = ("quick-flow", "bmad-method", "enterprise")
+CONTRACT_CHANGES = ("none", "additive", "breaking")
+DEFAULT_QUICK_MAX_LINES = 200
+DEFAULT_ENTERPRISE_MIN_SERVICES = 3
+PROTECTED_PATH = "protected-config.toml"
+QUICK_FILES = (
+    "prd.md",
+    "epics.md",
+    "scale-decision.json",
+    "rollout-plan.md",
+    "flag-plan.md",
+    "contract-table.md",
+)
+BMAD_FILES = ("research.md", "product-brief.md")
+ENTERPRISE_FILES = ("architecture.md", "implementation-readiness.md")
+PRD_HEADINGS = (
+    "Executive Summary",
+    "Functional Requirements",
+    "Non-Functional Requirements",
+    "Product Scope",
+)
+SAFETY_REVIEWER = "rollout-safety-reviewer"
+VERDICT_LINE = re.compile(r"^Verdict:", re.MULTILINE)
+
+
+class InputError(ValueError):
+    """An input that cannot be read or has the wrong shape (exit 2)."""
+
+
+def _glob_regex(pattern: str) -> re.Pattern[str]:
+    """Translate a path glob: ``**/`` any directories, ``*`` one segment."""
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
+def _matches(path: str, patterns: list[str]) -> bool:
+    return any(_glob_regex(pattern).match(path) for pattern in patterns)
+
+
+def _service_directory(path: str, roots: list[str]) -> str | None:
+    """The directory directly under the first service root that prefixes the path."""
+    for root in roots:
+        prefix = root if root.endswith("/") else root + "/"
+        if path.startswith(prefix):
+            segment, slash, _ = path[len(prefix) :].partition("/")
+            return prefix + segment if slash and segment else None
+    return None
+
+
+def _signals(changes: dict, cfg: dict, protected: list[str]) -> dict:
+    paths = [entry["path"] for entry in changes["files"]]
+    roots = list(cfg.get("service_roots", []))
+    services = {_service_directory(path, roots) for path in paths}
+    services.discard(None)
+
+    def any_match(key: str, extra: list[str] | None = None) -> bool:
+        patterns = list(cfg.get(key, [])) + (extra or [])
+        return any(_matches(path, patterns) for path in paths)
+
+    return {
+        "S1": len(services),
+        "S2": any_match("migration_globs"),
+        "S3": changes["contract_change"],
+        "S4": any_match("hosting_globs"),
+        "S5": any_match("protected_globs", protected),
+        "S6": any_match("shared_globs"),
+        "S7": sum(entry["lines"] for entry in changes["files"]),
+    }
+
+
+def _enterprise_reason(signals: dict, min_services: int) -> str | None:
+    named = (
+        ("S4", "S4 hosting layer or IAM holds"),
+        ("S5", "S5 protected path holds"),
+        ("S6", "S6 blast radius holds"),
+    )
+    for key, text in named:
+        if signals[key]:
+            return text
+    if signals["S1"] >= min_services:
+        return f"S1 services touched {signals['S1']} reaches {min_services}"
+    if signals["S3"] == "breaking":
+        return "S3 contract change is breaking"
+    return None
+
+
+def _not_quick_reason(signals: dict, quick_max: int) -> str | None:
+    if signals["S1"] > 1:
+        return f"S1 services touched is {signals['S1']}, above 1"
+    if signals["S2"]:
+        return "S2 DB migration holds"
+    if signals["S3"] != "none":
+        return f"S3 contract change is {signals['S3']}"
+    if signals["S7"] > quick_max:
+        return f"S7 planned diff lines {signals['S7']} above {quick_max}"
+    return None
+
+
+def _decide(signals: dict, cfg: dict) -> tuple[str, str]:
+    min_services = cfg.get("enterprise_min_services", DEFAULT_ENTERPRISE_MIN_SERVICES)
+    quick_max = cfg.get("quick_max_lines", DEFAULT_QUICK_MAX_LINES)
+    reason = _enterprise_reason(signals, min_services)
+    if reason:
+        return "enterprise", f"enterprise: {reason}"
+    reason = _not_quick_reason(signals, quick_max)
+    if reason:
+        return "bmad-method", f"bmad-method: {reason}"
+    return (
+        "quick-flow",
+        f"quick-flow: S1 <= 1, no S2 to S6 signal, S7 <= {quick_max}",
+    )
+
+
+def _parse_label(label: str) -> str:
+    name = label[len("scale:") :] if label.startswith("scale:") else ""
+    if name not in SCALES:
+        raise InputError(f"label must be scale:<{'|'.join(SCALES)}>, got {label!r}")
+    return name
+
+
+def _check_changes(changes: Any) -> None:
+    if not isinstance(changes, dict):
+        raise InputError("changes must be a JSON object")
+    if changes.get("contract_change") not in CONTRACT_CHANGES:
+        raise InputError(
+            f"contract_change must be one of {', '.join(CONTRACT_CHANGES)}"
+        )
+    files = changes.get("files")
+    if not isinstance(files, list):
+        raise InputError("files must be a list")
+    for entry in files:
+        if not (
+            isinstance(entry, dict)
+            and isinstance(entry.get("path"), str)
+            and isinstance(entry.get("lines"), int)
+            and not isinstance(entry["lines"], bool)
+            and entry["lines"] >= 0
+        ):
+            raise InputError(
+                "each file needs a string path and a non-negative integer lines"
+            )
+
+
+def compute(
+    changes: dict,
+    cfg: dict,
+    label: str | None = None,
+    protected: list[str] | None = None,
+) -> dict:
+    """Return the scale decision; ``cfg`` is the profile ``scale`` map."""
+    _check_changes(changes)
+    signals = _signals(changes, cfg, list(protected or []))
+    scale, reason = _decide(signals, cfg)
+    notes: list[str] = []
+    ignored = False
+    if label is not None:
+        wanted = _parse_label(label)
+        if SCALES.index(wanted) > SCALES.index(scale):
+            reason = (
+                f"{wanted}: label {label} raised {scale} ({reason.split(': ', 1)[1]})"
+            )
+            scale = wanted
+        elif wanted != scale:
+            ignored = True
+            notes.append(f"label {label} would lower {scale} and was ignored")
+    return {
+        "signals": signals,
+        "scale": scale,
+        "reason": reason,
+        "label": label,
+        "label_ignored": ignored,
+        "degrade_notes": notes,
+    }
+
+
+def _protected_entries(path: Path) -> list[str]:
+    """The ``files`` entries of ``protected-config.toml``; none when it is absent."""
+    if not path.is_file():
+        return []
+    match = re.search(
+        r"^files\s*=\s*\[(.*?)\]", path.read_text(encoding="utf-8"), re.S | re.M
+    )
+    return re.findall(r'"([^"]+)"', match.group(1)) if match else []
+
+
+def _read_json(path: Path, what: str) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        reason = getattr(exc, "strerror", None) or str(exc)
+        raise InputError(f"cannot read {what} {path}: {reason}") from exc
+
+
+def _contains_text(node: Any, text: str) -> bool:
+    if isinstance(node, str):
+        return node == text
+    if isinstance(node, dict):
+        return any(_contains_text(v, text) for v in node.values())
+    if isinstance(node, list):
+        return any(_contains_text(v, text) for v in node)
+    return False
+
+
+def _required_files(scale: str, has_migration: bool) -> list[str]:
+    files = list(QUICK_FILES)
+    if has_migration:
+        files.append("migration-plan.md")
+    if scale != "quick-flow":
+        files.extend(BMAD_FILES)
+    if scale == "enterprise":
+        files.extend(ENTERPRISE_FILES)
+    return files
+
+
+def _migration_required(directory: Path, missing: list[str]) -> bool:
+    decision = directory / "scale-decision.json"
+    if not decision.is_file():
+        return False
+    try:
+        data = json.loads(decision.read_text(encoding="utf-8"))
+        return data["signals"]["S2"] is True
+    except (OSError, ValueError, KeyError, TypeError):
+        missing.append("scale-decision.json: not a scale decision with signals.S2")
+        return False
+
+
+def _heading_findings(prd: Path) -> list[str]:
+    text = prd.read_text(encoding="utf-8")
+    return [
+        f"prd.md heading: {heading}"
+        for heading in PRD_HEADINGS
+        if not re.search(rf"^#{{1,6}}\s+{re.escape(heading)}\b", text, re.MULTILINE)
+    ]
+
+
+def _enterprise_findings(base: Path, ledger: str | Path | None) -> list[str]:
+    missing: list[str] = []
+    readiness = base / "implementation-readiness.md"
+    if readiness.is_file() and not VERDICT_LINE.search(
+        readiness.read_text(encoding="utf-8")
+    ):
+        missing.append("implementation-readiness.md line: Verdict:")
+    if ledger is not None and not _contains_text(
+        _read_json(Path(ledger), "ledger"), SAFETY_REVIEWER
+    ):
+        missing.append(f"ledger entry: {SAFETY_REVIEWER} pass")
+    return missing
+
+
+def bundle_check(
+    scale: str, directory: str | Path, ledger: str | Path | None = None
+) -> list[str]:
+    """Return what a planning bundle is missing for its scale; empty when complete."""
+    base = Path(directory)
+    missing: list[str] = []
+    has_migration = _migration_required(base, missing)
+    missing.extend(
+        name
+        for name in _required_files(scale, has_migration)
+        if not (base / name).is_file()
+    )
+    if (base / "prd.md").is_file():
+        missing.extend(_heading_findings(base / "prd.md"))
+    if scale == "enterprise":
+        missing.extend(_enterprise_findings(base, ledger))
+    return missing
+
+
+def _run_select(args: argparse.Namespace) -> int:
+    changes = _read_json(Path(args.changes), "changes")
+    try:
+        profile = validate_profile.load_profile(args.profile, args.repo)
+    except validate_profile.ProfileError as error:
+        for key, reason in error.findings:
+            print(f"VIOLATION: {key}: {reason}")
+        return 1
+    protected = _protected_entries(
+        Path(args.protected or Path(args.repo) / PROTECTED_PATH)
+    )
+    result = compute(changes, profile["scale"], args.label, protected)
+    print(json.dumps(result, indent=2, sort_keys=False))
+    return 0
+
+
+LEDGER_NOTE = (
+    f"degrade_notes: enterprise: {SAFETY_REVIEWER} pass not checked, no --ledger"
+)
+
+
+def _run_bundle(args: argparse.Namespace) -> int:
+    missing = bundle_check(args.scale, args.dir, args.ledger)
+    for item in missing:
+        print(f"MISSING: {item}")
+    if missing:
+        return 1
+    if args.scale == "enterprise" and args.ledger is None:
+        print(LEDGER_NOTE)
+    print("COMPLETE")
+    return 0
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Delivery-scale selection.")
+    parser.add_argument("--changes", required=True, help="planned change list (JSON)")
+    parser.add_argument(
+        "--profile", help="profile file (default .claude/devops-sdlc.yml)"
+    )
+    parser.add_argument("--repo", default=".", help="repository root")
+    parser.add_argument("--label", help="issue label scale:<name>")
+    parser.add_argument(
+        "--protected",
+        help="protected-config.toml (default <repo>/protected-config.toml)",
+    )
+    return parser
+
+
+def _bundle_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="scale_select.py bundle-check")
+    parser.add_argument("--scale", required=True, choices=SCALES)
+    parser.add_argument("--dir", required=True, help="planning bundle directory")
+    parser.add_argument(
+        "--ledger", help="ledger file for the rollout-safety-reviewer pass"
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        if args[:1] == ["bundle-check"]:
+            return _run_bundle(_bundle_parser().parse_args(args[1:]))
+        return _run_select(_parser().parse_args(args))
+    except InputError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

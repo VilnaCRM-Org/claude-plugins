@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "status": "SUCCESS",
+  "worker": "devops-sdlc",
+  "plugin_version": "0.2.0",
+  "issue": 31,
+  "pr": 44,
+  "branch": "feat/31-add-canary-analysis",
+  "head_sha": "b81d0e4a3c9f5d7e2a1b4c6d8e0f1a2b3c4d5e6f",
+  "stages": [
+    {
+      "stage": "plan",
+      "result": "PASS",
+      "iterations": 1
+    },
+    {
+      "stage": "qa",
+      "result": "PASS",
+      "iterations": 2
+    }
+  ],
+  "gates": [
+    {
+      "name": "G1",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "G2",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "G3",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "G4",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "G5",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "G6",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "G7",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "G8",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "R1",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "R2",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "RS",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "R3",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "R4",
+      "outcome": "passed",
+      "reason": ""
+    },
+    {
+      "name": "fr-nfr-gate",
+      "outcome": "passed",
+      "reason": ""
+    }
+  ],
+  "evidence": [
+    "target/do-sdlc/logs/qa-20261201T110315Z.log"
+  ],
+  "degrade_notes": [],
+  "extensions": {
+    "devops-sdlc": {
+      "scale": "huge",
+      "scale_reason": "S6 library chart changed; S3 additive",
+      "services_touched": 2,
+      "flags": [
+        "billing.new-invoice-view"
+      ],
+      "rollouts": [
+        "billing"
+      ]
+    }
+  }
+}
