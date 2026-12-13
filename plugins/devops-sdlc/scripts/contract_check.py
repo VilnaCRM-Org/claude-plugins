@@ -20,15 +20,15 @@ the Rollout name equal to its service, the canary strategy with
 startup probe, a ``preStop`` sleep with a ``terminationGracePeriodSeconds``
 longer than the drain, a hostname topology spread, an HPA, a ServiceMonitor, a
 NetworkPolicy, the three AnalysisTemplates (referenced by the Rollout, each with
-a ``min-traffic`` metric that sets both a ``successCondition`` and a
+a ``<template>-min-traffic`` metric that sets both a ``successCondition`` and a
 ``failureCondition`` (Argo Rollouts calls a measurement Inconclusive when neither
-matches) and a metric
-that reads its recording rule). Exit 0 prints ``OK``; exit 1 prints one
-``VIOLATION: <rule>: <detail>`` line per finding. A document the reader cannot
-parse (an anchor, a tag, an alias) prints ``not run (unsupported input)`` and
-exits 1, never a pass. Exit 2 means the directory cannot be read. A Deployment,
-StatefulSet or DaemonSet is a finding, because only a Rollout carries the
-baseline.
+matches), a metric that reads its recording rule, and metric names that are unique
+across the three templates because Argo Rollouts merges them). Exit 0 prints
+``OK``; exit 1 prints one ``VIOLATION: <rule>: <detail>`` line per finding. A
+document the reader cannot parse (an anchor, a tag, an alias) prints
+``not run (unsupported input)`` and exits 1, never a pass. Exit 2 means the
+directory cannot be read. A Deployment, StatefulSet or DaemonSet is a finding,
+because only a Rollout carries the baseline.
 
 Story 2.3 adds the per-environment rules. ``lint-manifests <dir> --env
 local|test|prod`` (``--env`` is required with a directory, a call without it exits
@@ -462,7 +462,7 @@ def validate_file(path: str | Path) -> list[Finding]:
 
 NOT_RUN = "not run (unsupported input)"
 SERVICE_LABEL = LABELS[0]
-MIN_TRAFFIC_METRIC = "min-traffic"
+MIN_TRAFFIC_SUFFIX = "-min-traffic"
 SPREAD_KEY = "kubernetes.io/hostname"
 SPREAD_POLICY = "ScheduleAnyway"
 MIN_REPLICAS = 2
@@ -677,12 +677,13 @@ def _sets_both(metrics: list[dict]) -> bool:
 
 def _check_template(name: str, template: dict, out: list[Finding]) -> None:
     metrics = _metrics_of(template)
-    guard = [m for m in metrics if m.get("name") == MIN_TRAFFIC_METRIC]
+    guard_name = name + MIN_TRAFFIC_SUFFIX
+    guard = [m for m in metrics if m.get("name") == guard_name]
     if not _sets_both(guard):
         out.append(
             (
                 "minimum traffic",
-                f"AnalysisTemplate {name!r} has no {MIN_TRAFFIC_METRIC} metric with"
+                f"AnalysisTemplate {name!r} has no metric named {guard_name!r} with"
                 " both a successCondition and a failureCondition",
             )
         )
@@ -690,7 +691,7 @@ def _check_template(name: str, template: dict, out: list[Finding]) -> None:
     readers = [
         m
         for m in metrics
-        if m.get("name") != MIN_TRAFFIC_METRIC
+        if m.get("name") != guard_name
         and pinned in json.dumps(m.get("provider"), default=str)
     ]
     if not readers:
@@ -703,6 +704,27 @@ def _check_template(name: str, template: dict, out: list[Finding]) -> None:
                 " a successCondition and a failureCondition",
             )
         )
+
+
+def _check_unique_metrics(index: Index, out: list[Finding]) -> None:
+    """Argo Rollouts merges the metrics of the referenced templates by name."""
+    owners: dict[object, list[str]] = {}
+    for name in ANALYSIS_TEMPLATES:
+        template = index.get(("AnalysisTemplate", name))
+        if template is None:
+            continue
+        for metric in _metrics_of(template):
+            owners.setdefault(metric.get("name"), []).append(name)
+    for metric_name, names in owners.items():
+        if len(names) > 1:
+            out.append(
+                (
+                    "analysis metric names",
+                    f"metric {metric_name!r} is named in AnalysisTemplates"
+                    f" {', '.join(repr(n) for n in names)}; Argo Rollouts merges the"
+                    " metrics of the referenced templates and needs unique names",
+                )
+            )
 
 
 def _check_analysis(canary: dict, where: str, index: Index, out: list[Finding]) -> None:
@@ -719,6 +741,7 @@ def _check_analysis(canary: dict, where: str, index: Index, out: list[Finding]) 
             _check_template(name, template, out)
         if name not in referenced:
             out.append(("analysis template", f"{where} does not reference {name}"))
+    _check_unique_metrics(index, out)
 
 
 OTHER_WORKLOADS = frozenset(("Deployment", "StatefulSet", "DaemonSet"))

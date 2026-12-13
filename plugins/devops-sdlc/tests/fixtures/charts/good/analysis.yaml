@@ -4,7 +4,7 @@ metadata:
   name: error-rate
 spec:
   metrics:
-    - name: min-traffic
+    - name: error-rate-min-traffic
       successCondition: "len(result) > 0 && result[0] >= 1"
       failureCondition: "false"
       provider:
@@ -24,7 +24,7 @@ metadata:
   name: latency-p95
 spec:
   metrics:
-    - name: min-traffic
+    - name: latency-p95-min-traffic
       successCondition: "len(result) > 0 && result[0] >= 1"
       failureCondition: "false"
       provider:
@@ -44,7 +44,7 @@ metadata:
   name: restarts
 spec:
   metrics:
-    - name: min-traffic
+    - name: restarts-min-traffic
       successCondition: "len(result) > 0 && result[0] >= 1"
       failureCondition: "false"
       provider:

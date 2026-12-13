@@ -399,6 +399,15 @@ def old_style_inconclusive(docs: list) -> None:
     guard["inconclusiveCondition"] = "result[0] < 1"
 
 
+def share_main_metric_name(docs: list) -> None:
+    template_metrics(docs, "restarts")[1]["name"] = "error-rate"
+
+
+def share_guard_name(docs: list) -> None:
+    for name in ("error-rate", "latency-p95", "restarts"):
+        template_metrics(docs, name)[0]["name"] = "min-traffic"
+
+
 def other_query(docs: list) -> None:
     template_metrics(docs)[1]["provider"]["prometheus"]["query"] = "up"
 
@@ -479,6 +488,14 @@ CASES = {
     "main metric without failureCondition": ("analysis template", drop_main_failure),
     "main metric without successCondition": ("analysis template", drop_main_success),
     "inconclusiveCondition only": ("minimum traffic", old_style_inconclusive),
+    "metric name shared by two templates": (
+        "analysis metric names",
+        share_main_metric_name,
+    ),
+    "guard name shared by all templates": (
+        "analysis metric names",
+        share_guard_name,
+    ),
     "template reads other rule": ("analysis template", other_query),
     "service label": (
         "label",
@@ -551,6 +568,7 @@ class RuleRemovedTests(unittest.TestCase):
             "networkpolicy",
             "analysis template",
             "minimum traffic",
+            "analysis metric names",
             "containers",
         }
         self.assertEqual(rules, expected)

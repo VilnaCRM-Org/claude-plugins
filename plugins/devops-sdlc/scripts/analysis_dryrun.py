@@ -314,7 +314,7 @@ class KubectlCluster:
         """Wait for the canary step to be reached, which needs the canary pods ready.
 
         The pods still need a scrape interval to show samples; the templates under
-        test keep a ``min-traffic`` metric whose two conditions leave no data
+        test keep a ``<template>-min-traffic`` metric whose two conditions leave no data
         inconclusive, or an ``initialDelay`` for that, as the Story 3.7 k3d smoke
         job shows.
         """

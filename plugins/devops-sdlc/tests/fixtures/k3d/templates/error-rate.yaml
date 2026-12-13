@@ -12,7 +12,7 @@ spec:
     - name: service
     - name: env
   metrics:
-    - name: min-traffic
+    - name: error-rate-min-traffic
       initialDelay: 45s
       interval: 15s
       count: 2

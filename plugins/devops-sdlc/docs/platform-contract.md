@@ -69,7 +69,7 @@ A Rollout is named like its service, uses the canary strategy and sets `maxUnava
 | `latency-p95` | `service:http_server_request_duration_seconds:p95_5m` |
 | `restarts` | `service:container_restarts:increase15m` |
 
-Each template reads exactly one recording rule and carries a minimum-traffic condition. Missing data is inconclusive, never a success.
+Each template reads exactly one recording rule and carries a minimum-traffic guard metric named `<template>-min-traffic`. Metric names are unique across the three templates, because Argo Rollouts merges the metrics of the templates of one step. Missing data is inconclusive, never a success.
 
 ## Images, release and secrets
 
