@@ -156,7 +156,7 @@ A fourth concern follows from the budget decision: the raised prompt cap must no
 
 ## Risks
 
-See `research.md` (Risks, DR-1 to DR-14).
+See `research.md` (Risks, DR-1 to DR-14) and `research-external-plugins.md` (Risks, DR-15 to DR-22).
 Highest: the raised cap sitting at the context window (DR-1; answered by K31), outside content with hidden instructions (DR-15 to DR-22), an MCP tool list that changes with a new server version, the prompt-corpus cap against 37 components (DR-1); the missing operating-system upgrade story in the org plan (DR-3); runtime proof budgets of the k3d gate (DR-4);
 skills drifting toward applying changes (DR-7); undecided P0 spikes for the edge, the backup plugin, the state home and the mail relay (DR-8);
 alpha plugins on the critical path (DR-9).

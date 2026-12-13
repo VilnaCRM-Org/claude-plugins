@@ -32,6 +32,7 @@ Headline findings:
    The consistent reading, used here, is: the plugin authors, tests and reviews the pull request (Pulumi code, charts, values, workflows, runbooks); CI, Argo CD and the org GitHub App apply it (see the product brief).
 5. A hard budget limit applies to any new skill text. The retained agent CLI reads every `.md` file under `commands/`, `agents/` and `skills/` (sub-folders included) into one prompt capped at 600,000 bytes (0.2.0 A14, AM-22); the final 0.2.0 corpus is planned at no more than 530,000 bytes.
    That leaves about 70,000 bytes, and about 62,000 after the 8,000-byte allowance for the composed request, which is about five skills of 12,500 bytes. 37 components cannot get 37 skills (DR-1).
+   This is the premise of the research, not the final budget: the architecture of this bundle answers it with ADR-46 (the cap `MAX_CONTEXT` becomes 890,000 bytes for the judge snapshot only, and a session reads a selection of at most 540,000 bytes) and AM-46 (snapshot bounds of 6,500,000 bytes and 810 files).
 6. The org plan has no component for operating-system upgrades of the nodes (patching, reboots, image refresh) although the owner's request lists them. Only the reinstall script (S1.8, S39.11) and the one-minor-at-a-time k3s Plans (S4.5, S29.5) exist. This is an org plan gap, recorded as DR-3 and answered by assumption DA-6.
 7. Several components cannot be proven by any existing gate: nothing in G1 to G8 or R1 to R4 and RS exercises cloud-init, nftables, an etcd snapshot restore, a k3s upgrade, a database failover or a backup restore. Seven new proof needs (NG-1 to NG-7) are listed in "Gates and new gate needs".
 
@@ -303,7 +304,8 @@ Legend of the matrix: Y = the skill carries content and the plugin produces the 
 | C-36 | H   | Y   | -   | H   | Y   | -   | Y   | Y   | Y   | Y   | G7, G8               |
 | C-37 | H   | Y   | -   | H   | Y   | -   | Y   | Y   | Y   | Y   | G8, R2, RS           |
 
-Reasons for `-`: N3 is not applicable where the component has no resource footprint of its own (rules, records, workflows); N6 is not applicable where the component holds no state that is not rebuilt from git or from another component's backup (the edge, the controllers, the policies, the relay, the observability engines apart from the log archive);
+Reasons for `-`: N3 is not applicable where the component has no resource footprint of its own (rules, records, workflows) and, as a stated exception, for the small pod components C-15, C-20, C-21 and C-35, whose requests and limits are the fixed defaults of the shared chart profile and are summed by the capacity check of FR-46 without a sizing decision of their own; N6 is not
+applicable where the component holds no state that is not rebuilt from git or from another component's backup (the edge, the controllers, the policies, the relay, the observability engines apart from the log archive);
 N8 for C-27 because dashboards hold no secret or privilege beyond the shared Perses access.
 
 Notes on N1 and N4. N1 is `H` for almost every component because the owner's constraint and the 0.2.0 safety model make the agent author the pull request while CI, Argo CD or the org App performs the install; the worker's N1 content is the change set (files, order, pins, values), not the apply.
@@ -356,6 +358,8 @@ New gate needs, to be decided in the PRD and architecture of this bundle:
 | DR-13 | The count of target skills differs inside the 0.2.0 bundle (20 in the architecture and PRD; "21 target skills" in Story 5.4 text) | A structural test could be off by one                              | Reconcile in the architecture of this bundle as an amendment; do not renumber 0.2.0 stories                                                                                             |
 | DR-14 | Readiness finding ids already reach IR-54 in the 0.2.0 bundle (the common brief named IR-48 as the next number)                   | Id collision in traceability                                       | New findings of this bundle start at IR-55                                                                                                                                              |
 
+Note on DR-1 and DR-2: ADR-46 sets the per-session ceiling at 540,000 bytes and the judge-snapshot cap at 890,000 bytes, and AM-46 raises the snapshot bounds to 6,500,000 bytes and 810 files.
+
 ## Conflicts between sources and their resolution
 
 - **Install versus generate.** The 0.2.0 architecture says the plugin "does not install" the platform and also that it builds the charts, the umbrella chart, the Pulumi project and the local stack as the worker. Resolved: authoring, local k3d proof and review are the plugin's; every apply on a shared or hosted target belongs to CI, Argo CD, the org App or a human (DA-1).
@@ -385,4 +389,4 @@ New gate needs, to be decided in the PRD and architecture of this bundle:
 >
 > Assumption (DA-8, Epic 8 placement): the delta work is additive like 0.2.0 Epic 4 and lands before Story 5.4 and before the Epic 5 cutover, so the meta-guides list every skill once.
 >
-> Assumption (DA-9, ids): the delta bundle continues the 0.2.0 numbering: FR-41, NFR-22, ADR-46 (the 0.2.0 bundle has ADR-1 to ADR-45 without ADR-35), AM-30, Epic 8, and readiness findings from IR-55 because IR-48 to IR-54 are already used (DR-14).
+> Assumption (DA-9, ids): the delta bundle continues the 0.2.0 numbering: 0.2.0 FR-41, 0.2.0 NFR-22, 0.2.0 ADR-46 (the 0.2.0 bundle has ADR-1 to ADR-45 without ADR-35), AM-30, Epic 8, and readiness findings from IR-55 because IR-48 to IR-54 are already used (DR-14).

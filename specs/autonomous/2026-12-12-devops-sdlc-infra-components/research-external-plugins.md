@@ -21,7 +21,7 @@ Headline findings:
 
 1. There is plenty of open material for the generic layers (Kubernetes manifests, Helm, GitOps, security checks, incident handling) and for four vendors that publish their own skills: Pulumi, Cloudflare, Grafana and VictoriaMetrics.
    There is almost nothing for the specific operations of this platform: k3s HA and upgrades, etcd restore, CloudNativePG with pgBackRest, a self-run Kafka StatefulSet, Valkey, agentgateway, Perses, Sealed Secrets key custody (gap list below).
-2. 35 candidates were evaluated. Recommendation counts: ADOPT 1, ADAPT 7, REFERENCE 16, REJECT 11.
+2. 35 candidates were evaluated. Recommendation counts: ADOPT 1, ADAPT 6, REFERENCE 17, REJECT 11.
 3. The dominant risk is not licence but execution surface. Many plugins ship hooks, run scripts or bundle MCP servers with live credentials. A Bash allowlist and a hash-verified reader (0.2.0 ADR-8, ADR-36) cannot see an MCP tool call or a plugin hook, so a companion plugin must be content-only (skills as Markdown) or it is rejected.
 4. Companion plugins do not reach the headless agent CLI. The retained agent CLI reads only the `.md` files under the plugin's own `commands/`, `agents/` and `skills/` (`research.md` summary item 5).
    Content that the autonomous loop must use therefore has to be copied into the plugin (ADAPT), with attribution and under the 600,000-byte cap (DR-1). A companion plugin helps only interactive sessions.
@@ -185,7 +185,7 @@ Recommendation codes: ADOPT = install as a pinned companion plugin; ADAPT = copy
 - Source: https://github.com/0xbigboss/claude-code. Publisher: individual. Licence: Apache-2.0. Last activity: not fetched. 48 stars.
 - Contains: `tilt` (read Tilt status and logs, work with Tiltfiles) and `tiltup` (bring Tilt to a healthy state), plus a settings baseline, a `BASH_ENV` direnv shim and a usage-tracking script that writes hook overrides into the local settings.
 - Fit: C-34 (k3d and Tilt local stack); stage local test. Security: the repository's hooks and usage tracker must not be installed.
-- Recommendation: ADAPT the two skills' content (the Tilt state commands) into the local-stack skill.
+- Recommendation: REFERENCE until the default-branch commit date is verified (gate M); re-evaluate as ADAPT only after that check passes. The local-stack skill writes its Tilt state commands as its own text.
 
 #### X-23 trailofbits/skills
 
@@ -258,14 +258,14 @@ Recommendation codes: ADOPT = install as a pinned companion plugin; ADAPT = copy
 
 ### Recommendation counts
 
-The counts are those of the research recommendations. X-10, X-25 and X-26 are counted as REJECT here and were superseded on 2026-12-12 by the owner decision (allowed under guards, ADR-59, ADR-60, Stories 8.31 to 8.33), which gives the final counts ADOPT 4, ADAPT 7, REFERENCE 16, REJECT 8.
+The counts are those of the research recommendations. X-10, X-25 and X-26 are counted as REJECT here and were superseded on 2026-12-12 by the owner decision (allowed under guards, ADR-59, ADR-60, Stories 8.31 to 8.33), which gives the final counts ADOPT 1, ALLOWED UNDER GUARDS 3 (the three MCP servers, which are not ADOPT results), ADAPT 6, REFERENCE 17, REJECT 8.
 
-| Code      | Count | Candidates                                                                                     |
-| --------- | ----- | ---------------------------------------------------------------------------------------------- |
-| ADOPT     | 1     | X-17                                                                                           |
-| ADAPT     | 7     | X-07, X-09, X-12, X-13, X-18, X-21, X-22                                                       |
-| REFERENCE | 16    | X-01, X-02, X-03, X-05, X-06, X-11, X-14, X-15, X-16, X-19, X-23, X-30, X-31, X-33, X-34, X-35 |
-| REJECT    | 11    | X-04, X-08, X-10, X-20, X-24, X-25, X-26, X-27, X-28, X-29, X-32                               |
+| Code      | Count | Candidates                                                                                           |
+| --------- | ----- | ---------------------------------------------------------------------------------------------------- |
+| ADOPT     | 1     | X-17                                                                                                 |
+| ADAPT     | 6     | X-07, X-09, X-12, X-13, X-18, X-21                                                                   |
+| REFERENCE | 17    | X-01, X-02, X-03, X-05, X-06, X-11, X-14, X-15, X-16, X-19, X-22, X-23, X-30, X-31, X-33, X-34, X-35 |
+| REJECT    | 11    | X-04, X-08, X-10, X-20, X-24, X-25, X-26, X-27, X-28, X-29, X-32                                     |
 
 ## Evaluation rubric
 
@@ -351,7 +351,7 @@ Stack parts for which no open plugin or skill was found in this search (the repo
 | Plan                    | Own `bmad-autonomous-planning`; REFERENCE X-24 planning text, X-06 product skills                                 | No companion; the stage machine and BMAD already own planning                      |
 | Implement               | X-07 Pulumi best practices and component (ADAPT); X-09 `cloudflare-one` (ADAPT)                                   | Python Pulumi programs, Tunnel and Access content, rewritten to offline validation |
 | Chart and IaC authoring | X-17 kubernetes-skill (ADOPT); X-18 `helmchart` and `progressive-delivery` (ADAPT); X-11 style ideas (REFERENCE)  | Manifest and chart checklists, Helm lint chain, Rollouts and AnalysisTemplates     |
-| Local test              | X-22 tilt skills (ADAPT); X-12 k6 skills (ADAPT); X-33 helm-unittest (REFERENCE)                                  | k3d and Tilt loop, k6 probes, chart unit tests                                     |
+| Local test              | X-22 tilt skills (REFERENCE); X-12 k6 skills (ADAPT); X-33 helm-unittest (REFERENCE)                              | k3d and Tilt loop, k6 probes, chart unit tests                                     |
 | Review                  | X-18 `supply-chain`, `zizmor` (ADAPT); X-23 differential review (REFERENCE); X-02, X-03 (REFERENCE)               | Workflow hardening, signed images, SBOM and provenance checks                      |
 | QA                      | X-12 k6 trend analysis (ADAPT); X-18 `chaos`, `backup-dr` (ADAPT after reading)                                   | Load budgets, restore and failure drills                                           |
 | Release                 | X-18 `progressive-delivery` (ADAPT); X-21 OpenFeature and GO Feature Flag (ADAPT after reading); X-34 (REFERENCE) | Canary analysis, flag handling, pinned actions                                     |

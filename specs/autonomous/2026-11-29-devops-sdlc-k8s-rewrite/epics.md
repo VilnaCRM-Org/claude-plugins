@@ -592,7 +592,8 @@ So that new skills, new agents and rewritten commands do not fail V1 before Stor
 - **Given** a fixture tree built in a temporary git repository at test time (never committed) with one added skill, one rewritten command, one retired component and one undeclared component, **When** the suites run on it, **Then** the first three pass and the undeclared component fails naming its path; on the real tree after this story every retained suite passes with no prompt
   component changed (FR-35, NFR-18)
 - **Given** `component_state.required(epic)` and the command `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic <n>`, **When** they are called with 1 to 7, **Then** they return the base components still required plus every manifest addition of that epic or earlier, `check` exits 1 naming the path when a required component is missing, a manifest
-  component of epic 5 or later exists while n is 4 or less, a manifest component of a later epic exists while n is 5 or more or, for epics 1 to 4, a base component is `rewritten`; for n from 1 to 4 the manifest components of the additive epics 1 to 4 that are already on disk are tolerated because the Wave Plan runs the Epic 4 skills before Epics 2 and 3 end (ADR-42), and a
+  component of epic 5, 6 or 7 exists while n is 4 or less, a manifest component of a higher rank exists while n is 5 or more (the rank order is 1, 2, 3, 4, 8, 5, 6, 7) or, for epics 1 to 4, a base component is `rewritten`; for n from 1 to 4 the manifest components of the additive epics 1 to 4 and 8 that are already on disk are tolerated because the Wave Plan runs the Epic 4
+  skills before Epics 2 and 3 end (ADR-42), and a
   temporary-repository fixture with an Epic 4 skill on disk passes `check --epic 1`, `--epic 2` and `--epic 3` and fails `--epic 1` when a manifest agent of Epic 5 is on disk; 6 equals 5, and 7 is the exact 0.2.0 set of 8 commands, 10 agents, 31 skills and 2 guides; `test_release_points.py` (Story 4.2) reaches the same function through `RELEASE_EPIC` (ADR-37, FR-33)
 - **Given** `tests/test_component_state.py` exists, **When** the V1 gate runs, **Then** every branch of `component_state.py` is exercised and every test passes (the module is test support, outside the coverage source of `scripts/`) (NFR-2)
 - **Given** `tests/prompt_judge.py`, whose `plugin_snapshot()` walks every file of the plugin root and raises `Plugin inputs exceed assessment bounds.` above `MAX_FILES = 500` or `MAX_SNAPSHOT_BYTES = 2_000_000` and `Plugin inputs must not contain symlinks.` on a symlink (the 0.1.0 plugin measures 950,094 bytes in 72 files, and the retained
@@ -1831,12 +1832,12 @@ So that the rate counts only observed rows.
 ### Story 6.5: Retained suites: ledger, redaction, judges, agent CLI
 
 As a plugin maintainer,
-I want the retained suites re-based on the new fixtures and artifact lists,
-So that reuse is proven and no retained module was rewritten.
+I want the retained suites re-based on the new fixtures and artifact lists, and the selectionless whole-corpus path of `agent_cli.py` removed (AM-67),
+So that reuse is proven and no retained module is rewritten except that one removal and its tests.
 
 **Acceptance Criteria:**
 
-- **Given** `tests/ledger_reference/`, `test_agent_cli*.py`, `test_entrypoints.py`, `test_prompt_judge.py` and `citation_safety.py`, **When** the V1 gate runs, **Then** they pass with only fixture, artifact-list and profile-key changes (`test_source_reader.py` was rebased by Story 5.4 and is not touched here) (FR-35)
+- **Given** `tests/ledger_reference/`, `test_agent_cli*.py`, `test_entrypoints.py`, `test_prompt_judge.py` and `citation_safety.py`, **When** the V1 gate runs, **Then** they pass with only fixture, artifact-list and profile-key changes, apart from the removal and the test edits of the next criterion (`test_source_reader.py` was rebased by Story 5.4 and is not touched here) (FR-35)
 - **Given** the selectionless whole-corpus path of `agent_cli.py`, **When** this story ends, **Then** a test lists every call of `read_plugin_components` and `plugin_context` under `scripts/` and `tests/` and every `agent_cli.py` invocation in `commands/`, each passes a selection document or the judge-snapshot argument, a call with neither raises, and `check --epic 6` passes
   on the real tree after the removal (AM-67, FR-35)
 - **Given** the prompt and behavior judge artifact lists, **When** they are read, **Then** they name the new commands, agents and skills and no removed name (FR-35, NFR-3)
