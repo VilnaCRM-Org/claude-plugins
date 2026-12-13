@@ -1634,13 +1634,66 @@ class CrdSchemaSet(unittest.TestCase):
         self.assertNotIn("ignore-missing", body)
 
     def test_the_runner_compares_every_kind_and_every_invalid_case(self) -> None:
-        with mock.patch.object(
-            fixtures_runner, "outcome", side_effect=lambda argv: "passed"
-        ):
+        seen: list[dict[str, Any]] = []
+
+        def validating(argv: list[str]) -> str:
+            doc = json.loads(Path(argv[-1]).read_text(encoding="utf-8"))
+            seen.append(doc)
+            return "failed" if crd_cases.check(self.schema_of(doc), doc) else "passed"
+
+        with mock.patch.object(fixtures_runner, "outcome", side_effect=validating):
             with contextlib.redirect_stdout(io.StringIO()):
                 checks = fixtures_runner.check_crd()
         self.assertEqual(len(checks), len(crd_cases.KINDS) + 4)
-        self.assertEqual(checks.count(False), 4)
+        self.assertEqual(checks, [True] * len(checks))
+        expected = [
+            *crd_cases.valid().values(),
+            *(doc for doc, _ in crd_cases.invalid().values()),
+        ]
+        self.assertEqual(seen, expected)
+
+    def test_the_manifest_default_spec_is_an_independent_copy(self) -> None:
+        first = crd_cases.manifest("Rollout")
+        first["spec"]["selector"]["matchLabels"]["app"] = "changed"
+        self.assertEqual(
+            crd_cases.manifest("Rollout")["spec"], crd_cases.KINDS["Rollout"][2]
+        )
+
+    def test_supported_fields_pass_and_bad_values_fail(self) -> None:
+        accepted = [
+            ("ScheduledBackup", {"onlineConfiguration": {}, "method": "plugin"}),
+            ("ScheduledBackup", {"target": "prefer-standby"}),
+            ("Backup", {"target": "primary"}),
+            ("Perses", {"tolerations": [{}]}),
+            (
+                "AnalysisTemplate",
+                {"metrics": [{"name": "a", "consecutiveErrorLimit": 2}]},
+            ),
+            ("VMProbe", {"params": {}}),
+            ("PodMonitor", {"labelLimit": 3, "targetLimit": 4}),
+            ("ServiceMonitor", {"labelNameLengthLimit": 3, "targetLimit": 4}),
+            ("Rollout", {"progressDeadlineSeconds": 60}),
+            ("GRPCRoute", {"rules": [{"matches": [], "backendRefs": []}]}),
+        ]
+        rejected = [
+            ("ScheduledBackup", {"method": "other"}),
+            ("ScheduledBackup", {"target": "other"}),
+            ("Backup", {"target": "other"}),
+            ("Perses", {"toleration": []}),
+            ("AnalysisRun", {"metrics": [{}]}),
+            ("AnalysisRun", {"metrics": [{"name": "a", "surprise": 1}]}),
+            ("Plan", {"upgrade": {"image": "i", "surprise": 1}}),
+            ("Gateway", {"listeners": []}),
+            ("GRPCRoute", {"rules": [{"surprise": 1}]}),
+        ]
+        for kind, change in accepted + rejected:
+            doc = crd_cases.manifest(kind, {**crd_cases.KINDS[kind][2], **change})
+            found = crd_cases.check(self.schema_of(doc), doc)
+            with self.subTest(kind=kind, change=change):
+                if (kind, change) in accepted:
+                    self.assertEqual(found, [])
+                else:
+                    self.assertTrue(found)
 
     def test_the_perses_decision_is_recorded_in_degrade_notes(self) -> None:
         notes = self.data["degrade_notes"]
@@ -1706,6 +1759,44 @@ class CrdSchemaSet(unittest.TestCase):
         code, _, err = run_cli("schemas", str(path), "--schema-dir", tmp.name)
         self.assertEqual(code, 1)
         self.assertIn("Certificate cert-manager.io/v1 has no schema", err)
+
+    def test_an_input_with_no_crd_document_is_not_run_and_escalates(self) -> None:
+        other = {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "s"}}
+        for docs in ([other], [{"x": 1}]):
+            with self.subTest(docs=docs):
+                code, out, err = run_cli("schemas", str(self.manifests(docs)))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("not run (unsupported input): no document of a", err)
+        empty = self.manifests([other])
+        empty.write_text("", encoding="utf-8")
+        self.assertEqual(run_cli("schemas", str(empty))[0], 1)
+
+    def test_a_crd_kind_that_no_family_lists_is_not_run_and_escalates(self) -> None:
+        stray = {
+            "apiVersion": "external-secrets.io/v1",
+            "kind": "ExternalSecret",
+            "metadata": {"name": "s"},
+        }
+        builtin = {"apiVersion": "networking.k8s.io/v1", "kind": "Ingress"}
+        path = self.manifests([crd_cases.manifest("Plan"), stray, builtin])
+        code, out, err = run_cli("schemas", str(path))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("ExternalSecret external-secrets.io/v1 belongs to no", err)
+        self.assertEqual(err.count("not run"), 1)
+
+    def test_an_empty_or_malformed_family_list_is_a_usage_error(self) -> None:
+        ws = Workspace(self)
+        path = self.manifests([crd_cases.manifest("Plan")])
+        for bad in ([], "x", [{"name": "a"}], [{"name": "a", "kinds": []}]):
+            with self.subTest(bad=bad):
+                data = make_catalog()
+                data["crd_families"] = bad
+                ws.write(data)
+                code, _, err = run_cli(
+                    "schemas", str(path), "--catalog", str(ws.catalog)
+                )
+                self.assertEqual(code, 2)
+                self.assertIn("crd_families must be a non-empty list", err)
 
     def test_schemas_refuses_an_unreadable_input(self) -> None:
         missing = str(Path(tempfile.gettempdir()) / "no-such-render.yaml")

@@ -1285,7 +1285,7 @@ def decide_mcp(
     tool_name: str,
     args: Any,
     contract: dict[str, dict[str, Any]],
-    declared: set[str] | None = None,
+    declared: set[str],
     contexts: dict[str, list[str]] | None = None,
 ) -> Decision | None:
     """Decide one MCP call; None when the name is outside the contract family.

@@ -34,7 +34,9 @@ file ``DIR/<group>/<kind in lower case>_<version>.json``, the layout that
 ``kubeconform`` reads with ``-schema-location``, never a download. A document with no
 such file prints ``not run (unsupported input): KIND apiVersion has no schema in DIR``
 and the run exits 1 (the gate escalates, never passes); a clean run prints
-``SCHEMAS: <n> documents covered``.
+``SCHEMAS: <n> documents covered``. An input with no covered document, or a document of
+a non-built-in group that no family lists, prints the same ``not run`` line and exits 1;
+an empty or malformed ``crd_families`` list exits 2.
 
 ``component_catalog.py show C-nn`` prints the catalog fields of one component, no
 procedure text. ``component_catalog.py guide-rows`` prints one decision-guide triage
@@ -583,10 +585,44 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 
 def _family_groups(path: str) -> dict[str, set[str]]:
     """Return the kinds of each group that a ``crd_families`` entry lists."""
+    families = _load_catalog(path)["crd_families"]
+    problems: list[str] = []
+    if not _family_kinds(families, problems) or problems:
+        raise ValueError(
+            "crd_families must be a non-empty list of valid families"
+            + (f": {problems[0]}" if problems else "")
+        )
     groups: dict[str, set[str]] = {}
-    for family in _load_catalog(path)["crd_families"]:
+    for family in families:
         groups.setdefault(family.get("group", ""), set()).update(family["kinds"])
     return groups
+
+
+BUILTIN_K8S_GROUPS = frozenset(
+    {
+        "admissionregistration.k8s.io",
+        "apiextensions.k8s.io",
+        "apiregistration.k8s.io",
+        "authentication.k8s.io",
+        "authorization.k8s.io",
+        "certificates.k8s.io",
+        "coordination.k8s.io",
+        "discovery.k8s.io",
+        "events.k8s.io",
+        "flowcontrol.apiserver.k8s.io",
+        "networking.k8s.io",
+        "node.k8s.io",
+        "rbac.authorization.k8s.io",
+        "resource.k8s.io",
+        "scheduling.k8s.io",
+        "storage.k8s.io",
+    }
+)
+
+
+def _is_core_group(group: str) -> bool:
+    """Return True for a built-in API group, which no CRD schema is needed for."""
+    return "." not in group or group in BUILTIN_K8S_GROUPS
 
 
 def _schema_gaps(
@@ -599,7 +635,14 @@ def _schema_gaps(
         api = doc.get("apiVersion") if isinstance(doc, dict) else None
         kind = doc.get("kind") if isinstance(doc, dict) else None
         group, _, version = str(api).rpartition("/")
-        if not (isinstance(kind, str) and kind in groups.get(group, ())):
+        if not isinstance(kind, str):
+            continue
+        if kind not in groups.get(group, ()):
+            if not _is_core_group(group):
+                gaps.append(
+                    f"not run (unsupported input): {kind} {api} "
+                    "belongs to no crd_families entry"
+                )
             continue
         if (schema_dir / group / f"{kind.lower()}_{version}.json").is_file():
             covered += 1
@@ -620,6 +663,11 @@ def _cmd_schemas(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         return _usage_error(f"cannot read an input: {error}")
     gaps, covered = _schema_gaps(docs, groups, Path(args.schema_dir))
+    if not gaps and not covered:
+        gaps.append(
+            "not run (unsupported input): no document of a crd_families kind "
+            "in the input"
+        )
     if gaps:
         print("\n".join(gaps), file=sys.stderr)
         return 1

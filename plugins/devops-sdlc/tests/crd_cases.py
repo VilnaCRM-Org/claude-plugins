@@ -7,12 +7,13 @@ for each kind, in the layout that ``kubeconform`` reads offline with
 for each kind of each family and never stores it; ``invalid`` builds the four manifests
 of the story that G2 must refuse, each with the finding it must name. ``check`` reads
 the schema subset used by the stored files (type, enum, required, properties,
-additionalProperties, items, minimum), so the unit tests need no network and no tool.
+additionalProperties, items, minItems, minimum), so the unit tests need no network.
 ``fixtures_runner.py static`` runs the real ``kubeconform`` over the same manifests.
 """
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -194,7 +195,7 @@ def manifest(kind: str, spec: Any = None) -> dict[str, Any]:
         "apiVersion": f"{group}/{version}",
         "kind": kind,
         "metadata": {"name": "demo", "namespace": "demo"},
-        "spec": default if spec is None else spec,
+        "spec": copy.deepcopy(default) if spec is None else spec,
     }
 
 
@@ -283,6 +284,8 @@ def check(schema: dict[str, Any], value: Any, path: str = "") -> list[str]:
         out.append(f"{path or '.'}: must be one of {schema['enum']}")
     if "minimum" in schema and value < schema["minimum"]:
         out.append(f"{path or '.'}: below the minimum")
+    if isinstance(value, list) and len(value) < schema.get("minItems", 0):
+        out.append(f"{path or '.'}: too few items")
     if isinstance(value, dict):
         out += _object(schema, value, path)
     if isinstance(value, list) and "items" in schema:

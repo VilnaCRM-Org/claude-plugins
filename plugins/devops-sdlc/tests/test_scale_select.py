@@ -652,6 +652,33 @@ class PlatformList(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("cannot read catalog", err)
 
+    def test_non_mapping_profile_exits_2(self) -> None:
+        for text in ("", "- a\n"):
+            code, _, err = self._cli("--profile", self._write("p.yml", text))
+            self.assertEqual(code, 2, text)
+            self.assertIn("profile must be a mapping", err)
+
+    def test_negative_node_count_exits_2(self) -> None:
+        sizes = self._write("sizes.yml", "main_nodes: -1\n")
+        code, _, err = self._cli("--sizes", sizes)
+        self.assertEqual(code, 2)
+        self.assertIn("must not be negative", err)
+
+    def test_malformed_catalog_row_exits_2(self) -> None:
+        rows = (
+            "components:\n  - id: C-01\n    drills: []\n",
+            "components:\n  - id: C-01\n    proof: x\n    drills: []\n",
+            "components:\n  - id: C-01\n    proof: []\n    drills: [1]\n",
+        )
+        self.selection = self._write(
+            "one.json", json.dumps({"components": [{"id": "C-01"}]})
+        )
+        for text in rows:
+            catalog = self._write("cat.yml", text)
+            code, _, err = self._cli("--catalog", catalog)
+            self.assertEqual(code, 2, text)
+            self.assertIn("catalog: C-01", err)
+
 
 if __name__ == "__main__":
     unittest.main()

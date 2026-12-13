@@ -175,6 +175,11 @@ class GoodProofTests(ProofCase):
         labels = [e["step"] for e in report["timings"]["steps"]]
         self.assertIn("datatier_proof prove pitr", labels)
 
+    def test_single_instance_record_must_still_be_complete(self) -> None:
+        verdict = datatier_proof.judge("failover", json.dumps({"instances": 1}))
+        self.assertEqual(verdict.outcome, qa_gates.FAILED)
+        self.assertEqual(verdict.findings, [datatier_proof.MALFORMED])
+
     def test_single_instance_spec_skips_failover_and_pitr_still_runs(self) -> None:
         runner = Fake({"failover": altered("failover", instances=1)})
         report = self.report(runner, ["failover", "pitr"])
@@ -582,9 +587,12 @@ class RealRunnerTests(unittest.TestCase):
 
         runner = datatier_proof.make_runner(root, root / "profile.yml", "r1")
         env = {"QA_RUN": "r1", "DATATIER_STEP": "prove", "DATATIER_PROOF": "pitr"}
+        gone = {**env, "DATATIER_STEP": "delete", "DATATIER_PROOF": ""}
         with unittest.mock.patch.object(qa_gates, "launch_call", launch):
             runner("prove", env, 120)
-            runner("delete", {**env, "DATATIER_PROOF": ""}, 60)
+            runner("delete", gone, 60)
+        self.assertEqual(launched[0][1]["DATATIER_STEP"], "prove")
+        self.assertEqual(launched[1][1]["DATATIER_STEP"], "delete")
         argv, full, log, timeout = launched[0]
         self.assertIn("exec", argv)
         self.assertEqual(argv[argv.index("--make-key") + 1], "datatier_proof")

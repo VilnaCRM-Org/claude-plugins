@@ -1030,6 +1030,9 @@ class ReadSetTests(unittest.TestCase):
         self.assertEqual(run(["read"])[0], 2)
 
 
+DECLARED = {"kubernetes-local", "kubernetes-main"}
+
+
 class McpClassTests(unittest.TestCase):
     """The MCP classes of the allowlist (Story 8.34, ADR-60)."""
 
@@ -1056,7 +1059,9 @@ class McpClassTests(unittest.TestCase):
         )
 
     def test_a_tool_off_the_allowlist_is_denied(self) -> None:
-        verdict = al.decide_mcp("mcp__kubernetes-local__not_a_tool", {}, self.contract)
+        verdict = al.decide_mcp(
+            "mcp__kubernetes-local__not_a_tool", {}, self.contract, DECLARED
+        )
         self.assertFalse(verdict.allowed)
         self.assertIn("unknown tool", verdict.reason)
 
@@ -1067,18 +1072,28 @@ class McpClassTests(unittest.TestCase):
             "mcp__kubernetes-main__apply_manifest",
         ):
             instance, tool = al.mcp_guard.split_tool_name(name)
-            hook = al.mcp_guard.decide(self.contract, instance, tool, {})
-            wrapped = al.decide_mcp(name, {}, self.contract)
+            hook = al.mcp_guard.decide(self.contract, instance, tool, {}, DECLARED)
+            wrapped = al.decide_mcp(name, {}, self.contract, DECLARED)
             self.assertEqual(wrapped, al.Decision(hook.allowed, hook.reason), name)
+
+    def test_an_undeclared_instance_is_denied(self) -> None:
+        verdict = al.decide_mcp(
+            "mcp__kubernetes-local__apply_manifest",
+            {"kubeconfig": "/home/u/.kube/config"},
+            self.contract,
+            {"kubernetes-main"},
+        )
+        self.assertFalse(verdict.allowed)
+        self.assertIn("not declared", verdict.reason)
 
     def test_names_outside_the_family_get_no_decision(self) -> None:
         for name in ("mcp__docs__search", "mcp__memory__read", "Bash"):
-            self.assertIsNone(al.decide_mcp(name, {}, self.contract))
+            self.assertIsNone(al.decide_mcp(name, {}, self.contract, DECLARED))
 
     def test_the_target_is_checked_before_the_write_path_rules(self) -> None:
         args = {"namespace": "prod", "kubeconfig": "/home/u/.kube/config"}
         shared = al.decide_mcp(
-            "mcp__kubernetes-main__apply_manifest", args, self.contract
+            "mcp__kubernetes-main__apply_manifest", args, self.contract, DECLARED
         )
         self.assertFalse(shared.allowed)
         self.assertIn("local only", shared.reason)
@@ -1086,10 +1101,13 @@ class McpClassTests(unittest.TestCase):
             "mcp__kubernetes-local__apply_manifest",
             {"kubeconfig": "/home/u/.kube/config"},
             self.contract,
+            DECLARED,
         )
         self.assertFalse(local.allowed)
         self.assertNotIn("local only", local.reason)
-        read = al.decide_mcp("mcp__kubernetes-local__get_resources", {}, self.contract)
+        read = al.decide_mcp(
+            "mcp__kubernetes-local__get_resources", {}, self.contract, DECLARED
+        )
         self.assertEqual(read, al.Decision(True, ""))
 
 

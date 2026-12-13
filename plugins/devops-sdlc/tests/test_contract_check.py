@@ -2260,6 +2260,40 @@ class PlatformKindTests(unittest.TestCase):
             found = self.plans(plan_diff("v1.30.1", "v1.31.0", 2), tmp)
         self.assertEqual(len(found), 1)
 
+    def test_concurrency_outside_the_plan_spec_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / SUC
+            target.parent.mkdir(parents=True)
+            target.write_text(
+                "kind: Plan\n# note\nspec:\n  # pinned\n  concurrency: 1\n"
+                "  version: v1.31.0\nstatus:\n  concurrency: 7\n---\n"
+                "kind: ConfigMap\nspec:\n  concurrency: 9\n---\n"
+                "kind: Plan\nspec:\n  concurrency: 4\n",
+                encoding="utf-8",
+            )
+            found = self.plans(plan_diff("v1.30.1", "v1.31.0"), tmp)
+        self.assertEqual(len(found), 1)
+        self.assertIn("concurrency 4", found[0][1])
+
+    def test_versions_are_paired_inside_one_document(self):
+        lines = [
+            f"diff --git a/{SUC} b/{SUC}",
+            f"--- a/{SUC}",
+            f"+++ b/{SUC}",
+            "@@ -1,3 +1,8 @@",
+            " kind: Plan",
+            "+---",
+            "+kind: Plan",
+            "+spec:",
+            "+  version: v1.31.0",
+            " ---",
+            " kind: Plan",
+            " spec:",
+            "-  version: v1.29.0",
+            "+  version: v1.30.0",
+        ]
+        self.assertEqual(self.findings(lines), [])
+
     def test_plan_cli_run_fails_with_exit_one(self):
         code, out, _ = self.run_diff(plan_diff("v1.29.0", "v1.31.0"))
         self.assertEqual(code, 1)

@@ -22,6 +22,10 @@ that claims RS ``not applicable`` (or the R3 waiver, which needs the profile).
 Every other record, an ``ESCALATED`` one on the setup-failure path included,
 validates without them.
 
+``post`` takes ``--mcp-log`` too and refuses (exit 1) a record that carries an
+``mcp`` summary when the flag is missing, so the summary is always checked
+against ``mcp-calls.jsonl`` before anything is published.
+
 Exit codes: 0 success, 1 invalid record or failure, 2 usage, unreadable input
 or posting refused, 3 comment conflict.
 """
@@ -410,13 +414,25 @@ def _check_best_practices(
         out.append("best-practices-blocking: a SUCCESS record has 0 blocking fail")
 
 
+def _summarize_log(path: str | Path) -> dict[str, Any]:
+    """Summarize a call log; every malformed-input failure is a ``GuardError``."""
+    try:
+        return mcp_guard.summarize(path)
+    except mcp_guard.GuardError:
+        raise
+    except (UnicodeDecodeError, TypeError, ValueError) as error:
+        raise mcp_guard.GuardError(
+            "the call log is not valid UTF-8 text of records"
+        ) from error
+
+
 def _check_mcp_log(record: dict[str, Any], ctx: Context, out: list[str]) -> None:
     """The ``mcp`` summary equals the summary of the lines of ``mcp-calls.jsonl``."""
     node = _own_extension(record)
     if ctx.mcp_log is None or "mcp" not in node:
         return
     try:
-        expected = _redacted(mcp_guard.summarize(ctx.mcp_log))
+        expected = _redacted(_summarize_log(ctx.mcp_log))
     except mcp_guard.GuardError as error:
         out.append(f"mcp-log: {error}")
         return
@@ -725,7 +741,7 @@ def _redacted(node: Any) -> Any:
 def mcp_summary(log_path: str | Path) -> dict[str, Any]:
     """Return the summary of ``mcp-calls.jsonl`` with no credential value in it."""
     try:
-        summary = mcp_guard.summarize(log_path)
+        summary = _summarize_log(log_path)
     except mcp_guard.GuardError as error:
         raise RecordError(str(error)) from error
     return _redacted(summary)
@@ -970,6 +986,7 @@ def _parser() -> argparse.ArgumentParser:
     validate_parser.add_argument("--mcp-log", help="path of mcp-calls.jsonl")
     post_parser = sub.add_parser("post")
     _add_context_arguments(post_parser)
+    post_parser.add_argument("--mcp-log", help="path of mcp-calls.jsonl")
     post_parser.add_argument("--issue", required=True, type=int)
     post_parser.add_argument("--pr", type=int)
     post_parser.add_argument("--repo")
@@ -1008,7 +1025,11 @@ def _run_validate(args: argparse.Namespace, differ: Callable) -> tuple[int, str]
 
 def _run_post(args: argparse.Namespace, differ: Callable, runner: gh.Runner) -> str:
     record = _read_json(args.record)
-    ctx = build_context(args, differ)
+    ctx = dataclasses.replace(build_context(args, differ), mcp_log=args.mcp_log)
+    if args.mcp_log is None and "mcp" in _own_extension(record):
+        raise InvalidRecordError(
+            "mcp-log: a record with an mcp summary needs --mcp-log to be posted"
+        )
     repo = args.repo or ((ctx.profile or {}).get("project") or {}).get("repo")
     if not repo:
         raise RecordError("post needs --repo or a --profile with project.repo")

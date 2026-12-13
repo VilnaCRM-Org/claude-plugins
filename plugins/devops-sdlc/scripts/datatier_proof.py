@@ -176,14 +176,15 @@ def judge_failover(data: dict[str, Any]) -> Verdict:
     instances = _count(data, "instances")
     if instances < 1:
         raise ValueError("instances")
+    synchronous, promoted = _flag(data, "synchronous"), _flag(data, "promoted")
+    committed, survivors = _list(data, "committed"), _list(data, "survivors")
     if instances == 1:
         return Verdict(NA, [], SINGLE)
     found = []
-    if not _flag(data, "synchronous"):
+    if not synchronous:
         found.append("asynchronous-standby")
-    if not _flag(data, "promoted"):
+    if not promoted:
         found.append("standby-not-promoted")
-    committed, survivors = _list(data, "committed"), _list(data, "survivors")
     if not committed:
         found.append("no-committed-rows")
     if [row for row in committed if row not in survivors]:

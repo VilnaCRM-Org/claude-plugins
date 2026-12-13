@@ -1,0 +1,46 @@
+{
+  "kind": "List",
+  "items": [
+    {
+      "kind": "Deployment",
+      "metadata": {
+        "namespace": "kube-system",
+        "name": "coredns"
+      },
+      "spec": {
+        "replicas": 1
+      },
+      "status": {
+        "readyReplicas": 1
+      }
+    },
+    {
+      "kind": "CustomResourceDefinition",
+      "metadata": {
+        "name": "addons.k3s.cattle.io"
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Established",
+            "status": "True"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "CustomResourceDefinition",
+      "metadata": {
+        "name": "helmcharts.helm.cattle.io"
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Established",
+            "status": "False"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -28,9 +28,17 @@ variables ``QA_RUN``, ``QA_LABEL`` (``vilna.io/qa-run=<run>``), ``QA_CLUSTER``,
 ``k3d_down``). Health is read with ``devops_k8s.py tool`` (read-only ``kubectl get``
 against the ``k3d-*`` context). The add-on is healthy when every Deployment and
 StatefulSet has its ready replicas, every CustomResourceDefinition is established and
-every Argo CD Application is ``Healthy`` and ``Synced``; a pod in ``CrashLoopBackOff``
-fails the step at once. The wait polls every 10 seconds for at most 10 minutes and
-inside the 25 minute budget of the add-on.
+every Argo CD Application is ``Healthy`` and ``Synced``. Every add-on runs in a fresh
+cluster of its own, so the objects that count are all those that the cluster does not
+ship itself: the k3s workloads of ``kube-system`` (coredns, local-path-provisioner,
+metrics-server, traefik, svclb, helm-install) and the CustomResourceDefinitions of the
+k3s groups are left out. Any other object counts, also one in ``kube-system``, so a
+controller that an add-on installs there is judged. A plugin add-on is judged by the
+controller that hosts it, and a CustomResourceDefinition is judged whatever its API
+group. An empty set is not healthy, except for an add-on without a resource footprint
+(``vilna-platform``). A pod in ``CrashLoopBackOff`` fails the step at once. The wait
+polls every 10 seconds for at most 10 minutes and inside the 25 minute budget of the
+add-on.
 
 A row is ``passed``, ``failed`` or ``not run`` with a reason of the closed set of
 ``qa_gates``: ``timeout`` (a call or the add-on budget ran out), ``no container engine``
@@ -134,6 +142,23 @@ KUBECTL = {
 }
 NO_RESOURCE_TYPE = "doesn't have a resource type"
 CRASH = "crash-looping"
+NO_ADDON_RESOURCES = "no resource of the add-on exists yet"
+PLATFORM_NAMESPACES = ("kube-system", "kube-public", "kube-node-lease", "default")
+K3S_WORKLOADS = (
+    "coredns",
+    "local-path-provisioner",
+    "metrics-server",
+    "traefik",
+    "svclb",
+    "helm-install",
+)
+PLATFORM_CRD_SUFFIXES = (
+    ".k3s.cattle.io",
+    ".helm.cattle.io",
+    ".traefik.io",
+    ".traefik.containo.us",
+)
+NO_FOOTPRINT = ("vilna-platform",)
 _ADDON = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}")
 
 Runner = Callable[[str, dict[str, str], int], ExecResult]
@@ -320,6 +345,22 @@ def problems(items: list[dict[str, Any]]) -> list[str]:
     return found
 
 
+def _is_platform(item: dict[str, Any]) -> bool:
+    """True for an object that the cluster itself ships, not an add-on."""
+    meta = item.get("metadata") or {}
+    if item.get("kind") == "CustomResourceDefinition":
+        return str(meta.get("name", "")).endswith(PLATFORM_CRD_SUFFIXES)
+    if str(meta.get("namespace", "")) not in PLATFORM_NAMESPACES:
+        return False
+    name = str(meta.get("name", ""))
+    return any(name == own or name.startswith(own + "-") for own in K3S_WORKLOADS)
+
+
+def scoped(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop what the fresh cluster already ships; the rest belongs to the add-on."""
+    return [item for item in items if not _is_platform(item)]
+
+
 # --- the run ------------------------------------------------------------------------
 
 
@@ -421,7 +462,10 @@ class Proof:
             step, items = self.snapshot(gate, addon, deadline)
             if step.outcome != PASSED:
                 return Step(gate, label, step.outcome, step.reason, step.detail)
-            found = problems(items)
+            if addon != CLUSTER_ADDON:
+                items = scoped(items)
+            empty = not items and addon not in NO_FOOTPRINT and addon != CLUSTER_ADDON
+            found = problems(items) or ([NO_ADDON_RESOURCES] if empty else [])
             if not found:
                 return Step(gate, label, PASSED, "", "")
             crashing = [text for text in found if CRASH in text]

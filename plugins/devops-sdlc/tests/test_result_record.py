@@ -988,6 +988,57 @@ class ExtensionTests(unittest.TestCase):
         with self.assertRaises(rr.RecordError):
             rr.mcp_summary(self.tmp / "none.jsonl")
 
+    def test_malformed_logs_are_record_errors_not_crashes(self) -> None:
+        binary = self.tmp / "binary.jsonl"
+        binary.write_bytes(b"\xff\xfe\x00{\n")
+        unhashable = self.log(
+            {
+                "server": [1],
+                "tool": "t",
+                "class": "read",
+                "verdict": "allowed",
+                "reason": "r",
+            }
+        )
+        shape = self.tmp / "shape.jsonl"
+        shape.write_text(Path(unhashable).read_text(encoding="utf-8"), encoding="utf-8")
+        for path in (str(binary), str(shape)):
+            with self.assertRaises(rr.RecordError):
+                rr.mcp_summary(path)
+            record = rr.with_extensions(
+                load("valid-success.json"), mcp_log=self.calls()
+            )
+            found = rr.validate(record, rr.Context(mcp_log=path))
+            self.assertEqual(len(found), 1)
+            self.assertTrue(found[0].startswith("mcp-log:"))
+        facts_path = self.tmp / "facts2.json"
+        facts_path.write_text(json.dumps(load("valid-success.json")), encoding="utf-8")
+        code, _, err = run(["render", str(facts_path), "--mcp-log", str(binary)])
+        self.assertEqual(code, 2)
+        self.assertIn("result_record:", err)
+
+    def test_post_cross_checks_the_mcp_log(self) -> None:
+        github = FakeGithub()
+        record = rr.with_extensions(load("valid-success.json"), mcp_log=self.calls())
+        record_path = self.tmp / "posted.json"
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+        base = ["post", "--repo", "acme/platform", "--issue", "31", "--allow-network"]
+        code, _, err = run(
+            [*base, "--mcp-log", self.log(), str(record_path)], runner=github
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("mcp-log", err)
+        self.assertEqual(github.comments, {})
+        code, _, _ = run(
+            [*base, "--mcp-log", self.calls(), str(record_path)], runner=github
+        )
+        self.assertEqual(code, 0)
+        github = FakeGithub()
+        code, _, err = run([*base, str(record_path)], runner=github)
+        self.assertEqual(code, 1)
+        self.assertIn("needs --mcp-log", err)
+        self.assertEqual(github.comments, {})
+
     def test_cli_renders_and_validates_the_extensions(self) -> None:
         facts = load("valid-success.json")
         for key in ("schema_version", "pr", "evidence", "degrade_notes"):

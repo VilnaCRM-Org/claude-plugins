@@ -100,7 +100,7 @@ rules:
       - "C-33"
       - "charts/**"
       - "platform/addons/**"
-    check: {kind: "gate", gate: "G7"}
+    check: {kind: "gate", gate: "G3"}
     owner: k8s-quality-reviewer
     org_ref: ""
     status: active

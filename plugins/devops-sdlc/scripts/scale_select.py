@@ -400,6 +400,8 @@ def _node_count(sizes: dict[str, Any]) -> int | None:
         main = sizes["main_nodes"]
         if isinstance(main, bool) or not isinstance(main, int):
             raise InputError("sizes: main_nodes must be an integer")
+        if main < 0:
+            raise InputError("sizes: main_nodes must not be negative")
         return main
     if "nodes" in sizes:
         nodes = sizes["nodes"]
@@ -455,7 +457,12 @@ def platform_list(
     needed: dict[tuple[str, str], list[str]] = {}
     for cid in ids:
         for kind, key in (("proof", "proof"), ("drill", "drills")):
-            for name in by_id[cid][key]:
+            names = by_id[cid].get(key)
+            if not isinstance(names, list) or not all(
+                isinstance(name, str) for name in names
+            ):
+                raise InputError(f"catalog: {cid} {key} must be a list of strings")
+            for name in names:
                 needed.setdefault((kind, name), []).append(cid)
     checks: list[dict[str, Any]] = [
         {"kind": kind, "name": name, "components": owners}
@@ -495,6 +502,8 @@ def _run_platform(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise InputError(f"cannot read catalog {args.catalog}: {exc}") from exc
     profile = _read_yaml(args.profile, "profile") if args.profile else None
+    if args.profile and not isinstance(profile, dict):
+        raise InputError("profile must be a mapping")
     result = platform_list(selection, rows, profile, _sizes_mapping(args))
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0 if result["ok"] else 1

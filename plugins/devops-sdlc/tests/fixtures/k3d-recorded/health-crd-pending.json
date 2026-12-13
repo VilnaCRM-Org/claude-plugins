@@ -1,0 +1,45 @@
+{
+  "kind": "List",
+  "items": [
+    {
+      "kind": "Deployment",
+      "metadata": {
+        "namespace": "kube-system",
+        "name": "coredns"
+      },
+      "spec": {
+        "replicas": 1
+      },
+      "status": {
+        "readyReplicas": 1
+      }
+    },
+    {
+      "kind": "Deployment",
+      "metadata": {
+        "namespace": "rollouts",
+        "name": "controller"
+      },
+      "spec": {
+        "replicas": 1
+      },
+      "status": {
+        "readyReplicas": 1
+      }
+    },
+    {
+      "kind": "CustomResourceDefinition",
+      "metadata": {
+        "name": "rollouts.argoproj.io"
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Established",
+            "status": "False"
+          }
+        ]
+      }
+    }
+  ]
+}

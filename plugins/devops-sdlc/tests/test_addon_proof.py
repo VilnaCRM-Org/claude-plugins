@@ -29,6 +29,10 @@ VALID = FIXTURES / "profiles" / "valid.yml"
 SCRIPT = PLUGIN / "scripts" / "addon_proof.py"
 BASE = "cert-manager: 1.18.0\nother: 2.0.0\n"
 HEAD = "cert-manager: 1.19.1\nother: 2.0.0\n"
+HEAD_PLUGIN = "github-verify: 1.0.0\nargo-rollouts: 2.0.0\nvilna-platform: 1.0.0\n"
+BASE_X = "argo-cd: 1.0.0\nargo-rollouts: 1.0.0\n"
+HEAD_X = "argo-cd: 1.0.0\nargo-rollouts: 1.0.0\n"
+NO_TYPE = "the server doesn't have a resource type"
 
 
 def record(status: str = "COMPLETED", stdout: str = "", stderr: str = "") -> str:
@@ -200,6 +204,102 @@ class InstallAndUpgradeTests(ProofCase):
         self.assertIn("unreadable", flag.problem)
 
 
+class ScopeTests(ProofCase):
+    def polling(self, health: str) -> Replay:
+        runner = Replay("good")
+        polls = addon_proof.WAIT_SECONDS // addon_proof.POLL_SECONDS + 2
+        runner.script = [{"op": "create"}, {"op": "install"}]
+        for _ in range(polls):
+            runner.script += [
+                {"op": "health", "file": health},
+                {
+                    "op": "apps",
+                    "status": "FAILED",
+                    "stderr": "the server doesn't have a resource type",
+                },
+            ]
+        runner.script += [{"op": "delete"}, {"op": "delete"}]
+        return runner
+
+    def test_empty_snapshot_is_not_healthy(self) -> None:
+        proof = self.prove(self.polling("health-empty.json"))
+        self.assertEqual(proof.lines, ["R5-cert-manager: install failed"])
+        self.assertIn(addon_proof.NO_ADDON_RESOURCES, json.dumps(proof.steps))
+
+    def test_only_platform_objects_are_not_healthy(self) -> None:
+        runner = self.polling("health-platform.json")
+        proof = self.prove(runner, addons=["argo-cd"], base=BASE_X, head=HEAD_X)
+        self.assertEqual(proof.lines, ["R5-argo-cd: install failed"])
+        self.assertIn(addon_proof.NO_ADDON_RESOURCES, json.dumps(proof.steps))
+
+    def test_plugin_add_on_is_judged_by_its_host_controller(self) -> None:
+        runner = Replay("good")
+        runner.script = [{"op": "create"}, {"op": "install"}]
+        runner.script += [{"op": "health", "file": "health-plugin.json"}]
+        runner.script += [{"op": "apps", "status": "FAILED", "stderr": NO_TYPE}]
+        runner.script += [{"op": "delete"}, {"op": "delete"}]
+        proof = self.prove(
+            runner, addons=["github-verify"], base="other: 1.0.0\n", head=HEAD_PLUGIN
+        )
+        self.assertEqual(proof.lines[0].split(":")[0], "R5-github-verify")
+        self.assertNotIn("install failed", proof.lines[0])
+
+    def test_crd_of_another_group_is_judged(self) -> None:
+        runner = self.polling("health-crd-pending.json")
+        proof = self.prove(runner, addons=["argo-rollouts"], base=BASE_X, head=HEAD_X)
+        self.assertEqual(proof.lines, ["R5-argo-rollouts: install failed"])
+        self.assertIn("rollouts.argoproj.io", json.dumps(proof.steps))
+
+    def test_add_on_without_footprint_passes_on_an_empty_scope(self) -> None:
+        runner = Replay("good")
+        runner.script = [{"op": "create"}, {"op": "install"}]
+        runner.script += [{"op": "health", "file": "health-empty.json"}]
+        runner.script += [{"op": "apps", "status": "FAILED", "stderr": NO_TYPE}]
+        runner.script += [{"op": "delete"}, {"op": "delete"}]
+        proof = self.prove(
+            runner, addons=["vilna-platform"], base="other: 1.0.0\n", head=HEAD_PLUGIN
+        )
+        self.assertNotIn("install failed", proof.lines[0])
+
+    def test_controller_installed_in_kube_system_is_judged(self) -> None:
+        runner = self.polling("health-kube-system.json")
+        proof = self.prove(runner, addons=["argo-cd"], base=BASE_X, head=HEAD_X)
+        self.assertEqual(proof.lines, ["R5-argo-cd: install failed"])
+        self.assertIn("sealed-secrets-controller", json.dumps(proof.steps))
+
+    def test_scoped_drops_platform_objects_and_keeps_the_rest(self) -> None:
+        keep = [
+            {"kind": "Deployment", "metadata": {"namespace": "argocd", "name": "x"}},
+            {
+                "kind": "CustomResourceDefinition",
+                "metadata": {"name": "rollouts.argoproj.io"},
+            },
+        ]
+        drop = [
+            {
+                "kind": "Pod",
+                "metadata": {"namespace": "kube-system", "name": "coredns-1"},
+            },
+            {
+                "kind": "Deployment",
+                "metadata": {"namespace": "kube-system", "name": "traefik"},
+            },
+            {
+                "kind": "CustomResourceDefinition",
+                "metadata": {"name": "addons.k3s.cattle.io"},
+            },
+        ]
+        keep.append(
+            {
+                "kind": "Deployment",
+                "metadata": {"namespace": "kube-system", "name": "sealed-secrets"},
+            }
+        )
+        self.assertEqual(
+            addon_proof.scoped(drop[:2] + keep + drop[2:] + [{}]), keep + [{}]
+        )
+
+
 class TimeoutAndBudgetTests(ProofCase):
     def test_call_timeout_is_not_run_timeout_and_escalates(self) -> None:
         runner = Replay("timeout")
@@ -307,7 +407,7 @@ class TimeoutAndBudgetTests(ProofCase):
 
     def test_foreign_run_cluster_stops_the_proof(self) -> None:
         runner = Replay("good")
-        runner.script = [{"op": "delete"}]
+        runner.script = [{"op": "delete"}, {"op": "delete"}]
         proof = addon_proof.Proof(
             "r1",
             addon_proof.Adapters(
@@ -323,7 +423,11 @@ class TimeoutAndBudgetTests(ProofCase):
         )
         addon_proof.run_proof(proof, False)
         self.assertEqual(proof.lines, ["R5-cert-manager: install failed"])
-        self.assertIn("qa-other-r5", json.dumps(addon_proof.report_of(proof)))
+        self.assertEqual(runner.ops(), ["delete", "delete"])
+        self.assertEqual(runner.script, [])
+        report = addon_proof.report_of(proof)
+        self.assertEqual(report["cleanup"], {"leftovers": []})
+        self.assertIn("qa-other-r5", json.dumps(report))
 
     def test_other_run_clusters_lists_only_another_runs_qa_clusters(self) -> None:
         names = json.dumps(
@@ -962,9 +1066,11 @@ class ClusterProofTests(ClusterCase):
 
     def test_foreign_cluster_stops_the_proof(self) -> None:
         self.left = [["cluster qa-r1-a"], []]
-        runner = self.cluster_runner([{"op": "delete"}])
+        runner = self.cluster_runner([{"op": "delete"}, {"op": "delete"}])
         report = addon_proof.cluster_report_of(self.prove_cluster(runner))
         self.assertEqual(report["lines"], ["R5-cluster: failed at single cluster"])
+        self.assertEqual(runner.ops(), ["delete", "delete"])
+        self.assertEqual(report["cleanup"], {"leftovers": []})
 
     def test_leftover_after_the_sweep_fails_the_run(self) -> None:
         self.left = [[], ["cluster qa-r1-r5c"]]

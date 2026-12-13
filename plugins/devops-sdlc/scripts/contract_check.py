@@ -1429,6 +1429,8 @@ MAX_CONCURRENCY = 1
 _PLAN_KIND_RE = re.compile(r"^\s*kind:\s*Plan\s*$")
 _PLAN_VERSION_RE = re.compile(r"^\s*version:\s*[\"']?(v?(\d+)\.(\d+)[^\"'\s]*)")
 _CONCURRENCY_RE = re.compile(r"^\s*concurrency:\s*[\"']?(\d+)")
+_DOC_SEP_RE = re.compile(r"^---\s*$")
+_SPEC_RE = re.compile(r"^spec:\s*(#.*)?$")
 YAML_SUFFIXES = (".yaml", ".yml")
 
 
@@ -1462,39 +1464,68 @@ def _values(lines: list[str], mark: str, pattern: re.Pattern[str]) -> list[re.Ma
     return [m for t in lines if t[:1] == mark and (m := pattern.match(t[1:]))]
 
 
+def _split_documents(lines: list[str], offset: int = 0) -> list[list[str]]:
+    """Split lines at each ``---`` line; ``offset`` skips a diff marker column."""
+    docs: list[list[str]] = [[]]
+    for line in lines:
+        if _DOC_SEP_RE.match(line[offset:]):
+            docs.append([])
+        else:
+            docs[-1].append(line)
+    return docs
+
+
 def _skip_findings(path: str, lines: list[str]) -> list[Finding]:
     """Refuse a ``version`` that moves a different major or more than one minor.
 
     Either direction counts: a downgrade of several minors is as unsupported as a skip.
+    The old and new pins are paired inside one YAML document, never across documents.
     """
     out: list[Finding] = []
-    old = _values(lines, "-", _PLAN_VERSION_RE)
-    new = _values(lines, "+", _PLAN_VERSION_RE)
-    for before, after in zip(old, new, strict=False):
-        major, minor = (
-            int(after.group(2)) - int(before.group(2)),
-            int(after.group(3)) - int(before.group(3)),
-        )
-        if major != 0 or abs(minor) > 1:
-            out.append(
-                (
-                    PLAN_RULE,
-                    f"{path}: version {before.group(1)} to {after.group(1)} "
-                    "moves more than one minor version from the previous pin",
-                )
+    for doc in _split_documents(lines, 1):
+        old = _values(doc, "-", _PLAN_VERSION_RE)
+        new = _values(doc, "+", _PLAN_VERSION_RE)
+        for before, after in zip(old, new, strict=False):
+            major, minor = (
+                int(after.group(2)) - int(before.group(2)),
+                int(after.group(3)) - int(before.group(3)),
             )
+            if major != 0 or abs(minor) > 1:
+                out.append(
+                    (
+                        PLAN_RULE,
+                        f"{path}: version {before.group(1)} to {after.group(1)} "
+                        "moves more than one minor version from the previous pin",
+                    )
+                )
+    return out
+
+
+def _spec_lines(doc: list[str]) -> list[str]:
+    """Return the indented lines under the top-level ``spec:`` key of a document."""
+    out: list[str] = []
+    inside = False
+    for text in doc:
+        if _SPEC_RE.match(text):
+            inside = True
+        elif inside and text[:1] in (" ", "\t"):
+            out.append(text)
+        elif text.strip() and not text.lstrip().startswith("#"):
+            inside = False
     return out
 
 
 def _concurrency_findings(path: str, post: list[str]) -> list[Finding]:
-    """Refuse a ``concurrency`` above one: one server at a time."""
+    """Refuse a ``concurrency`` above one in the ``spec`` of a ``Plan`` document."""
     return [
         (
             PLAN_RULE,
             f"{path}: concurrency {match.group(1)} is above the limit "
             f"{MAX_CONCURRENCY}",
         )
-        for text in post
+        for doc in _split_documents(post)
+        if any(_PLAN_KIND_RE.match(t) for t in doc)
+        for text in _spec_lines(doc)
         if (match := _CONCURRENCY_RE.match(text))
         and int(match.group(1)) > MAX_CONCURRENCY
     ]

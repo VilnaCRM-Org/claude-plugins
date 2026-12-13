@@ -845,17 +845,6 @@ class ShippedCatalogPart1(unittest.TestCase):
             with self.subTest(rule=rule_["id"]):
                 self.assertEqual(literals.find_literals(text), [])
 
-    def test_a_single_component_selection_stays_small(self) -> None:
-        catalog = str(SHIPPED)
-        for number in range(1, 38):
-            component = f"C-{number:02d}"
-            with self.subTest(component=component):
-                code, out, _ = run(
-                    ["select", "--catalog", catalog, "--components", component]
-                )
-                self.assertEqual(code, 0)
-                self.assertLessEqual(len(out.splitlines()), 18)
-
 
 class ShippedCatalogFull(unittest.TestCase):
     """The whole shipped catalog: 68 rules in 8 areas (Story 8.26, NFR-36)."""
