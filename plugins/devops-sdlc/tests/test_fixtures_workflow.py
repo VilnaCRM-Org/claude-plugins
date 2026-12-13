@@ -60,9 +60,25 @@ class WorkflowTextTests(unittest.TestCase):
 
     def test_admission_rules_are_applied_before_the_first_dry_run(self):
         first_dry_run = self.text.index("--dry-run=server")
-        applied = self.text.index("admission/${rules}-rules.yaml")
+        applied = self.text.index("${adm}/${rules}-rules.yaml")
         self.assertLess(applied, first_dry_run)
         self.assertIn("for rules in pod secret topic", self.text)
+
+    def test_every_admission_binding_is_polled_by_its_own_message(self):
+        self.assertIn(
+            "condition=Established crd/kafkatopics.kafka.strimzi.io", self.text
+        )
+        self.assertIn("get serviceaccount default", self.text)
+        for case, message in (
+            ("fail-pod", "every image must be pinned by digest"),
+            ("fail-secret", "a Secret must come from a SealedSecret"),
+            ("fail-topic", "a topic name must look like"),
+        ):
+            self.assertIn(
+                f'wait_rejected "${{adm}}/{case}.yaml" "{message}"', self.text
+            )
+        runner = self.text.index("fixtures_runner.py admission")
+        self.assertLess(self.text.index('wait_rejected "${adm}/fail-topic'), runner)
 
     def test_the_pinned_asset_names_are_the_published_ones(self):
         self.assertIn("/tester-linux-amd64", self.text)

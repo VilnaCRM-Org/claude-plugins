@@ -156,22 +156,45 @@ jobs:
           kubectl delete namespace fixture-chart --wait=true
       - name: Admission cases of the policy fixtures
         run: |
+          set -euo pipefail
+          adm=plugins/devops-sdlc/tests/fixtures/policies/admission
           kubectl apply -f plugins/devops-sdlc/tests/fixtures/k3d/admission-prereqs.yaml
-          # Apply the rules first, then wait until the binding is active: the failing pod
-          # is refused.
-          for rules in pod secret topic; do
-            kubectl apply -f "plugins/devops-sdlc/tests/fixtures/policies/admission/${rules}-rules.yaml"
-          done
-          rejected=no
-          for _ in $(seq 1 30); do
-            if kubectl apply --dry-run=server -f plugins/devops-sdlc/tests/fixtures/policies/admission/fail-pod.yaml >/dev/null 2>&1; then
-              sleep 2
-            else
-              rejected=yes
+          # A pod in a new namespace is refused until its default ServiceAccount exists,
+          # and the topic cases need the CRD served: wait for both, bounded.
+          kubectl wait --for=condition=Established crd/kafkatopics.kafka.strimzi.io --timeout=60s
+          sa=no
+          for _ in $(seq 1 60); do
+            if kubectl -n billing-test get serviceaccount default >/dev/null 2>&1; then
+              sa=yes
               break
             fi
+            sleep 1
           done
-          test "$rejected" = yes
+          if [ "$sa" != yes ]; then
+            echo "the default ServiceAccount of billing-test did not appear within 60s" >&2
+            exit 1
+          fi
+          for rules in pod secret topic; do
+            kubectl apply -f "${adm}/${rules}-rules.yaml"
+          done
+          # wait_rejected FILE MESSAGE: poll until the server refuses FILE with the message
+          # of its own policy, so a refusal for another reason never counts as active.
+          wait_rejected() {
+            local out
+            for _ in $(seq 1 60); do
+              out="$(kubectl apply --dry-run=server -f "$1" 2>&1 || true)"
+              if printf '%s' "$out" | grep -qF -- "$2"; then
+                return 0
+              fi
+              sleep 2
+            done
+            echo "the policy binding for $1 is not active after 120s; last answer:" >&2
+            printf '%s\n' "$out" >&2
+            return 1
+          }
+          wait_rejected "${adm}/fail-pod.yaml" "every image must be pinned by digest"
+          wait_rejected "${adm}/fail-secret.yaml" "a Secret must come from a SealedSecret"
+          wait_rejected "${adm}/fail-topic.yaml" "a topic name must look like"
           python3 -I plugins/devops-sdlc/tests/fixtures_runner.py admission
       - name: Run the rollout dry-run engine
         run: |
