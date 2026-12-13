@@ -548,7 +548,7 @@ def _local_host(host: str) -> bool:
     )
 
 
-def _local_registry_reason(value: Any) -> str | None:
+def local_registry_reason(value: Any) -> str | None:
     if not (isinstance(value, str) and value):
         return "must be a non-empty pattern"
     if not value.startswith(("k3d-", "localhost", "*.localhost")):
@@ -562,7 +562,7 @@ def _check_images(node: Any, out: list[Finding]) -> None:
     if not _check_mapping(node, "images", set(), {"local_registry_pattern"}, out):
         return
     if "local_registry_pattern" in node:
-        reason = _local_registry_reason(node["local_registry_pattern"])
+        reason = local_registry_reason(node["local_registry_pattern"])
         if reason is not None:
             _add(out, "images.local_registry_pattern", reason)
 

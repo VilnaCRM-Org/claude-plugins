@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "op": "same",
+      "urn": "urn:pulumi:rehearsal::platform::pulumi:pulumi:Stack::platform-rehearsal",
+      "newState": {
+        "type": "pulumi:pulumi:Stack"
+      }
+    },
+    {
+      "op": "same",
+      "urn": "urn:pulumi:rehearsal::platform::aws:ecr/repository:Repository::r",
+      "newState": {
+        "type": "aws:ecr/repository:Repository",
+        "id": ""
+      }
+    },
+    {
+      "op": "read",
+      "urn": "urn:pulumi:rehearsal::platform::aws:eks/cluster:Cluster::r",
+      "newState": {
+        "type": "aws:eks/cluster:Cluster",
+        "id": ""
+      }
+    }
+  ]
+}

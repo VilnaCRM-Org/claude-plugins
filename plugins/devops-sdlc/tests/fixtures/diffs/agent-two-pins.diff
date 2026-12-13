@@ -1,0 +1,9 @@
+diff --git a/platform/versions.yaml b/platform/versions.yaml
+--- a/platform/versions.yaml
++++ b/platform/versions.yaml
+@@ -1,4 +1,4 @@
+-cert-manager: 1.19.0
+-argo-rollouts: 1.8.0
++cert-manager: 1.19.1
++argo-rollouts: 1.8.1
+ kyverno-free: none

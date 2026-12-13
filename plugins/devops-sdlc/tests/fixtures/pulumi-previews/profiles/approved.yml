@@ -1,0 +1,6 @@
+hosting_scope:
+  preview_artifact: pulumi-preview
+  extra_allow:
+    - prefix: "digitalocean:"
+      approved_by: maintainer-login
+      approval_ref: "acme/platform#14"

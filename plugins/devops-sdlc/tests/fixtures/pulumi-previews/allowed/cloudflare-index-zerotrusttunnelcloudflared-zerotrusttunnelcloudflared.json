@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "op": "same",
+      "urn": "urn:pulumi:rehearsal::platform::pulumi:pulumi:Stack::platform-rehearsal",
+      "newState": {
+        "type": "pulumi:pulumi:Stack"
+      }
+    },
+    {
+      "op": "create",
+      "urn": "urn:pulumi:rehearsal::platform::cloudflare:index/zeroTrustTunnelCloudflared:ZeroTrustTunnelCloudflared::r",
+      "newState": {
+        "type": "cloudflare:index/zeroTrustTunnelCloudflared:ZeroTrustTunnelCloudflared",
+        "id": ""
+      }
+    },
+    {
+      "op": "create",
+      "urn": "urn:pulumi:rehearsal::platform::pulumi:providers:contabo::default",
+      "newState": {
+        "type": "pulumi:providers:contabo",
+        "id": ""
+      }
+    }
+  ]
+}

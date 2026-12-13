@@ -183,7 +183,12 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(subject.expected_artifacts(root), 31)
             (root / "skills/new/SKILL.md").unlink()
             self.assertEqual(subject.expected_artifacts(root), 30)
-        self.assertEqual(subject.expected_artifacts(subject.PLUGIN), 31)
+        manifest = subject.component_state.load_manifest()
+        added = sum(
+            (subject.PLUGIN / entry["path"]).is_file()
+            for entry in manifest["additions"]
+        )
+        self.assertEqual(subject.expected_artifacts(subject.PLUGIN), 31 + added)
 
     def test_snapshot_bounds_hold_the_derived_budget_with_headroom(self):
         self.assertEqual(subject.MAX_SNAPSHOT_BYTES, 4_500_000)

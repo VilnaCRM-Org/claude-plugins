@@ -1,0 +1,36 @@
+test:
+  addon-00: 1.0.0
+  addon-01: 1.0.0
+  addon-02: 1.0.0
+  addon-03: 1.0.0
+  addon-04: 1.0.0
+  addon-05: 1.0.0
+  addon-06: 1.0.0
+  addon-07: 1.0.0
+  addon-08: 1.0.0
+  addon-09: 1.0.0
+  addon-10: 1.0.0
+  addon-11: 1.0.0
+  addon-12: 1.0.0
+  addon-13: 1.0.0
+  addon-14: 1.0.0
+  addon-15: 1.0.0
+  cert-manager: 1.19.1
+prod:
+  addon-00: 1.0.0
+  addon-01: 1.0.0
+  addon-02: 1.0.0
+  addon-03: 1.0.0
+  addon-04: 1.0.0
+  addon-05: 1.0.0
+  addon-06: 1.0.0
+  addon-07: 1.0.0
+  addon-08: 1.0.0
+  addon-09: 1.0.0
+  addon-10: 1.0.0
+  addon-11: 1.0.0
+  addon-12: 1.0.0
+  addon-13: 1.0.0
+  addon-14: 1.0.0
+  addon-15: 1.0.0
+  cert-manager: 1.19.1

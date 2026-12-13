@@ -1,0 +1,19 @@
+diff --git a/platform/versions.yaml b/platform/versions.yaml
+index 95a6880..c225645 100644
+--- a/platform/versions.yaml
++++ b/platform/versions.yaml
+@@ -15,7 +15,7 @@ test:
+   addon-13: 1.0.0
+   addon-14: 1.0.0
+   addon-15: 1.0.0
+-  cert-manager: 1.19.0
++  cert-manager: 1.19.1
+ prod:
+   addon-00: 1.0.0
+   addon-01: 1.0.0
+@@ -33,4 +33,4 @@ prod:
+   addon-13: 1.0.0
+   addon-14: 1.0.0
+   addon-15: 1.0.0
+-  cert-manager: 1.19.0
++  cert-manager: 1.19.1

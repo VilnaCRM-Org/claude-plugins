@@ -1,0 +1,2 @@
+chart: oci://ghcr.io/example/svc
+version: 0.1.0

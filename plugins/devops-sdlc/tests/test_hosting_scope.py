@@ -1,0 +1,539 @@
+"""Tests of the hosting scope check, the generated policy and the fetch (Story 2.9)."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import runpy
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+import zipfile
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PLUGIN / "scripts"))
+
+import hosting_scope  # noqa: E402
+from gh_comments import GhError  # noqa: E402
+
+FIXTURES = PLUGIN / "tests" / "fixtures" / "pulumi-previews"
+SCRIPT = PLUGIN / "scripts" / "hosting_scope.py"
+SHA = "0123456789abcdef0123456789abcdef01234567"
+OTHER_SHA = "fedcba9876543210fedcba9876543210fedcba98"
+
+
+def run_cli(*arguments: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = hosting_scope.main(list(arguments))
+    return code, out.getvalue(), err.getvalue()
+
+
+def check_file(path: Path, *extra: str) -> tuple[int, str, str]:
+    return run_cli("check", str(path), *extra)
+
+
+def make_zip(entries: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+def listing(*artifacts: dict) -> bytes:
+    return json.dumps({"artifacts": list(artifacts)}).encode()
+
+
+def artifact(identifier: int, sha: str = SHA, **extra: object) -> dict:
+    return {
+        "id": identifier,
+        "name": "pulumi-preview",
+        "workflow_run": {"head_sha": sha},
+        **extra,
+    }
+
+
+class FakeGh:
+    """Records every gh call and serves a listing and a zip."""
+
+    def __init__(self, artifacts: bytes, archive: bytes = b"") -> None:
+        self.artifacts = artifacts
+        self.archive = archive
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args: list[str]) -> bytes:
+        self.calls.append(args)
+        route = args[1]
+        if route.endswith("/zip"):
+            return self.archive
+        return self.artifacts
+
+
+class NoNetworkCase(unittest.TestCase):
+    def setUp(self) -> None:
+        guard = unittest.mock.patch.object(
+            socket.socket, "connect", side_effect=AssertionError("network")
+        )
+        guard.start()
+        self.addCleanup(guard.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+
+class CheckFixtureTests(NoNetworkCase):
+    def test_every_disallowed_type_is_blocking_and_named(self):
+        files = sorted((FIXTURES / "disallowed").glob("*.json"))
+        self.assertEqual(len(files), 7)
+        for file in files:
+            with self.subTest(file=file.name):
+                code, out, _ = check_file(file)
+                doc = json.loads(file.read_text(encoding="utf-8"))
+                rtype = doc["steps"][1]["newState"]["type"]
+                self.assertEqual(code, 1)
+                self.assertIn(f"VIOLATION: hosting scope: {rtype}:", out)
+
+    def test_every_allowed_type_passes(self):
+        files = sorted((FIXTURES / "allowed").glob("*.json"))
+        self.assertEqual(len(files), 10)
+        for file in files:
+            with self.subTest(file=file.name):
+                self.assertEqual(check_file(file)[::2], (0, ""))
+
+    def test_directories_check_every_file(self):
+        self.assertEqual(check_file(FIXTURES / "allowed")[:2], (0, "OK\n"))
+        code, out, _ = check_file(FIXTURES / "disallowed")
+        self.assertEqual((code, out.count("VIOLATION")), (1, 7))
+
+    def test_mail_and_iam_types_block_and_records_pass(self):
+        for file in sorted((FIXTURES / "mail-and-iam").glob("*.json")):
+            with self.subTest(file=file.name):
+                code, out, _ = check_file(file)
+                self.assertEqual(code, 1)
+                self.assertIn("VIOLATION: hosting scope: aws:", out)
+        self.assertEqual(check_file(FIXTURES / "mail-allowed")[:2], (0, "OK\n"))
+
+    def test_extra_allow_needs_an_approved_entry(self):
+        profiles = FIXTURES / "profiles"
+        droplet = FIXTURES / "extra-allow" / "digitalocean-droplet.json"
+        other = FIXTURES / "extra-allow" / "other-provider.json"
+        approved = ("--profile", str(profiles / "approved.yml"))
+        self.assertEqual(check_file(droplet, *approved)[:2], (0, "OK\n"))
+        code, out, _ = check_file(other, *approved)
+        self.assertEqual(code, 1)
+        self.assertIn("hcloud:index/server:Server", out)
+        for name in ("unapproved.yml", "none.yml", "empty-list.yml"):
+            with self.subTest(profile=name):
+                code, out, _ = check_file(droplet, "--profile", str(profiles / name))
+                self.assertEqual(code, 1)
+                self.assertIn("digitalocean:index/droplet:Droplet", out)
+
+    def test_aws_cannot_be_exempted(self):
+        profile = str(FIXTURES / "profiles" / "aws.yml")
+        file = FIXTURES / "disallowed" / "aws-sqs-queue-queue.json"
+        self.assertEqual(check_file(file, "--profile", profile)[0], 1)
+
+    def test_same_and_read_steps_are_ignored_and_creates_block(self):
+        self.assertEqual(
+            check_file(FIXTURES / "steps" / "all-same.json")[:2], (0, "OK\n")
+        )
+        self.assertEqual(check_file(FIXTURES / "steps" / "creates.json")[0], 1)
+
+    def test_converged_and_drifted_stacks(self):
+        flag = "--expect-no-changes"
+        converged = FIXTURES / "converged" / "converged.json"
+        drifted = FIXTURES / "drifted" / "drifted.json"
+        self.assertEqual(check_file(converged, flag)[:2], (0, "OK\n"))
+        self.assertEqual(check_file(drifted)[:2], (0, "OK\n"))
+        code, out, _ = check_file(drifted, flag)
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: drift: urn:pulumi:rehearsal::platform::", out)
+        self.assertIn("contabo:index/instance:Instance::node-1", out)
+
+    def test_delete_uses_the_old_state_and_a_missing_type_blocks(self):
+        code, out, _ = check_file(FIXTURES / "steps" / "delete-uses-old-state.json")
+        self.assertEqual(code, 1)
+        self.assertIn("hosting scope: aws:s3/bucket:Bucket", out)
+        code, out, _ = check_file(FIXTURES / "steps" / "no-type.json")
+        self.assertEqual(code, 1)
+        self.assertIn("names no resource type", out)
+
+    def test_malformed_previews_block(self):
+        for name in (
+            "not-an-object.json",
+            "steps-not-list.json",
+            "steps/bad-step.json",
+        ):
+            with self.subTest(name=name):
+                code, out, _ = check_file(FIXTURES / name)
+                self.assertEqual(code, 1)
+                self.assertIn("VIOLATION: malformed preview", out)
+
+    def test_provider_resources_follow_the_provider_prefix(self):
+        allowed = hosting_scope.load_allowlist()
+        self.assertTrue(hosting_scope.type_allowed("pulumi:providers:contabo", allowed))
+        self.assertFalse(hosting_scope.type_allowed("pulumi:providers:aws", allowed))
+        self.assertTrue(hosting_scope.type_allowed("pulumi:pulumi:Stack", allowed))
+        self.assertFalse(hosting_scope.type_allowed("pulumi:other:Thing", allowed))
+
+    def test_pure_core_accepts_an_empty_steps_list_only(self):
+        self.assertEqual(hosting_scope.check({"steps": []}, ["contabo:"]), [])
+
+    def test_pure_core_refuses_a_document_without_steps(self):
+        for document in ({}, {"steps": None}):
+            self.assertEqual(
+                hosting_scope.check(document, ["contabo:"])[0][0], "malformed preview"
+            )
+
+
+class CheckErrorTests(NoNetworkCase):
+    def test_unreadable_inputs_exit_two(self):
+        cases = (
+            [str(FIXTURES / "broken.json")],
+            [str(FIXTURES / "missing.json")],
+            [str(FIXTURES / "empty")],
+            [str(FIXTURES / "allowed"), "--profile", str(FIXTURES / "missing.yml")],
+        )
+        for arguments in cases:
+            with self.subTest(arguments=arguments):
+                code, out, err = run_cli("check", *arguments)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("ERROR: cannot check the preview", err)
+
+
+class AllowlistTests(NoNetworkCase):
+    def write(self, text: str) -> Path:
+        path = self.tmp / "allow.json"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_shipped_allowlist(self):
+        self.assertEqual(
+            hosting_scope.load_allowlist(),
+            ["contabo:", "cloudflare:", "github:", "random:", "tls:", "command:"],
+        )
+
+    def test_bad_allowlists_are_refused(self):
+        for text in (
+            "[]",
+            "{}",
+            '{"allowed_prefixes": []}',
+            '{"allowed_prefixes": ["aws"]}',
+            '{"allowed_prefixes": [1]}',
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                hosting_scope.load_allowlist(self.write(text))
+
+    def test_approved_prefix_rules(self):
+        entry = {"prefix": "do:", "approved_by": "m", "approval_ref": "a/b#1"}
+        self.assertEqual(hosting_scope.approved_prefix(entry), "do:")
+        for bad in (
+            "text",
+            {**entry, "approval_ref": ""},
+            {**entry, "approved_by": None},
+            {**entry, "prefix": "do"},
+            {**entry, "prefix": "do*:"},
+            {**entry, "prefix": "aws:ec2/"},
+        ):
+            with self.subTest(entry=bad):
+                self.assertIsNone(hosting_scope.approved_prefix(bad))
+
+    def test_extra_prefixes_ignores_a_non_list(self):
+        self.assertEqual(hosting_scope.extra_prefixes({"extra_allow": "x"}), [])
+
+    def test_scalar_profile_has_no_scope_node(self):
+        path = self.tmp / "scalar.yml"
+        path.write_text("just text\n", encoding="utf-8")
+        self.assertEqual(hosting_scope.hosting_scope_node(path), {})
+
+
+class RegoTests(NoNetworkCase):
+    def test_committed_policy_is_current(self):
+        expected = hosting_scope.render_rego(hosting_scope.load_allowlist())
+        self.assertEqual(
+            (PLUGIN / "policy" / "hosting-scope.rego").read_text("utf-8"), expected
+        )
+
+    def test_policy_denies_a_changed_step_without_a_type(self):
+        text = (PLUGIN / "policy" / "hosting-scope.rego").read_text("utf-8")
+        self.assertIn("not step_type(step)", text)
+        self.assertIn("names no resource type", text)
+
+    def test_policy_lists_every_prefix(self):
+        text = hosting_scope.render_rego(["contabo:", "github:"])
+        self.assertIn('"contabo:"', text)
+        self.assertNotIn("cloudflare", text)
+        self.assertIn("package hosting_scope", text)
+
+    def test_generate_rego_writes_the_file(self):
+        out = self.tmp / "hosting-scope.rego"
+        code, stdout, _ = run_cli("generate-rego", "--out", str(out))
+        self.assertEqual((code, stdout), (0, f"wrote {out}\n"))
+        self.assertEqual(out.read_text("utf-8"), hosting_scope.REGO.read_text("utf-8"))
+
+    def test_generate_rego_errors_exit_two(self):
+        code, _, err = run_cli(
+            "generate-rego", "--allowlist", str(self.tmp / "none.json")
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("ERROR: cannot generate the policy", err)
+
+
+class FetchTests(NoNetworkCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.out = self.tmp / "out"
+        self.profile = self.tmp / "profile.yml"
+        self.profile.write_text(
+            "hosting_scope:\n  preview_artifact: pulumi-preview\n", encoding="utf-8"
+        )
+        self.good = make_zip(
+            {"preview.json": b'{"steps": []}', "nested/two.json": b"{}"}
+        )
+
+    def run_fetch(
+        self, gh: FakeGh, profile: Path | None = None
+    ) -> tuple[int, str, str]:
+        arguments = (
+            "fetch",
+            "--repo",
+            "acme/platform",
+            "--sha",
+            SHA,
+            "--profile",
+            str(profile or self.profile),
+            "--out",
+            str(self.out),
+        )
+        with unittest.mock.patch.object(hosting_scope, "default_runner", gh):
+            return run_cli(*arguments)
+
+    def files(self) -> list[str]:
+        return sorted(
+            str(p.relative_to(self.tmp)) for p in self.tmp.rglob("*") if p.is_file()
+        )
+
+    def test_fetch_unpacks_the_head_sha_artifact_with_get_requests(self):
+        gh = FakeGh(
+            listing(artifact(5, OTHER_SHA), artifact(7), artifact(6)), self.good
+        )
+        code, out, _ = self.run_fetch(gh)
+        self.assertEqual(code, 0)
+        self.assertIn("unpacked 2 file(s)", out)
+        self.assertEqual(
+            (self.out / "preview.json").read_text("utf-8"), '{"steps": []}'
+        )
+        self.assertTrue((self.out / "nested" / "two.json").is_file())
+        self.assertEqual(
+            gh.calls,
+            [
+                [
+                    "api",
+                    "repos/acme/platform/actions/artifacts?name=pulumi-preview&per_page=100",
+                ],
+                ["api", "repos/acme/platform/actions/artifacts/7/zip"],
+            ],
+        )
+        flat = [arg for call in gh.calls for arg in call]
+        self.assertNotIn("-X", flat)
+        self.assertNotIn("--input", flat)
+
+    def test_fetch_pages_on_until_it_finds_the_artifact(self):
+        full = listing(
+            *[artifact(i, OTHER_SHA) for i in range(hosting_scope.PAGE_SIZE)]
+        )
+        pages = [full, listing(artifact(9))]
+
+        class Paged(FakeGh):
+            def __call__(self, args: list[str]) -> bytes:
+                if not args[1].endswith("/zip"):
+                    self.artifacts = pages.pop(0)
+                return super().__call__(args)
+
+        gh = Paged(b"", self.good)
+        code, _, _ = self.run_fetch(gh)
+        self.assertEqual(code, 0)
+        self.assertTrue(gh.calls[1][1].endswith("&per_page=100&page=2"))
+        self.assertTrue(gh.calls[2][1].endswith("/artifacts/9/zip"))
+
+    def test_fetch_stops_after_the_page_limit(self):
+        full = listing(
+            *[artifact(i, OTHER_SHA) for i in range(hosting_scope.PAGE_SIZE)]
+        )
+        gh = FakeGh(full, self.good)
+        code, out, _ = self.run_fetch(gh)
+        self.assertEqual((code, out), (1, "not run (preview artifact missing)\n"))
+        self.assertEqual(len(gh.calls), hosting_scope.MAX_PAGES)
+
+    def test_generated_rego_parses_where_opa_is_installed(self):
+        opa = shutil.which("opa")
+        if opa:
+            done = subprocess.run(  # noqa: S603
+                [opa, "check", str(PLUGIN / "policy" / "hosting-scope.rego")],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_missing_stale_expired_and_other_name_record_not_run(self):
+        cases = {
+            "none": listing(),
+            "stale": listing(artifact(1, OTHER_SHA)),
+            "expired": listing(artifact(2, expired=True)),
+            "other name": listing({**artifact(3), "name": "other"}),
+            "no run": listing({"id": 4, "name": "pulumi-preview"}),
+            "bad id": listing({**artifact(1), "id": "x"}),
+            "not a mapping": listing("junk"),
+        }
+        for label, body in cases.items():
+            with self.subTest(case=label):
+                code, out, _ = self.run_fetch(FakeGh(body, self.good))
+                self.assertEqual(
+                    (code, out), (1, "not run (preview artifact missing)\n")
+                )
+                self.assertEqual(self.files(), ["profile.yml"])
+
+    def test_unsafe_zip_writes_nothing(self):
+        for name in (
+            "../escape.json",
+            "/abs/escape.json",
+            "a/../../escape.json",
+            "C:/x.json",
+        ):
+            with self.subTest(name=name):
+                archive = make_zip({"ok.json": b"{}", name: b"{}"})
+                code, out, err = self.run_fetch(FakeGh(listing(artifact(1)), archive))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("unsafe zip entry", err)
+                self.assertEqual(self.files(), ["profile.yml"])
+
+    def test_existing_symbolic_link_under_the_out_directory_is_refused(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        self.out.mkdir()
+        (self.out / "nested").symlink_to(outside, target_is_directory=True)
+        (self.out / "preview.json").symlink_to(outside / "target.json")
+        for name in ("nested/two.json", "preview.json"):
+            with self.subTest(name=name):
+                archive = make_zip({name: b"{}"})
+                code, _, err = self.run_fetch(FakeGh(listing(artifact(1)), archive))
+                self.assertEqual(code, 1)
+                self.assertIn("symbolic link", err)
+                self.assertEqual(list(outside.iterdir()), [])
+
+    def test_oversized_zip_is_refused(self):
+        archive = make_zip({"big.json": b"{}"})
+        with unittest.mock.patch.object(hosting_scope, "MAX_UNPACKED_BYTES", 1):
+            code, _, err = self.run_fetch(FakeGh(listing(artifact(1)), archive))
+        self.assertEqual(code, 1)
+        self.assertIn("size limit", err)
+        self.assertEqual(self.files(), ["profile.yml"])
+
+    def test_directory_entries_are_skipped(self):
+        archive = make_zip({"dir/": b"", "dir/a.json": b"{}"})
+        code, out, _ = self.run_fetch(FakeGh(listing(artifact(1)), archive))
+        self.assertEqual(code, 0)
+        self.assertIn("unpacked 1 file(s)", out)
+
+    def test_bad_zip_exits_one(self):
+        code, _, err = self.run_fetch(FakeGh(listing(artifact(1)), b"not a zip"))
+        self.assertEqual(code, 1)
+        self.assertIn("unusable preview artifact", err)
+
+    def test_gh_and_input_errors_exit_two(self):
+        def boom(args: list[str]) -> bytes:
+            raise GhError("boom token=abc123abc123abc123")
+
+        with unittest.mock.patch.object(hosting_scope, "default_runner", boom):
+            code, _, err = run_cli(
+                "fetch", "--repo", "a/b", "--sha", SHA, "--profile",
+                str(self.profile), "--out", str(self.out),
+            )  # fmt: skip
+        self.assertEqual(code, 2)
+        self.assertIn("ERROR: cannot fetch the preview", err)
+        self.assertNotIn("abc123abc123abc123", err)
+        for body in (b"junk", b"[]", b'{"artifacts": 1}', b"\xff"):
+            with self.subTest(body=body):
+                code, _, err = self.run_fetch(FakeGh(body))
+                self.assertEqual(code, 2)
+                self.assertIn("unexpected artifact listing", err)
+
+    def test_profile_without_artifact_name_exits_two(self):
+        bare = self.tmp / "bare.yml"
+        bare.write_text("engines: [pulumi]\n", encoding="utf-8")
+        code, _, err = self.run_fetch(FakeGh(listing()), bare)
+        self.assertEqual(code, 2)
+        self.assertIn("no hosting_scope.preview_artifact", err)
+
+    def test_fetch_validates_its_arguments(self):
+        gh = FakeGh(listing())
+        cases = (
+            ("o/r/../../x", SHA, "pulumi-preview"),
+            ("nope", SHA, "pulumi-preview"),
+            ("a/b", "xyz", "pulumi-preview"),
+            ("a/b", SHA, "a/b"),
+            ("a/b", SHA, ".."),
+        )
+        for repo, sha, key in cases:
+            with (
+                self.subTest(repo=repo, sha=sha, key=key),
+                self.assertRaises(ValueError),
+            ):
+                hosting_scope.fetch(repo, sha, key, self.out, gh)
+        self.assertEqual(gh.calls, [])
+
+
+class RunnerTests(NoNetworkCase):
+    def completed(self, code: int, out: bytes = b"", err: bytes = b"") -> object:
+        return subprocess.CompletedProcess(["gh"], code, out, err)
+
+    def test_default_runner_returns_stdout(self):
+        with unittest.mock.patch.object(
+            subprocess, "run", return_value=self.completed(0, b"data")
+        ) as run:
+            self.assertEqual(hosting_scope.default_runner(["api", "x"]), b"data")
+        self.assertEqual(run.call_args.args[0], ["gh", "api", "x"])
+
+    def test_default_runner_raises_a_redacted_error(self):
+        failed = self.completed(4, err=b"boom token=abc123abc123abc123")
+        with (
+            unittest.mock.patch.object(subprocess, "run", return_value=failed),
+            self.assertRaises(GhError) as raised,
+        ):
+            hosting_scope.default_runner(["api", "x"])
+        self.assertIn("gh exited 4", str(raised.exception))
+        self.assertNotIn("abc123abc123abc123", str(raised.exception))
+
+    def test_default_runner_wraps_launch_errors(self):
+        for error in (OSError("no gh"), subprocess.TimeoutExpired("gh", 1)):
+            with (
+                self.subTest(error=type(error).__name__),
+                unittest.mock.patch.object(subprocess, "run", side_effect=error),
+                self.assertRaises(GhError),
+            ):
+                hosting_scope.default_runner(["api", "x"])
+
+
+class EntryPointTests(NoNetworkCase):
+    def test_script_runs_as_main(self):
+        out = io.StringIO()
+        argv = [str(SCRIPT), "check", str(FIXTURES / "allowed")]
+        with (
+            unittest.mock.patch.object(sys, "argv", argv),
+            contextlib.redirect_stdout(out),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            runpy.run_path(str(SCRIPT), run_name="__main__")
+        self.assertEqual((raised.exception.code, out.getvalue()), (0, "OK\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

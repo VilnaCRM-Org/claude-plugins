@@ -8,6 +8,9 @@ metadata:
     vilna.io/env: test
     vilna.io/team: payments
     vilna.io/flag-set: billing
+  annotations:
+    vilna.io/chart-ref: "oci://ghcr.io/vilnacrm/charts/vilna-service"
+    vilna.io/chart-digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 spec:
   replicas: 2
   selector:

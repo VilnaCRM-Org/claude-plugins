@@ -1,0 +1,49 @@
+{
+  "analysis_templates": [
+    "charts/api/templates/analysis.yaml"
+  ],
+  "charts": [
+    "charts/api",
+    "charts/common"
+  ],
+  "conftest_policy_dirs": [],
+  "deploy_dirs": [],
+  "flag_files": {},
+  "image_policy_dirs": [],
+  "k3d_configs": [],
+  "kustomize_bases": [],
+  "library_charts": [
+    "charts/common"
+  ],
+  "make": {
+    "ci_list": null,
+    "conftest": null,
+    "contract_lint": null,
+    "deploy_local": null,
+    "helm_lint": "helm-lint",
+    "helm_template": "helm-template",
+    "k3d_down": null,
+    "k3d_up": null,
+    "kube_linter": "kube_linter",
+    "kubeconform": "kubeconform",
+    "policy_test": null,
+    "promtool": null,
+    "pulumi_validate": null,
+    "rollout_dryrun": null,
+    "shadow_e2e": null,
+    "stack_down": null,
+    "stack_logs": null,
+    "stack_test": null,
+    "stack_up": null,
+    "trivy_config": null,
+    "trivy_fs": null,
+    "trivy_image": null
+  },
+  "makefile": "Makefile",
+  "platform_roots": [],
+  "pulumi_roots": [],
+  "rollouts": [
+    "charts/api/templates/rollout.yaml"
+  ],
+  "tiltfiles": []
+}

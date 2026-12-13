@@ -60,6 +60,18 @@ Each template reads exactly one recording rule and carries a minimum-traffic con
 - `deploy/chart/release.yaml` is the only file git carries for a release and only the org GitHub App writes it.
 - Test and prod hold `SealedSecret` only. Local may hold a `Secret` with data when it is labelled `vilna.io/dev-secret: "true"`.
 
+### Checks of a render set and of a deploy diff
+
+- `contract_check.py lint-manifests DIR --env local|test|prod [--profile FILE]` applies the image, Secret and policy rules above for the named environment; a call with DIR and without `--env` exits 2 (`--compare` alone needs no `--env`). Rule names: `image registry`, `image digest`, `secret`, `policy kind` (any Kyverno kind) and `release file` (a `release.yaml` inside a render set).
+- `--compare LOCAL TEST PROD` takes the three render set directories and compares the annotations `vilna.io/chart-ref` and `vilna.io/chart-digest` of their resources, with test as the baseline. The rule is `chart parity` and the finding names the environment that differs.
+- `contract_check.py lint-deploy-diff DIFF --opener agent|app --body FILE [--head DIR]` refuses an agent diff that touches the release file or `deploy/prod` (`release file is App-owned`).
+- The same command refuses an agent diff that changes more than one add-on pin in `platform/versions.yaml`, the same add-on in test and in prod, or the `vilna-service` chart reference in test and prod at once (`staging order`).
+- For that check, a nested key counts as its top add-on; the wrapper keys `addons`, `add-ons`, `versions`, `platform` and `charts` are skipped, and a `test` or `prod` key anywhere on the path, including the changed key itself, is the scope.
+- The scope of a pin comes from the section text of its hunk header, or from `platform/versions.yaml` of `--head DIR`; a pin whose scope neither shows is refused with `cannot tell the scope`. A diff without `diff --git` headers, or with a header whose path is quoted or holds a space, is refused (`diff format`).
+- An App diff that changes the release file and a flag file together is refused (`app shape`): they are two shapes, so they go in two pull requests.
+- For an App diff the same command refuses (`app shape`) any file outside the release file, `deploy/prod` and `deploy/flags/<env>.yaml`. A change of a flag file passes only when every flag it touches is in the kill shape of `flag_files.py kill-shape`.
+  An App diff that raises a rollout percentage is therefore refused. `--head DIR` names the head checkout and judges the whole flag; without it a hunk that does not show the flag key is refused.
+
 ## Flags, ladder and health
 
 - A flag key is `<service>.<feature>` and matches `^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$`. `billing.new-invoice-view` is valid; `Billing.New`, `billing.`, `.x` and `a.b.c` are not.

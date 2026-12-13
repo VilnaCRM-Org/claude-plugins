@@ -1,0 +1,12 @@
+diff --git a/deploy/flags/prod.yaml b/deploy/flags/prod.yaml
+--- a/deploy/flags/prod.yaml
++++ b/deploy/flags/prod.yaml
+@@ -1 +1 @@
+-billing.new-invoice-view: on
++billing.new-invoice-view: off
+diff --git a/deploy/prod b/deploy/prod
+--- a/deploy/prod
++++ b/deploy/prod
+@@ -1 +1 @@
+-aaaa
++bbbb

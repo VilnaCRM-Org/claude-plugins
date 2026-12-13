@@ -1,0 +1,67 @@
+schema_version: 2
+project:
+  name: pulumi-hosting
+  repo: example/pulumi-hosting
+targets:
+  - id: pulumi-infra-hosting
+    kind: pulumi
+    root: infra/hosting
+make:
+  helm_lint: null
+  helm_template: null
+  kubeconform: null
+  kube_linter: null
+  policy_test: null
+  trivy_config: null
+  trivy_image: null
+  trivy_fs: null
+  promtool: null
+  conftest: null
+  contract_lint: null
+  k3d_up: null
+  deploy_local: null
+  rollout_dryrun: null
+  shadow_e2e: null
+  stack_up: null
+  stack_test: stack-test
+  stack_logs: null
+  stack_down: null
+  k3d_down: null
+  ci_list: null
+  pulumi_validate: pulumi-validate
+engines:
+  - pulumi
+quality:
+  max_trivy_high_critical: 0
+  max_kube_linter_findings: 0
+  max_policy_failures: 0
+  required_gates:
+    - G1
+    - G2
+    - G3
+    - G4
+    - G5
+    - G6
+    - G7
+    - G8
+    - R1
+    - R2
+    - RS
+    - R3
+    - R4
+    - fr-nfr-gate
+scale:
+  quick_max_lines: 200
+  enterprise_min_services: 3
+platform_contract: contract/platform-contract.yml
+contexts:
+  local:
+    - "k3d-*"
+  main: []
+  rehearsal: []
+models:
+  review: claude-opus-5-5
+  judge: claude-opus-5-5
+  plan: claude-sonnet-5-5
+  implement: claude-sonnet-5-5
+versions: {}

@@ -26,12 +26,26 @@ that reads its recording rule). Exit 0 prints ``OK``; exit 1 prints one
 parse (an anchor, a tag, an alias) prints ``not run (unsupported input)`` and
 exits 1, never a pass. Exit 2 means the directory cannot be read. A Deployment,
 StatefulSet or DaemonSet is a finding, because only a Rollout carries the
-baseline. The image, Secret, policy and chart-parity rules follow in Story 2.3.
+baseline.
+
+Story 2.3 adds the per-environment rules. ``lint-manifests <dir> --env
+local|test|prod`` (``--env`` is required with a directory, a call without it exits
+2) also checks that an image is a digest-pinned ``ghcr.io`` image (``local`` also
+accepts an image of the local registry pattern, tags allowed), that a ``Secret``
+carries no data (``local`` accepts one labelled ``vilna.io/dev-secret: "true"``),
+that no resource has a Kyverno kind and that no ``release.yaml`` sits in the render
+set. ``--compare LOCAL TEST PROD`` compares the chart reference and chart digest
+(the annotations ``vilna.io/chart-ref`` and ``vilna.io/chart-digest``) of three
+render sets; image digests are not compared. ``lint-deploy-diff <diff> --opener
+agent|app --body FILE`` checks a pull request diff against the ownership rule of the
+release path: the release file is App-owned, an App diff stays inside the release,
+ref and flag-file shapes, and an agent diff changes one add-on pin.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import re
 import sys
@@ -41,9 +55,12 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import miniyaml  # noqa: E402
+import validate_profile  # noqa: E402
 
 __all__ = [
     "ANALYSIS_TEMPLATES",
+    "compare_charts",
+    "lint_deploy_diff",
     "ENVIRONMENTS",
     "FLAG_PATTERN",
     "LADDER",
@@ -667,34 +684,592 @@ def lint_rollout(rollout: dict, index: Index, out: list[Finding]) -> None:
     _check_analysis(canary, where, index, out)
 
 
-def lint_manifests(directory: str | Path) -> list[Finding]:
-    """Return the zero-downtime findings of the manifests under ``directory``."""
+def lint_manifests(
+    directory: str | Path, env: str, local_pattern: str | None = None
+) -> list[Finding]:
+    """Return the findings of the manifests under ``directory`` for ``env``.
+
+    ``local_pattern`` replaces the default local registry pattern (the profile key
+    ``images.local_registry_pattern``).
+
+    The zero-downtime baseline applies to every environment; the image, Secret,
+    policy and release-file rules follow the environment (ADR-30).
+    """
     resources = load_manifests(directory)
     index = _index(resources)
-    out: list[Finding] = []
+    out: list[Finding] = _release_files(directory)
+    out.extend(
+        _supply_findings(resources, env, local_pattern or LOCAL_REGISTRY_PATTERN)
+    )
     rollouts = [item for item in resources if item["kind"] == "Rollout"]
     if not rollouts:
-        return [("rollout", "no Rollout in the rendered manifests")]
+        return [*out, ("rollout", "no Rollout in the rendered manifests")]
     for rollout in rollouts:
         lint_rollout(rollout, index, out)
-    for item in resources:
-        if item["kind"] in OTHER_WORKLOADS:
-            name = _dig(item, "metadata", "name")
-            out.append(("workload", f"{item['kind']} {name}: use an Argo Rollout"))
-    for service in (item for item in resources if item["kind"] == "Service"):
-        _check_labels(service, f"Service {_dig(service, 'metadata', 'name')}", out)
+    _check_kinds(resources, out)
     return out
+
+
+def _check_kinds(resources: list[dict], out: list[Finding]) -> None:
+    for item in resources:
+        name = _dig(item, "metadata", "name")
+        if item["kind"] in OTHER_WORKLOADS:
+            out.append(("workload", f"{item['kind']} {name}: use an Argo Rollout"))
+        if item["kind"] == "Service":
+            _check_labels(item, f"Service {name}", out)
+
+
+# --- images, Secrets, policy kinds, chart parity (Story 2.3) -----------------------
+
+LOCAL_REGISTRY_PATTERN = "k3d-registry.localhost:*/*"
+IMAGE_REGISTRY = "ghcr.io/"
+DEV_LABEL = "vilna.io/dev-secret"
+CHART_REF = "vilna.io/chart-ref"
+CHART_DIGEST = "vilna.io/chart-digest"
+KYVERNO_GROUP = "kyverno.io"
+RELEASE_FILES = ("release.yaml", "release.yml")
+_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
+def _release_files(directory: str | Path) -> list[Finding]:
+    root = Path(directory)
+    return [
+        ("release file", f"{path.relative_to(root)}: the release file is App-owned")
+        for path in sorted(root.rglob("*"))
+        if path.is_file() and path.name in RELEASE_FILES
+    ]
+
+
+def _images_in(node: Any) -> list[str]:
+    """Return every container image under ``node``, of every container kind."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key in ("containers", "initContainers", "ephemeralContainers"):
+            for item in node.get(key) if isinstance(node.get(key), list) else []:
+                image = item.get("image") if isinstance(item, dict) else None
+                found.append(image if isinstance(image, str) else "")
+        for value in node.values():
+            found.extend(_images_in(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(_images_in(item))
+    return found
+
+
+def _local_image(image: str, pattern: str) -> bool:
+    """Match ``image`` to ``pattern`` so that a ``*`` of the host part stays in it."""
+    host, slash, rest = image.partition("/")
+    pattern_host, pattern_slash, pattern_rest = pattern.partition("/")
+    if not (slash and pattern_slash):
+        return False
+    return fnmatch.fnmatchcase(host, pattern_host) and fnmatch.fnmatchcase(
+        rest, pattern_rest
+    )
+
+
+def _image_finding(image: str, env: str, pattern: str) -> Finding | None:
+    if env == "local" and _local_image(image, pattern):
+        return None
+    if not image.startswith(IMAGE_REGISTRY):
+        return ("image registry", f"{image!r} is not an image of {IMAGE_REGISTRY}")
+    if not _DIGEST_RE.search(image):
+        return ("image digest", f"{image!r} is not pinned by sha256 digest")
+    return None
+
+
+def _where(resource: dict) -> str:
+    return f"{resource['kind']} {_dig(resource, 'metadata', 'name')}"
+
+
+def _secret_finding(resource: dict, env: str) -> Finding | None:
+    carries = any(
+        isinstance(resource.get(key), dict) and resource[key]
+        for key in ("data", "stringData")
+    )
+    if not carries:
+        return None
+    label = _dig(resource, "metadata", "labels", DEV_LABEL)
+    if env == "local" and label == "true":
+        return None
+    return ("secret", f"{_where(resource)}: Secret data in the {env} render set")
+
+
+def _is_kyverno(resource: dict) -> bool:
+    version = resource.get("apiVersion")
+    group = version.split("/")[0] if isinstance(version, str) else ""
+    return group == KYVERNO_GROUP or group.endswith("." + KYVERNO_GROUP)
+
+
+def _supply_findings(
+    resources: list[dict], env: str, pattern: str = LOCAL_REGISTRY_PATTERN
+) -> list[Finding]:
+    out: list[Finding] = []
+    for resource in resources:
+        for image in _images_in(resource):
+            found = _image_finding(image, env, pattern)
+            if found:
+                out.append((found[0], f"{_where(resource)}: {found[1]}"))
+        if resource["kind"] == "Secret":
+            found = _secret_finding(resource, env)
+            if found:
+                out.append(found)
+        if _is_kyverno(resource):
+            out.append(
+                ("policy kind", f"{_where(resource)}: Kyverno kinds are refused")
+            )
+    return out
+
+
+def _chart_pairs(resources: list[dict]) -> set[tuple[str, str]]:
+    pairs: set[tuple[str, str]] = set()
+    for resource in resources:
+        notes = _dig(resource, "metadata", "annotations")
+        if isinstance(notes, dict) and (CHART_REF in notes or CHART_DIGEST in notes):
+            pairs.add((str(notes.get(CHART_REF, "")), str(notes.get(CHART_DIGEST, ""))))
+    return pairs
+
+
+def compare_charts(sets: dict[str, list[dict]]) -> list[Finding]:
+    """Compare the chart reference and chart digest of the render sets.
+
+    ``test`` is the baseline; a set that differs from it is named. Image digests
+    are never compared (NFR-11).
+    """
+    out: list[Finding] = []
+    charts: dict[str, tuple[str, str]] = {}
+    for env, resources in sets.items():
+        pairs = _chart_pairs(resources)
+        if len(pairs) != 1 or "" in next(iter(pairs)):
+            out.append(
+                ("chart parity", f"{env}: need one chart reference and chart digest")
+            )
+        else:
+            charts[env] = next(iter(pairs))
+    base = charts.get("test")
+    for env, (ref, digest) in charts.items():
+        if base is not None and (ref, digest) != base:
+            out.append(
+                (
+                    "chart parity",
+                    f"{env}: chart {ref} {digest} differs from test"
+                    f" {base[0]} {base[1]}",
+                )
+            )
+    return out
+
+
+def _compare_sets(directories: list[str]) -> list[Finding]:
+    sets = dict(zip(ENVIRONMENTS, map(load_manifests, directories), strict=True))
+    return compare_charts(sets)
+
+
+def _profile_pattern(path: str | None) -> str | None:
+    """Return ``images.local_registry_pattern`` of a profile, or ``None``."""
+    if path is None:
+        return None
+    doc = miniyaml.loads(Path(path).read_text(encoding="utf-8"))
+    pattern = _dig(doc, "images", "local_registry_pattern")
+    if pattern is not None:
+        reason = validate_profile.local_registry_reason(pattern)
+        if reason is not None:
+            raise ValueError(f"images.local_registry_pattern {reason}")
+    return pattern
 
 
 def _cmd_lint_manifests(args: argparse.Namespace) -> int:
     try:
-        findings = lint_manifests(args.directory)
+        pattern = _profile_pattern(args.profile)
+    except (OSError, UnicodeDecodeError, ValueError) as error:
+        print(f"ERROR: cannot read the profile: {error}", file=sys.stderr)
+        return 2
+    try:
+        findings: list[Finding] = []
+        if args.directory:
+            findings.extend(lint_manifests(args.directory, args.env, pattern))
+        if args.compare:
+            findings.extend(_compare_sets(args.compare))
     except UnsupportedInput as error:
         print(f"{NOT_RUN}: {error}")
         return 1
     except OSError as error:
-        print(f"ERROR: cannot read {args.directory}: {error}", file=sys.stderr)
+        print(f"ERROR: cannot read manifests: {error}", file=sys.stderr)
         return 2
+    for rule, detail in findings:
+        print(f"VIOLATION: {rule}: {detail}")
+    if findings:
+        return 1
+    print("OK")
+    return 0
+
+
+# --- lint-deploy-diff (Story 2.3) -------------------------------------------------
+
+RELEASE_PATH = "deploy/chart/release.yaml"
+REF_PATH = "deploy/prod"
+VERSIONS_PATH = "platform/versions.yaml"
+LIBRARY_CHART = "vilna-service"
+OPENERS = ("agent", "app")
+SCOPES = ("test", "prod")
+WRAPPERS = ("addons", "add-ons", "versions", "platform", "charts")
+_GIT_RE = re.compile(r"^diff --git a/(\S+) b/(\S+)$")
+_FILE_RE = re.compile(r"^(?:\+\+\+ b|--- a)/(\S+)$")
+_FLAG_FILE_RE = re.compile(r"^deploy/flags/(?:test|prod)\.yaml$")
+_KEY_RE = re.compile(r"^(\s*)([A-Za-z0-9_.-]+):(?:\s+(\S.*))?$")
+_HUNK_HEAD_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@(?: (.*))?$")
+UNKNOWN_SCOPE = "unknown"
+
+
+def _unparsed_header(line: str) -> bool:
+    """Return whether ``line`` is a ``diff --git`` header ``_GIT_RE`` cannot read."""
+    return line.startswith("diff --git ") and _GIT_RE.match(line) is None
+
+
+def _diff_files(lines: list[str]) -> list[str]:
+    """Return the sorted paths a unified diff touches."""
+    paths: set[str] = set()
+    for line in lines:
+        git = _GIT_RE.match(line)
+        if git:
+            paths.update(git.groups())
+            continue
+        named = _FILE_RE.match(line)
+        if named:
+            paths.add(named.group(1))
+    return sorted(paths)
+
+
+def _is_ref(path: str) -> bool:
+    return path == REF_PATH or path.startswith(REF_PATH + "/")
+
+
+def _app_shape_ok(path: str) -> bool:
+    return (
+        path == RELEASE_PATH or _is_ref(path) or _FLAG_FILE_RE.match(path) is not None
+    )
+
+
+def _path_scope(path: str) -> str | None:
+    """Return ``test`` or ``prod`` when a segment of ``path`` names the environment."""
+    for part in re.split(r"[/.\-_]", path):
+        if part in SCOPES:
+            return part
+    return None
+
+
+def _key_of(text: str) -> tuple[int, str, str | None] | None:
+    """Return ``(indent, key, value)`` of a ``key:`` line of YAML, or ``None``."""
+    match = _KEY_RE.match(text)
+    if not match:
+        return None
+    return len(match.group(1)), match.group(2), match.group(3)
+
+
+def _climb(stack: list[tuple[int, str]], text: str) -> list[tuple[int, str]]:
+    """Return the enclosing keys after the YAML line ``text``."""
+    parsed = _key_of(text)
+    if not parsed:
+        return stack
+    indent, key, value = parsed
+    stack = [item for item in stack if item[0] < indent]
+    return stack if value is not None else [*stack, (indent, key)]
+
+
+def _seed(
+    context: str, head: list[str] | None, start: int
+) -> tuple[list[tuple[int, str]], bool]:
+    """Return the enclosing keys at the start of a hunk and whether they are known.
+
+    They come from the head file when there is one, else from the section text of
+    the hunk header; a hunk that starts below the first line with neither shows
+    nothing about its scope.
+    """
+    if head is not None:
+        stack: list[tuple[int, str]] = []
+        for text in head[: max(start - 1, 0)]:
+            stack = _climb(stack, text)
+        return stack, True
+    return _climb([], context), bool(context) or start <= 1
+
+
+def _pin_of(
+    stack: list[tuple[int, str]], key: str, known: bool
+) -> tuple[str, str | None]:
+    """Return the add-on and the scope of a changed ``key: value`` line."""
+    path = [name for _, name in stack] + [key]
+    addon = next((name for name in path if name not in SCOPES + WRAPPERS), key)
+    scope = next((name for name in path if name in SCOPES), None)
+    return addon, scope if scope or known else UNKNOWN_SCOPE
+
+
+def _changed_pin(
+    stack: list[tuple[int, str]], text: str, known: bool
+) -> list[tuple[str, str | None]]:
+    """Return the pin a changed ``key: value`` line makes, if it is one."""
+    indent, key, value = _key_of(text) or (0, "", None)
+    if value is None:
+        return []
+    above = [item for item in stack if item[0] < indent]
+    return [_pin_of(above, key, known)]
+
+
+def _pin_changes(
+    lines: list[str], head: list[str] | None = None
+) -> list[tuple[str, str | None]]:
+    """Return ``(add-on, scope)`` for each changed pin line of ``versions.yaml``.
+
+    The enclosing keys of a changed line come from the hunk lines before it, and
+    each hunk starts from the keys that enclose it: the head file, or the section
+    text of its header. The add-on is the key of the line, or its parent when the
+    key is a pin field such as ``version``; the scope is ``test`` or ``prod`` when
+    an enclosing key says so, and ``unknown`` when nothing shows it.
+    """
+    stack: list[tuple[int, str]] = []
+    known = True
+    found: list[tuple[str, str | None]] = []
+    for line in lines:
+        hunk = _HUNK_HEAD_RE.match(line)
+        if hunk:
+            stack, known = _seed(hunk.group(2) or "", head, int(hunk.group(1)))
+        elif line[:1] in (" ", "+", "-") and _key_of(line[1:]):
+            if line[0] != " ":
+                found.extend(_changed_pin(stack, line[1:], known))
+            stack = _climb(stack, line[1:])
+    return found
+
+
+def _versions_lines(lines: list[str]) -> list[str]:
+    """Return the lines of the ``platform/versions.yaml`` section of a diff."""
+    out: list[str] = []
+    inside = False
+    for line in lines:
+        git = _GIT_RE.match(line)
+        if git:
+            inside = git.group(2) == VERSIONS_PATH
+        elif inside:
+            out.append(line)
+    return out
+
+
+def _library_scopes(lines: list[str]) -> set[str]:
+    """Return the environments whose files change a ``vilna-service`` reference."""
+    scopes: set[str] = set()
+    path = ""
+    for line in lines:
+        git = _GIT_RE.match(line)
+        if git:
+            path = git.group(2)
+        elif line[:1] in ("+", "-") and line[:3] not in ("+++", "---"):
+            scope = _path_scope(path)
+            if scope and LIBRARY_CHART in line:
+                scopes.add(scope)
+    return scopes
+
+
+def _head_versions(head: str | None) -> list[str] | None:
+    if head is None:
+        return None
+    return (Path(head) / VERSIONS_PATH).read_text(encoding="utf-8").splitlines()
+
+
+def _staging_findings(lines: list[str], head: str | None = None) -> list[Finding]:
+    out: list[Finding] = []
+    try:
+        changes = _pin_changes(_versions_lines(lines), _head_versions(head))
+    except (OSError, UnicodeDecodeError) as error:
+        return [("staging order", f"cannot read {VERSIONS_PATH} of the head: {error}")]
+    addons = sorted({addon for addon, _ in changes})
+    if len(addons) > 1:
+        out.append(
+            (
+                "staging order",
+                f"more than one add-on pin in one diff: {', '.join(addons)}",
+            )
+        )
+    for addon in addons:
+        scopes = {scope for name, scope in changes if name == addon}
+        if UNKNOWN_SCOPE in scopes:
+            out.append(
+                (
+                    "staging order",
+                    f"cannot tell the scope of add-on {addon}; pass --head",
+                )
+            )
+        elif scopes >= set(SCOPES):
+            out.append(
+                ("staging order", f"add-on {addon} changes in test and prod at once")
+            )
+    if _library_scopes(lines) >= set(SCOPES):
+        out.append(
+            (
+                "staging order",
+                f"{LIBRARY_CHART} chart reference changes in test and prod at once",
+            )
+        )
+    return out
+
+
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+_TOP_KEY_RE = re.compile(r"^[^\s#][^:]*:")
+OFF = "off"
+Hunk = tuple[list[str], set[int]]
+
+
+def _flag_hunks(lines: list[str]) -> dict[str, list[Hunk]]:
+    """Return the post-image lines and changed line numbers of each flag file hunk."""
+    found: dict[str, list[Hunk]] = {}
+    path, inside, number = "", False, 0
+    for line in lines:
+        git = _GIT_RE.match(line)
+        hunk = _HUNK_RE.match(line)
+        if git:
+            path, inside = git.group(2), False
+        elif hunk:
+            inside, number = _FLAG_FILE_RE.match(path) is not None, int(hunk.group(1))
+            if inside:
+                found.setdefault(path, []).append(([], set()))
+        elif inside and line[:1] in (" ", "+", "-"):
+            post, changed = found[path][-1]
+            if line[0] != " ":
+                changed.add(number)
+            if line[0] != "-":
+                post.append(line[1:])
+                number += 1
+    return found
+
+
+def _key_at(text: list[str], number: int) -> str | None:
+    """Return the top-level key of the flag that holds line ``number`` of ``text``."""
+    for line in reversed(text[:number]):
+        if _TOP_KEY_RE.match(line):
+            return line.split(":", 1)[0].strip().strip("'\"")
+    return None
+
+
+def _post_doc(text: str) -> Any:
+    doc = miniyaml.loads(text)
+    return doc if isinstance(doc, dict) else None
+
+
+def _hunk_flags(post: list[str], changed: set[int]) -> tuple[Any, list[str]]:
+    """Return the parsed post-image of one hunk and the flags it names."""
+    body = [line for line in post if line.strip()]
+    if not changed or not body or body[0][:1] in (" ", "-", "#"):
+        return None, []
+    doc = _post_doc("\n".join(post))
+    return doc, list(doc) if doc is not None else []
+
+
+def _flags_from_head(path: str, hunks: list[Hunk], head: str) -> tuple[Any, list[str]]:
+    text = (Path(head) / path).read_text(encoding="utf-8")
+    numbers = sorted({n for _, changed in hunks for n in changed})
+    keys = [_key_at(text.splitlines(), number) for number in numbers]
+    names = list(dict.fromkeys(key for key in keys if key))
+    if None in keys:
+        return None, []
+    return _post_doc(text), names
+
+
+def _kill_findings(path: str, doc: dict, key: str) -> list[Finding]:
+    from flag_files import kill_shape_findings  # deferred: flag_files imports us
+
+    if doc.get(key) in (OFF, False):
+        return []
+    env = Path(path).stem
+    return [
+        ("app shape", f"{path}: {name}: {detail}")
+        for _, name, detail in kill_shape_findings(doc, env, key)
+    ]
+
+
+def _flag_file_findings(
+    path: str, hunks: list[Hunk], head: str | None
+) -> list[Finding]:
+    """Refuse an App change of a flag file unless each touched flag is killed."""
+    try:
+        if head is not None:
+            parts = [_flags_from_head(path, hunks, head)]
+        else:
+            parts = [_hunk_flags(post, changed) for post, changed in hunks]
+    except (OSError, UnicodeDecodeError, miniyaml.YamlError) as error:
+        return [("app shape", f"{path}: cannot read the flag file: {error}")]
+    out: list[Finding] = []
+    for doc, keys in parts:
+        if doc is None:
+            out.append(
+                ("app shape", f"{path}: cannot tell which flag changes; pass --head")
+            )
+        for key in keys:
+            out.extend(_kill_findings(path, doc, key))
+    return out
+
+
+def _app_findings(
+    lines: list[str], files: list[str], head: str | None
+) -> list[Finding]:
+    out: list[Finding] = []
+    if not files:
+        out.append(("app shape", "the diff changes no file"))
+    for path in files:
+        if not _app_shape_ok(path):
+            out.append(
+                ("app shape", f"{path}: not the release file, a ref or a flag file")
+            )
+    flag_hunks = _flag_hunks(lines)
+    if flag_hunks and RELEASE_PATH in files:
+        out.append(
+            (
+                "app shape",
+                "a release file change and a flag file change are two shapes; "
+                "open them in separate pull requests",
+            )
+        )
+    for path, hunks in flag_hunks.items():
+        out.extend(_flag_file_findings(path, hunks, head))
+    return out
+
+
+def _agent_findings(
+    lines: list[str], files: list[str], head: str | None
+) -> list[Finding]:
+    out: list[Finding] = []
+    for path in files:
+        if path == RELEASE_PATH or _is_ref(path):
+            out.append(
+                ("release file is App-owned", f"{path}: the agent never edits it")
+            )
+    out.extend(_staging_findings(lines, head))
+    return out
+
+
+def lint_deploy_diff(
+    lines: list[str], opener: str, head: str | None = None
+) -> list[Finding]:
+    """Return the ownership findings of a platform repository diff.
+
+    ``head`` is the directory of the head checkout; an App change of a flag file
+    is then judged on the whole file, not on the hunks alone, and the scope of an
+    add-on pin is read from ``platform/versions.yaml`` of the checkout.
+    """
+    files = _diff_files(lines)
+    out: list[Finding] = []
+    if files and not any(_GIT_RE.match(line) for line in lines):
+        out.append(("diff format", "the diff has no diff --git headers; use git diff"))
+    elif any(_unparsed_header(line) for line in lines):
+        out.append(
+            ("diff format", "a diff --git header has a quoted or spaced path; refused")
+        )
+    judge = _agent_findings if opener == "agent" else _app_findings
+    return out + judge(lines, files, head)
+
+
+def _cmd_lint_deploy_diff(args: argparse.Namespace) -> int:
+    try:
+        lines = Path(args.diff).read_text(encoding="utf-8").splitlines()
+        Path(args.body).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"ERROR: cannot read the input: {error}", file=sys.stderr)
+        return 2
+    findings = lint_deploy_diff(lines, args.opener, args.head)
     for rule, detail in findings:
         print(f"VIOLATION: {rule}: {detail}")
     if findings:
@@ -724,9 +1299,38 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("file", help="path of platform-contract.yml")
     check.set_defaults(func=_cmd_validate)
     lint = commands.add_parser("lint-manifests", help="lint rendered manifests")
-    lint.add_argument("directory", help="directory of rendered YAML manifests")
+    lint.add_argument(
+        "directory", nargs="?", help="directory of rendered YAML manifests"
+    )
+    lint.add_argument(
+        "--env",
+        choices=ENVIRONMENTS,
+        help="environment of DIR; required with DIR, unused by --compare alone",
+    )
+    lint.add_argument(
+        "--compare",
+        nargs=3,
+        metavar=("LOCAL", "TEST", "PROD"),
+        help="render set directories of local, test and prod (chart parity)",
+    )
+    lint.add_argument(
+        "--profile", help="profile file; its images.local_registry_pattern is used"
+    )
     lint.set_defaults(func=_cmd_lint_manifests)
+    deploy = commands.add_parser("lint-deploy-diff", help="check a deploy diff")
+    deploy.add_argument("diff", help="unified diff of the pull request")
+    deploy.add_argument("--opener", required=True, choices=OPENERS)
+    deploy.add_argument("--body", required=True, help="file with the pull request body")
+    deploy.add_argument(
+        "--head",
+        help="head checkout directory (judges flag files and pin scopes whole)",
+    )
+    deploy.set_defaults(func=_cmd_lint_deploy_diff)
     args = parser.parse_args(argv)
+    if args.command == "lint-manifests" and not (args.directory or args.compare):
+        parser.error("lint-manifests needs a directory or --compare")
+    if args.command == "lint-manifests" and args.directory and not args.env:
+        parser.error("lint-manifests with a directory needs --env")
     return args.func(args)
 
 

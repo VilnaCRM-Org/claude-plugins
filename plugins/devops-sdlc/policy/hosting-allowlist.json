@@ -1,0 +1,11 @@
+{
+  "description": "Pulumi resource type prefixes the hosting layer may create or change: Contabo, Cloudflare and GitHub, plus the helper providers random, tls and command. No AWS type and no other provider is allowed; a provider outside this list needs a protected hosting_scope.extra_allow profile entry with an approver and an approval reference.",
+  "allowed_prefixes": [
+    "contabo:",
+    "cloudflare:",
+    "github:",
+    "random:",
+    "tls:",
+    "command:"
+  ]
+}

@@ -1,0 +1,12 @@
+diff --git a/deploy/chart/release.yaml b/deploy/chart/release.yaml
+--- a/deploy/chart/release.yaml
++++ b/deploy/chart/release.yaml
+@@ -1 +1 @@
+-a
++b
+diff --git a/src/main.rs b/src/main.rs
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1 +1 @@
+-a
++b

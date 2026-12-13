@@ -1,0 +1,94 @@
+schema_version: 2
+project:
+  name: platform-full
+  repo: example/platform-full
+targets:
+  - id: helm-charts-svc
+    kind: helm
+    root: charts/svc
+  - id: kustomize-k8s-base
+    kind: kustomize
+    root: k8s/base
+  - id: tilt
+    kind: tilt
+    root: .
+  - id: k3d
+    kind: k3d
+    root: .
+  - id: platform
+    kind: platform
+    root: .
+  - id: pulumi-infra-hosting
+    kind: pulumi
+    root: infra/hosting
+  - id: policy-policies-conftest
+    kind: policy
+    root: policies/conftest
+  - id: policy-policies-image
+    kind: policy
+    root: policies/image
+make:
+  helm_lint: helm-lint
+  helm_template: null
+  kubeconform: null
+  kube_linter: null
+  policy_test: policy-test
+  trivy_config: null
+  trivy_image: null
+  trivy_fs: null
+  promtool: null
+  conftest: null
+  contract_lint: null
+  k3d_up: k3d-up
+  deploy_local: null
+  rollout_dryrun: null
+  shadow_e2e: null
+  stack_up: stack-up
+  stack_test: null
+  stack_logs: null
+  stack_down: null
+  k3d_down: k3d_down
+  ci_list: null
+  pulumi_validate: null
+engines:
+  - pulumi
+quality:
+  max_trivy_high_critical: 0
+  max_kube_linter_findings: 0
+  max_policy_failures: 0
+  required_gates:
+    - G1
+    - G2
+    - G3
+    - G4
+    - G5
+    - G6
+    - G7
+    - G8
+    - R1
+    - R2
+    - RS
+    - R3
+    - R4
+    - fr-nfr-gate
+scale:
+  quick_max_lines: 200
+  enterprise_min_services: 3
+platform_contract: contract/platform-contract.yml
+contexts:
+  local:
+    - "k3d-*"
+  main: []
+  rehearsal: []
+models:
+  review: claude-opus-5-5
+  judge: claude-opus-5-5
+  plan: claude-sonnet-5-5
+  implement: claude-sonnet-5-5
+versions: {}
+flags:
+  files:
+    prod: deploy/flags/prod.yaml
+    test: deploy/flags/test.yaml
+capabilities:
+  flags: true

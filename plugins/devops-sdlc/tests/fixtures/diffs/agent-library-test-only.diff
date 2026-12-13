@@ -1,0 +1,12 @@
+diff --git a/charts/test/Chart.yaml b/charts/test/Chart.yaml
+--- a/charts/test/Chart.yaml
++++ b/charts/test/Chart.yaml
+@@ -1,2 +1,2 @@
+-  - name: vilna-service
++  - name: vilna-service-next
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1 +1 @@
+-old vilna-service
++new vilna-service

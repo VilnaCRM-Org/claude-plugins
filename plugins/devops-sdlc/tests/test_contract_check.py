@@ -1,4 +1,4 @@
-"""Tests of the platform contract validator and manifest lint (Stories 2.1, 2.2)."""
+"""Tests of the platform contract validator and manifest lint (Stories 2.1-2.3)."""
 
 from __future__ import annotations
 
@@ -474,13 +474,13 @@ def lint(docs: list) -> tuple[int, str]:
     with tempfile.TemporaryDirectory() as tmp:
         text = "---\n".join(miniyaml.dumps(doc) for doc in docs)
         (Path(tmp) / "rendered.yaml").write_text(text, encoding="utf-8")
-        code, out, _ = run_cli("lint-manifests", tmp)
+        code, out, _ = run_cli("lint-manifests", tmp, "--env", "test")
     return code, out
 
 
 class GoodFixtureTests(unittest.TestCase):
     def test_good_fixture_exits_zero(self):
-        code, out, _ = run_cli("lint-manifests", str(GOOD))
+        code, out, _ = run_cli("lint-manifests", str(GOOD), "--env", "test")
         self.assertEqual((code, out), (0, "OK\n"))
 
     def test_other_workload_kinds_are_findings(self):
@@ -637,7 +637,7 @@ class RuleRemovedTests(unittest.TestCase):
 
 class UnsupportedInputTests(unittest.TestCase):
     def test_anchor_is_not_run_and_exits_one(self):
-        code, out, _ = run_cli("lint-manifests", str(ANCHOR))
+        code, out, _ = run_cli("lint-manifests", str(ANCHOR), "--env", "test")
         self.assertEqual(code, 1)
         self.assertTrue(out.startswith("not run (unsupported input): "))
         self.assertNotIn("OK", out)
@@ -645,7 +645,7 @@ class UnsupportedInputTests(unittest.TestCase):
     def write_and_lint(self, name: str, data: bytes) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / name).write_bytes(data)
-            code, out, _ = run_cli("lint-manifests", tmp)
+            code, out, _ = run_cli("lint-manifests", tmp, "--env", "test")
         return code, out
 
     def test_document_that_is_not_a_resource_is_not_run(self):
@@ -669,17 +669,746 @@ class UnsupportedInputTests(unittest.TestCase):
                 (root / "sub" / path.name).write_text(
                     path.read_text(encoding="utf-8"), encoding="utf-8"
                 )
-            code, out, _ = run_cli("lint-manifests", tmp)
+            code, out, _ = run_cli("lint-manifests", tmp, "--env", "test")
         self.assertEqual((code, out), (0, "OK\n"))
 
     def test_missing_directory_exits_two(self):
-        code, _, err = run_cli("lint-manifests", str(GOOD / "absent"))
+        code, _, err = run_cli("lint-manifests", str(GOOD / "absent"), "--env", "test")
         self.assertEqual(code, 2)
         self.assertIn("cannot read", err)
 
-    def test_env_option_is_gone(self):
+    def test_env_option_rejects_an_unknown_environment(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             run_cli("lint-manifests", str(GOOD), "--env", "staging")
+
+
+# --- Story 2.3 -------------------------------------------------------------------
+
+DIFFS = PLUGIN / "tests" / "fixtures" / "diffs"
+BODY = DIFFS / "body.txt"
+GOOD_IMAGE = "ghcr.io/vilnacrm/billing@sha256:" + "0" * 64
+
+
+def lint_env(docs: list, env: str, profile: str | None = None) -> tuple[int, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        text = "---\n".join(miniyaml.dumps(doc) for doc in docs)
+        (Path(tmp) / "rendered.yaml").write_text(text, encoding="utf-8")
+        extra = ("--profile", profile) if profile else ()
+        code, out, _ = run_cli("lint-manifests", tmp, "--env", env, *extra)
+    return code, out
+
+
+def with_image(image: str):
+    def change(docs: list) -> None:
+        container(docs)["image"] = image
+
+    return change
+
+
+def add_resource(resource: dict):
+    def change(docs: list) -> None:
+        docs.append(resource)
+
+    return change
+
+
+def secret(labels: dict | None = None, **fields) -> dict:
+    metadata: dict = {"name": "db"}
+    if labels is not None:
+        metadata["labels"] = labels
+    return {"apiVersion": "v1", "kind": "Secret", "metadata": metadata, **fields}
+
+
+def mutated(change) -> list:
+    docs = copy.deepcopy(PRISTINE)
+    change(docs)
+    return docs
+
+
+class ImageRuleTests(unittest.TestCase):
+    def assert_blocked(self, change, env: str, rule: str):
+        code, out = lint_env(mutated(change), env)
+        self.assertEqual(code, 1)
+        self.assertIn(f"VIOLATION: {rule}:", out)
+
+    def test_digest_pinned_ghcr_image_passes_everywhere(self):
+        for env in ("local", "test", "prod"):
+            with self.subTest(env=env):
+                self.assertEqual(lint_env(PRISTINE, env), (0, "OK\n"))
+
+    def test_registry_other_than_ghcr_is_blocked_in_test_and_prod(self):
+        other = "docker.io/library/nginx@sha256:" + "1" * 64
+        for env in ("test", "prod"):
+            self.assert_blocked(with_image(other), env, "image registry")
+        self.assert_blocked(with_image("nginx"), "test", "image registry")
+
+    def test_image_by_tag_only_is_blocked_in_test_and_prod(self):
+        for env in ("test", "prod"):
+            self.assert_blocked(
+                with_image("ghcr.io/vilnacrm/billing:1.2"), env, "image digest"
+            )
+
+    def test_short_digest_is_not_a_digest(self):
+        self.assert_blocked(
+            with_image("ghcr.io/vilnacrm/billing@sha256:abc"), "prod", "image digest"
+        )
+
+    def test_local_registry_image_by_tag_passes_only_in_local(self):
+        image = "k3d-registry.localhost:5000/billing:dev"
+        self.assertEqual(lint_env(mutated(with_image(image)), "local"), (0, "OK\n"))
+        for env in ("test", "prod"):
+            self.assert_blocked(with_image(image), env, "image registry")
+
+    def test_local_still_blocks_unlisted_registries_and_ghcr_tags(self):
+        self.assert_blocked(
+            with_image("quay.io/x/y@sha256:" + "2" * 64), "local", "image registry"
+        )
+        self.assert_blocked(
+            with_image("ghcr.io/vilnacrm/billing:1"), "local", "image digest"
+        )
+
+    def test_init_containers_and_odd_shapes_are_checked(self):
+        def init(docs: list) -> None:
+            pod(docs)["initContainers"] = [
+                {"name": "wait", "image": "busybox"},
+                {"name": "bare"},
+                "text",
+            ]
+            pod(docs)["ephemeralContainers"] = [
+                {"name": "debug", "image": "busybox:latest"}
+            ]
+            pod(docs)["extra"] = [[{"containers": "no"}], 3]
+
+        code, out = lint_env(mutated(init), "test")
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("VIOLATION: image registry:"), 4)
+
+    def test_profile_local_registry_pattern_replaces_the_default(self):
+        image = "localhost:5001/billing:dev"
+        docs = mutated(with_image(image))
+        self.assertEqual(lint_env(docs, "local")[0], 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "profile.yml"
+            profile.write_text(
+                'images:\n  local_registry_pattern: "localhost:*/*"\n', encoding="utf-8"
+            )
+            code, out = lint_env(docs, "local", str(profile))
+            self.assertEqual((code, out), (0, "OK\n"))
+            profile.write_text("images: {}\n", encoding="utf-8")
+            self.assertEqual(lint_env(docs, "local", str(profile))[0], 1)
+            profile.write_text(
+                "images: {local_registry_pattern: 3}\n", encoding="utf-8"
+            )
+            self.assertEqual(lint_env(docs, "local", str(profile))[0], 2)
+            self.assertEqual(lint_env(docs, "local", str(Path(tmp) / "none"))[0], 2)
+
+    def test_profile_pattern_must_be_a_local_registry(self):
+        docs = mutated(with_image("evil.example/billing:dev"))
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "profile.yml"
+            for pattern in ("*", "evil.example/*", "localhost.evil.example/*"):
+                profile.write_text(
+                    f'images:\n  local_registry_pattern: "{pattern}"\n',
+                    encoding="utf-8",
+                )
+                self.assertEqual(lint_env(docs, "local", str(profile))[0], 2, pattern)
+
+    def test_local_pattern_star_does_not_cross_the_host_slash(self):
+        match = contract_check._local_image
+        self.assertTrue(
+            match("k3d-registry.localhost:5000/a/b:1", "k3d-registry.localhost:*/*")
+        )
+        self.assertFalse(
+            match("k3d-registry.localhost:5000", "k3d-registry.localhost:*/*")
+        )
+        self.assertFalse(match("localhost:5000/x", "localhost*"))
+        self.assertFalse(match("localhost.evil/x/y", "localhost:*/*"))
+
+    def test_image_finding_names_the_resource(self):
+        _, out = lint_env(mutated(with_image("nginx")), "test")
+        self.assertIn("Rollout billing", out)
+
+
+class SecretRuleTests(unittest.TestCase):
+    def blocked(self, resource: dict, env: str) -> bool:
+        code, out = lint_env(mutated(add_resource(resource)), env)
+        return code == 1 and "VIOLATION: secret:" in out
+
+    def test_secret_with_data_is_blocked_in_test_and_prod(self):
+        for env in ("test", "prod"):
+            self.assertTrue(self.blocked(secret(data={"k": "dg=="}), env))
+            self.assertTrue(self.blocked(secret(stringData={"k": "v"}), env))
+
+    def test_labelled_dev_secret_passes_only_in_local(self):
+        label = {"vilna.io/dev-secret": "true"}
+        resource = secret(labels=label, data={"k": "dg=="})
+        self.assertEqual(
+            lint_env(mutated(add_resource(resource)), "local"), (0, "OK\n")
+        )
+        for env in ("test", "prod"):
+            self.assertTrue(self.blocked(resource, env))
+
+    def test_unlabelled_or_falsely_labelled_secret_fails_in_local(self):
+        self.assertTrue(self.blocked(secret(data={"k": "dg=="}), "local"))
+        wrong = secret(labels={"vilna.io/dev-secret": "false"}, data={"k": "x"})
+        self.assertTrue(self.blocked(wrong, "local"))
+
+    def test_sealed_secret_and_empty_secret_pass(self):
+        sealed = {
+            "apiVersion": "bitnami.com/v1alpha1",
+            "kind": "SealedSecret",
+            "metadata": {"name": "db"},
+            "spec": {"encryptedData": {"k": "AgB"}},
+        }
+        for env in ("local", "test", "prod"):
+            self.assertEqual(lint_env(mutated(add_resource(sealed)), env), (0, "OK\n"))
+        for empty in (secret(), secret(data={})):
+            self.assertEqual(
+                lint_env(mutated(add_resource(empty)), "test"), (0, "OK\n")
+            )
+
+
+class PolicyKindTests(unittest.TestCase):
+    def test_kyverno_kinds_are_blocked_in_every_environment(self):
+        for version, kind in (
+            ("kyverno.io/v1", "ClusterPolicy"),
+            ("policies.kyverno.io/v1alpha1", "ValidatingPolicy"),
+            ("wgpolicyk8s.kyverno.io/v1", "Policy"),
+        ):
+            resource = {"apiVersion": version, "kind": kind, "metadata": {"name": "p"}}
+            for env in ("local", "test", "prod"):
+                with self.subTest(version=version, env=env):
+                    code, out = lint_env(mutated(add_resource(resource)), env)
+                    self.assertEqual(code, 1)
+                    self.assertIn("VIOLATION: policy kind:", out)
+
+    def test_other_policy_kinds_and_missing_api_version_pass(self):
+        for resource in (
+            {
+                "apiVersion": "admissionregistration.k8s.io/v1",
+                "kind": "ValidatingAdmissionPolicy",
+                "metadata": {"name": "p"},
+            },
+            {"kind": "ConfigMap", "metadata": {"name": "c"}},
+            {"apiVersion": 3, "kind": "ConfigMap", "metadata": {"name": "c"}},
+        ):
+            self.assertEqual(
+                lint_env(mutated(add_resource(resource)), "test"), (0, "OK\n")
+            )
+
+
+class ReleaseFileTests(unittest.TestCase):
+    def test_release_file_inside_a_render_set_is_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path in GOOD.glob("*.yaml"):
+                (root / path.name).write_text(
+                    path.read_text(encoding="utf-8"), encoding="utf-8"
+                )
+            (root / "sub").mkdir()
+            (root / "sub" / "release.yaml").write_text(
+                "kind: ConfigMap\n", encoding="utf-8"
+            )
+            code, out, _ = run_cli("lint-manifests", tmp, "--env", "test")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: release file: sub/release.yaml", out)
+
+    def test_findings_without_a_rollout_keep_the_supply_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "s.yaml").write_text(
+                miniyaml.dumps(secret(data={"k": "v"})), encoding="utf-8"
+            )
+            code, out, _ = run_cli("lint-manifests", tmp, "--env", "test")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: secret:", out)
+        self.assertIn("VIOLATION: rollout:", out)
+
+
+class EnvOptionTests(unittest.TestCase):
+    def exit_code(self, *arguments: str) -> int:
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            run_cli(*arguments)
+        return raised.exception.code
+
+    def test_call_without_env_exits_two(self):
+        self.assertEqual(self.exit_code("lint-manifests", str(GOOD)), 2)
+
+    def test_compare_alone_needs_no_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dirs = [write_set(root, n) for n in ("local", "test", "prod")]
+            code, out, _ = run_cli("lint-manifests", "--compare", *dirs)
+        self.assertEqual((code, out), (0, "OK\n"))
+
+    def test_call_without_directory_or_compare_exits_two(self):
+        self.assertEqual(self.exit_code("lint-manifests", "--env", "test"), 2)
+
+
+def write_set(root: Path, name: str, change=None) -> str:
+    docs = copy.deepcopy(PRISTINE)
+    if change:
+        change(docs)
+    folder = root / name
+    folder.mkdir()
+    text = "---\n".join(miniyaml.dumps(doc) for doc in docs)
+    (folder / "rendered.yaml").write_text(text, encoding="utf-8")
+    return str(folder)
+
+
+def annotate(**notes):
+    def change(docs: list) -> None:
+        find(docs, "Rollout")["metadata"]["annotations"].update(notes)
+
+    return change
+
+
+def set_image(image: str):
+    def change(docs: list) -> None:
+        container(docs)["image"] = image
+
+    return change
+
+
+class ChartParityTests(unittest.TestCase):
+    def compare(self, local=None, test=None, prod=None) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dirs = [
+                write_set(root, n, c)
+                for n, c in (("local", local), ("test", test), ("prod", prod))
+            ]
+            code, out, _ = run_cli(
+                "lint-manifests", "--env", "test", "--compare", *dirs
+            )
+        return code, out
+
+    def test_identical_chart_passes_even_when_the_local_image_digest_differs(self):
+        local = set_image("ghcr.io/vilnacrm/billing@sha256:" + "9" * 64)
+        self.assertEqual(self.compare(local=local), (0, "OK\n"))
+
+    def test_local_only_chart_fork_names_local(self):
+        local = annotate(**{"vilna.io/chart-ref": "oci://ghcr.io/vilnacrm/charts/fork"})
+        code, out = self.compare(local=local)
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "VIOLATION: chart parity: local: chart oci://ghcr.io/vilnacrm/charts/fork",
+            out,
+        )
+        self.assertNotIn("parity: prod", out)
+
+    def test_different_chart_digest_names_prod(self):
+        prod = annotate(**{"vilna.io/chart-digest": "sha256:" + "2" * 64})
+        code, out = self.compare(prod=prod)
+        self.assertEqual(code, 1)
+        self.assertIn("chart parity: prod:", out)
+        self.assertNotIn("parity: local", out)
+
+    def test_missing_annotations_and_two_charts_in_one_set_fail(self):
+        def strip(docs: list) -> None:
+            del find(docs, "Rollout")["metadata"]["annotations"]
+
+        def second(docs: list) -> None:
+            docs.append(
+                {
+                    "kind": "ConfigMap",
+                    "metadata": {
+                        "name": "c",
+                        "annotations": {
+                            "vilna.io/chart-ref": "x",
+                            "vilna.io/chart-digest": "y",
+                        },
+                    },
+                }
+            )
+
+        code, out = self.compare(test=strip, prod=second)
+        self.assertEqual(code, 1)
+        self.assertIn("chart parity: test: need one chart", out)
+        self.assertIn("chart parity: prod: need one chart", out)
+        self.assertNotIn("differs", out)
+
+    def test_half_an_annotation_pair_fails(self):
+        def half(docs: list) -> None:
+            del find(docs, "Rollout")["metadata"]["annotations"][
+                "vilna.io/chart-digest"
+            ]
+
+        code, out = self.compare(local=half)
+        self.assertEqual(code, 1)
+        self.assertIn("chart parity: local: need one chart", out)
+
+    def test_compare_with_a_directory_runs_both_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dirs = [write_set(root, n) for n in ("local", "test", "prod")]
+            code, out, _ = run_cli(
+                "lint-manifests", str(GOOD), "--env", "prod", "--compare", *dirs
+            )
+        self.assertEqual((code, out), (0, "OK\n"))
+
+    def test_unreadable_set_is_not_run_and_missing_set_exits_two(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dirs = [write_set(root, n) for n in ("local", "test")]
+            code, out, _ = run_cli(
+                "lint-manifests", "--env", "test", "--compare", *dirs, str(ANCHOR)
+            )
+            self.assertEqual(code, 1)
+            self.assertIn(NOT_RUN, out)
+            code, _, err = run_cli(
+                "lint-manifests",
+                "--env",
+                "test",
+                "--compare",
+                *dirs,
+                str(root / "none"),
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read", err)
+
+
+NOT_RUN = "not run (unsupported input)"
+
+
+def deploy(name: str, opener: str, body: Path = BODY) -> tuple[int, str, str]:
+    return run_cli(
+        "lint-deploy-diff", str(DIFFS / name), "--opener", opener, "--body", str(body)
+    )
+
+
+TEST_FLAGS_HEADER = "diff --git a/deploy/flags/test.yaml b/deploy/flags/test.yaml\n"
+
+
+class DeployDiffTests(unittest.TestCase):
+    def assert_refused(self, name: str, opener: str, rule: str):
+        code, out, _ = deploy(name, opener)
+        self.assertEqual(code, 1)
+        self.assertIn(f"VIOLATION: {rule}:", out)
+
+    def test_agent_diff_touching_the_release_file_is_refused(self):
+        self.assert_refused("agent-release.diff", "agent", "release file is App-owned")
+
+    def test_agent_diff_touching_the_prod_ref_is_refused(self):
+        self.assert_refused("agent-ref.diff", "agent", "release file is App-owned")
+
+    def test_agent_values_and_flag_diff_passes(self):
+        self.assertEqual(deploy("agent-values.diff", "agent")[:2], (0, "OK\n"))
+
+    def test_app_release_only_diff_passes(self):
+        self.assertEqual(deploy("app-release.diff", "app")[:2], (0, "OK\n"))
+
+    def test_app_kill_and_ref_diff_passes(self):
+        self.assertEqual(deploy("app-kill.diff", "app")[:2], (0, "OK\n"))
+
+    def test_app_kill_of_a_flag_mapping_passes(self):
+        self.assertEqual(deploy("app-kill-mapping.diff", "app")[:2], (0, "OK\n"))
+
+    def test_app_diff_raising_a_percentage_is_refused(self):
+        code, out, _ = deploy("app-percentage-raise.diff", "app")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: app shape: deploy/flags/prod.yaml: billing", out)
+        self.assertIn("gives on 100 percent", out)
+
+    def test_app_hunk_inside_a_flag_cannot_be_judged_without_the_head(self):
+        self.assert_refused("app-partial-hunk.diff", "app", "app shape")
+
+    def test_app_hunk_without_a_changed_flag_line_cannot_be_judged(self):
+        head = TEST_FLAGS_HEADER
+        for hunk in ("@@ -1 +1 @@\n", "@@ -1 +1 @@\n+\n", "@@ -1 +1 @@\n a.b: off\n"):
+            findings = contract_check.lint_deploy_diff(
+                (head + hunk).splitlines(), "app"
+            )
+            self.assertIn("cannot tell which flag", findings[0][1])
+
+    def test_app_diff_of_a_flag_file_that_does_not_parse_is_refused(self):
+        text = TEST_FLAGS_HEADER + "@@ -1 +1 @@\n+a.b: [\n"
+        findings = contract_check.lint_deploy_diff(text.splitlines(), "app")
+        self.assertIn("cannot read the flag file", findings[0][1])
+
+    def test_app_hunk_that_is_not_a_mapping_cannot_be_judged(self):
+        text = TEST_FLAGS_HEADER + "@@ -1 +1 @@\n+- a\n"
+        findings = contract_check.lint_deploy_diff(text.splitlines(), "app")
+        self.assertIn("cannot tell which flag", findings[0][1])
+
+    def test_app_diff_with_the_head_judges_the_whole_flag(self):
+        head = (
+            "billing.a:\n  variations: {on: true, off: false}\n"
+            "  defaultRule: {variation: off, percentage: {on: 100, off: 0}}\n"
+            "billing.b:\n  defaultRule: {variation: off}\n"
+        )
+
+        def diff(line: int) -> str:
+            return (
+                "diff --git a/deploy/flags/prod.yaml b/deploy/flags/prod.yaml\n"
+                f"@@ -{line} +{line} @@\n-x\n+y\n"
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            flags = Path(tmp) / "deploy" / "flags"
+            flags.mkdir(parents=True)
+            (flags / "prod.yaml").write_text(head, encoding="utf-8")
+            for line, expected in ((3, "app shape"), (5, None)):
+                found = contract_check.lint_deploy_diff(
+                    diff(line).splitlines(), "app", tmp
+                )
+                self.assertEqual(found[0][0] if found else None, expected)
+            (flags / "prod.yaml").write_text("  orphan: 1\n" + head, encoding="utf-8")
+            found = contract_check.lint_deploy_diff(diff(1).splitlines(), "app", tmp)
+            self.assertIn("cannot tell which flag", found[0][1])
+            (flags / "prod.yaml").unlink()
+            found = contract_check.lint_deploy_diff(diff(1).splitlines(), "app", tmp)
+            self.assertIn("cannot read the flag file", found[0][1])
+
+    def test_app_diff_with_another_file_is_refused_naming_it(self):
+        code, out, _ = deploy("app-other.diff", "app")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: app shape: src/main.rs", out)
+        self.assertEqual(out.count("app shape"), 1)
+
+    def test_app_diff_of_agent_values_is_refused(self):
+        self.assert_refused("agent-values.diff", "app", "app shape")
+
+    def test_empty_app_diff_is_refused_and_empty_agent_diff_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "empty.diff"
+            empty.write_text("", encoding="utf-8")
+            args = ("--body", str(BODY))
+            code, out, _ = run_cli(
+                "lint-deploy-diff", str(empty), "--opener", "app", *args
+            )
+            self.assertEqual((code, "app shape" in out), (1, True))
+            code, out, _ = run_cli(
+                "lint-deploy-diff", str(empty), "--opener", "agent", *args
+            )
+        self.assertEqual((code, out), (0, "OK\n"))
+
+    def test_two_add_on_pins_are_refused_naming_both(self):
+        code, out, _ = deploy("agent-two-pins.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: staging order:", out)
+        self.assertIn("argo-rollouts, cert-manager", out)
+
+    def test_one_add_on_pin_passes(self):
+        self.assertEqual(deploy("agent-one-pin.diff", "agent")[:2], (0, "OK\n"))
+
+    def test_nested_pin_fields_count_as_their_add_on(self):
+        self.assertEqual(deploy("agent-nested-pin.diff", "agent")[:2], (0, "OK\n"))
+
+    def test_deeply_nested_key_counts_as_its_top_add_on(self):
+        self.assertEqual(deploy("agent-nested-deep-pin.diff", "agent")[:2], (0, "OK\n"))
+        self.assertEqual(
+            contract_check._pin_of(
+                [(0, "cert-manager"), (2, "values")], "replicas", True
+            ),
+            ("cert-manager", None),
+        )
+
+    def test_add_on_with_test_and_prod_leaf_pins_is_refused(self):
+        code, out, _ = deploy("agent-leaf-scope-pin.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertIn("add-on cert-manager changes in test and prod at once", out)
+        self.assertEqual(
+            contract_check._pin_of([(0, "cert-manager")], "prod", True),
+            ("cert-manager", "prod"),
+        )
+
+    def test_wrapper_key_does_not_hide_two_add_on_pins(self):
+        code, out, _ = deploy("agent-wrapped-pins.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertIn("argo-rollouts, cert-manager", out)
+        self.assertEqual(
+            contract_check._pin_of([(0, "addons")], "cert-manager", True),
+            ("cert-manager", None),
+        )
+
+    def test_app_release_and_flag_file_in_one_diff_is_refused(self):
+        code, out, _ = deploy("app-release-and-flag.diff", "app")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: app shape:", out)
+        self.assertIn("separate pull requests", out)
+
+    def test_same_add_on_in_test_and_prod_is_refused(self):
+        code, out, _ = deploy("agent-pin-test-and-prod.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertIn("add-on cert-manager changes in test and prod at once", out)
+
+    def test_long_versions_diff_names_the_scope_from_the_hunk_header(self):
+        code, out, _ = deploy("agent-long-pin-test-and-prod.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertIn("add-on cert-manager changes in test and prod at once", out)
+
+    def test_long_versions_diff_names_the_scope_from_the_head_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = Path(tmp) / "bare.diff"
+            bare.write_text(
+                "".join(
+                    line + "\n"
+                    if not line.startswith("@@")
+                    else line.split(" @@")[0] + " @@\n"
+                    for line in (DIFFS / "agent-long-pin-test-and-prod.diff")
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ),
+                encoding="utf-8",
+            )
+            args = ("lint-deploy-diff", str(bare), "--opener", "agent")
+            code, out, _ = run_cli(*args, "--body", str(BODY))
+            self.assertEqual(code, 1)
+            self.assertIn("cannot tell the scope of add-on cert-manager", out)
+            code, out, _ = run_cli(
+                *args, "--body", str(BODY), "--head", str(DIFFS / "head-long")
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("add-on cert-manager changes in test and prod at once", out)
+
+    def test_one_scope_of_a_long_versions_diff_passes_with_the_head_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            one = Path(tmp) / "one.diff"
+            text = (DIFFS / "agent-long-pin-test-and-prod.diff").read_text(
+                encoding="utf-8"
+            )
+            one.write_text(text.split("@@ -33,4")[0], encoding="utf-8")
+            code, out, _ = run_cli(
+                "lint-deploy-diff",
+                str(one),
+                "--opener",
+                "agent",
+                "--body",
+                str(BODY),
+                "--head",
+                str(DIFFS / "head-long"),
+            )
+        self.assertEqual((code, out), (0, "OK\n"))
+
+    def test_unreadable_head_versions_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, _ = run_cli(
+                "lint-deploy-diff",
+                str(DIFFS / "agent-long-pin-test-and-prod.diff"),
+                "--opener",
+                "agent",
+                "--body",
+                str(BODY),
+                "--head",
+                tmp,
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("staging order: cannot read platform/versions.yaml", out)
+
+    def test_flat_versions_diff_from_the_first_line_needs_no_head(self):
+        self.assertEqual(deploy("agent-one-pin.diff", "agent")[:2], (0, "OK\n"))
+
+    def test_a_changed_section_key_is_not_a_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            section = Path(tmp) / "section.diff"
+            section.write_text(
+                "diff --git a/platform/versions.yaml b/platform/versions.yaml\n"
+                "--- a/platform/versions.yaml\n+++ b/platform/versions.yaml\n"
+                "@@ -1,2 +1,2 @@\n-cert-manager:\n+cert-manager:\n   version: 1\n",
+                encoding="utf-8",
+            )
+            code, out, _ = run_cli(
+                "lint-deploy-diff",
+                str(section),
+                "--opener",
+                "agent",
+                "--body",
+                str(BODY),
+            )
+        self.assertEqual((code, out), (0, "OK\n"))
+
+    def test_plain_flag_diff_without_git_headers_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = Path(tmp) / "plain.diff"
+            plain.write_text(
+                "--- a/deploy/flags/prod.yaml\n+++ b/deploy/flags/prod.yaml\n"
+                "@@ -1 +1 @@\n-x: off\n+x: on\n",
+                encoding="utf-8",
+            )
+            code, out, _ = run_cli(
+                "lint-deploy-diff", str(plain), "--opener", "app", "--body", str(BODY)
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: diff format:", out)
+
+    def test_quoted_or_spaced_header_is_refused(self):
+        for header in (
+            'diff --git "a/deploy/x\\303.yaml" "b/deploy/x\\303.yaml"',
+            "diff --git a/deploy/x y.yaml b/deploy/x y.yaml",
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                odd = Path(tmp) / "odd.diff"
+                odd.write_text(
+                    "diff --git a/deploy/chart/release.yaml "
+                    "b/deploy/chart/release.yaml\n"
+                    f"{header}\n@@ -1 +1 @@\n-a: 1\n+a: 2\n",
+                    encoding="utf-8",
+                )
+                code, out, _ = run_cli(
+                    "lint-deploy-diff", str(odd), "--opener", "app", "--body", str(BODY)
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("VIOLATION: diff format: a diff --git header", out)
+
+    def test_library_chart_reference_in_test_and_prod_is_refused(self):
+        code, out, _ = deploy("agent-library-test-and-prod.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: staging order: vilna-service chart reference", out)
+
+    def test_library_chart_reference_in_one_environment_passes(self):
+        self.assertEqual(
+            deploy("agent-library-test-only.diff", "agent")[:2], (0, "OK\n")
+        )
+
+    def test_plain_diff_without_git_headers_is_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = Path(tmp) / "plain.diff"
+            plain.write_text(
+                "--- a/deploy/chart/release.yaml\n+++ b/deploy/chart/release.yaml\n"
+                "@@\n-a\n+b\n",
+                encoding="utf-8",
+            )
+            code, out, _ = run_cli(
+                "lint-deploy-diff", str(plain), "--opener", "agent", "--body", str(BODY)
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("release file is App-owned", out)
+
+    def test_unreadable_diff_or_body_exits_two(self):
+        code, _, err = run_cli(
+            "lint-deploy-diff",
+            str(DIFFS / "none.diff"),
+            "--opener",
+            "agent",
+            "--body",
+            str(BODY),
+        )
+        self.assertEqual((code, "cannot read" in err), (2, True))
+        code, _, _ = deploy("agent-values.diff", "agent", DIFFS / "none.txt")
+        self.assertEqual(code, 2)
+
+    def test_opener_and_body_are_required(self):
+        for arguments in (
+            ("lint-deploy-diff", str(DIFFS / "agent-values.diff"), "--body", str(BODY)),
+            ("lint-deploy-diff", str(DIFFS / "agent-values.diff"), "--opener", "agent"),
+            (
+                "lint-deploy-diff",
+                str(DIFFS / "agent-values.diff"),
+                "--opener",
+                "bot",
+                "--body",
+                str(BODY),
+            ),
+        ):
+            with (
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                run_cli(*arguments)
+            self.assertEqual(raised.exception.code, 2)
 
 
 if __name__ == "__main__":

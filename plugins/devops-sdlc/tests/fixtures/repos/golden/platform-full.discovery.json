@@ -1,0 +1,67 @@
+{
+  "analysis_templates": [
+    "deploy/rollouts/rollout.yaml"
+  ],
+  "charts": [
+    "charts/svc"
+  ],
+  "conftest_policy_dirs": [
+    "policies/conftest"
+  ],
+  "deploy_dirs": [
+    "deploy/chart",
+    "deploy/flags",
+    "deploy/routes"
+  ],
+  "flag_files": {
+    "prod": "deploy/flags/prod.yaml",
+    "test": "deploy/flags/test.yaml"
+  },
+  "image_policy_dirs": [
+    "policies/image"
+  ],
+  "k3d_configs": [
+    "k3d.yaml"
+  ],
+  "kustomize_bases": [
+    "k8s/base"
+  ],
+  "library_charts": [],
+  "make": {
+    "ci_list": null,
+    "conftest": null,
+    "contract_lint": null,
+    "deploy_local": null,
+    "helm_lint": "helm-lint",
+    "helm_template": null,
+    "k3d_down": "k3d_down",
+    "k3d_up": "k3d-up",
+    "kube_linter": null,
+    "kubeconform": null,
+    "policy_test": "policy-test",
+    "promtool": null,
+    "pulumi_validate": null,
+    "rollout_dryrun": null,
+    "shadow_e2e": null,
+    "stack_down": null,
+    "stack_logs": null,
+    "stack_test": null,
+    "stack_up": "stack-up",
+    "trivy_config": null,
+    "trivy_fs": null,
+    "trivy_image": null
+  },
+  "makefile": "Makefile",
+  "platform_roots": [
+    "."
+  ],
+  "pulumi_roots": [
+    "infra/hosting"
+  ],
+  "rollouts": [
+    "deploy/rollouts/rollout.yaml"
+  ],
+  "tiltfiles": [
+    "Tiltfile"
+  ]
+}
