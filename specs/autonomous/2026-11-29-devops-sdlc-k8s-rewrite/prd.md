@@ -4,6 +4,7 @@ inputDocuments:
   - specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/research.md
   - specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/product-brief.md
   - specs/autonomous/2026-11-11-rust-backend-sdlc-plugin/prd.md (format reference)
+  - specs/autonomous/2026-12-12-devops-sdlc-infra-components/prd.md (delta bundle; integrated 2026-12-13)
 classification:
   projectType: developer_tool (Claude Code plugin) with cli_tool traits
   domain: general (software-delivery and platform tooling)
@@ -37,8 +38,12 @@ Decisions: hosting is Contabo (three Cloud VPS 8 running HA k3s, test and prod a
 (keyless and key); in-cluster stack is Argo CD, Argo Rollouts, GO Feature Flag with OpenFeature, VictoriaMetrics with vmalert, Alertmanager, VictoriaLogs, Vector and Perses, agentgateway with a Traefik fallback, cert-manager, Sealed Secrets and sigstore policy-controller; data stores are CloudNativePG on PostgreSQL 19, Kafka as a plain StatefulSet and Valkey, with pgBackRest
 backups to R2. The delivery scale (Quick Flow, BMad Method, Enterprise) is chosen per task from seven measurable signals and recorded with its reason. Models: Sonnet for planning, implementation and fixing agents; Opus for orchestration, QA, the FR/NFR gate and review roles.
 
-Inventory (v0.2.0): 8 commands, 10 agents, 20 skills plus 2 guides, 26 standard-library Python modules under `scripts/` (among them `devops.py`, `devops_k8s.py`, `agent_cli.py`, `automation_coverage.py`, `fr_nfr_gate.py`, `result_record.py`, `scale_select.py`, `contract_check.py`, `validate_profile.py`, `inject_governance.py`, `pin_versions.py`; AM-1, AM-3), a platform-contract
-file, re-baselined tests and docs, and the manifest and marketplace updates.
+Inventory (v0.2.0, with the delta bundle of 2026-12-12; the original 0.2.0 plan had 20 skills and 26 modules, AM-37 of the delta PRD): 8 commands, 10 agents, 31 skills plus 2 guides (the 20 skills of Epics 1 to 7 and the 11 skills of Epic 8), 36 standard-library Python modules under `scripts/` (the 26 below and ten for the infrastructure components) (among them `devops.py`,
+`devops_k8s.py`, `agent_cli.py`, `automation_coverage.py`, `fr_nfr_gate.py`, `result_record.py`, `scale_select.py`, `contract_check.py`, `validate_profile.py`, `inject_governance.py`, `pin_versions.py`; AM-1, AM-3), a platform-contract
+file and the three contract files of Epic 8 (component catalog, best practices, MCP servers), the notices file `THIRD_PARTY_NOTICES.md`, 44 test modules, re-baselined tests and docs, and the manifest and marketplace updates.
+
+Infrastructure component delta (2026-12-12): the delta bundle `specs/autonomous/2026-12-12-devops-sdlc-infra-components/` extends this PRD with FR-41 to FR-84, NFR-22 to NFR-38 and the amendments AM-30 to AM-41 and AM-59 to AM-67. It makes the plugin able to author, verify and review the pull requests that build, change, upgrade and document every platform component, while
+every apply on a hosted target stays with CI, Argo CD, the org GitHub App or a human (AM-30). The wording of this PRD that the delta replaces is stated in the subsection 'Infrastructure component delta (2026-12-12)' of the Product Scope.
 
 ## Functional Requirements
 
@@ -351,6 +356,8 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
 
 - `skills/` contains: retained or adapted `python-pulumi` (the sole infrastructure-as-code skill), `security-iam`, `observability`, `incident-response`, `backup-recovery`, `drift-management`, `cost-optimization`, `environment-lifecycle`, `evidence-and-coverage`, `bmad-autonomous-planning`; new `k8s-static-gates`, `k8s-qa`, `progressive-delivery`, `zero-downtime-database`,
   `platform-contract`, `helm-chart-conventions`, `local-stack`, `gitops-promotion`, `feature-flags`, `supply-chain`; guides `AI-AGENT-GUIDE.md` and `SKILL-DECISION-GUIDE.md`. The skills `infrastructure-quality`, `delivery-and-rollback`, `state-migration` and `terraform-terraspace` no longer exist after Story 7.1.
+- The library also contains the 11 skills of Epic 8 (`contabo-hosting`, `k3s-cluster`, `cluster-operations`, `cloudflare-edge`, `edge-gateway`, `gitops-platform`, `observability-stack`, `alert-path`, `postgres-platform`, `messaging-and-cache`, `infrastructure-best-practices`), so the final library has 31 skills; every component has one owning skill (AM-31 of the delta PRD, AM-43 of
+  the delta architecture).
 - Each skill description begins "Use when"; folder name, frontmatter `name` and H1 agree; the decision guide lists every skill with its triage rule and records "every verdict recorded, no silent skips".
 - Verification: unittest lists `skills/` and compares with the expected set; `tools/plugin-quality` lint (descriptions, references, generalization) reports 0 findings; a test asserts every skill appears in the decision guide.
 
@@ -371,6 +378,8 @@ file, re-baselined tests and docs, and the manifest and marketplace updates.
   from 330,000 to the derived budget of 600,000 bytes and making the three retained test literals that pin the old cap read the constant (the 0.1.0 corpus is 326,104, the largest scenario prompt leaves 3 bytes and the final set cannot fit under the old cap, ADR-38; the file is hash-verified by the 0.1.0 reader, so a host that installs a 0.1.x checkpoint tree records a new
   `AGENT_CLI_SHA256`), raising only the constants `MAX_SNAPSHOT_BYTES` and `MAX_FILES` of `prompt_judge.py` (the 0.1.0 plugin measures 950,094 bytes in 72 files; ADR-40), data and row-family lists of `automation_coverage.py`, and a behaviour-preserving refactor needed to satisfy ty, bandit, xenon or the 100% branch bar on code that was never measured there before (the relocated
   modules), covered by the existing tests of that module and recorded in the story that made it.
+- Delta bundle (AM-59 and AM-67 of the delta PRD, ADR-46): the budget constants of this requirement (`MAX_CONTEXT` 600,000, snapshot bounds 4,500,000 bytes and 600 files, ceilings 460,000, 592,000 and 530,000) are the original 0.2.0 values and are superseded by `MAX_CONTEXT` 890,000, ceilings 746,000, 878,000 and 816,000 and snapshot bounds 6,500,000 bytes and 810 files; the
+  allowed change classes stay the same.
 - Verification: `git diff --stat` against the base ref `devops-sdlc-v0.1.0` (a local tag that Story 1.4 creates on commit `41858fd`, because the repository has no tags; the test falls back to that commit and fails closed when neither resolves; the CI runtime job checks out with `fetch-depth: 0` so that one of them resolves, ADR-41) for the retained module list shows only the
   allowed change classes; the retained test files pass.
 
@@ -531,7 +540,8 @@ Verification: a Pulumi preview fixture of an already-converged stack yields zero
 
 ### In scope (v0.2.0)
 
-All functional requirements above (FR-1 to FR-40 and NFR-1 to NFR-21): the eight commands, ten agents, skill library, scripts, platform contract, safety model, result and state records, scale selection, FR/NFR gate, k8s QA, re-baselined tests and docs, marketplace updates, and the re-scope of notification-service #26 and bootstrap-infrastructure #307.
+All functional requirements above (FR-1 to FR-40 and NFR-1 to NFR-21, with FR-41 to FR-84 and NFR-22 to NFR-38 of the delta bundle): the eight commands, ten agents, skill library, scripts, platform contract, safety model, result and state records, scale selection, FR/NFR gate, k8s QA, re-baselined tests and docs, marketplace updates, and the re-scope of notification-service #26 and
+bootstrap-infrastructure #307.
 
 ### Delivery order and cut line
 
@@ -549,8 +559,15 @@ sibling plugins adopt `make stack-test` as a required gate in org phase P3 (PHP 
 
 ### Out of scope
 
-Charts, the platform repository, the platform Tiltfile repository, the flag service, Argo CD and observability installations (org phases P1 to P4); the team lead plugin, prod canary tooling at scale and the learning loop; service application changes (Kafka for SQS, OpenFeature providers, `/metrics`); any cloud service beyond the Contabo, Cloudflare and GitHub providers and the
+Charts, the platform repository, the platform Tiltfile repository, the flag service, Argo CD and observability installations (org phases P1 to P4; the authoring of their pull requests is in scope since the delta bundle, AM-30, and only the apply stays out); the team lead plugin, prod canary tooling at scale and the learning loop; service application changes (Kafka for SQS,
+OpenFeature providers, `/metrics`); any cloud service beyond the Contabo, Cloudflare and GitHub providers and the
 the choice of the production mail relay beyond the SMTP DSN interface; a paid flag-service tier and Kargo; any agent merge, any direct write to test or prod, any agent Pulumi apply.
+
+### Infrastructure component delta (2026-12-12)
+
+The delta bundle replaces two statements of this PRD. The Executive Summary and the 'Out of scope' list that put charts, the platform repository, Argo CD and observability installations and the other component installations outside the plugin now read: the plugin authors, verifies and reviews the pull requests that build, change, upgrade and document every component C-01 to
+C-37, and the apply on any hosted target belongs to CI, Argo CD, the org GitHub App or a human (AM-30); "does not install" means that the agent does not apply, not that the worker does not write the change. Every apply, merge, direct write to test or prod and agent Pulumi apply stays out of scope. The skill library is the 31 skills of AM-31 and AM-37, and the inventory counts
+are those of the Inventory paragraph above.
 
 ### Post-v0.2.0
 

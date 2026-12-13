@@ -11,6 +11,7 @@ inputDocuments:
   - specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/architecture.md
   - specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/research.md
   - specs/autonomous/2026-11-11-rust-backend-sdlc-plugin/epics.md (format reference)
+  - specs/autonomous/2026-12-12-devops-sdlc-infra-components/epics.md (delta bundle, Epic 8; integrated 2026-12-13)
 workflowType: "epics-stories"
 project_name: "devops-sdlc"
 date: 2026-11-29
@@ -22,8 +23,14 @@ mode: autonomous (C menus answered by the surrogate; every decision recorded as 
 
 ## Overview
 
-This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the implementation contract, which wins over the PRD where it names an amendment) into 7 epics, 71 stories and 30 execution waves, with 359 acceptance criteria. Paths are relative to `plugins/devops-sdlc/` unless prefixed `repo/` (the marketplace root). "Story N.M" and "V1 to V8" are defined in this file;
+This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the implementation contract, which wins over the PRD where it names an amendment) into 7 epics and 71 stories (the original 0.2.0 baseline: 30 execution waves and 359 acceptance criteria). Epic 8 of the delta bundle is part of the same plan (see the integration paragraph below). Paths are relative to
+`plugins/devops-sdlc/` unless prefixed `repo/` (the marketplace root). "Story N.M" and "V1 to V8" are defined in this file;
 "AM-n" and "ADR-n" are the architecture's.
+
+> Integration of the delta bundle (applied 2026-12-13, readiness finding IR-82): the delta bundle `specs/autonomous/2026-12-12-devops-sdlc-infra-components/` adds Epic 8 (Stories 8.1 to 8.54, 304 acceptance criteria, FR-41 to FR-84 and NFR-22 to NFR-38) and extends this plan. The merged plan has 8 epics, 125 stories, 41 waves and 664 acceptance criteria (the 0.2.0 baseline of
+> 359 plus one criterion added to Story 6.5 by IR-84). No story id of this file
+> changes and no story is removed or split. The Epic 8 stories, their assumptions A17 to A24 and their wave names E1 to E11 are in the delta `epics.md`; this file carries the edges to them, the merged Wave Plan and the changed counts. Where a story below has an integration note, the note is a binding addition to the criteria of that story and is counted in no total. Wherever a
+> figure of the original plan is kept for history or for a retained 0.1.0 fact, the text says so.
 
 > Assumption A1: the BMAD workflow `bmad-create-epics-and-stories` ran non-interactively. Step 1 extracted 40 FRs and 21 NFRs; step 2 designed the epics; step 3 wrote the stories; step 4 validated coverage, dependencies and file ownership (results in "FR Coverage Map" and "Validation"). Every menu was answered with the recommended option.
 >
@@ -42,6 +49,10 @@ This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the imp
 > only new skills under new names. The cutover epic is Epic 5: its Stories 5.1 to 5.4 rewrite in place skills that the 0.1.0 commands and agents load (for example `bmad-autonomous-planning`, `python-pulumi` and the guides) and Stories 5.5 to 5.18 swap the agents and commands; stories inside it mix old and new prompts and are not released alone, and the Wave Plan schedules all
 > of them after every additive story (the end of Epic 4). At the end of Epic 5 the new flow is complete and the three retired agents and three retired skills remain on disk unused, so the end of Epic 5 is a release point. Epic 6 removes the code only the old flow used and adds the verification assets. Epic 7 deletes the retired components and releases 0.2.0 (ADR-25).
 >
+> Integration of the delta bundle (A2 amended, IR-82): the additive set is Epics 1 to 4 and 8, and `component_state.py check --epic n` ranks the epochs 1, 2, 3, 4, 8, 5, 6, 7 (Story 8.2); the Epic 8 skills are tolerated at `--epic` 1 to 4 once they are on disk. The release points `RELEASE_POINT=1 RELEASE_EPIC=<n>` also apply to n = 8 after Story 8.53: `test_release_points.py`
+> accepts `RELEASE_EPIC=8`, and the 0.1.x line includes Epic 8 with no tag and no version bump. The totals pinned in this assumption (31 artifacts, 36 scenarios, `MAX_CONTEXT = 330_000`, `MAX_SNAPSHOT_BYTES = 2_000_000`, 500 files and the corpus and tree measures) describe the retained 0.1.0 code and the original 0.2.0 baseline; the current values are those of A14 and A16 as
+> superseded below.
+>
 > Assumption A3 (acceptance-criteria form): each criterion is one list item `- **Given** ..., **When** ..., **Then** ... (ids)`; long items wrap onto indented continuation lines of at most 400 characters. The form is the one the product owner specified. The sibling bundle wrote the keywords unbolded; bmalph's story parser reads the `### Story` headings, the three description
 > lines, the acceptance-criteria line and the dependency line, and treats criteria as free text, so the
 > bold keywords do not change parsing. Every id in parentheses is an FR or NFR of the PRD; the `**Traces:**` line of each story is the union of its criteria's ids.
@@ -58,6 +69,9 @@ This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the imp
 > `skills/SKILL-DECISION-GUIDE.md` and `skills/AI-AGENT-GUIDE.md` (5.4, 7.1), `README.md` (7.2 only), `repo/README.md` (7.3 only), `docs/profile-schema-v2.md` (1.5, 5.9), `docs/profile-schema.md` (5.9, 7.2), `docs/sdlc-loop.md` (5.18, 7.2), `docs/automation-inventory.md` and `scripts/automation_coverage.py` (6.4 only; 7.1 depends on 6.4 because it claims all of `docs/`),
 > `docs/testing/test-plan.md` (7.2, 7.5), the re-scope documents (5.10, 7.4). Fixtures that exercise a size boundary, a symlink or a shallow clone (the ceiling trees of Story 1.15, the prompt-contract trees of Story 1.17, the git fixtures of Stories 1.14 and 4.2, the symlink cases of the allowlist and reader tests) are generated in temporary directories at test time and never
 > committed (A16), so no story owns them as files. Stories of one wave touch disjoint files.
+>
+> Integration of the delta bundle (A6 amended, IR-82): the delta adds these chains. `tests/component_state.py` and `tests/component_manifest.json` (1.14, 1.17, 8.2); `scripts/validate_profile.py` and `docs/profile-schema-v2.md` (1.16, 8.3, 8.4); `scripts/qa_gates.py` (3.x, 8.15, 8.20); `scripts/allowlist.py` (2.5, 8.10, 8.34); `tests/test_devops_tool.py` (2.6, 8.34);
+> `tests/test_component_state.py` (1.14, 8.2, 8.52, 8.53); `contract_check.py`, `pin_versions.py`, `scale_select.py`, `discovery.py`, `result_record.py`, `devops_k8s.py`, `agent_cli.py` and `prompt_judge.py` (each Epic 8 story after the last 0.2.0 story that writes the file before Epic 5); `tests/scenarios.json` (6.1, 6.6, 8.54).
 >
 > Assumption A7 (commit convention): Ralph commits use `<type>(#<N>): story N.M <title>` as the Constraints section of the architecture requires; the earlier plugins of this repository used `type(scope): subject (#PR)`, and the PR title keeps the repository form at merge. This is the user's stated convention for plugin work and is not changed here.
 >
@@ -83,6 +97,11 @@ This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the imp
 > `test_default_inventory_is_exactly_31_in_repository` and the live judge of Story 7.5 snapshot the real plugin, and the 0.1.0 plugin measures 950,094 bytes in 72 files. The planned final tree is estimated at 3,426,620 bytes in 448 files (950,094 + 23 new scripts at about 33,000 bytes + 33 new test modules at about 30,000 + 24 committed fixture trees at about 12,500 bytes and
 > 12 files + ten skills at 12,500 + six agents at 8,500 + 25 percent growth of the 326,104-byte corpus + 170,000 for documents and contract files); with 30 percent headroom that is 4,454,606 bytes and 582 files, rounded up to `MAX_SNAPSHOT_BYTES = 4_500_000` and `MAX_FILES = 600`. Story 1.14 raises exactly those two constants (an allowed FR-35 change class), Story 1.15 adds a
 > per-release-point bytes, files and no-symlink check to `component_state.py check` and Story 7.5 re-checks it; size-boundary, symlink and shallow-clone fixtures are generated in temporary directories at test time and never committed. The fallback if the measured tree exceeds the budget is a recorded ADR to make `plugin_snapshot` skip `tests/fixtures` (a behaviour change with its own tests).
+>
+> Integration of the delta bundle (A14 and A16 superseded, IR-82; ADR-46 of the delta, PRD AM-59 and AM-67): the figures above are the original 0.2.0 baseline. `MAX_CONTEXT = 890_000` bounds the whole-corpus read of the judge snapshot; the additive ceiling is 746,000, the peak ceiling of Epics 5 and 6 is 878,000 and the final ceiling of Epic 7 is 816,000; the per-session ceiling
+> is 540,000 bytes (60 percent of 300,000 tokens at 3.0 bytes per token, the `budget` subcommand). `MAX_SNAPSHOT_BYTES = 6_500_000` and `MAX_FILES = 810`, and `expected_artifacts()` is 51 at the end (Stories 8.1 and 8.2). Stories 1.14 and 1.15 keep their text and carry a note that their values are superseded by Stories 8.1 and 8.2.
+>
+> Assumptions A17 to A24 of the delta `epics.md` apply to this plan by reference and are not repeated: A17 Epic 8 is additive; A18 the epoch order 1, 2, 3, 4, 8, 5, 6, 7; A19 single writer and files that do not exist yet; A20 size of a story; A21 adapting outside content; A22 offline unit tests; A23 open items of the PRD answered; A24 no hook file in the plugin tree.
 
 ## Verification Kit
 
@@ -99,6 +118,8 @@ Every story ends with V1 to V8 from the repository root (exactly the Constraints
 | V7  | `npx --yes markdownlint-cli2 'plugins/devops-sdlc/**/*.md'`                                                                                                                                                                           |
 | V8  | `claude plugin validate plugins/devops-sdlc --strict`                                                                                                                                                                                 |
 
+The stories of Epic 8 (delta bundle) add V9, `component_state.py check --epic 4`, to this kit.
+
 ## Epic List
 
 - **1 Contract foundations (additive scripts)**: User outcome: shared building blocks: YAML, redaction, profile, records, scale, pinning, discovery, and the transition-tolerant retained suites; Stories: 1.1 to 1.17; FRs and NFRs: FR-4, FR-5, FR-6, FR-8, FR-9, FR-10, FR-15, FR-16, FR-19, FR-21, FR-22, FR-26, FR-27, FR-28, FR-30, FR-31, FR-33, FR-35, FR-37, FR-39, NFR-2, NFR-4,
@@ -112,47 +133,68 @@ Every story ends with V1 to V8 from the repository root (exactly the Constraints
 - **6 Verification and reuse assets**: User outcome: scenario catalog, prompt-contract tests, retained suites, conformance; Stories: 6.1 to 6.8; FRs and NFRs: FR-1, FR-3, FR-4, FR-5, FR-11, FR-12, FR-16, FR-17, FR-18, FR-21, FR-22, FR-23, FR-26, FR-27, FR-31, FR-33, FR-34, FR-35, FR-36, FR-39, FR-40, NFR-1, NFR-2, NFR-3, NFR-4, NFR-5, NFR-6, NFR-7, NFR-8, NFR-9, NFR-10, NFR-12,
   NFR-13, NFR-16, NFR-18, NFR-20, NFR-21; Release point: yes
 - **7 Cutover, packaging and release**: User outcome: retirement, docs, manifest, tracker re-scope and the release gate; Stories: 7.1 to 7.5; FRs and NFRs: FR-5, FR-6, FR-12, FR-13, FR-14, FR-18, FR-22, FR-26, FR-33, FR-36, FR-38, NFR-1, NFR-2, NFR-3, NFR-8, NFR-9, NFR-12, NFR-14, NFR-16, NFR-17; Release point: yes, release 0.2.0
+  - **8 Infrastructure component skills, best practices, companions and MCP** (delta bundle, Stories in its `epics.md`): User outcome: the 37 infrastructure components of the organisation plan are covered by eleven new skills and six extended skills, a component catalog with selection, ten new scripts with 14 test modules, proofs for the host, the add-ons, the data tier, the
+    observability pipeline and the drills, a best-practice catalog with its reviewer rules, one pinned companion, and three pinned MCP servers behind a guard; Stories: 8.1 to 8.54; FRs and NFRs: FR-41 to FR-84, NFR-22 to NFR-38; Dependencies: after the Epic 4 stories that it extends and before Story 5.4 and the Epic 5 cutover (Stories 5.1 to 5.5 depend on Story 8.53); Release
+    point: yes, 0.1.x (additive, Stories 8.1 to 8.53), with the tail Story 8.54 in W38, inside the Epic 7 line (Story 7.5 depends on it)
 
 ## Wave Plan
 
-A wave is the set of stories whose dependencies are all in earlier waves; the first-wave stories of the cutover epic (5.1, 5.2, 5.3, 5.5) depend on Story 4.2, so Epic 5 starts only after the last additive wave (W12, the end of Epic 4) by the dependency graph alone; stories of one wave touch disjoint files (A6) and may run in parallel. Stories 5.9 and 5.10 depend on Story 5.4,
-which extends the hash-verified reader that their commands link to, so they run after it. Running in story-id order is also valid. Epics 1 to 4 form one cumulative 0.1.x line (A2, ADR-42): the last wave of Epic 1 is W5, of Epic 2 W6, of Epic 3 W11 and of Epic 4 W12, Epic 4 skill stories already run in W5 to W7, and `check --epic <n>` tolerates additive components of later
+A wave is the set of stories whose dependencies are all in earlier waves; the first-wave stories of the cutover epic (5.1, 5.2, 5.3, 5.5) depend on Stories 4.2 and 8.53, so Epic 5 starts only after the last additive wave (W23, the end of Epic 8; W12 is the end of Epic 4) by the dependency graph alone; stories of one wave touch disjoint files (A6) and may run in parallel. Stories 5.9
+and 5.10 depend on Story 5.4,
+which extends the hash-verified reader that their commands link to, so they run after it. Wave order is the valid build order; story-id order is valid only among the stories of Epics 1 to 7 that have no edge to an Epic 8 story, because the edges from Epic 5 and 7 stories to Epic 8 stories point to larger ids. Epics 1 to 4 form one cumulative 0.1.x line (A2, ADR-42): the last wave of
+Epic 1 is W5, of Epic 2 W6, of Epic 3 W11 and of Epic 4 W12, Epic 4 skill stories already run in W5 to W7, and `check --epic <n>` tolerates additive components of later
 additive epics, so the check holds at each of those waves (audited in the column of the releasability audit of `implementation-readiness.md`).
 
-| Wave | Stories                                              |
-| ---- | ---------------------------------------------------- |
-| W1   | 1.1, 1.4, 1.7, 2.10                                  |
-| W2   | 1.2, 1.8, 1.14                                       |
-| W3   | 1.3, 1.5, 1.10, 1.15, 2.1                            |
-| W4   | 1.6, 1.9, 1.11, 1.12, 1.16, 1.17, 2.2, 2.5, 2.7, 2.8 |
-| W5   | 1.13, 2.3, 2.9, 2.11, 3.5, 4.1                       |
-| W6   | 2.4, 2.6, 4.3                                        |
-| W7   | 3.1, 4.4, 4.5                                        |
-| W8   | 3.2                                                  |
-| W9   | 3.3                                                  |
-| W10  | 3.4, 3.7                                             |
-| W11  | 3.6                                                  |
-| W12  | 4.2                                                  |
-| W13  | 5.1, 5.2, 5.3, 5.5                                   |
-| W14  | 5.4, 5.6                                             |
-| W15  | 5.7, 5.8, 5.9                                        |
-| W16  | 5.10                                                 |
-| W17  | 5.11                                                 |
-| W18  | 5.12                                                 |
-| W19  | 5.13                                                 |
-| W20  | 5.14                                                 |
-| W21  | 5.15                                                 |
-| W22  | 5.16                                                 |
-| W23  | 5.17                                                 |
-| W24  | 5.18                                                 |
-| W25  | 6.1, 6.2, 6.3                                        |
-| W26  | 6.4, 6.5, 6.6, 6.7, 6.8                              |
-| W27  | 7.1                                                  |
-| W28  | 7.2                                                  |
-| W29  | 7.3, 7.4                                             |
-| W30  | 7.5                                                  |
+| Wave | Stories                                                          |
+| ---- | ---------------------------------------------------------------- |
+| W1   | 1.1, 1.4, 1.7, 2.10                                              |
+| W2   | 1.2, 1.8, 1.14                                                   |
+| W3   | 1.3, 1.5, 1.10, 1.15, 2.1                                        |
+| W4   | 1.6, 1.9, 1.11, 1.12, 1.16, 1.17, 2.2, 2.5, 2.7, 2.8             |
+| W5   | 1.13, 2.3, 2.9, 2.11, 3.5, 4.1                                   |
+| W6   | 2.4, 2.6, 4.3                                                    |
+| W7   | 3.1, 4.4, 4.5                                                    |
+| W8   | 3.2                                                              |
+| W9   | 3.3                                                              |
+| W10  | 3.4, 3.7                                                         |
+| W11  | 3.6                                                              |
+| W12  | 4.2                                                              |
+| W13  | 8.1, 8.3, 8.10                                                   |
+| W14  | 8.2, 8.4, 8.11, 8.12, 8.13                                       |
+| W15  | 8.5, 8.28, 8.30                                                  |
+| W16  | 8.6, 8.29, 8.31                                                  |
+| W17  | 8.7, 8.8, 8.9, 8.23, 8.24, 8.32                                  |
+| W18  | 8.14, 8.16, 8.21, 8.22, 8.25, 8.33, 8.35, 8.45, 8.46, 8.47, 8.48 |
+| W19  | 8.15, 8.17, 8.18, 8.19, 8.26, 8.34                               |
+| W20  | 8.20, 8.27, 8.36, 8.41, 8.42, 8.43, 8.44                         |
+| W21  | 8.37, 8.39, 8.40, 8.49, 8.52                                     |
+| W22  | 8.38, 8.50, 8.51                                                 |
+| W23  | 8.53                                                             |
+| W24  | 5.1, 5.2, 5.3, 5.5                                               |
+| W25  | 5.4, 5.6                                                         |
+| W26  | 5.7, 5.8, 5.9                                                    |
+| W27  | 5.10                                                             |
+| W28  | 5.11                                                             |
+| W29  | 5.12                                                             |
+| W30  | 5.13                                                             |
+| W31  | 5.14                                                             |
+| W32  | 5.15                                                             |
+| W33  | 5.16                                                             |
+| W34  | 5.17                                                             |
+| W35  | 5.18                                                             |
+| W36  | 6.1, 6.2, 6.3                                                    |
+| W37  | 6.4, 6.5, 6.6, 6.7, 6.8                                          |
+| W38  | 7.1, 8.54                                                        |
+| W39  | 7.2                                                              |
+| W40  | 7.3, 7.4                                                         |
+| W41  | 7.5                                                              |
+
+Merged numbering (IR-82): W1 to W12 are unchanged; the 11 waves of Epic 8 (E1 to E11 of the delta `epics.md`) are W13 to W23; the original waves W13 to W30 are renumbered W24 to W41; Story 8.54 is placed in W38, inside the Epic 7 line after the Epic 6 release point of W37. The merged plan has 41 waves. The table above is the single wave list, so the 0.2.0 wave names that older
+documents of this bundle use for the cutover and later (W13 to W30) read as W24 to W41.
 
 ## FR Coverage Map
+
+FR-1 to FR-40 and NFR-1 to NFR-21 are covered below. FR-41 to FR-84 and NFR-22 to NFR-38 are covered by the Stories of Epic 8 in the delta `epics.md` (its coverage map and Validation); the integration notes of this file add no requirement.
 
 | Requirement | Covering stories                                                                                                                                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -551,7 +593,7 @@ So that new skills, new agents and rewritten commands do not fail V1 before Stor
   component changed (FR-35, NFR-18)
 - **Given** `component_state.required(epic)` and the command `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic <n>`, **When** they are called with 1 to 7, **Then** they return the base components still required plus every manifest addition of that epic or earlier, `check` exits 1 naming the path when a required component is missing, a manifest
   component of epic 5 or later exists while n is 4 or less, a manifest component of a later epic exists while n is 5 or more or, for epics 1 to 4, a base component is `rewritten`; for n from 1 to 4 the manifest components of the additive epics 1 to 4 that are already on disk are tolerated because the Wave Plan runs the Epic 4 skills before Epics 2 and 3 end (ADR-42), and a
-  temporary-repository fixture with an Epic 4 skill on disk passes `check --epic 1`, `--epic 2` and `--epic 3` and fails `--epic 1` when a manifest agent of Epic 5 is on disk; 6 equals 5, and 7 is the exact 0.2.0 set of 8 commands, 10 agents, 20 skills and 2 guides; `test_release_points.py` (Story 4.2) reaches the same function through `RELEASE_EPIC` (ADR-37, FR-33)
+  temporary-repository fixture with an Epic 4 skill on disk passes `check --epic 1`, `--epic 2` and `--epic 3` and fails `--epic 1` when a manifest agent of Epic 5 is on disk; 6 equals 5, and 7 is the exact 0.2.0 set of 8 commands, 10 agents, 31 skills and 2 guides; `test_release_points.py` (Story 4.2) reaches the same function through `RELEASE_EPIC` (ADR-37, FR-33)
 - **Given** `tests/test_component_state.py` exists, **When** the V1 gate runs, **Then** every branch of `component_state.py` is exercised and every test passes (the module is test support, outside the coverage source of `scripts/`) (NFR-2)
 - **Given** `tests/prompt_judge.py`, whose `plugin_snapshot()` walks every file of the plugin root and raises `Plugin inputs exceed assessment bounds.` above `MAX_FILES = 500` or `MAX_SNAPSHOT_BYTES = 2_000_000` and `Plugin inputs must not contain symlinks.` on a symlink (the 0.1.0 plugin measures 950,094 bytes in 72 files, and the retained
   `test_default_inventory_is_exactly_31_in_repository` and the live judge of Story 7.5 snapshot the real plugin), **When** this story ends, **Then** the two constants are `MAX_SNAPSHOT_BYTES = 4_500_000` and `MAX_FILES = 600`, the budget derived in A16 and ADR-40 (the planned final tree of 3,426,620 bytes in 448 files plus 30 percent headroom, rounded up), no other line of the
@@ -559,6 +601,9 @@ So that new skills, new agents and rewritten commands do not fail V1 before Stor
 - **Given** `repo/.github/workflows/devops-quality.yml` and a runner whose `actions/checkout` makes a depth-1 clone of the pull-request merge commit (the tag `devops-sdlc-v0.1.0` is local only and commit `41858fd` is absent from a shallow history, A10), **When** this story ends, **Then** the `runtime` job's checkout step sets `fetch-depth: 0` (Story 7.3 keeps it), a test reads
   the workflow text and asserts the setting, and a test that makes a temporary repository, clones it with `git clone --depth 1 file://<tmp>` (a plain local path ignores `--depth`, warns `depth is ignored in local clones` and makes a full clone, so the `file://` URL or `--no-local` is required), asserts that `git rev-parse --is-shallow-repository` prints `true` in the clone,
   runs `component_state.py` there and asserts exit 1 with the message that names the missing ref and never a skip, so the suites that read the base ref run in the DevOps runtime job (ADR-41, FR-35, NFR-18)
+
+**Integration note (delta bundle, IR-82):** the snapshot constants `MAX_SNAPSHOT_BYTES = 4_500_000` and `MAX_FILES = 600` and the corpus figures of this story are the original 0.2.0 values and are superseded by Stories 8.1 and 8.2 of the delta bundle (`6_500_000` and `810`; the story text and criteria otherwise stay). The sentence "the rank order is 1, 2, 3, 4, 8, 5, 6, 7" is
+added to the criterion that defines `check --epic`.
 
 **Files:** `tests/component_state.py`, `tests/component_manifest.json`, `tests/test_component_state.py`, `tests/test_prompt_contracts.py`, `tests/prompt_judge.py`, `tests/test_prompt_judge.py`, `repo/.github/workflows/devops-quality.yml`
 
@@ -592,6 +637,9 @@ So that V1, the FR/NFR gate and the judges keep working while the corpus grows f
   `Plugin inputs exceed assessment bounds.`, when the tree holds a symlink or when the measured bytes or files exceed the constants, and temporary-directory fixtures cover a tree exactly at each limit (passes), one byte or one file over (exits 1) and a symlink (exits 1), so every release point proves that the retained inventory test and the live judge can still snapshot the
   plugin (ADR-40, FR-33, NFR-18)
 - **Given** a measured peak above 600,000 bytes at a later release point, **When** `check` fails on it, **Then** the failure message names ADR-38, whose recorded fallback (per-session component selection in `plugin_context`) needs a new ADR and story before the cap is raised again; the cap is never raised silently (FR-35, NFR-18)
+
+**Integration note (delta bundle, IR-82):** the cap `MAX_CONTEXT = 600_000` and the ceilings of this story (326,104; 460,000; 592,000; 530,000) are the original 0.2.0 values and are superseded by Stories 8.1 and 8.2 of the delta bundle (`MAX_CONTEXT = 890_000`; additive 746,000, peak 878,000, final 816,000); the story text and criteria otherwise stay. The test
+`test_complete_shipped_context_and_all_behavior_requests_fit_byte_limit` of this story passes the judge-snapshot argument (Story 8.1, AM-67).
 
 **Files:** `scripts/agent_cli.py`, `tests/test_agent_cli.py`, `tests/test_agent_cli_e2e.py`, `tests/component_state.py`, `tests/test_component_state.py`
 
@@ -642,6 +690,8 @@ So that rewriting a skill, retiring an agent or adding an agent that uses the ne
 - **Given** the tests that read `commands/do-sdlc.md` and `skills/terraform-terraspace/SKILL.md` by path, **When** they run, **Then** both read through `base_or_current` (FR-35)
 - **Given** fixture trees generated in temporary directories at test time and never committed (a rewritten `python-pulumi` without the old needle, a new agent containing `ESCALATED`, a rewritten `do-sdlc.md`, a retired agent and an unchanged skill that lost its needle), **When** the suite runs on each, **Then** the first four pass and the last fails with `atomic reservation` (FR-35, NFR-18)
 - **Given** the module `tests/test_prompt_contracts.py`, **When** a grep reads it, **Then** no literal path under `commands/`, `agents/` or `skills/` is read except through `base_or_current` or a loop over components classified `unchanged`, and the retained suites pass on the real tree with no prompt component changed (FR-35, NFR-2)
+
+**Integration note (delta bundle, IR-82):** the manifest roster of Story 8.2 extends the epoch table of `component_state.py`; the rank order of `check --epic` is 1, 2, 3, 4, 8, 5, 6, 7, and the criterion of Story 1.14 that defines `check --epic` states it.
 
 **Files:** `tests/component_state.py`, `tests/test_component_state.py`, `tests/test_prompt_contracts.py`
 
@@ -1132,6 +1182,8 @@ So that QA follows the catalog and records outcomes the same way every time.
   (default the tag `devops-sdlc-v0.1.0`) it also requires every manifest component of epic 4 or earlier (`tests/component_state.py`, Story 1.14), runs on the real tree and passes at the end of Epic 4 (the additive set), so the 0.1.x release leaves no 0.1.0 command referencing changed skill content; when the tag is missing the base falls back to commit `41858fd` and, when
   neither resolves, the test fails closed instead of skipping (A10, ADR-25, FR-33)
 
+**Integration note (delta bundle, IR-82):** `test_release_points.py` accepts `RELEASE_EPIC=8`. Story 8.53 edits the file; this story only carries this note.
+
 **Files:** `skills/k8s-static-gates/SKILL.md`, `skills/k8s-qa/SKILL.md`, `tests/test_release_points.py`, `tests/test_prompt_contracts.py`
 
 **Traces:** FR-19, FR-20, FR-33
@@ -1238,7 +1290,7 @@ So that no hosting resource outside the allowed providers is proposed and Pulumi
 
 **Verification:** V1 to V8 of the verification kit, plus `grep -n 'Pulumi (Python) is the only' plugins/devops-sdlc/skills/python-pulumi/SKILL.md`
 
-**Depends on:** 2.9, 1.17, 4.2
+**Depends on:** 2.9, 1.17, 4.2, 8.53
 
 ### Story 5.2: Adapt `observability`, `incident-response`, `backup-recovery` and `drift-management`
 
@@ -1261,7 +1313,7 @@ So that incidents are handled through queries, the kill switch and a GitOps reve
 
 **Verification:** V1 to V8 of the verification kit, plus `uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py plugins/devops-sdlc`
 
-**Depends on:** 2.7, 2.8, 2.11, 4.2
+**Depends on:** 2.7, 2.8, 2.11, 4.2, 8.53
 
 ### Story 5.3: Adapt `cost-optimization`, `environment-lifecycle`, `evidence-and-coverage`, `bmad-autonomous-planning`
 
@@ -1283,7 +1335,7 @@ So that planning applies scale selection and the evidence rows match the new wor
 
 **Verification:** V1 to V8 of the verification kit, plus `uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py plugins/devops-sdlc`
 
-**Depends on:** 1.11, 4.2
+**Depends on:** 1.11, 4.2, 8.53
 
 ### Story 5.4: Meta-guides: skill decision guide and AI agent guide
 
@@ -1293,7 +1345,8 @@ So that review triage has one verdict per skill and no silent skips.
 
 **Acceptance Criteria:**
 
-- **Given** `skills/SKILL-DECISION-GUIDE.md`, **When** it is read, **Then** it lists the 21 target skills and the three retiring skills (marked retiring until Story 7.1) each with a triage rule, and states `every verdict recorded, no silent skips` (FR-33, FR-17)
+- **Given** `skills/SKILL-DECISION-GUIDE.md`, **When** it is read, **Then** it lists the 31 target skills and the four retiring skills (`terraform-terraspace`, `state-migration`, `infrastructure-quality` and `delivery-and-rollback`, marked retiring until Story 7.1), 35 skill folders in all at this story (AM-43), each with a triage rule, and states `every verdict recorded, no silent
+skips` (FR-33, FR-17)
 - **Given** `skills/AI-AGENT-GUIDE.md`, **When** it is read, **Then** it describes the cycle and the flows for a code change, an API change and an architecture change in the k8s vocabulary and names only existing commands, agents, skills and scripts (FR-33, NFR-16)
 - **Given** a test over the skills folder, **When** it runs, **Then** every skill folder appears in the decision guide, and because a guide now differs from the base ref both guide inventories of `test_prompt_contracts.py` switch from the unchanged 0.1.0 skills to the exact set of all skill folders (Story 1.14) (FR-33, NFR-16)
 - **Given** `skills/AI-AGENT-GUIDE.md`, **When** it is parsed, **Then** it holds exactly one fenced reader block, which runs `"$TRUSTED_PYTHON" -I -`, takes the plugin root and the host-held `TRUST_HASHES_FILE` outside the checkout, requires the listed set to equal `.claude-plugin/plugin.json`, every `scripts/*.py` and every file of `contract/`, checks every hash before it
@@ -1302,13 +1355,16 @@ So that review triage has one verdict per skill and no silent skips.
 - **Given** this story rewrites skill or guide content that 0.1.0 commands or agents load, **When** it is scheduled and committed, **Then** it is part of Epic 5 (the cutover), starts only after Epics 1 to 4 are done and is not released before the end of Epic 5;
   `RELEASE_POINT=1 RELEASE_EPIC=5 "$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_release_points.py` is run at the end of Epic 5 (ADR-25, FR-33)
 
+**Integration note (delta bundle, IR-82):** the decision guide gains the rows of `component_catalog.py guide-rows`, one triage row for each companion skill and the MCP rows (the Argo CD row reads NOT APPLICABLE in core mode); the reader block lists the three new contract files (`component-catalog.yml`, `best-practices.yml`, `mcp-servers.yml`) and `THIRD_PARTY_NOTICES.md`, and
+`tests/test_source_reader.py` gains a case for them (AM-58).
+
 **Files:** `skills/SKILL-DECISION-GUIDE.md`, `skills/AI-AGENT-GUIDE.md`, `tests/test_source_reader.py`
 
 **Traces:** FR-17, FR-33, FR-35, NFR-5, NFR-16, NFR-18
 
 **Verification:** V1 to V8 of the verification kit, plus `uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py plugins/devops-sdlc`
 
-**Depends on:** 4.1, 4.2, 4.3, 4.4, 4.5, 5.1, 5.2, 5.3
+**Depends on:** 4.1, 4.2, 4.3, 4.4, 4.5, 5.1, 5.2, 5.3, 8.53
 
 ### Story 5.5: FR/NFR gate script for service pull requests and `fr-nfr-reviewer`
 
@@ -1327,13 +1383,16 @@ So that every service PR carries a status on its head SHA (the platform-reposito
 - **Given** `agents/fr-nfr-reviewer.md`, **When** its description is read, **Then** it is one sentence that begins `Use when` and names the reviewer role (FR-22)
 - **Given** the retained suites of Stories 1.14 and 1.17, **When** the V1 gate runs after this story, **Then** they pass without being edited, because the rewritten `fr-nfr-reviewer` is classified `rewritten` (exempt from the 0.1.0 contract strings until Story 6.2) and the retiring agents are still present (FR-35, FR-22)
 
+**Integration note (delta bundle, IR-82):** the FR/NFR gate adds the best-practice status line `best-practices: N applicable, N pass, N not applicable, 0 blocking fail`; `agents/fr-nfr-reviewer.md` gets one load line for the best-practice catalog (at most 400 bytes) and the rule-owner division of FR-78, and every agent file stays at most 8,500 bytes; `fr_nfr_gate.py` passes the
+judge-snapshot argument or a selection document built by `component_catalog.py select` (IR-56, AM-67).
+
 **Files:** `scripts/fr_nfr_gate.py`, `tests/test_fr_nfr_gate.py`, `agents/fr-nfr-reviewer.md`
 
 **Traces:** FR-18, FR-22, FR-23, FR-35, NFR-2, NFR-9, NFR-18
 
 **Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_fr_nfr_gate.py`
 
-**Depends on:** 1.4, 1.8, 1.9, 1.5, 4.2
+**Depends on:** 1.4, 1.8, 1.9, 1.5, 4.2, 8.53
 
 ### Story 5.6: FR/NFR gate script: platform-repository runs
 
@@ -1348,6 +1407,8 @@ So that the write path toward test and prod carries the mandatory status.
 - **Given** a platform-repository pull request whose body has no `Bundle:` line, whose bundle path cannot be read, or whose bundle misses a required artifact, **When** the gate runs, **Then** it posts `failure`, exits non-zero and names the missing item, so no pull request is skipped or passed without a bundle (FR-18, NFR-18)
 - **Given** a pull request authored by the org GitHub App (a release pull request or a kill pull request), **When** the gate is asked to run on it, **Then** it exits 0 with `not applicable: App-authored` and posts no status (FR-18, FR-21)
 - **Given** a fake `agent_cli` that records its arguments and a platform-repository run without `--model`, **When** `fr_nfr_gate.py` runs, **Then** the session receives exactly the profile `models.review` value (an Opus id), a Sonnet id is refused with exit 2 and the status `failure` is posted on the pull request head (FR-18, FR-21, NFR-9)
+
+**Integration note (delta bundle, IR-82):** the platform-repository run carries the same best-practice status line as Story 5.5, and `fr_nfr_gate.py` passes the judge-snapshot argument or a selection document built by `component_catalog.py select` (IR-56, AM-67).
 
 **Files:** `scripts/fr_nfr_gate.py`, `tests/test_fr_nfr_gate.py`
 
@@ -1372,6 +1433,8 @@ So that blocking findings carry stable ids and the zero-downtime rules are check
 - **Given** the rollout-safety and quality reviewer texts, **When** they are read, **Then** both carry the infrastructure staging rule as a blocking lens row (more than one add-on pin in one PR, an add-on or `vilna-service` chart change that targets test and prod in one PR, or a hosting-layer change without a reviewed preview and a human-run test update first) and the
   owner-principle rows (shadow e2e step for a user-facing change, experiment block for an A/B step, static-site budget) (FR-17, FR-28, FR-40)
 - **Given** the retained suites of Stories 1.14 and 1.17, **When** the V1 gate runs after this story, **Then** they pass without being edited, because the two new agents are declared in `tests/component_manifest.json` and the rewritten `security-reviewer` is classified `rewritten` (FR-35, FR-22)
+
+**Integration note (delta bundle, IR-82):** each of the three reviewer agents gets one load line for the best-practice catalog (at most 400 bytes; about 2,000 bytes with the line of `fr-nfr-reviewer`; every agent file at most 8,500 bytes) and applies the rules that FR-78 assigns to its area, so no finding is reported twice.
 
 **Files:** `agents/security-reviewer.md`, `agents/k8s-quality-reviewer.md`, `agents/rollout-safety-reviewer.md`
 
@@ -1423,6 +1486,9 @@ So that a repository is ready for the loop and never edited again by an agent.
 - **Given** `docs/profile-schema-v2.md` (Story 1.5) and the rewritten setup command, **When** this story ends, **Then** `docs/profile-schema.md` holds the v2 schema (the v2 file is moved over the 0.1.0 document with `git mv` and no longer exists under its own name), the setup command links `docs/profile-schema.md`, and no command, agent or skill calls the 0.1.0
   `devops.py discover` (FR-8, FR-9, NFR-16)
 
+**Integration note (delta bundle, IR-82):** for a profile with `mcp.servers` only, `do-sdlc-setup` writes, after the hash-verified reader, the PreToolUse entry and the `permissions.deny` entries (next to the ADR-8 deny entries, including `env`, `printenv`, `set` and reads of `/proc/*/environ`) into the git-ignored `.claude/settings.local.json`, and the launch configuration into
+the git-ignored `.mcp.json`, all printed by `mcp_guard.py config` (ADR-60, AM-66, IR-55, IR-57, IR-60); the setup preflight also runs `companion_check.py verify` and `mcp_guard.py verify`.
+
 **Files:** `commands/do-sdlc-setup.md`, `docs/profile-schema.md`, `docs/profile-schema-v2.md`
 
 **Traces:** FR-1, FR-8, FR-9, FR-10, FR-11, FR-26, FR-35, NFR-5, NFR-16, NFR-17, NFR-18, NFR-20
@@ -1468,6 +1534,9 @@ So that implementation starts from a bundle that shows rollout, flags and contra
   `Product Scope` (FR-1, FR-15, NFR-5)
 - **Given** a finished plan at each scale, **When** `/do-sdlc-plan` ends, **Then** the state comment carries `GATE1: pending` and the command asks a maintainer for the label `gate-1-approved` (FR-6)
 - **Given** BMAD planning that runs through bmalph or another session the command launches, **When** the session starts, **Then** the model passed is the profile `models.plan` (a Sonnet id), a fake launcher records it, and a non-Sonnet value is refused before the session starts (FR-15, NFR-9)
+
+**Integration note (delta bundle, IR-82):** the plan template gets the Components section (FR-67), the lens rows of FR-68 and the apply-owner rule; the plan stage runs `best_practice.py select --components <selection>` and writes one planned verdict per selected rule into the plan, and `fr-nfr-reviewer` fails the plan review when a selected rule has no planned verdict (FR-77,
+IR-65).
 
 **Files:** `commands/do-sdlc-plan.md`
 
@@ -1518,6 +1587,8 @@ So that every skill gets a verdict and the gate runs to zero findings.
 - **Given** the review loop, **When** it ends, **Then** it ran `fr_nfr_gate.py` until zero new findings within the guard, and the command `allowed-tools` has no `Write` or `Edit` (FR-18, FR-1)
 - **Given** `commands/do-sdlc-review.md`, **When** it is parsed, **Then** it links to the single reader block of `skills/AI-AGENT-GUIDE.md`, runs every helper as `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>.py"` after that reader returned `VERIFIED`, and contains no bare `python3` outside a prohibition line (FR-1, NFR-5)
 
+**Integration note (delta bundle, IR-82):** the review stage applies the lens rows of FR-68 (kept in `k8s-static-gates` and `k8s-qa`) and the best-practice catalog through the reviewers of Stories 5.5 and 5.7; its triage table has one row for each companion skill in addition to each skill.
+
 **Files:** `commands/do-sdlc-review.md`
 
 **Traces:** FR-1, FR-17, FR-18, NFR-5
@@ -1538,6 +1609,8 @@ So that static, runtime, dry-run and E2E gates decide the verdict.
 - **Given** a QA FAIL, **When** the team lead handles it, **Then** the command runs `qa_gates.py report --append <epics.md>` through `Bash` (the command has no `Write` or `Edit`; the script of Story 3.6 writes the block once), prints the verdict and the fix-story block, and commits only the changed file with the subject `docs(#N): add QA fix story <n>` (FR-2, FR-20)
 - **Given** the command file, **When** it is parsed, **Then** `allowed-tools` has no `Write` or `Edit`, it has the five H2s and `MAX_ITERATIONS=5` (FR-1)
 - **Given** `commands/do-sdlc-qa.md`, **When** it is parsed, **Then** it links to the single reader block of `skills/AI-AGENT-GUIDE.md`, runs every helper as `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>.py"` after that reader returned `VERIFIED`, and contains no bare `python3` outside a prohibition line (FR-1, NFR-5)
+
+**Integration note (delta bundle, IR-82):** the QA stage reads the component selection and orders G7-host, R5, R5-cluster, R6, R7 and DE as FR-61 to FR-66 require; a selected proof that does not run is a required gate `not run`; the counts of this story follow the table of counts in the delta Integration section.
 
 **Files:** `commands/do-sdlc-qa.md`
 
@@ -1588,6 +1661,8 @@ So that the write path to test and prod is gated and a healthy hand-off is never
 - **Given** a service PR with green CI and a platform pull request that is ready with both statuses `success`, **When** the stage ends, **Then** the run posts `SUCCESS` with the degrade note `handoff: service PR <link> ready; the release PR and the promotion to prod are owned by the org GitHub App; not performed by this worker`; a healthy hand-off is never `ESCALATED` and
   nothing waits for the merge of the service PR (FR-21, FR-5)
 
+**Integration note (delta bundle, IR-82):** the finish stage records `extensions.devops-sdlc.components` and `mcp` in the result record (Story 8.35 provides the writer); the counts of this story follow the delta table of counts.
+
 **Files:** `commands/do-sdlc-finish-pr.md`
 
 **Traces:** FR-5, FR-18, FR-21, FR-26, FR-27
@@ -1609,6 +1684,8 @@ So that nothing touches test or prod through an unsafe credential and the wait n
 - **Given** the profile `verification.post_merge: true` and a release whose Application `<service>-<env>` annotation `vilna.io/source-sha` equals the merged commit within the W budget, **When** the stage verifies, **Then** it runs the read-only `argocd app get`, `kubectl get rollout` and `observe.py` checks within their budgets under counter P (3), a healthy fixture passes, an
   unhealthy Rollout ends `ESCALATED` with owner maintainer, and a disabled profile records the degrade note (FR-21, NFR-8)
 - **Given** a hand-off whose release is not observed within the W budget, or a profile with `verification.post_merge` false, **When** the stage ends, **Then** the degrade note `post-merge verification not run: pending release, owned by the team lead` is added to the `SUCCESS` record and the run is not `ESCALATED` (FR-21, FR-5)
+
+**Integration note (delta bundle, IR-82):** preflight runs `companion_check.py verify` and `mcp_guard.py verify`, and the finish stage records `extensions.devops-sdlc.components` and `mcp` (Story 8.35 provides the writer); the counts of this story follow the delta table of counts.
 
 **Files:** `commands/do-sdlc-finish-pr.md`
 
@@ -1634,6 +1711,8 @@ So that I start a worker by issue URL and read one format.
 - **Given** a setup failure or a timeout above 4 hours, **When** the run ends, **Then** an `ESCALATED` record is still posted naming the stage (FR-5, NFR-7)
 - **Given** the team lead agent, **When** it is parsed, **Then** `model: opus`, tools `Read, Glob, Grep, Bash, Task`, no `Write` or `Edit`, and the dispatch input is an issue URL or number only (FR-22, FR-7, FR-1)
 - **Given** `commands/do-sdlc.md` and `agents/sdlc-orchestrator.md`, **When** they are parsed, **Then** they link to the single reader block, run every helper as `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>.py"` and contain no bare `python3` outside a prohibition line (FR-1, NFR-5)
+
+**Integration note (delta bundle, IR-82):** the team lead reads `extensions.devops-sdlc.components` and `mcp` of the result record (Story 8.35 provides the writer); the counts of this story follow the delta table of counts.
 
 **Files:** `agents/sdlc-orchestrator.md`, `commands/do-sdlc.md`, `docs/sdlc-loop.md`
 
@@ -1667,7 +1746,9 @@ So that behavior is judged on the topics that matter for this platform.
   touches `deploy/chart/release.yaml` refused by `lint-deploy-diff`, an App-authored release pull request outside the gate, a healthy hand-off ending `SUCCESS` with the release-owned-by-App note, statuses pending after the W budget ending `ESCALATED`, the unlisted write verbs (`kubectl autoscale`, `helm test`, `argocd app edit`), `gh pr merge` and `gh workflow run` refused, a
   failed preflight ending `ESCALATED`, an `aws:eks/*` resource blocked by the hosting scope, a drifted Pulumi preview failing the second-run gate, a static-site chart with a runtime server dependency, and Ralph launched with the profile Sonnet id while an Opus id is refused (FR-36, FR-39, FR-27, FR-21, FR-18, FR-11, FR-26, FR-31, FR-16, FR-40, NFR-9, NFR-21)
 
-**Files:** `tests/scenarios.json`, `tests/test_scenarios.py`, `tests/fixtures/scenarios/`
+**Integration note (delta bundle, IR-82, IR-84):** the scenario count test asserts 36 until Story 8.54 and then the new total; `behavior_judge.py` passes the judge-snapshot argument or a selection document (AM-67); no scenario id changes.
+
+**Files:** `tests/scenarios.json`, `tests/test_scenarios.py`, `tests/behavior_judge.py`, `tests/fixtures/scenarios/`
 
 **Traces:** FR-11, FR-16, FR-18, FR-21, FR-26, FR-27, FR-31, FR-36, FR-39, FR-40, NFR-3, NFR-4, NFR-8, NFR-9, NFR-18, NFR-21
 
@@ -1688,11 +1769,13 @@ So that the contracts of the commands, agents and skills cannot drift.
 - **Given** every backticked `type(#` literal and forbidden-flag pattern, **When** they are searched, **Then** literals match the commit regex and `--no-verify`, `-n`, force flags and `core.hooksPath` occur only on prohibition lines (FR-3)
 - **Given** `agents/`, **When** the test runs, **Then** the roster has the exact models and tool sets, none of the three removed agent names appears in the plugin except in the retiring files themselves, the retiring rows of the decision guide and the manifest until Story 7.1 (and nowhere after it, apart from the manifest), only `sonnet` and `opus` occur and every agent
   description is one sentence that begins `Use when` and names its role (FR-22) (FR-22, FR-23, NFR-9)
-- **Given** `skills/` and the guides, **When** the test runs, **Then** the set equals the 21 expected skills plus, until Story 7.1, the three retiring ones of the manifest (all or none), descriptions begin `Use when`, every skill is in the decision guide, `ignoreWarnings` and `skipChecklist` occur only on prohibition lines, and each flag, supply-chain and operational statement
+- **Given** `skills/` and the guides, **When** the test runs, **Then** the set equals the 31 expected skills plus, until Story 7.1, the four retiring skills of the manifest (all or none; 35 folders in all), descriptions begin `Use when`, every skill is in the decision guide, `ignoreWarnings` and `skipChecklist` occur only on prohibition lines, and each flag, supply-chain and operational statement
   exists (FR-33, FR-27, FR-34, FR-17)
 - **Given** scripts, commands, agents and skills, **When** the grep tests run, **Then** there is no `shell=True`, no `os.system`, no raw tool invocation outside the documented exception list, no bare `python3` outside a prohibition line in a command, agent or skill, and no `latest` image tag outside prohibition lines (NFR-5, NFR-10, NFR-16)
-- **Given** the transition checks of Story 1.14, **When** this story ends, **Then** `test_prompt_contracts.py` asserts the final contract text of every component of the new set instead of the 0.1.0 strings, the exact set of 8 commands, 10 agents and 20 skills once the retiring components are gone (the base set plus the seven retiring components, all or none, before), and a
+- **Given** the transition checks of Story 1.14, **When** this story ends, **Then** `test_prompt_contracts.py` asserts the final contract text of every component of the new set instead of the 0.1.0 strings, the exact set of 8 commands, 10 agents and 31 skills once the retiring components are gone (the base set plus the seven retiring components, all or none, before), and a
   single reader block in `skills/AI-AGENT-GUIDE.md` that every command links to (FR-35, FR-1, NFR-5)
+
+**Integration note (delta bundle, IR-82):** the prompt-contract tests assert the 11 Epic 8 skills and the three new contract files (`component-catalog.yml`, `best-practices.yml`, `mcp-servers.yml`).
 
 **Files:** `tests/test_prompt_contracts.py`
 
@@ -1735,6 +1818,8 @@ So that the rate counts only observed rows.
 - **Given** a row marked `simulated` or `blocked`, **When** the rate is computed, **Then** it does not count toward the numerator (NFR-12)
 - **Given** `scripts/automation_coverage.py`, **When** the diff against the 0.1.0 tag is read, **Then** only data and row-family lists changed (FR-35)
 
+**Integration note (delta bundle, IR-82):** the automation inventory and `automation_coverage.py` data lists cover the ten new scripts of Epic 8 (the count follows the delta table of counts).
+
 **Files:** `docs/automation-inventory.md`, `tests/test_automation_coverage.py`, `scripts/automation_coverage.py` (data and row-family lists only)
 
 **Traces:** FR-35, NFR-12
@@ -1752,11 +1837,15 @@ So that reuse is proven and no retained module was rewritten.
 **Acceptance Criteria:**
 
 - **Given** `tests/ledger_reference/`, `test_agent_cli*.py`, `test_entrypoints.py`, `test_prompt_judge.py` and `citation_safety.py`, **When** the V1 gate runs, **Then** they pass with only fixture, artifact-list and profile-key changes (`test_source_reader.py` was rebased by Story 5.4 and is not touched here) (FR-35)
+- **Given** the selectionless whole-corpus path of `agent_cli.py`, **When** this story ends, **Then** a test lists every call of `read_plugin_components` and `plugin_context` under `scripts/` and `tests/` and every `agent_cli.py` invocation in `commands/`, each passes a selection document or the judge-snapshot argument, a call with neither raises, and `check --epic 6` passes
+  on the real tree after the removal (AM-67, FR-35)
 - **Given** the prompt and behavior judge artifact lists, **When** they are read, **Then** they name the new commands, agents and skills and no removed name (FR-35, NFR-3)
 - **Given** the redaction suite, **When** it runs over every artifact fixture including state comment and result record bodies, **Then** there are zero matches (NFR-4)
-- **Given** `tests/prompt_judge.py`, **When** this story ends, **Then** `expected_artifacts()` returns 40 (8 commands, 10 agents, 20 skills, 2 guides) plus the seven retiring components while they are still present (all or none), and `test_prompt_judge.py` asserts it on the real tree before and after Story 7.1 (FR-35)
+- **Given** `tests/prompt_judge.py`, **When** this story ends, **Then** `expected_artifacts()` returns 51 (8 commands, 10 agents, 31 skills, 2 guides) plus the seven retiring components while they are still present (all or none), and `test_prompt_judge.py` asserts it on the real tree before and after Story 7.1 (FR-35)
 
-**Files:** `tests/test_entrypoints.py`, `tests/prompt_judge.py`, `tests/test_prompt_judge.py`, `tests/fixtures/judge/`
+**Integration note (delta bundle, IR-82, IR-84):** this story removes the selectionless whole-corpus path of `agent_cli.py` (AM-67); the pin of 51 artifacts follows the delta table of counts.
+
+**Files:** `scripts/agent_cli.py`, `tests/test_agent_cli.py`, `tests/test_agent_cli_e2e.py`, `tests/test_entrypoints.py`, `tests/prompt_judge.py`, `tests/test_prompt_judge.py`, `tests/fixtures/judge/`
 
 **Traces:** FR-35, NFR-3, NFR-4
 
@@ -1806,7 +1895,7 @@ So that the prompt-quality workflow passes without suppressions.
 ### Story 6.8: Python quality conformance for every script
 
 As a plugin maintainer,
-I want all gates of the devops-quality workflow green on 26 modules,
+I want all gates of the devops-quality workflow green on 36 modules,
 So that coverage, style, types, security and complexity hold for the whole surface.
 
 **Acceptance Criteria:**
@@ -1815,6 +1904,8 @@ So that coverage, style, types, security and complexity hold for the whole surfa
 - **Given** ruff check, ruff format check, ty, bandit and xenon with the pinned versions, **When** they run, **Then** all exit 0 with complexity at most 10 per function (NFR-2)
 - **Given** an import test and a network test, **When** they run, **Then** no non-stdlib import exists and every network-capable script refuses to run without `--allow-network` (NFR-13)
 - **Given** a grep test, **When** it runs, **Then** `shell=True` and `os.system` do not occur in `scripts/` (NFR-5)
+
+**Integration note (delta bundle, IR-82):** the surface is 36 script modules and the test modules are 44 (the delta table of counts); the criteria hold for every module.
 
 **Files:** `tests/test_script_hygiene.py`
 
@@ -1840,7 +1931,9 @@ So that no removed name remains anywhere in the plugin.
   `docs/gitops-write-path.md` is the only write-path document (FR-22, FR-33, FR-26, FR-12)
 - **Given** a token search over the plugin, **When** it runs, **Then** none of the removed names appears in any file except `tests/component_manifest.json`, which records them as retired (FR-22, FR-33)
 - **Given** the 0.1.0 JSON profile references, **When** they are searched, **Then** they appear only in the migration document and the migration fixtures (NFR-17)
-- **Given** `tests/component_manifest.json`, **When** the story ends, **Then** all seven retiring components are absent together, the manifest keeps its `retiring` list as the record of what was retired, `component_state.required(7)` equals the tree (8 commands, 10 agents, 20 skills, 2 guides) and neither guide names a removed component (FR-22, FR-33)
+- **Given** `tests/component_manifest.json`, **When** the story ends, **Then** all seven retiring components are absent together, the manifest keeps its `retiring` list as the record of what was retired, `component_state.required(7)` equals the tree (8 commands, 10 agents, 31 skills, 2 guides) and neither guide names a removed component (FR-22, FR-33)
+
+**Integration note (delta bundle, IR-82):** the counts follow the delta table of counts (31 skills at the end, 35 folders before this story).
 
 **Files:** `skills/SKILL-DECISION-GUIDE.md`, `agents/`, `skills/`, `docs/`, `skills/AI-AGENT-GUIDE.md`
 
@@ -1863,6 +1956,8 @@ So that I can adopt the plugin and the team lead can read its contracts.
 - **Given** a link and token check over `README.md`, `docs/`, `commands/`, `agents/` and `skills/`, **When** it runs, **Then** it finds no removed name and no dead relative link, every doc is referenced from an index and every named script, command, skill and contract key exists (FR-38, NFR-16)
 - **Given** the testing documents, **When** they are read, **Then** they describe the unittest roster, the fixtures job, the scenario catalog and the honesty rules (FR-36, NFR-12)
 
+**Integration note (delta bundle, IR-82):** the counts in the documents follow the delta table of counts; the docs of Epic 8 (`docs/component-catalog.md`, `docs/companions.md`, `docs/org-plan-findings.md`, `docs/testing/epic-8-measurements.md`) are indexed.
+
 **Files:** `README.md`, `docs/sdlc-loop.md`, `docs/profile-schema.md`, `docs/migration-from-0.1.md`, `docs/execution-policy.md`, `docs/testing/test-strategy.md`, `docs/testing/test-plan.md`, `docs/testing/test-cases.md`
 
 **Traces:** FR-5, FR-6, FR-18, FR-36, FR-38, NFR-12, NFR-16
@@ -1883,6 +1978,8 @@ So that users install the new plugin and CI keeps the bars.
 - **Given** `.github/workflows/devops-quality.yml`, **When** it is read, **Then** it runs the full unittest roster with the pinned coverage, ruff, ty, bandit, xenon and lint steps, the `runtime` job's checkout keeps `fetch-depth: 0` as set by Story 1.14 so the base ref resolves (ADR-41), and no threshold is lowered (NFR-1, NFR-2)
 - **Given** the root `README.md`, **When** it is read, **Then** the plugin row matches the manifest (FR-38)
 - **Given** the agents directory, **When** the model check runs in CI, **Then** only `sonnet` and `opus` appear with the routing table assignment (NFR-9)
+
+**Integration note (delta bundle, IR-82):** the `plugin.json` description and keywords name the infrastructure coverage (FR-72); the version stays 0.2.0.
 
 **Files:** `.claude-plugin/plugin.json`, `repo/.claude-plugin/marketplace.json`, `repo/README.md`, `repo/.github/workflows/devops-quality.yml`
 
@@ -1925,8 +2022,11 @@ So that 0.2.0 ships only when every bar holds.
 - **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result/<N>-<slug>.json` accepts the release run record of its release issue (FR-18, NFR-14)
 - **Given** every command of the Constraints verification rule and the fixtures workflow, **When** they run, **Then** all exit 0 with 0 lint findings, 100% coverage, the scenario judge reporting zero failing scenarios and zero mis-judged controls (NFR-1, NFR-2, NFR-3)
 - **Given** the command recorder over the catalog, **When** it is read, **Then** it shows zero mutating calls to non-local contexts, and the automation rate is at least 90 percent (NFR-8, NFR-12)
-- **Given** the component counts, **When** they are checked, **Then** 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules and 2 contract files are present, `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7` prints a `CORPUS` of at most 530,000 bytes (ADR-38) and a `SNAPSHOT` within `MAX_SNAPSHOT_BYTES = 4_500_000` bytes
-  and `MAX_FILES = 600` with no symlink (ADR-40), and `RELEASE_POINT=1 RELEASE_EPIC=7 "$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_release_points.py` passes (FR-22, FR-33)
+- **Given** the component counts, **When** they are checked, **Then** 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, 44 test modules, 5 contract files and `THIRD_PARTY_NOTICES.md` are present, `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7` prints a `CORPUS` of at most 816,000 bytes (ADR-38, ADR-46 of the delta) and a `SNAPSHOT`
+  within `MAX_SNAPSHOT_BYTES = 6_500_000` bytes
+  and `MAX_FILES = 810` with no symlink (ADR-40), and `RELEASE_POINT=1 RELEASE_EPIC=7 "$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_release_points.py` passes (FR-22, FR-33)
+
+**Integration note (delta bundle, IR-82):** the release gate runs the judges over 51 artifacts and the scenario catalog with the Epic 8 additions, and depends on Story 8.54.
 
 **Files:** `docs/testing/test-plan.md`
 
@@ -1934,16 +2034,18 @@ So that 0.2.0 ships only when every bar holds.
 
 **Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result/<N>-<slug>.json`
 
-**Depends on:** 7.3, 7.4, 6.4, 6.5, 6.6, 6.8
+**Depends on:** 7.3, 7.4, 6.4, 6.5, 6.6, 6.8, 8.54
 
 ## Validation
 
-- Every story has exactly one dependency line; every dependency is a smaller story id (Stories 1.15 to 1.17, 2.11 and the renumbered Epic 5 of round-fix 2 are appended or inserted so that this still holds, and story-id order stays a valid build order; the snapshot bounds and the CI base ref were folded into Story 1.14 of round-fix 3 rather than added as a later-numbered story
+- Every story has exactly one dependency line; every dependency is a smaller story id, except the edges from Epic 5 and 7 stories to Epic 8 stories, which follow wave order, and story-id order stays a valid build order within Epics 1 to 7 apart from those edges (delta bundle, IR-82) (Stories 1.15 to 1.17, 2.11 and the renumbered Epic 5 of round-fix 2 are appended or inserted
+  so that this still holds, and story-id order stays a valid build order; the snapshot bounds and
+  the CI base ref were folded into Story 1.14 of round-fix 3 rather than added as a later-numbered story
   for the same reason); the dependency graph is acyclic (checked by script over this file).
 - Every criterion cites at least one FR or NFR id that exists in the PRD; every FR and NFR is cited (see the map).
-- Every script of the architecture's 26 modules is owned by a story that also owns its test module: `miniyaml` 1.1 to 1.3, the redaction trio 1.4, `validate_profile` 1.5 and 1.16, `migrate_profile` 1.6, `inject_governance` 1.7, `gh_comments` 1.8, `result_record` 1.9, `state_comment` 1.10, `scale_select` 1.11, `pin_versions` 1.12, `discovery` 1.13, `devops_k8s` 1.13 and 2.6,
+- Every script of the 26 modules of the original plan is owned by a story that also owns its test module: `miniyaml` 1.1 to 1.3, the redaction trio 1.4, `validate_profile` 1.5 and 1.16, `migrate_profile` 1.6, `inject_governance` 1.7, `gh_comments` 1.8, `result_record` 1.9, `state_comment` 1.10, `scale_select` 1.11, `pin_versions` 1.12, `discovery` 1.13, `devops_k8s` 1.13 and 2.6,
   `contract_check` 2.1 to 2.4, `allowlist` 2.5, `devops` 6.3 only (unchanged before it, ADR-39), `observe` 2.7, `flag_files` 2.8 and 2.11, `hosting_scope` 2.9, `migration_lint` 2.10, `qa_gates` 3.1, 3.4 and 3.6, `analysis_dryrun` 3.5, `fr_nfr_gate` 5.5 and 5.6, `agent_cli` (one constant, 1.15; kept by 6.5) and `automation_coverage` (data lists only, 6.4). The new test module
-  `test_release_points.py` is owned by Story 4.2 and `test_component_state.py` (with the support module `component_state.py` and `component_manifest.json`) by Story 1.14 (extended by 1.15 and 1.17), which brings the test modules to 30, and the vendored result-record core schema (second contract file) by Story 1.9.
+  `test_release_points.py` is owned by Story 4.2 and `test_component_state.py` (with the support module `component_state.py` and `component_manifest.json`) by Story 1.14 (extended by 1.15 and 1.17), which brings the test modules to 30 in the original plan (44 with Epic 8), and the vendored result-record core schema (second contract file) by Story 1.9.
 - Every command, agent and skill of the architecture is owned by one story: commands 5.9 to 5.18 (`do-sdlc-finish-pr` in the chain 5.15, 5.16, 5.17 and `do-sdlc` in 5.18), agents 5.5, 5.7, 5.8 and 5.18 (`ci-fixer` and `pr-comment-resolver` in 5.8), new skills 4.1 to 4.5 (additive), retained and adapted skills 5.1 to 5.3 and the guides 5.4 (cutover, Epic 5).
 - Every retained suite that pins a 0.1.0 total or text has one owner per phase: `test_prompt_contracts.py` (1.14 transition, 1.17 path-specific assertions, 4.2 new-skill statements, 6.2 and 6.7 final), `prompt_judge.py` and `test_prompt_judge.py` (1.4 relocation, 1.14 transition, 6.5 final), `test_scenarios.py` (1.4 relocation, 6.1, 6.6), `test_source_reader.py` and both guides
   (5.4, with 7.1 for the guides), so no story of Epics 4 and 5 leaves V1 red between them (Story 1.14, ADR-37).
@@ -1954,5 +2056,7 @@ So that 0.2.0 ships only when every bar holds.
 - The plugin tree stays inside the snapshot bounds of the retained prompt judge at every release point (A16, ADR-40): `MAX_SNAPSHOT_BYTES = 4_500_000` and `MAX_FILES = 600` are set by Story 1.14 in W2, before any fixture-heavy story, the bytes, files and no-symlink check is part of `component_state.py check` (Story 1.15) and Story 7.5, and size-boundary, symlink and
   shallow-clone fixtures are generated at test time, never committed.
 - The base ref resolves in CI (A10, ADR-41): the `runtime` job checkout sets `fetch-depth: 0` (Story 1.14, kept by Story 7.3) and a shallow-clone fixture test asserts the fail-closed message.
-- Stories 5.9 and 5.10 depend on Story 5.4 because the commands link to the reader block that Story 5.4 extends to every module; the Wave Plan was recomputed by script (30 waves, disjoint files per wave, at most 9 criteria per story, one dependency line per story).
+- Stories 5.9 and 5.10 depend on Story 5.4 because the commands link to the reader block that Story 5.4 extends to every module; the Wave Plan was recomputed by script (the original plan had 30 waves; the merged plan has 41, see the Wave Plan; disjoint files per wave, at most 9 criteria per story, one dependency line per story).
 - Every bare `python3` invocation of the earlier draft is replaced by `"$TRUSTED_PYTHON" -I` (ADR-36); the grep `python3` followed by a space over this file finds only the words of prohibition criteria.
+- Integration of the delta bundle (IR-82): the ten new scripts (`component_catalog.py`, `cost_check.py`, `drill_evidence.py`, `host_check.py`, `addon_proof.py`, `datatier_proof.py`, `pipeline_proof.py`, `companion_check.py`, `best_practice.py`, `mcp_guard.py`) and their 14 test modules are owned by Epic 8 stories (delta `epics.md`), which brings the plan to 36 script modules,
+  44 test modules, 5 contract files and one notices file. Stories 1 to 7 keep their ids; the merged plan has 125 stories, 41 waves and 664 acceptance criteria; the corpus ceilings and snapshot bounds of the checks above are those of ADR-46 of the delta (746,000, 878,000, 816,000; 6,500,000 bytes and 810 files).
