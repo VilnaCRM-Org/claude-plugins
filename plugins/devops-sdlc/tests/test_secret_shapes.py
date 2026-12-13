@@ -70,6 +70,27 @@ class ShapeTests(unittest.TestCase):
             "https://example.com:8080/x",
         )
 
+    def test_url_password_with_reserved_characters(self):
+        for url in (
+            "postgres://u:pa/ss@h:5432/db",
+            "https://user:p@ss@host/",
+            "redis://:a:b@h",
+        ):
+            out = secret_shapes.mask(f"x {url} y")
+            self.assertIn(f"{M}@", out)
+            self.assertNotIn("ss@", out.replace(f"{M}@", ""))
+        self.assertEqual(
+            secret_shapes.mask('"postgres://u:p@h","a@b"'),
+            f'"postgres://u:{M}@h","a@b"',
+        )
+        for kept in ("http://h:80/path?e=a@b", "http://h:8080#x@y"):
+            self.assertEqual(secret_shapes.mask(kept), kept)
+        self.assertEqual(secret_shapes.mask("u://x:12345@h"), f"u://x:{M}@h")
+
+    def test_short_bearer_tokens_are_masked(self):
+        self.assertEqual(secret_shapes.mask("Bearer abc123"), f"Bearer {M}")
+        self.assertEqual(secret_shapes.mask("Bearer tokens"), "Bearer tokens")
+
     def test_kubeconfig_credentials_in_each_quote_style(self):
         self.assertEqual(
             secret_shapes.mask("client-key-data: LS0t"), f"client-key-data: {M}"
@@ -179,8 +200,33 @@ class NamedValueTests(unittest.TestCase):
         self.assertEqual(secret_shapes.mask(out), out)
 
     def test_names_that_only_contain_a_keyword_are_kept(self):
-        text = "a:\n  secretName: db\n  tokenizer: x\n  password:\n    b: 1\n"
+        text = "a:\n  secretName: db\n  tokenizer: x\n  secretKeyRef:\n    b: 1\n"
         self.assertEqual(secret_shapes.mask(text), text)
+
+    def test_scalars_below_a_valueless_secret_key_are_masked(self):
+        text = (
+            "auth:\n  password:\n    value: hidden\n    # note\n    inner:\n"
+            "      - one\n      key: |\n        multi\n"
+            "    plain\nnext: kept\n  \nsecret:\n  value: x\nafter: kept\n"
+        )
+        expected = (
+            f"auth:\n  password:\n    value: {M}\n    # note\n    inner:\n"
+            f"      - {M}\n      key: {M}\n        {M}\n"
+            f"    plain\nnext: kept\n  \nsecret:\n  value: {M}\nafter: kept\n"
+        )
+        self.assertEqual(secret_shapes.mask(text), expected)
+        self.assertEqual(secret_shapes.mask(expected), expected)
+
+    def test_nested_secret_values_do_not_survive_the_entry_point(self):
+        import redaction
+
+        for text, leaked in (
+            ("auth:\n  password:\n    value: hidden\n", "hidden"),
+            ("secret:\n  value: x9z\n", "x9z"),
+        ):
+            out = redaction.redact(text)
+            self.assertNotIn(leaked, out)
+            self.assertEqual(redaction.redact(out), out)
 
     def test_block_scalar_under_a_secret_key_is_masked(self):
         text = "a:\n  secret: |\n    line1\n\n    line2\n  other: 1\n"

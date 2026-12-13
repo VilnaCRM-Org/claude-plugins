@@ -5,12 +5,18 @@ Directory layout read by ``check``:
 
 * ``*.sql`` files, each starting with header comments ``-- phase: expand|migrate|
   contract`` and ``-- release: <integer>``; a contract file also names its expand
-  file with ``-- expands: <file name>``.
+  file with ``-- expands: <file name>``, or, when the expand file shipped in an earlier
+  release and is no longer in the directory, with ``-- expands: <release number>``
+  of that earlier release.
 * An optional ``n-n1-table.md`` with a Markdown table whose columns are
   ``Field | Action | Release`` and whose actions are ``add``, ``deprecate`` or
   ``remove``.
 
 Header keys and the phase value are matched without regard to case.
+
+Expand files may run ``ALTER COLUMN ... DROP DEFAULT`` and ``DROP NOT NULL``: both
+relax a constraint and the previous release keeps working. Every other ``DROP`` is
+destructive and blocks an expand file.
 
 The checker is offline: it reads files and prints one JSON object.
 """
@@ -32,6 +38,7 @@ HEADER = re.compile(
 CODE_BODY = re.compile(r"^(DO|CREATE (OR REPLACE )?(FUNCTION|PROCEDURE))\b")
 DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
 COLUMNS = ("field", "action", "release")
+SAFE_DROP = re.compile(r"\bALTER (?:COLUMN )?\S+ DROP (?:DEFAULT|NOT NULL)\b")
 ACTIONS = ("add", "deprecate", "remove")
 SEPARATOR_CELL = re.compile(r":?-+:?")
 SESSION_RULES = (
@@ -268,10 +275,20 @@ def not_null_without_default(statement: str) -> bool:
     return False
 
 
+def destructive_drop(statement: str) -> bool:
+    """True when a statement drops something other than a default or a NOT NULL."""
+    if not statement.startswith("ALTER "):
+        return re.search(r"\bDROP\b", statement) is not None
+    return any(
+        re.search(r"\bDROP\b", SAFE_DROP.sub(" ", clause)) is not None
+        for clause in alter_clauses(statement)
+    )
+
+
 def expand_rules(statement: str) -> list[tuple[str, str]]:
     """Return (rule, message) pairs for a statement of an expand file."""
     found = []
-    if re.search(r"\bDROP\b", statement):
+    if destructive_drop(statement):
         found.append(("expand-drop", "DROP is destructive in an expand release"))
     if re.search(r"\bRENAME\b", statement):
         found.append(("expand-rename", "RENAME breaks the previous release"))
@@ -437,8 +454,11 @@ def lint_contract(
 ) -> list[dict[str, str]]:
     target = head.get("expands", "")
     own = parse_release(head.get("release"))
-    expand = parse_release(heads.get(target, {}).get("release"))
-    if own is None or target not in heads:
+    earlier = parse_release(target) if target not in heads else None
+    expand = earlier
+    if target in heads:
+        expand = parse_release(heads[target].get("release"))
+    if own is None or (target not in heads and earlier is None):
         return [
             finding(
                 name, "contract-expands", name, "contract names no known expand file"

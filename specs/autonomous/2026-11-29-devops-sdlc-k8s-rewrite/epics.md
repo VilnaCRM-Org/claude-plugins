@@ -299,6 +299,7 @@ So that `contract_check.py` and the QA gates can read helm output without a depe
 
 - **Given** flow mappings and sequences such as `{a: 1, b: [x, y]}` and the literal `|` and folded `>` block scalars with `-` and `+` chomping, **When** they are parsed, **Then** the values equal the JSON equivalents, including embedded colons, quotes and trailing newlines (FR-9, FR-28)
 - **Given** an anchor, an alias, a tag, a merge key `<<` or a document using directives, **When** it is parsed, **Then** `YamlError` names the construct and line, which callers report as `not run (unsupported input)` (NFR-18)
+- **Given** a value that starts a block sequence on the same line as its mapping key, such as `a: - x`, **When** it is parsed, **Then** `YamlError` names the construct and line, because real YAML refuses it and the 1.1 reader reads it as the string `- x` (NFR-18)
 - **Given** the corpus `tests/fixtures/yaml/rendered/` holding a Rollout, HPA, PDB, ServiceMonitor, NetworkPolicy, ClusterAnalysisTemplate, `ClusterImagePolicy` and a ConfigMap with a shell script, **When** each file is parsed, **Then** every document parses and a golden JSON next to it matches exactly (FR-28, FR-19)
 - **Given** `tests/test_miniyaml.py` exists, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/miniyaml.py` is 100% and every test passes (NFR-2)
 
@@ -340,7 +341,7 @@ So that every body posted to GitHub passes the same tested redactor.
 **Acceptance Criteria:**
 
 - **Given** `tests/redaction.py`, `redaction_scan.py` and `redaction_shell.py`, **When** they are moved to `scripts/` with `git mv`, **Then** the existing functions keep their bodies (only import lines change) and `redaction.redact(text) -> str` is added as
-  `secret_shapes.mask(redact_text(secret_shapes.mask_named_values(text)))` (amendment AM-6, owned by Story 1.4): `redact_text` keeps its 0.1.0 body and the new file
+  `secret_shapes.mask(redact_text(secret_shapes.mask_flow_data(secret_shapes.mask_named_values(text))))` (amendment AM-6, owned by Story 1.4; the pure alias of the first draft could not meet AC 2, so the plan owner is asked to acknowledge this amendment in the pull request description): `redact_text` keeps its 0.1.0 body and the new file
   `scripts/secret_shapes.py` removes the unnamed secret shapes that AC 2 lists (a new public name and a new file, allowed change classes under FR-35; no other body
   changes), the importers `tests/behavior_judge.py`, `tests/prompt_judge.py` and `tests/citation_safety.py` are updated to the new location in the same commit, and every `test_redaction*.py` passes from the new location, including the bounded-time subprocess test of `test_redaction.py`, whose child process runs with `scripts/` as its working directory (FR-35)
 - **Given** text seeded with an AWS access key, a bearer token, a private key block, a password in a URL, kubeconfig credentials and sealed or raw secret data, **When** `redact` runs, **Then** none of the seeded values survives and the surrounding text is kept (NFR-4)
@@ -1228,6 +1229,7 @@ So that destructive changes ship late and clusters change only through git.
 **Acceptance Criteria:**
 
 - **Given** `skills/zero-downtime-database/SKILL.md`, **When** it is read, **Then** it defines expand as a PreSync hook Job, migrate as idempotent and resumable, contract in a later release with the release number, N/N-1 contract tests against the previous image, Kafka rebalance tolerance and a PostgreSQL mode (FR-29, FR-33)
+- **Given** `skills/zero-downtime-database/SKILL.md`, **When** it is read, **Then** it states that `migration_lint.py` allows `ALTER COLUMN ... DROP DEFAULT` and `DROP NOT NULL` in an expand file, blocks every other `DROP`, and lets a contract file name an expand file from an earlier release by its release number in the `-- expands:` header (FR-29)
 - **Given** `skills/gitops-promotion/SKILL.md` and `docs/gitops-write-path.md`, **When** they are read, **Then** they state the release pull request that only the org GitHub App writes and merges, `deploy/prod` fast-forwarded only by the org App after soak and green e2e, read-only kubeconfig verification, local k3d writable, promotion by release pull request, and that direct
   cluster mutation is forbidden (FR-26, FR-33)
 - **Given** `docs/preview-authorization.md`, **When** the story ends, **Then** it is still present (retired in Story 7.1) and `docs/gitops-write-path.md` links to nothing removed (FR-26)

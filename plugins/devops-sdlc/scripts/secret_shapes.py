@@ -6,7 +6,9 @@ manifests and kubeconfigs under other names. ``mask`` removes those shapes:
 cloud access keys, authorization header values, private-key blocks, passwords
 in URL userinfo, source-host and JWT tokens, kubeconfig client credentials,
 block-YAML values under a key that ends in ``token``, ``password``, ``secret`` or
-``api_key`` at any depth, and the values of Secret ``data``/``stringData`` and
+``api_key`` at any depth (every scalar below such a key that has no inline value),
+passwords in URL userinfo that hold ``/`` or ``@`` (a password with a space is not
+told apart from prose), and the values of Secret ``data``/``stringData`` and
 SealedSecret ``encryptedData``.
 
 Every pattern starts from a literal anchor so a long run of ordinary text is
@@ -23,14 +25,16 @@ _PEM = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
     r"(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[\s\S]*)"
 )
-_URL_PASSWORD = re.compile(r"(?P<head>://[^\s/:@]*:)(?P<value>[^\s/@]+)(?=@)")
+_URL_PASSWORD = re.compile(
+    r"(?P<head>://[^\s/:@]*:)(?P<value>(?!\d+[/?#])[^\s\"'<>`]{1,512})(?=@)"
+)
 _AUTH_HEADER = re.compile(
     r"(?P<head>\bauthorization[\"']?\s*[:=]\s*[\"']?"
     r"(?:bearer|basic|token|digest)\s+)(?P<value>[^\s\"',]+)",
     re.IGNORECASE,
 )
 _BEARER = re.compile(
-    r"(?P<head>\bBearer\s+)(?P<value>[A-Za-z0-9._~+/=-]{12,})", re.IGNORECASE
+    r"(?P<head>\bBearer\s+)(?P<value>[A-Za-z0-9._~+/=-]{6,})", re.IGNORECASE
 )
 _AWS_PAIR = re.compile(
     r"(?P<head>\b(?:AKIA|ASIA)[A-Z0-9]{16}\b[\s,/:;=\"'|-]{1,6})"
@@ -65,6 +69,12 @@ _NAMED_KEY = re.compile(
     r"(?P<value>\S.*)$",
     re.IGNORECASE,
 )
+_NAMED_HEADER = re.compile(
+    r"^[ \t]*(?:-[ \t]+)?[\"']?[^\s:\"']*"
+    r"(?:api[_-]?key|secret|token|password)[\"']?[ \t]*:[ \t]*(?:#.*)?$",
+    re.IGNORECASE,
+)
+_LIST_ITEM = re.compile(r"^(?P<head>[ \t]*-[ \t]+)(?P<value>\S.*)$")
 _ENV_VALUE = re.compile(
     r"(?P<head>^[ \t]*(?:-[ \t]+)?name[ \t]*:[ \t]*[\"']?[^\s:\"']*"
     r"(?:api[_-]?key|secret|token|password)(?:[_-][^\s:\"']*)?[\"']?[ \t]*\n"
@@ -147,16 +157,36 @@ def _mask_yaml_data(text: str) -> str:
     return "".join(out)
 
 
-def _named_line(line: str, scalar: int | None) -> tuple[str, int | None]:
-    """Mask one line under a secret-named key; track an open block scalar."""
-    indent = _indent(line)
-    if scalar is not None and indent > scalar:
-        return (line[:indent] + MARKER if line.strip() else line), scalar
-    entry = _NAMED_KEY.match(line)
-    if entry is None:
-        return line, None if line.strip() else scalar
+def _nested_line(line: str, indent: int) -> tuple[str, int | None]:
+    """Mask a scalar nested under a secret-named key; return the block-scalar indent."""
+    entry = _YAML_ENTRY.match(line) or _LIST_ITEM.match(line)
+    if entry is None or line.lstrip().startswith("#"):
+        return line, None
     opens = indent if _BLOCK_SCALAR.match(entry["value"]) else None
     return entry["head"] + MARKER, opens
+
+
+def _named_line(
+    line: str, scalar: int | None, nest: int | None
+) -> tuple[str, int | None, int | None]:
+    """Mask one line under a secret-named key; track the open block scalar and parent.
+
+    ``nest`` is the indent of a secret-named key that has no inline value: every
+    scalar below it is masked, whatever its own name.
+    """
+    indent = _indent(line)
+    if not line.strip():
+        return line, scalar, nest
+    if scalar is not None and indent > scalar:
+        return line[:indent] + MARKER, scalar, nest
+    if nest is not None and indent > nest:
+        done, opens = _nested_line(line, indent)
+        return done, opens, nest
+    entry = _NAMED_KEY.match(line)
+    if entry is not None:
+        opens = indent if _BLOCK_SCALAR.match(entry["value"]) else None
+        return entry["head"] + MARKER, opens, None
+    return line, None, indent if _NAMED_HEADER.match(line) else None
 
 
 def mask_flow_data(text: str) -> str:
@@ -176,9 +206,10 @@ def mask_named_values(text: str) -> str:
     text = _ENV_VALUE.sub(_keep_head, text)
     out: list[str] = []
     scalar: int | None = None
+    nest: int | None = None
     for raw in text.splitlines(keepends=True):
         body = raw.rstrip("\r\n")
-        done, scalar = _named_line(body, scalar)
+        done, scalar, nest = _named_line(body, scalar, nest)
         out.append(done + raw[len(body) :])
     return "".join(out)
 

@@ -121,6 +121,14 @@ class CoreTests(unittest.TestCase):
         rule_set = {f["rule"] for f in lint.check(files, None, 5, False)}
         self.assertEqual(rule_set, {"header-release", "contract-expands"})
 
+    def test_contract_names_an_earlier_release_by_number(self):
+        head = "-- phase: contract\n-- release: 4\n-- expands: %s\n"
+        for target, rules in (("2", []), ("4", ["contract-same-release"]), ("0", [])):
+            found = lint.check({"c.sql": head % target}, None, 5, False)
+            self.assertEqual([f["rule"] for f in found], rules, target)
+        found = lint.check({"c.sql": head % "x2"}, None, 5, False)
+        self.assertEqual([f["rule"] for f in found], ["contract-expands"])
+
     def test_comments_do_not_trigger_rules(self):
         text = (
             "-- phase: expand\n-- release: 3\n"
@@ -171,6 +179,27 @@ class CoreTests(unittest.TestCase):
 def lint_sql(sql, phase="expand", postgres=False):
     text = f"-- phase: {phase}\n-- release: 3\n{sql}"
     return sorted({f["rule"] for f in lint.check({"a.sql": text}, None, 3, postgres)})
+
+
+class SafeDropTests(unittest.TestCase):
+    def test_relaxing_drops_are_expand_safe(self):
+        for sql in (
+            "ALTER TABLE t ALTER COLUMN a DROP DEFAULT;",
+            "ALTER TABLE t ALTER a DROP NOT NULL;",
+            "ALTER TABLE t ALTER COLUMN a DROP NOT NULL, ALTER COLUMN b DROP DEFAULT;",
+        ):
+            self.assertEqual(
+                lint_sql("SET LOCAL lock_timeout = '2s';" + sql, postgres=True), []
+            )
+
+    def test_other_drops_stay_blocked(self):
+        for sql in (
+            "ALTER TABLE t DROP COLUMN a;",
+            "ALTER TABLE t ALTER COLUMN a DROP NOT NULL, DROP COLUMN b;",
+            "ALTER TABLE t DROP CONSTRAINT c;",
+            "DROP TABLE t;",
+        ):
+            self.assertEqual(lint_sql(sql), ["expand-drop"], sql)
 
 
 class HardeningTests(unittest.TestCase):
