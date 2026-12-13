@@ -1,7 +1,8 @@
 # Smoke AnalysisTemplate for the k3d job: the metrics of the platform contract, read
 # from the fixture Prometheus. `initialDelay` leaves room for the first scrapes, the
-# traffic metric turns "no samples" into Inconclusive and the error metric fails only
-# on samples, so a run without traffic never ends in a success or a failure.
+# traffic metric sets a successCondition and a failureCondition of "false", so no
+# samples or too little traffic match neither and the measurement is Inconclusive; the
+# error metric sets both conditions too, so an empty result is never a success.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -15,7 +16,8 @@ spec:
       initialDelay: 45s
       interval: 15s
       count: 2
-      inconclusiveCondition: "len(result) == 0 || result[0] < 0.1"
+      successCondition: "len(result) > 0 && result[0] >= 0.1"
+      failureCondition: "false"
       provider:
         prometheus:
           address: http://prometheus.monitoring.svc:9090
@@ -25,6 +27,7 @@ spec:
       interval: 15s
       count: 2
       failureLimit: 0
+      successCondition: "len(result) > 0 && result[0] < 0.05"
       failureCondition: "len(result) > 0 && result[0] >= 0.05"
       provider:
         prometheus:

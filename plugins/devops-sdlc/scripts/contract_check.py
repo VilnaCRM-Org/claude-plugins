@@ -20,7 +20,9 @@ the Rollout name equal to its service, the canary strategy with
 startup probe, a ``preStop`` sleep with a ``terminationGracePeriodSeconds``
 longer than the drain, a hostname topology spread, an HPA, a ServiceMonitor, a
 NetworkPolicy, the three AnalysisTemplates (referenced by the Rollout, each with
-a ``min-traffic`` metric that carries an ``inconclusiveCondition`` and a metric
+a ``min-traffic`` metric that sets both a ``successCondition`` and a
+``failureCondition`` (Argo Rollouts calls a measurement Inconclusive when neither
+matches) and a metric
 that reads its recording rule). Exit 0 prints ``OK``; exit 1 prints one
 ``VIOLATION: <rule>: <detail>`` line per finding. A document the reader cannot
 parse (an anchor, a tag, an alias) prints ``not run (unsupported input)`` and
@@ -669,11 +671,15 @@ def _metrics_of(template: dict) -> list[dict]:
 def _check_template(name: str, template: dict, out: list[Finding]) -> None:
     metrics = _metrics_of(template)
     guard = [m for m in metrics if m.get("name") == MIN_TRAFFIC_METRIC]
-    if not any(_text(m.get("inconclusiveCondition")) for m in guard):
+    if not any(
+        _text(m.get("successCondition")) and _text(m.get("failureCondition"))
+        for m in guard
+    ):
         out.append(
             (
                 "minimum traffic",
-                f"{name}: no {MIN_TRAFFIC_METRIC} metric with an inconclusiveCondition",
+                f"AnalysisTemplate {name!r} has no {MIN_TRAFFIC_METRIC} metric with"
+                " both a successCondition and a failureCondition",
             )
         )
     pinned = ANALYSIS_TEMPLATES[name]

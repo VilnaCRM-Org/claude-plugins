@@ -381,8 +381,14 @@ def drop_guard(docs: list) -> None:
     template_metrics(docs).pop(0)
 
 
-def drop_inconclusive(docs: list) -> None:
-    del template_metrics(docs)[0]["inconclusiveCondition"]
+def drop_failure_condition(docs: list) -> None:
+    del template_metrics(docs)[0]["failureCondition"]
+
+
+def old_style_inconclusive(docs: list) -> None:
+    guard = template_metrics(docs)[0]
+    del guard["successCondition"], guard["failureCondition"]
+    guard["inconclusiveCondition"] = "result[0] < 1"
 
 
 def other_query(docs: list) -> None:
@@ -461,7 +467,8 @@ CASES = {
     "reference restarts": ("analysis template", drop_template_reference("restarts")),
     "no analysis block": ("analysis template", lambda d: canary(d).pop("analysis")),
     "minimum traffic": ("minimum traffic", drop_guard),
-    "inconclusive condition": ("minimum traffic", drop_inconclusive),
+    "failure condition missing": ("minimum traffic", drop_failure_condition),
+    "inconclusiveCondition only": ("minimum traffic", old_style_inconclusive),
     "template reads other rule": ("analysis template", other_query),
     "service label": (
         "label",

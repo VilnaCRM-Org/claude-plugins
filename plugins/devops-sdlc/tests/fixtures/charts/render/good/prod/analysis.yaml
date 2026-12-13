@@ -5,12 +5,14 @@ metadata:
 spec:
   metrics:
     - name: min-traffic
-      inconclusiveCondition: "result[0] < 1"
+      successCondition: "len(result) > 0 && result[0] >= 1"
+      failureCondition: "false"
       provider:
         prometheus:
           query: sum(rate(http_server_requests_total{service="billing"}[5m]))
     - name: error-rate
-      successCondition: "result[0] < 0.01"
+      successCondition: "len(result) > 0 && result[0] < 0.01"
+      failureCondition: "len(result) > 0 && result[0] >= 0.01"
       failureLimit: 1
       provider:
         prometheus:
@@ -23,12 +25,14 @@ metadata:
 spec:
   metrics:
     - name: min-traffic
-      inconclusiveCondition: "result[0] < 1"
+      successCondition: "len(result) > 0 && result[0] >= 1"
+      failureCondition: "false"
       provider:
         prometheus:
           query: sum(rate(http_server_requests_total{service="billing"}[5m]))
     - name: latency-p95
-      successCondition: "result[0] < 0.5"
+      successCondition: "len(result) > 0 && result[0] < 0.5"
+      failureCondition: "len(result) > 0 && result[0] >= 0.5"
       failureLimit: 1
       provider:
         prometheus:
@@ -41,12 +45,14 @@ metadata:
 spec:
   metrics:
     - name: min-traffic
-      inconclusiveCondition: "result[0] < 1"
+      successCondition: "len(result) > 0 && result[0] >= 1"
+      failureCondition: "false"
       provider:
         prometheus:
           query: sum(rate(http_server_requests_total{service="billing"}[5m]))
     - name: restarts
-      successCondition: "result[0] < 3"
+      successCondition: "len(result) > 0 && result[0] < 3"
+      failureCondition: "len(result) > 0 && result[0] >= 3"
       failureLimit: 1
       provider:
         prometheus:
