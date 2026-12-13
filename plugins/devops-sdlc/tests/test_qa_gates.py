@@ -2346,7 +2346,9 @@ class ReportCase(Case):
                 out.append(qa_gates.make_row(name, outcome, reason))
             return out
 
-        static_rows = rows([*qa_gates.STATIC_GATES, qa_gates.PULUMI_ROW], static)
+        static_rows = rows(
+            [*qa_gates.STATIC_GATES, qa_gates.PULUMI_ROW, qa_gates.COST_ROW], static
+        )
         for row in static_rows:
             if row["name"] == qa_gates.PULUMI_ROW and row["outcome"] == "passed":
                 row.update(outcome="not run", reason="no hosting layer")
@@ -2384,6 +2386,51 @@ FAILING = {"G3": ("failed", ""), "R2": ("failed", "")}
 
 
 class VerdictTests(ReportCase):
+    def drop_cost(self, name: str = "static-service.json") -> None:
+        path = self.root / qa_gates.LEDGER_DIR / name
+        document = json.loads(path.read_text("utf-8"))
+        document["rows"] = [r for r in document["rows"] if r["name"] != "cost"]
+        path.write_text(json.dumps(document), "utf-8")
+
+    def test_a_service_ledger_without_a_cost_row_is_not_a_pass(self) -> None:
+        self.ledgers()
+        self.drop_cost()
+        code, out, _ = self.report("--paths", self.paths_file(CHART))
+        self.assertEqual(code, 1)
+        self.assertIn("cost has no ledger row", out)
+        self.assertEqual(self.summary(out)["run"], "ESCALATED")
+
+    def test_a_ledger_without_the_service_scope_does_not_owe_the_cost_row(self) -> None:
+        self.ledgers()
+        self.drop_cost()
+        path = self.root / qa_gates.LEDGER_DIR / "static-service.json"
+        document = json.loads(path.read_text("utf-8"))
+        document["scope"] = "deploy"
+        path.write_text(json.dumps(document), "utf-8")
+        code, out, _ = self.report("--paths", self.paths_file(CHART))
+        self.assertNotIn("cost has no ledger row", out)
+        self.assertEqual(code, 0, out)
+
+    def test_a_ledger_whose_scope_is_not_a_string_is_a_usage_error(self) -> None:
+        for bad in ([], 3, None):
+            self.ledgers()
+            path = self.root / qa_gates.LEDGER_DIR / "static-service.json"
+            document = json.loads(path.read_text("utf-8"))
+            document["scope"] = bad
+            path.write_text(json.dumps(document), "utf-8")
+            code, _, err = self.report("--paths", self.paths_file(CHART))
+            self.assertEqual(code, 2)
+            self.assertIn("scope must be a string", err)
+
+    def test_a_ledger_that_names_no_scope_counts_as_a_service_ledger(self) -> None:
+        self.ledgers()
+        path = self.root / qa_gates.LEDGER_DIR / "static-service.json"
+        document = json.loads(path.read_text("utf-8"))
+        del document["scope"]
+        path.write_text(json.dumps(document), "utf-8")
+        scopes = qa_gates._ledger_scopes([path])
+        self.assertEqual(scopes, frozenset({"service"}))
+
     def test_all_passed_is_a_pass_with_one_evidence_row_per_gate(self) -> None:
         self.ledgers()
         code, out, _ = self.report("--paths", self.paths_file(CHART))
@@ -3189,6 +3236,14 @@ class CostRowTests(HostCase):
         code, report, _ = self.run_static()
         self.assertEqual(self.outcomes(report)["cost"], ("not run", "not applicable"))
         self.assertEqual((code, report["status"], report["findings"]), (0, "PASS", []))
+
+    def test_sizes_without_a_cost_block_run_the_capacity_check_alone(self) -> None:
+        text = (self.root / ".claude" / "devops-sdlc.yml").read_text("utf-8")
+        self.profile(text.replace(COST_BLOCK, ""))
+        code, report, _ = self.run_static("--sizes", self.sizes(node_sizes(3)))
+        calls = [c for c in self.plugin.commands() if c.startswith("cost_check")]
+        self.assertEqual(calls, ["cost_check capacity"])
+        self.assertEqual(self.outcomes(report)["cost"][0], "passed", report)
 
     def test_a_plan_within_the_cap_and_the_limits_passes(self) -> None:
         code, report, _ = self.run_static("--sizes", self.sizes(node_sizes(3)))

@@ -21,7 +21,7 @@ Run G1 to G8 in this order. A failing gate does not stop the later gates, so eve
 | Gate | What it checks | Keys of `make` |
 | --- | --- | --- |
 | G1 | `helm lint --strict` and `helm template` over the render matrix: local, test and prod values. | `helm_lint`, `helm_template` |
-| G2 | `kubeconform -strict -summary` with the stored CRD schemas of the twelve CRD families of the profile, read from the pinned schema directory, never downloaded and never with `-ignore-missing-schemas`; a kind with no schema reads `not run (unsupported input)`. | `kubeconform` |
+| G2 | `kubeconform -strict -summary` with the stored CRD schemas of the twelve CRD families of the profile, read from the pinned schema directory, never downloaded and never with `-ignore-missing-schemas`; a missing schema directory reads `not run (unsupported input)`; a kind with no schema file is a `kubeconform` error (`component_catalog.py schemas` pre-checks it offline). | `kubeconform` |
 | G3 | `kube-linter` over the render sets. The service kube-linter config must include `unset-cpu-requirements` and `unset-memory-requirements`, which are off by default; without them BP-K8S-01 is not enforced. | `kube_linter` |
 | G4 | The policy test target and the ValidatingAdmissionPolicy dry run on rendered manifests. | `policy_test` |
 | G5 | `trivy config`, `trivy image` and `trivy fs`. | `trivy_config`, `trivy_image`, `trivy_fs` |

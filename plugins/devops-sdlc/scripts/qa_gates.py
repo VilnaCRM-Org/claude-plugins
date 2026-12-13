@@ -41,6 +41,8 @@ glob. The ``cost`` row runs ``capacity`` only when the caller passes ``--sizes``
 caller (the static run of the commands story) passes it whenever a sizing path is
 touched.
 
+The report requires the ``cost`` row when a ledger of the scope ``service`` is in it.
+
 G2 reads ``quality.crd_families`` and hands the pinned ``schema_dir`` list to
 ``make.kubeconform`` in the variable ``QA_SCHEMA_DIRS`` (comma separated); a missing
 directory makes G2 ``not run (unsupported input)`` without starting the tool (FR-61).
@@ -797,9 +799,14 @@ def _cost_steps(ctx: Context) -> list[Step]:
     profile = ["--profile", str(ctx.profile_path)]
     # without a sizing file the cap check needs the profile only
     sizes = ["--sizes", str(ctx.args.sizes)] if ctx.args.sizes else []
-    steps = [
-        ctx.lint_step(COST_ROW, "cost money", "cost_check", ["money", *profile, *sizes])
-    ]
+    steps: list[Step] = []
+    if ctx.profile.get("cost"):
+        # the cap check reads the cost block; a profile without one cannot be priced
+        steps.append(
+            ctx.lint_step(
+                COST_ROW, "cost money", "cost_check", ["money", *profile, *sizes]
+            )
+        )
     if sizes:
         steps.append(
             ctx.lint_step(
@@ -812,8 +819,9 @@ def _cost_steps(ctx: Context) -> list[Step]:
 def _cost_gate(ctx: Context) -> GateResult:
     """The cost row: ``money`` on every run with a cost block, ``capacity`` with sizes.
 
-    The cap check needs the profile only, so ``money`` runs without a sizing change;
-    the caller passes ``--sizes`` (and so ``capacity``) when a sizing path is touched.
+    A sizing run without a cost block evaluates ``capacity`` alone. The cap check
+    needs the profile only, so ``money`` runs without a sizing change; the caller
+    passes ``--sizes`` (and so ``capacity``) when a sizing path is touched.
     """
     if not ctx.args.sizes and not ctx.profile.get("cost"):
         step = Step(COST_ROW, "cost", NOT_RUN, "not applicable", "no cost block")
@@ -1873,6 +1881,23 @@ STORY_HEADING = re.compile(r"^### Story (\d+)\.(\d+):", re.MULTILINE)
 FIX_ROW_DETAIL = 160
 WAIVER_REASON = result_record.R3_REASON
 EXPECTED_ROWS = (*STATIC_GATES, *RUNTIME_ORDER)
+SERVICE_SCOPE = "service"
+
+
+def _required_rows(scopes: frozenset[str]) -> tuple[str, ...]:
+    """The rows a report needs: the ``cost`` row only when a service run is in it."""
+    return (*EXPECTED_ROWS, COST_ROW) if SERVICE_SCOPE in scopes else EXPECTED_ROWS
+
+
+def _ledger_scopes(paths: list[Path]) -> frozenset[str]:
+    """The scope of each ledger; a ledger that names none is a service ledger."""
+    found = set()
+    for path in paths:
+        scope = json.loads(path.read_text(encoding="utf-8")).get("scope", SERVICE_SCOPE)
+        if not isinstance(scope, str):
+            raise LedgerError(f"{path} is not a QA ledger: scope must be a string")
+        found.add(scope)
+    return frozenset(found)
 
 
 def _read_rows(paths: list[Path]) -> tuple[dict[str, dict[str, str]], list[Any]]:
@@ -1972,19 +1997,28 @@ def make_waived(row: dict[str, str]) -> dict[str, str]:
     return {"name": row["name"], "outcome": NOT_RUN, "reason": WAIVER_REASON}
 
 
-def verdict_of(rows: dict[str, dict[str, str]], ctx: result_record.Context) -> Verdict:
-    """Fold the ledger rows into the status PASS, FAILED or ESCALATED (FR-20)."""
+def verdict_of(
+    rows: dict[str, dict[str, str]],
+    ctx: result_record.Context,
+    scopes: frozenset[str] = frozenset({SERVICE_SCOPE}),
+) -> Verdict:
+    """Fold the ledger rows into the status PASS, FAILED or ESCALATED (FR-20).
+
+    A service run emits the ``cost`` row, so it is required for the scope ``service``
+    and a ledger set without that scope does not owe it.
+    """
     rows = dict(rows)
     notes: list[str] = []
     table: list[dict[str, str]] = []
     open_rows: dict[str, str] = {}
     judged: dict[str, dict[str, str]] = {}
     failed = False
-    for name in EXPECTED_ROWS:
+    required = _required_rows(scopes)
+    for name in required:
         if name not in rows:
             notes.append(f"{name} has no ledger row; it is recorded as not run")
             rows[name] = make_row(name, NOT_RUN, "upstream gate failed")
-    for name in [*EXPECTED_ROWS, *sorted(set(rows) - set(EXPECTED_ROWS))]:
+    for name in [*required, *sorted(set(rows) - set(required))]:
         row, problem = _judge(name, rows[name], ctx, notes)
         judged[name] = row
         if name not in SUB_ROWS:
@@ -2132,8 +2166,9 @@ def _run_report(args: argparse.Namespace) -> int:
         print("error: use --base together with --head", file=sys.stderr)
         return 2
     root = devops.repository(args.repo)
-    rows, findings = _read_rows(_ledger_paths(args, root))
-    verdict = verdict_of(rows, _report_context(args, root))
+    paths = _ledger_paths(args, root)
+    rows, findings = _read_rows(paths)
+    verdict = verdict_of(rows, _report_context(args, root), _ledger_scopes(paths))
     lines = fix_lines(verdict, findings)
     source = args.append or args.epics
     text = Path(source).read_text(encoding="utf-8") if source else None
