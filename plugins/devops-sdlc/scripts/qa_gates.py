@@ -84,6 +84,35 @@ second; a call over its
 budget is ended and the row is ``not run (timeout)``. The ledger is
 ``target/do-sdlc/qa/runtime.json``. Exit codes: 0 every gate passed (RS ``not
 applicable`` is accepted), 1 a gate failed or did not run, 2 usage or unreadable input.
+
+The make targets ``rollout_dryrun`` (R2), ``shadow_e2e`` (RS) and ``stack_test`` (R3)
+print a last line of JSON (Story 3.6, FR-20, NFR-18): a call that exits 0 is
+``passed`` only when the last non-empty line of its output is a JSON object with
+``status`` ``ok`` (and, for R2, ``cases`` equal to ``EXPECTED_CASES``); any other last
+line makes the gate ``failed``. The recorded output is cut at 200000 bytes by
+``devops_k8s.py exec``, so a target that prints more loses its last line and fails.
+
+``report [--ledger FILE ...] [--epics FILE | --append FILE]`` folds the ledgers
+(default ``static-service.json`` and, when it exists, ``runtime.json`` under
+``target/do-sdlc/qa``; a gate without a row is recorded ``not run (upstream gate
+failed)``) into the verdict (Story 3.6, FR-19, FR-20, FR-39). The verdict is ``PASS``
+only when every gate is ``passed``, with two accepted ``not run`` rows: RS ``not
+applicable`` (re-checked against the change list when ``--paths`` or ``--base`` and
+``--head`` are given: it holds only at S1 = 0) and R3 under a valid bootstrap waiver,
+which is a ``capability absent`` R3 while the profile ``bootstrap`` entry and the
+platform contract allow it; the row is then printed ``not run (not applicable:
+bootstrap, stack not yet available)`` and a ``bootstrap-mode:`` note is added. Every
+other gate stays required, also under the waiver. Any other ``not run`` row ends the
+run ``ESCALATED``, a ``failed`` row ``FAILED``. The report prints the verdict, the
+evidence table (one row per gate), the notes and, for a ``FAIL``, the block ``###
+Story <E>.<k>: Fix QA findings <n>`` with one Given/When/Then line per open gate, then
+a last line of JSON. ``--epics`` or ``--append`` name the epics file that gives the next
+numbers (without one the block keeps the placeholders). ``--append`` is the only writer
+of the fix story: it appends the block once at the end of the file, a second run with
+the same lines prints ``already present`` and appends nothing, a ``PASS`` appends
+nothing, and a missing, unreadable or unwritable file exits 2 with the file untouched.
+Exit codes: 0 ``PASS`` (or any run with ``--append`` that did not fail on its
+file), 1 not ``PASS`` without ``--append``, 2 usage or unreadable input.
 """
 
 from __future__ import annotations
@@ -103,6 +132,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -203,6 +233,8 @@ GRACE_SECONDS = 60
 LOG_DIR = "target/do-sdlc/logs"
 RUN_LABEL = "vilna.io/qa-run"
 RUNTIME_ORDER = ("R1", "R2", "RS", "R3", "R4")
+LAST_LINE_KEYS = ("rollout_dryrun", "shadow_e2e", "stack_test")
+EXPECTED_CASES = {"good": "Successful", "bad": "Failed", "nodata": "Inconclusive"}
 RUNTIME_BUDGETS = {"R1": 1200, "R2": 900, "RS": 900, "R3": 1800, "R4": 300}
 BOUNDARY_BUDGET = 300
 RUNTIME_KEYS = {
@@ -487,6 +519,32 @@ def classify_exec(result: ExecResult) -> tuple[str, str, str]:
     if status == "COMPLETED" and result.code == 0:
         return PASSED, "", ""
     return NOT_RUN, "unsupported input", detail
+
+
+def _stdout_of(result: ExecResult) -> str:
+    """Return the output of the make target recorded by ``devops_k8s.py exec``."""
+    record = _record(result.stdout) or {}
+    return str(record.get("stdout", ""))
+
+
+def last_line_problem(key: str, text: str) -> str:
+    """Return why the last line of a make target is not accepted, or ``""``.
+
+    The last non-empty line must be a JSON object with ``status`` ``ok``; the
+    ``rollout_dryrun`` target must also report the three expected ``cases`` (R2).
+    """
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return "the output has no last line"
+    record = _record(lines[-1])
+    if record is None:
+        return "the last line of the output is not a JSON object"
+    if record.get("status") != "ok":
+        shown = _tail(str(record.get("status")))
+        return f"the last line has status {shown!r}, not 'ok'"
+    if key == "rollout_dryrun" and record.get("cases") != EXPECTED_CASES:
+        return "the cases of the last line differ from the expected analysis phases"
+    return ""
 
 
 def classify_plugin(result: ExecResult) -> tuple[str, str, str]:
@@ -968,6 +1026,10 @@ class Runtime:
         log = _inside(self.root, LOG_DIR) / f"{self.run}-{gate}-{key}-{stamp}.log"
         result = self.adapters.launch(argv, env, log, timeout + GRACE_SECONDS)
         outcome, reason, detail = classify_exec(result)
+        if outcome == PASSED and key in LAST_LINE_KEYS:
+            problem = last_line_problem(key, _stdout_of(result))
+            if problem:
+                outcome, detail = FAILED, problem
         return Step(gate, f"make.{key}", outcome, reason, detail)
 
     def guarded(self, gate: str, label: str, call: Callable[[], Step]) -> Step:
@@ -1140,6 +1202,272 @@ def _terminable(rt: Runtime) -> Iterator[None]:
             signal.signal(name, handler)
 
 
+# --- the QA verdict and the fix story ----------------------------------------------
+
+STORY_HEADING = re.compile(r"^### Story (\d+)\.(\d+):", re.MULTILINE)
+FIX_ROW_DETAIL = 160
+WAIVER_REASON = result_record.R3_REASON
+EXPECTED_ROWS = (*STATIC_GATES, *RUNTIME_ORDER)
+
+
+def _read_rows(paths: list[Path]) -> tuple[dict[str, dict[str, str]], list[Any]]:
+    """Merge the rows and findings of the ledgers; a later ledger wins a name."""
+    rows: dict[str, dict[str, str]] = {}
+    findings: list[Any] = []
+    for path in paths:
+        try:
+            ledger = json.loads(path.read_text(encoding="utf-8"))
+            for row in ledger["rows"]:
+                made = make_row(row["name"], row["outcome"], row.get("reason", ""))
+                rows[made["name"]] = made
+            findings.extend(ledger.get("findings", []))
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise LedgerError(f"{path} is not a QA ledger: {error}") from error
+    return rows, findings
+
+
+def _s1_problem(ctx: result_record.Context) -> str:
+    """RS ``not applicable`` holds only while no service directory is touched."""
+    if ctx.paths is None or ctx.profile is None:
+        return ""
+    touched = result_record.services_touched(ctx.paths, ctx.profile)
+    if touched == 0:
+        return ""
+    return f"RS is not applicable but the change touches {touched} service directories"
+
+
+def _waiver_problems(ctx: result_record.Context) -> list[str]:
+    if ctx.profile is None or not isinstance(ctx.profile.get("bootstrap"), dict):
+        return ["the profile has no bootstrap entry"]
+    problems = result_record._bootstrap_entry_problems(ctx.profile, date.today())
+    return problems + result_record._bootstrap_contract_problems(
+        ctx.profile, ctx.contract
+    )
+
+
+def _waiver_note(profile: dict[str, Any]) -> str:
+    entry = profile["bootstrap"]
+    repo = (profile.get("project") or {}).get("repo")
+    return (
+        f"{result_record.BOOTSTRAP_NOTE} R3 waived for {repo} until "
+        f"{entry['until']}, approved {entry['approval_ref']}"
+    )
+
+
+class Verdict(NamedTuple):
+    """The evidence rows, the status and the open items of a QA run."""
+
+    rows: list[dict[str, str]]
+    status: str
+    open_rows: dict[str, str]
+    notes: list[str]
+    judged: dict[str, dict[str, str]] = {}
+
+
+def _waiver_row(
+    row: dict[str, str], ctx: result_record.Context, notes: list[str]
+) -> tuple[dict[str, str], str]:
+    """R3 with the capability absent: waived when the bootstrap entry allows it."""
+    problems = _waiver_problems(ctx)
+    if problems:
+        return row, "; ".join(problems)
+    notes.append(_waiver_note(ctx.profile or {}))
+    return make_waived(row), ""
+
+
+def _judge(
+    name: str, row: dict[str, str], ctx: result_record.Context, notes: list[str]
+) -> tuple[dict[str, str], str]:
+    """Return the evidence row and the problem that keeps it open ("" when none)."""
+    outcome, reason = row["outcome"], row["reason"]
+    if outcome == PASSED or (name == PULUMI_ROW and reason == "no hosting layer"):
+        return row, ""
+    if outcome == FAILED:
+        return row, "the gate failed"
+    if name == "RS" and reason == "not applicable":
+        return row, _s1_problem(ctx)
+    if name == "R3" and reason == "capability absent":
+        return _waiver_row(row, ctx, notes)
+    return row, f"the gate did not run ({reason})"
+
+
+def make_waived(row: dict[str, str]) -> dict[str, str]:
+    """The R3 row under a valid bootstrap waiver (FR-39)."""
+    return {"name": row["name"], "outcome": NOT_RUN, "reason": WAIVER_REASON}
+
+
+def verdict_of(rows: dict[str, dict[str, str]], ctx: result_record.Context) -> Verdict:
+    """Fold the ledger rows into the status PASS, FAILED or ESCALATED (FR-20)."""
+    rows = dict(rows)
+    notes: list[str] = []
+    table: list[dict[str, str]] = []
+    open_rows: dict[str, str] = {}
+    judged: dict[str, dict[str, str]] = {}
+    failed = False
+    for name in EXPECTED_ROWS:
+        if name not in rows:
+            notes.append(f"{name} has no ledger row; it is recorded as not run")
+            rows[name] = make_row(name, NOT_RUN, "upstream gate failed")
+    for name in [*EXPECTED_ROWS, *sorted(set(rows) - set(EXPECTED_ROWS))]:
+        row, problem = _judge(name, rows[name], ctx, notes)
+        judged[name] = row
+        if name != PULUMI_ROW:
+            table.append(row)
+        if problem:
+            open_rows[name] = problem
+            failed = failed or row["outcome"] == FAILED
+    status = "FAILED" if failed else ("ESCALATED" if open_rows else "PASS")
+    return Verdict(table, status, open_rows, notes, judged)
+
+
+def _row_detail(name: str, problem: str, findings: list[Any]) -> str:
+    texts = [
+        str(item.get("detail", ""))
+        for item in findings
+        if isinstance(item, dict) and item.get("gate") == name and item.get("detail")
+    ]
+    joined = " ".join(" ".join(texts).split()) or problem
+    text = redaction.redact(joined)
+    return text if len(text) <= FIX_ROW_DETAIL else text[:FIX_ROW_DETAIL] + "..."
+
+
+def fix_lines(verdict: Verdict, findings: list[Any]) -> list[str]:
+    """One Given/When/Then line per gate that is not ``passed`` (FR-20)."""
+    by_name = {**{row["name"]: row for row in verdict.rows}, **verdict.judged}
+    lines = []
+    for name, problem in verdict.open_rows.items():
+        row = by_name.get(name) or {"outcome": NOT_RUN, "reason": ""}
+        state = row["outcome"] + (f" ({row['reason']})" if row["reason"] else "")
+        detail = _row_detail(name, problem, findings)
+        lines.append(
+            f"- **Given** the QA gate {name} is recorded `{state}` ({detail}), "
+            f"**When** the gate runs again after the fix, **Then** it is `passed` "
+            "(FR-20)"
+        )
+    return lines
+
+
+def evidence_table(verdict: Verdict) -> str:
+    """The evidence table: one row per gate (FR-19)."""
+    lines = ["| Gate | Outcome | Reason |", "| --- | --- | --- |"]
+    for row in verdict.rows:
+        lines.append(f"| {row['name']} | {row['outcome']} | {row['reason'] or '-'} |")
+    return "\n".join(lines)
+
+
+def next_numbers(text: str) -> tuple[int, int, int]:
+    """Return the epic, the next story and the next fix number of an epics file."""
+    found = [(int(e), int(k)) for e, k in STORY_HEADING.findall(text)]
+    if not found:
+        raise LedgerError("the epics file has no '### Story <E>.<k>:' heading")
+    epic = found[-1][0]
+    story = max(k for e, k in found if e == epic) + 1
+    fixes = len(re.findall(r"^### Story \d+\.\d+: Fix QA findings \d+", text, re.M))
+    return epic, story, fixes + 1
+
+
+def fix_story(text: str | None, lines: list[str]) -> str:
+    """Build the fix-story block; the numbers come from the epics text (if any)."""
+    title = "### Story <E>.<k>: Fix QA findings <n>"
+    if text is not None:
+        epic, story, number = next_numbers(text)
+        title = f"### Story {epic}.{story}: Fix QA findings {number}"
+    head = [
+        title,
+        "",
+        "As the team lead,",
+        "I want to fix the gates that the last QA run did not pass,",
+        "So that the change reaches a QA PASS.",
+        "",
+        "**Acceptance Criteria:**",
+        "",
+    ]
+    return "\n".join([*head, *lines, "", "**Traces:** FR-20", ""])
+
+
+def append_block(path: Path, text: str, block: str) -> None:
+    """Append ``block`` to the epics file after a blank line (nothing else changes)."""
+    gap = "" if text.endswith("\n\n") else ("\n" if text.endswith("\n") else "\n\n")
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(gap + block)
+
+
+def _ledger_paths(args: argparse.Namespace, root: Path) -> list[Path]:
+    if args.ledger:
+        return [Path(name) for name in args.ledger]
+    directory = _inside(root, LEDGER_DIR)
+    paths = [directory / "static-service.json"]
+    runtime = directory / "runtime.json"
+    return [*paths, *([runtime] if runtime.exists() else [])]
+
+
+def _report_context(args: argparse.Namespace, root: Path) -> result_record.Context:
+    profile_path = args.profile or str(root / validate_profile.PROFILE_PATH)
+    profile = result_record._load_profile_for_waiver(profile_path)
+    contract = result_record._load_yaml(Path(args.contract))
+    return result_record.Context(
+        profile=profile, paths=_changed_paths(args, root), contract=contract
+    )
+
+
+def _guarded_report(args: argparse.Namespace) -> int:
+    """Run ``report``; a malformed ledger or epics file is a usage error (2)."""
+    try:
+        return _run_report(args)
+    except LedgerError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+
+def _print_report(verdict: Verdict, word: str, block: str) -> None:
+    print(f"QA verdict: {word} ({verdict.status})\n")
+    print(evidence_table(verdict))
+    for note in verdict.notes:
+        print(f"note: {note}")
+    if block:
+        print("\n" + block)
+
+
+def _numbering_text(text: str | None, lines: list[str]) -> str | None:
+    """The text that numbers the block: without the block when it is already there."""
+    if text is None or not lines or not all(line in text for line in lines):
+        return text
+    start = text.rfind("### Story ", 0, text.index(lines[0]))
+    return text[:start] if start > 0 else text
+
+
+def _store(args: argparse.Namespace, text: str | None, lines: list[str]) -> str:
+    """Append the fix story when asked; return what happened to it."""
+    if not lines:
+        return "none"
+    if text is not None and all(line in text for line in lines):
+        return "already present"
+    if not args.append:
+        return "none"
+    append_block(Path(args.append), text or "", fix_story(text, lines))
+    return "appended"
+
+
+def _run_report(args: argparse.Namespace) -> int:
+    if bool(args.base) != bool(args.head):
+        print("error: use --base together with --head", file=sys.stderr)
+        return 2
+    root = devops.repository(args.repo)
+    rows, findings = _read_rows(_ledger_paths(args, root))
+    verdict = verdict_of(rows, _report_context(args, root))
+    lines = fix_lines(verdict, findings)
+    source = args.append or args.epics
+    text = Path(source).read_text(encoding="utf-8") if source else None
+    word = "PASS" if verdict.status == "PASS" else "FAIL"
+    _print_report(
+        verdict, word, fix_story(_numbering_text(text, lines), lines) if lines else ""
+    )
+    stored = _store(args, text, lines)
+    summary = {"command": "report", "status": "ok", "verdict": word}
+    print(json.dumps({**summary, "run": verdict.status, "fix_story": stored}))
+    return 0 if (word == "PASS" or args.append) else 1
+
+
 # --- command line -------------------------------------------------------------------
 
 
@@ -1259,6 +1587,17 @@ def _parser() -> argparse.ArgumentParser:
     runtime.add_argument("--paths", help="file listing the changed paths")
     runtime.add_argument("--base", help="base ref of the change")
     runtime.add_argument("--head", help="head ref of the change")
+    report = commands.add_parser("report", help="turn the ledgers into a QA verdict")
+    report.add_argument("--repo", default=".", help="repository root")
+    report.add_argument("--profile", help="profile file (default the repo profile)")
+    report.add_argument("--contract", default=str(result_record.DEFAULT_CONTRACT))
+    report.add_argument("--ledger", action="append", help="ledger file (repeatable)")
+    report.add_argument("--paths", help="file listing the changed paths")
+    report.add_argument("--base", help="base ref of the change")
+    report.add_argument("--head", help="head ref of the change")
+    target = report.add_mutually_exclusive_group()
+    target.add_argument("--epics", help="epics file that numbers the printed block")
+    target.add_argument("--append", help="epics file that receives the fix story")
     return parser
 
 
@@ -1271,6 +1610,8 @@ def _describe(error: OSError) -> str:
 def main(argv: list[str] | None = None, adapters: Adapters | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "report":
+            return _guarded_report(args)
         route = _run_runtime if args.command == "runtime" else _run_static
         return route(args, adapters or default_adapters())
     except validate_profile.ProfileError as error:

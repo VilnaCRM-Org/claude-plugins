@@ -1893,3 +1893,8 @@ The generator that produced this file checked the following and the results are 
 - The run id of `qa_gates.py runtime` is limited to 23 characters so that `qa-<run>-stack` stays within the 32 characters that k3d accepts.
 - Story 3.7 also changed `tests/fixtures/promtool/good/recording.test.yml`: real promtool 3.1.0 rejects the old expectation 0.475 on float precision.
 - Protected-config: `.github/workflows/devops-k8s-fixtures.yml` is a new workflow and needs maintainer approval under the approval label when the pull request is opened.
+
+### Wave W11 amendments (review round)
+
+- Story 3.6 also edited `docs/platform-contract.md` (the rule for the last line of JSON of `rollout_dryrun`, `shadow_e2e` and `stack_test`). Later writers of that file start from this edit.
+- Follow-up for the owner of `scripts/devops_k8s.py`: when `exec` truncates stdout at 200000 bytes it should keep the tail, or at least the last line, so that the last-line check of R3 does not fail on verbose targets.

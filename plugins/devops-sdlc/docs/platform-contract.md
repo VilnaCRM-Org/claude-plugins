@@ -41,6 +41,9 @@ A runtime QA run (`qa_gates.py runtime`) calls the targets mapped by the profile
 
 Only one run cluster exists at a time. When the boundary `k3d_down` fails, `stack_test` is not started and the row of R3 reads `not run (upstream gate failed)`; the final sweep removes what is left.
 
+The targets `rollout_dryrun`, `shadow_e2e` and `stack_test` print a last line of JSON, `{"command": "<name>", "status": "ok"}` (`rollout_dryrun` adds `"cases": {"good": "Successful", "bad": "Failed", "nodata": "Inconclusive"}`).
+A call that exits 0 whose last line is not valid JSON, has a `status` other than `ok`, or (for `rollout_dryrun`) other cases makes its gate `failed`. The recorded output is cut at 200000 bytes, so a target keeps its output short.
+
 A run is not started after a failed static gate: the caller records R1, R2, RS and R3 as `not run (upstream gate failed)`. Each call writes a log `target/do-sdlc/logs/<run>-<gate>-<key>-<UTC stamp>.log`, so a rerun with the same run id keeps the earlier logs.
 
 ## Environments, URLs and namespaces

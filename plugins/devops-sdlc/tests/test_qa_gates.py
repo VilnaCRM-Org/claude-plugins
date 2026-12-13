@@ -52,6 +52,27 @@ def completed() -> qa_gates.ExecResult:
     return qa_gates.ExecResult(0, json.dumps(record), "")
 
 
+LAST_LINES = {
+    "stack_test": {"command": "stack-test", "status": "ok", "services": []},
+    "shadow_e2e": {"command": "shadow-e2e", "status": "ok", "services": []},
+    "rollout_dryrun": {
+        "command": "rollout-dryrun",
+        "status": "ok",
+        "cases": {"good": "Successful", "bad": "Failed", "nodata": "Inconclusive"},
+    },
+}
+
+
+def with_output(stdout: str, code: int = 0) -> qa_gates.ExecResult:
+    """A completed make target that printed ``stdout``."""
+    record = {"status": "COMPLETED", "exit_code": code, "stdout": stdout, "stderr": ""}
+    return qa_gates.ExecResult(code, json.dumps(record), "")
+
+
+def last_line(key: str) -> qa_gates.ExecResult:
+    return with_output("progress...\n" + json.dumps(LAST_LINES[key]) + "\n")
+
+
 def failed(stderr: str = "boom", exit_code: int = 2) -> qa_gates.ExecResult:
     record = {
         "status": "FAILED",
@@ -1569,7 +1590,9 @@ class FakeCluster:
             self.alive.add(env["QA_CLUSTER"])
         if key in self.after:
             self.after[key](env)
-        answer = self.answers.get(key, completed())
+        answer = self.answers.get(key)
+        if answer is None and key not in self.answers:
+            answer = last_line(key) if key in LAST_LINES else completed()
         if isinstance(answer, Exception):
             raise answer
         if key == "stack_test" and answer is not None:
@@ -2137,6 +2160,7 @@ class RealRuntimeTests(RuntimeCase):
     def test_make_targets_see_the_run_variables(self) -> None:
         state = self.root / "state.txt"
         recipe = f"\t@echo $@ $(QA_CLUSTER) $${{QA_RUN}} $${{QA_DOWN}} >> {state}\n"
+        recipe += "\t@echo '" + json.dumps(LAST_LINES["rollout_dryrun"]) + "'\n"
         names = "k3d-up deploy-local rollout-dryrun shadow-e2e stack-test k3d-down"
         text = "".join(f"{name}:\n{recipe}" for name in names.split())
         (self.root / "Makefile").write_text(text, encoding="utf-8")
@@ -2166,6 +2190,484 @@ class RealRuntimeTests(RuntimeCase):
                 )
             )
         )
+
+
+class LastLineTests(RuntimeCase):
+    """The last line of R2, RS and R3 is validated (Story 3.6, FR-20, NFR-18)."""
+
+    def row(self, report: dict, name: str) -> dict:
+        return next(r for r in report["rows"] if r["name"] == name)
+
+    def test_unit_cases(self) -> None:
+        check = qa_gates.last_line_problem
+        good = json.dumps(LAST_LINES["stack_test"])
+        self.assertEqual(check("stack_test", f"noise\n{good}\n\n"), "")
+        self.assertIn("no last line", check("stack_test", " \n"))
+        self.assertIn("not a JSON object", check("stack_test", "done\n"))
+        self.assertIn("not a JSON object", check("stack_test", "[1]\n"))
+        self.assertIn("status 'failed'", check("stack_test", '{"status": "failed"}'))
+        self.assertIn("status 'None'", check("stack_test", "{}"))
+        cases = json.dumps(LAST_LINES["rollout_dryrun"])
+        self.assertEqual(check("rollout_dryrun", cases), "")
+        self.assertIn("cases", check("rollout_dryrun", '{"status": "ok"}'))
+        bad = json.dumps({"status": "ok", "cases": {"good": "Failed"}})
+        self.assertIn("cases", check("rollout_dryrun", bad))
+
+    def test_r3_with_a_last_line_that_is_not_json_is_failed(self) -> None:
+        self.cluster.answers["stack_test"] = with_output("all green\n")
+        code, report, _ = self.run_runtime()
+        self.assertEqual(code, 1)
+        self.assertEqual(report["status"], "FAILED")
+        self.assertEqual(self.row(report, "R3")["outcome"], "failed")
+        self.assertIn("not a JSON object", report["findings"][0]["detail"])
+
+    def test_r3_with_a_status_other_than_ok_is_failed(self) -> None:
+        line = json.dumps({"command": "stack-test", "status": "failed"})
+        self.cluster.answers["stack_test"] = with_output(line + "\n")
+        _, report, _ = self.run_runtime()
+        self.assertEqual(self.row(report, "R3")["outcome"], "failed")
+        self.assertEqual(self.row(report, "R4")["outcome"], "passed")
+
+    def test_r3_without_any_output_is_failed(self) -> None:
+        self.cluster.answers["stack_test"] = completed()
+        _, report, _ = self.run_runtime()
+        self.assertEqual(self.row(report, "R3")["outcome"], "failed")
+
+    def test_r2_needs_the_three_expected_cases_and_rs_needs_status_ok(self) -> None:
+        self.cluster.answers["rollout_dryrun"] = with_output('{"status": "ok"}\n')
+        self.cluster.answers["shadow_e2e"] = with_output('{"status": "failed"}\n')
+        _, report, _ = self.run_runtime()
+        self.assertEqual(self.row(report, "R2")["outcome"], "failed")
+        self.assertEqual(self.row(report, "RS")["outcome"], "failed")
+
+    def test_a_target_outside_the_checked_keys_is_not_read(self) -> None:
+        self.cluster.answers["k3d_up"] = with_output("no json here\n")
+        _, report, _ = self.run_runtime()
+        self.assertEqual(self.row(report, "R1")["outcome"], "passed")
+
+
+EPICS = """# Epics
+
+### Story 1.1: First
+
+text
+
+### Story 2.1: Second
+
+text
+
+### Story 2.2: Third
+"""
+BOOT = """bootstrap:
+  waive: [R3]
+  repositories: [acme/platform]
+  until: "2099-12-31"
+  approved_by: maintainer
+  approval_ref: "acme/platform#12"
+"""
+SERVICE_CHANGE = ["services/api/main.rs"]
+DOC_CHANGE = ["docs/readme.md"]
+
+
+class ReportCase(Case):
+    """``qa_gates.py report``: verdict, evidence table and fix story (Story 3.6)."""
+
+    def ledgers(
+        self,
+        static: dict[str, tuple[str, str]] | None = None,
+        runtime: dict[str, tuple[str, str]] | None = None,
+        findings: list | None = None,
+        runtime_ledger: bool = True,
+    ) -> None:
+        directory = self.root / qa_gates.LEDGER_DIR
+        directory.mkdir(parents=True, exist_ok=True)
+
+        def rows(names, given) -> list[dict]:
+            out = []
+            for name in names:
+                outcome, reason = (given or {}).get(name, ("passed", ""))
+                out.append(qa_gates.make_row(name, outcome, reason))
+            return out
+
+        static_rows = rows([*qa_gates.STATIC_GATES, qa_gates.PULUMI_ROW], static)
+        for row in static_rows:
+            if row["name"] == qa_gates.PULUMI_ROW and row["outcome"] == "passed":
+                row.update(outcome="not run", reason="no hosting layer")
+        document = {"scope": "service", "rows": static_rows, "findings": findings or []}
+        (directory / "static-service.json").write_text(json.dumps(document), "utf-8")
+        if runtime_ledger:
+            document = {
+                "scope": "runtime",
+                "rows": rows(qa_gates.RUNTIME_ORDER, runtime),
+            }
+            (directory / "runtime.json").write_text(json.dumps(document), "utf-8")
+
+    def epics(self, text: str = EPICS) -> Path:
+        target = self.root / "epics.md"
+        target.write_text(text, encoding="utf-8")
+        return target
+
+    def report(self, *extra: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["report", "--repo", str(self.root), *extra]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = qa_gates.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def summary(self, out: str) -> dict:
+        return json.loads(out.strip().splitlines()[-1])
+
+    def waiver_profile(self, boot: str = BOOT) -> None:
+        text = (self.root / ".claude" / "devops-sdlc.yml").read_text("utf-8")
+        text = text.replace("stack_test: stack-test", "stack_test: null")
+        self.profile(text.replace("bootstrap: null\n", boot))
+
+
+FAILING = {"G3": ("failed", ""), "R2": ("failed", "")}
+
+
+class VerdictTests(ReportCase):
+    def test_all_passed_is_a_pass_with_one_evidence_row_per_gate(self) -> None:
+        self.ledgers()
+        code, out, _ = self.report("--paths", self.paths_file(CHART))
+        self.assertEqual(code, 0)
+        self.assertIn("QA verdict: PASS (PASS)", out)
+        table = re.findall(r"^\| (?:G\d|R\w) \|", out, re.MULTILINE)
+        self.assertEqual(len(table), 13)
+        self.assertNotIn("G7-pulumi", out)
+        self.assertNotIn("Fix QA findings", out)
+        self.assertEqual(
+            self.summary(out),
+            {
+                "command": "report",
+                "status": "ok",
+                "verdict": "PASS",
+                "run": "PASS",
+                "fix_story": "none",
+            },
+        )
+
+    def test_failed_rows_give_a_fail_and_a_fix_story_block(self) -> None:
+        findings = [
+            {"gate": "G3", "step": "make.kube_linter", "detail": "no   limits\nset"},
+            "skipped",
+        ]
+        self.ledgers(static={"G3": ("failed", "")}, runtime=FAILING, findings=findings)
+        epics = self.epics()
+        code, out, _ = self.report("--epics", str(epics))
+        self.assertEqual(code, 1)
+        self.assertIn("QA verdict: FAIL (FAILED)", out)
+        self.assertIn("### Story 2.3: Fix QA findings 1", out)
+        given = [line for line in out.splitlines() if line.startswith("- **Given**")]
+        self.assertEqual(len(given), 2)
+        self.assertIn("QA gate G3 is recorded `failed` (no limits set)", given[0])
+        self.assertIn("**When**", given[0])
+        self.assertIn("**Then** it is `passed`", given[0])
+        self.assertIn("QA gate R2 is recorded `failed` (the gate failed)", given[1])
+        self.assertEqual(epics.read_text("utf-8"), EPICS)
+        self.assertEqual(self.summary(out)["fix_story"], "none")
+
+    def test_without_an_epics_file_the_block_keeps_placeholders(self) -> None:
+        self.ledgers(runtime=FAILING)
+        code, out, _ = self.report()
+        self.assertEqual(code, 1)
+        self.assertIn("### Story <E>.<k>: Fix QA findings <n>", out)
+
+    def test_a_long_detail_is_cut(self) -> None:
+        findings = [{"gate": "G3", "detail": "x" * 500}]
+        self.ledgers(static={"G3": ("failed", "")}, findings=findings)
+        _, out, _ = self.report()
+        line = next(x for x in out.splitlines() if x.startswith("- **Given**"))
+        self.assertIn("x" * 160 + "...", line)
+        self.assertLess(len(line), 400)
+
+    def test_not_run_rows_are_open_and_escalate(self) -> None:
+        self.ledgers(runtime={"R1": ("not run", "no container engine")})
+        code, out, _ = self.report()
+        self.assertEqual(code, 1)
+        self.assertIn("(ESCALATED)", out)
+        self.assertIn("recorded `not run (no container engine)`", out)
+
+    def test_a_missing_gate_is_recorded_not_run(self) -> None:
+        self.ledgers(runtime_ledger=False)
+        code, out, _ = self.report()
+        self.assertEqual(code, 1)
+        self.assertIn("R1 has no ledger row", out)
+        self.assertIn("| R3 | not run | upstream gate failed |", out)
+
+    def test_failure_wins_over_not_run(self) -> None:
+        self.ledgers(static={"G1": ("failed", "")}, runtime_ledger=False)
+        _, out, _ = self.report()
+        self.assertIn("(FAILED)", out)
+
+    def test_extra_rows_follow_the_expected_ones(self) -> None:
+        self.ledgers()
+        path = self.root / qa_gates.LEDGER_DIR / "extra.json"
+        extra = {"rows": [qa_gates.make_row("X1", "failed")]}
+        path.write_text(json.dumps(extra), "utf-8")
+        _, out, _ = self.report("--ledger", str(path))
+        self.assertIn("| X1 | failed | - |", out)
+        self.assertIn("R1 has no ledger row", out)
+
+    def test_explicit_ledgers_are_merged_later_wins(self) -> None:
+        self.ledgers(runtime=FAILING)
+        directory = self.root / qa_gates.LEDGER_DIR
+        fixed = {"rows": [qa_gates.make_row("R2", "passed")]}
+        later = directory / "later.json"
+        later.write_text(json.dumps(fixed), "utf-8")
+        args = [str(directory / "static-service.json"), str(directory / "runtime.json")]
+        _, out, _ = self.report(
+            "--ledger", args[0], "--ledger", args[1], "--ledger", str(later)
+        )
+        self.assertIn("| R2 | passed | - |", out)
+
+    def test_bad_inputs_exit_2(self) -> None:
+        self.ledgers()
+        directory = self.root / qa_gates.LEDGER_DIR
+        bad = directory / "bad.json"
+        for text in ("not json", "[]", '{"rows": [{"name": "G1"}]}'):
+            bad.write_text(text, "utf-8")
+            code, _, err = self.report("--ledger", str(bad))
+            self.assertEqual(code, 2, text)
+            self.assertIn("is not a QA ledger", err)
+        bad.write_text('{"rows": [{"name": "G1", "outcome": "?"}]}', "utf-8")
+        self.assertEqual(self.report("--ledger", str(bad))[0], 2)
+        code, _, err = self.report("--ledger", str(directory / "missing.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("missing.json", err)
+        code, _, err = self.report("--base", "a")
+        self.assertEqual((code, "--base together" in err), (2, True))
+        (directory / "static-service.json").unlink()
+        self.assertEqual(self.report()[0], 2)
+
+    def test_base_and_head_name_the_changed_paths(self) -> None:
+        self.ledgers(runtime={"RS": ("not run", "not applicable")})
+        with unittest.mock.patch.object(
+            result_record, "git_diff_names", return_value=SERVICE_CHANGE
+        ) as diff:
+            code, out, _ = self.report("--base", "a", "--head", "b")
+        self.assertEqual(diff.call_args.args, ("a", "b"))
+        self.assertEqual(code, 1)
+        self.assertIn("touches 1 service directories", out)
+
+
+class ScopeAndWaiverTests(ReportCase):
+    RS_NA = {"RS": ("not run", "not applicable")}
+
+    def test_rs_not_applicable_without_a_service_change_is_a_pass(self) -> None:
+        self.ledgers(runtime=self.RS_NA)
+        code, out, _ = self.report("--paths", self.paths_file(DOC_CHANGE))
+        self.assertEqual(code, 0)
+        self.assertIn("| RS | not run | not applicable |", out)
+        self.assertEqual(self.summary(out)["run"], "PASS")
+
+    def test_rs_not_applicable_with_a_service_change_is_not_a_pass(self) -> None:
+        self.ledgers(runtime=self.RS_NA)
+        code, out, _ = self.report("--paths", self.paths_file(SERVICE_CHANGE))
+        self.assertEqual(code, 1)
+        self.assertEqual(self.summary(out)["run"], "ESCALATED")
+
+    def test_rs_not_applicable_without_a_change_list_is_taken_from_the_ledger(
+        self,
+    ) -> None:
+        self.ledgers(runtime=self.RS_NA)
+        self.assertEqual(self.report()[0], 0)
+
+    def test_null_shadow_key_with_services_touched_escalates(self) -> None:
+        self.ledgers(runtime={"RS": ("not run", "capability absent")})
+        code, out, _ = self.report("--paths", self.paths_file(SERVICE_CHANGE))
+        self.assertEqual((code, self.summary(out)["run"]), (1, "ESCALATED"))
+        self.assertIn("QA gate RS is recorded `not run (capability absent)`", out)
+
+    def test_valid_waiver_records_r3_and_passes(self) -> None:
+        self.waiver_profile()
+        self.ledgers(runtime={"R3": ("not run", "capability absent"), **self.RS_NA})
+        code, out, _ = self.report("--paths", self.paths_file(DOC_CHANGE))
+        self.assertEqual(code, 0, out)
+        reason = "not applicable: bootstrap, stack not yet available"
+        self.assertIn(f"| R3 | not run | {reason} |", out)
+        self.assertIn(
+            "note: bootstrap-mode: R3 waived for acme/platform until 2099-12-31, "
+            "approved acme/platform#12",
+            out,
+        )
+        self.assertEqual(self.summary(out)["run"], "PASS")
+
+    def test_waiver_does_not_excuse_rs_or_r1(self) -> None:
+        self.waiver_profile()
+        r3 = ("not run", "capability absent")
+        for name, row in (
+            ("RS", ("not run", "capability absent")),
+            ("RS", ("failed", "")),
+            ("R1", ("failed", "")),
+            ("R4", ("not run", "timeout")),
+        ):
+            self.ledgers(runtime={"R3": r3, name: row})
+            code, out, _ = self.report("--paths", self.paths_file(SERVICE_CHANGE))
+            self.assertEqual(code, 1, (name, row))
+            self.assertIn("(FAILED)" if row[0] == "failed" else "(ESCALATED)", out)
+
+    def test_invalid_waivers_fail_and_escalate(self) -> None:
+        r3 = {"R3": ("not run", "capability absent")}
+        cases = {
+            "expired": BOOT.replace("2099-12-31", "2000-01-01"),
+            "other repo": BOOT.replace("[acme/platform]", "[acme/other]"),
+            "no approver": BOOT.replace("approved_by: maintainer", "approved_by: ''"),
+        }
+        for name, boot in cases.items():
+            self.waiver_profile(boot)
+            self.ledgers(runtime=r3)
+            code, out, _ = self.report()
+            self.assertEqual((code, self.summary(out)["run"]), (1, "ESCALATED"), name)
+            self.assertIn("QA gate R3 is recorded `not run (capability absent)`", out)
+            self.assertNotIn("bootstrap-mode:", out)
+
+    def test_no_bootstrap_entry_leaves_r3_escalated(self) -> None:
+        self.ledgers(runtime={"R3": ("not run", "capability absent")})
+        code, out, _ = self.report()
+        self.assertEqual(code, 1)
+        self.assertIn("the profile has no bootstrap entry", out)
+
+    def test_available_stack_forbids_the_waiver(self) -> None:
+        self.waiver_profile()
+        contract = self.root / "contract.yml"
+        text = (PLUGIN / "contract" / "platform-contract.yml").read_text("utf-8")
+        contract.write_text(text.replace("status: planned", "status: available"))
+        self.ledgers(runtime={"R3": ("not run", "capability absent")})
+        code, out, _ = self.report("--contract", str(contract))
+        self.assertEqual(code, 1)
+        self.assertIn("stack.status is available", out)
+
+    def test_waiver_applies_to_a_capability_absent_r3_only(self) -> None:
+        self.waiver_profile()
+        self.ledgers(runtime={"R3": ("not run", "timeout")})
+        code, out, _ = self.report()
+        self.assertEqual(code, 1)
+        self.assertNotIn("bootstrap-mode:", out)
+
+
+class AppendTests(ReportCase):
+    def test_block_is_appended_once_with_the_next_story_number(self) -> None:
+        self.ledgers(runtime=FAILING)
+        epics = self.epics()
+        code, out, _ = self.report("--append", str(epics))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.summary(out)["fix_story"], "appended")
+        text = epics.read_text("utf-8")
+        self.assertTrue(text.startswith(EPICS + "\n### Story 2.3: Fix QA findings 1"))
+        self.assertTrue(text.endswith("**Traces:** FR-20\n"))
+        self.assertEqual(text.count("Fix QA findings"), 1)
+        again, out, _ = self.report("--append", str(epics))
+        self.assertEqual(
+            (again, self.summary(out)["fix_story"]), (0, "already present")
+        )
+        self.assertEqual(epics.read_text("utf-8"), text)
+        self.assertIn("### Story 2.3: Fix QA findings 1", out)
+        self.assertNotIn("Story 2.4", out)
+
+    def test_present_lines_without_a_heading_use_the_whole_text(self) -> None:
+        self.ledgers(runtime=FAILING)
+        self.report("--append", str(self.epics()))
+        block = (self.root / "epics.md").read_text("utf-8").split("\n### Story 2.3")[1]
+        bare = "\n".join(x for x in block.splitlines() if x.startswith("- **Given"))
+        epics = self.epics(EPICS + bare)
+        _, out, _ = self.report("--epics", str(epics))
+        self.assertIn("### Story 2.2: Fix QA findings 1", out)
+
+    def test_epics_and_append_exclude_each_other(self) -> None:
+        self.ledgers(runtime=FAILING)
+        epics = self.epics()
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.report("--epics", str(epics), "--append", str(epics))
+
+    def test_pulumi_row_state_is_the_recorded_one(self) -> None:
+        verdict = qa_gates.verdict_of(
+            {"G7-pulumi": qa_gates.make_row("G7-pulumi", "failed", "")},
+            result_record.Context(profile=None, paths=None, contract={}),
+        )
+        rows = {"G1": qa_gates.make_row("G1", "passed")}
+        qa_gates.verdict_of(rows, result_record.Context(None, None, {}))
+        self.assertEqual(list(rows), ["G1"])
+        self.assertIn("recorded `failed`", qa_gates.fix_lines(verdict, [])[-1])
+
+    def test_other_rows_give_a_second_block_with_the_next_numbers(self) -> None:
+        epics = self.epics()
+        self.ledgers(runtime=FAILING)
+        self.report("--append", str(epics))
+        self.ledgers(static={"G5": ("failed", "")})
+        self.report("--append", str(epics))
+        text = epics.read_text("utf-8")
+        self.assertIn("### Story 2.4: Fix QA findings 2", text)
+
+    def test_a_pass_appends_nothing(self) -> None:
+        self.ledgers()
+        epics = self.epics()
+        code, out, _ = self.report("--append", str(epics))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.summary(out)["fix_story"], "none")
+        self.assertEqual(epics.read_text("utf-8"), EPICS)
+
+    def test_report_without_append_only_prints(self) -> None:
+        self.ledgers(runtime=FAILING)
+        epics = self.epics()
+        self.report("--epics", str(epics))
+        self.assertEqual(epics.read_text("utf-8"), EPICS)
+
+    def test_files_without_a_final_newline_or_blank_line_are_separated(self) -> None:
+        self.ledgers(runtime=FAILING)
+        for ending, gap in (("", "\n\n"), ("\n", "\n"), ("\n\n", "")):
+            epics = self.epics("### Story 3.1: A" + ending)
+            self.report("--append", str(epics))
+            text = epics.read_text("utf-8")
+            self.assertTrue(
+                text.startswith("### Story 3.1: A" + ending + gap + "### Story 3.2:")
+            )
+
+    def test_missing_directory_and_unwritable_files_exit_2_untouched(self) -> None:
+        self.ledgers(runtime=FAILING)
+        code, _, err = self.report("--append", str(self.root / "nope.md"))
+        self.assertEqual(code, 2)
+        self.assertIn("nope.md", err)
+        code, _, _ = self.report("--append", str(self.root))
+        self.assertEqual(code, 2)
+        epics = self.epics()
+        real = Path.open
+
+        def refuse(path, mode="r", *args, **kwargs):
+            if mode.startswith("a"):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path, mode, *args, **kwargs)
+
+        with unittest.mock.patch.object(Path, "open", refuse):
+            code, _, err = self.report("--append", str(epics))
+        self.assertEqual(code, 2)
+        self.assertIn("Permission denied", err)
+        self.assertEqual(epics.read_text("utf-8"), EPICS)
+
+    def test_a_pass_with_a_missing_file_still_exits_2(self) -> None:
+        self.ledgers()
+        self.assertEqual(self.report("--append", str(self.root / "none.md"))[0], 2)
+
+    def test_a_file_without_story_headings_exits_2_untouched(self) -> None:
+        self.ledgers(runtime=FAILING)
+        epics = self.epics("# Nothing here\n")
+        code, _, err = self.report("--append", str(epics))
+        self.assertEqual(code, 2)
+        self.assertIn("no '### Story", err)
+        self.assertEqual(epics.read_text("utf-8"), "# Nothing here\n")
+
+
+class ReportEntrypointTests(ReportCase):
+    def test_script_runs_as_a_program(self) -> None:
+        self.ledgers()
+        done = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "report", "--repo", str(self.root)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout.splitlines()[-1])["verdict"], "PASS")
 
 
 if __name__ == "__main__":
