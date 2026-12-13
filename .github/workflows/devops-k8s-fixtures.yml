@@ -112,8 +112,9 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
       - name: Create the cluster
         run: |
+          # --registry-create keeps the name as given, so it carries the k3d- prefix itself.
           k3d cluster create "$CLUSTER" --wait \
-            --registry-create registry.localhost:0.0.0.0:5000 \
+            --registry-create k3d-registry.localhost:0.0.0.0:5000 \
             --runtime-label "vilna.io/qa-run=${GITHUB_RUN_ID}@all" \
             --k3s-arg "--disable=traefik@server:0"
           kubectl config use-context "k3d-${CLUSTER}"
