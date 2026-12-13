@@ -458,12 +458,12 @@ class FixturesWorkflowRuntimeJobTests(unittest.TestCase):
 
         defaults = dict(
             re.findall(
-                r"(?m)^      (platform|profile):\n.*\n.*\n        default: (\S+)$",
+                r"(?m)^      (PLATFORM|PROFILE): (plugins/\S+)$",
                 self.text,
             )
         )
-        platform = REPOSITORY / defaults["platform"]
-        profile = REPOSITORY / defaults["profile"]
+        platform = REPOSITORY / defaults["PLATFORM"]
+        profile = REPOSITORY / defaults["PROFILE"]
         self.assertTrue((platform / "Makefile").is_file())
         self.assertEqual(profile.parent, platform)
         loaded = validate_profile.load_profile(str(profile), platform)

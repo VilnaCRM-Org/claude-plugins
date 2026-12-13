@@ -8,6 +8,7 @@ name: DevOps Kubernetes Fixtures
 # fixture platform), not from a diff of this repository: it selects C-05 and the cloudflared
 # add-on, so R5 and R5-cluster build a real k3d cluster; R6 and R7 select nothing in the
 # fixture and read "not run (not applicable)".
+# The five proof inputs are fixed paths in the job env, so the dispatch trigger takes no inputs.
 # This file is protected configuration: a change to it needs the maintainer approval label.
 # No secret is used; the token is read-only.
 
@@ -16,27 +17,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      changes:
-        description: File of changed paths, one per line, that the runtime proofs select from
-        required: true
-        default: plugins/devops-sdlc/tests/fixtures/runtime-platform/changes.txt
-      base_versions:
-        description: Base platform/versions.yaml of the change
-        required: true
-        default: plugins/devops-sdlc/tests/fixtures/runtime-platform/base-versions.yaml
-      head_versions:
-        description: Head platform/versions.yaml of the change
-        required: true
-        default: plugins/devops-sdlc/tests/fixtures/runtime-platform/head-versions.yaml
-      platform:
-        description: Directory of the platform that the proofs run in (its Makefile and profile)
-        required: true
-        default: plugins/devops-sdlc/tests/fixtures/runtime-platform
-      profile:
-        description: Project profile that maps the proof make keys and declares the runner
-        required: true
-        default: plugins/devops-sdlc/tests/fixtures/runtime-platform/profile.yml
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -257,13 +237,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      CHANGES: ${{ inputs.changes }}
-      BASE_VERSIONS: ${{ inputs.base_versions }}
-      HEAD_VERSIONS: ${{ inputs.head_versions }}
-      PROFILE: ${{ inputs.profile }}
-      PLATFORM: ${{ inputs.platform }}
+      CHANGES: plugins/devops-sdlc/tests/fixtures/runtime-platform/changes.txt
+      BASE_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/base-versions.yaml
+      HEAD_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/head-versions.yaml
+      PROFILE: plugins/devops-sdlc/tests/fixtures/runtime-platform/profile.yml
+      PLATFORM: plugins/devops-sdlc/tests/fixtures/runtime-platform
       ROW: R5
-      LEDGER: ${{ inputs.platform }}/target/do-sdlc/qa/r5.json
+      LEDGER: plugins/devops-sdlc/tests/fixtures/runtime-platform/target/do-sdlc/qa/r5.json
       # The wrapper below ends the proof four minutes before the job budget so that the
       # cluster is deleted and the measurement is printed inside the budget of the row.
       PROOF_TIMEOUT_SECONDS: 1260
@@ -364,13 +344,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      CHANGES: ${{ inputs.changes }}
-      BASE_VERSIONS: ${{ inputs.base_versions }}
-      HEAD_VERSIONS: ${{ inputs.head_versions }}
-      PROFILE: ${{ inputs.profile }}
-      PLATFORM: ${{ inputs.platform }}
+      CHANGES: plugins/devops-sdlc/tests/fixtures/runtime-platform/changes.txt
+      BASE_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/base-versions.yaml
+      HEAD_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/head-versions.yaml
+      PROFILE: plugins/devops-sdlc/tests/fixtures/runtime-platform/profile.yml
+      PLATFORM: plugins/devops-sdlc/tests/fixtures/runtime-platform
       ROW: R5-cluster
-      LEDGER: ${{ inputs.platform }}/target/do-sdlc/qa/r5-cluster.json
+      LEDGER: plugins/devops-sdlc/tests/fixtures/runtime-platform/target/do-sdlc/qa/r5-cluster.json
       # The wrapper below ends the proof four minutes before the job budget so that the
       # cluster is deleted and the measurement is printed inside the budget of the row.
       PROOF_TIMEOUT_SECONDS: 2160
@@ -466,13 +446,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      CHANGES: ${{ inputs.changes }}
-      BASE_VERSIONS: ${{ inputs.base_versions }}
-      HEAD_VERSIONS: ${{ inputs.head_versions }}
-      PROFILE: ${{ inputs.profile }}
-      PLATFORM: ${{ inputs.platform }}
+      CHANGES: plugins/devops-sdlc/tests/fixtures/runtime-platform/changes.txt
+      BASE_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/base-versions.yaml
+      HEAD_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/head-versions.yaml
+      PROFILE: plugins/devops-sdlc/tests/fixtures/runtime-platform/profile.yml
+      PLATFORM: plugins/devops-sdlc/tests/fixtures/runtime-platform
       ROW: R6
-      LEDGER: ${{ inputs.platform }}/target/do-sdlc/qa/r6.json
+      LEDGER: plugins/devops-sdlc/tests/fixtures/runtime-platform/target/do-sdlc/qa/r6.json
       # The wrapper below ends the proof four minutes before the job budget so that the
       # cluster is deleted and the measurement is printed inside the budget of the row.
       PROOF_TIMEOUT_SECONDS: 1260
@@ -572,13 +552,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      CHANGES: ${{ inputs.changes }}
-      BASE_VERSIONS: ${{ inputs.base_versions }}
-      HEAD_VERSIONS: ${{ inputs.head_versions }}
-      PROFILE: ${{ inputs.profile }}
-      PLATFORM: ${{ inputs.platform }}
+      CHANGES: plugins/devops-sdlc/tests/fixtures/runtime-platform/changes.txt
+      BASE_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/base-versions.yaml
+      HEAD_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/head-versions.yaml
+      PROFILE: plugins/devops-sdlc/tests/fixtures/runtime-platform/profile.yml
+      PLATFORM: plugins/devops-sdlc/tests/fixtures/runtime-platform
       ROW: R7
-      LEDGER: ${{ inputs.platform }}/target/do-sdlc/qa/r7.json
+      LEDGER: plugins/devops-sdlc/tests/fixtures/runtime-platform/target/do-sdlc/qa/r7.json
       # The wrapper below ends the proof four minutes before the job budget so that the
       # cluster is deleted and the measurement is printed inside the budget of the row.
       PROOF_TIMEOUT_SECONDS: 480

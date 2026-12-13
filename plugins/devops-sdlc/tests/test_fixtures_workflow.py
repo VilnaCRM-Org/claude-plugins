@@ -13,19 +13,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 import fixtures_runner as subject  # noqa: E402
 
 WORKFLOW = TESTS.parents[2] / ".github/workflows/devops-k8s-fixtures.yml"
 RUNTIME = TESTS / "fixtures" / "runtime-platform"
-DEFAULT_INPUTS = {
-    "changes": "changes.txt",
-    "base_versions": "base-versions.yaml",
-    "head_versions": "head-versions.yaml",
-    "platform": "",
-    "profile": "profile.yml",
-}
 
 
 class WorkflowTextTests(unittest.TestCase):
@@ -111,16 +106,15 @@ class WorkflowTextTests(unittest.TestCase):
 
 
 class RuntimeSelectionTests(unittest.TestCase):
-    """The default inputs of a dispatch select what each runtime row proves (NFR-27)."""
+    """The fixed fixture paths select what each runtime row proves (NFR-27)."""
 
     def setUp(self):
         self.text = WORKFLOW.read_text(encoding="utf-8")
         self.fixture = RUNTIME
 
     def default_of(self, name):
-        match = re.search(
-            rf"(?s)^      {name}:\n.*?\n        default: (\S+)\n", self.text, re.M
-        )
+        """The fixed path that the workflow sets for ``name`` in its job env."""
+        match = re.search(rf"^      {name.upper()}: (\S+)$", self.text, re.M)
         self.assertIsNotNone(match, name)
         return TESTS.parents[2] / match.group(1)
 
@@ -128,8 +122,24 @@ class RuntimeSelectionTests(unittest.TestCase):
         self.assertNotIn('--diff "${BASE}', self.text)
         self.assertEqual(self.text.count("--changes "), 4)
         self.assertEqual(self.text.count('--root "$PLATFORM"'), 4)
-        for name, expected in DEFAULT_INPUTS.items():
-            self.assertEqual(self.default_of(name), RUNTIME / expected, name)
+        self.assertNotIn(
+            "inputs", self.text.split("jobs:", 1)[0].split("workflow_dispatch:", 1)[1]
+        )
+        self.assertNotIn("${{ inputs.", self.text)
+        base = "plugins/devops-sdlc/tests/fixtures/runtime-platform"
+        for key, value in (
+            ("CHANGES", f"{base}/changes.txt"),
+            ("BASE_VERSIONS", f"{base}/base-versions.yaml"),
+            ("HEAD_VERSIONS", f"{base}/head-versions.yaml"),
+            ("PROFILE", f"{base}/profile.yml"),
+            ("PLATFORM", base),
+        ):
+            self.assertEqual(self.text.count(f"      {key}: {value}\n"), 4)
+
+    def test_the_dispatch_trigger_takes_no_inputs(self):
+        workflow = yaml.safe_load(self.text)
+        trigger = workflow.get("on", workflow.get(True))
+        self.assertIsNone(trigger["workflow_dispatch"])
 
     def test_the_concurrency_group_separates_a_dispatch_from_a_push(self):
         self.assertIn("github.workflow }}-${{ github.event_name }}-", self.text)
