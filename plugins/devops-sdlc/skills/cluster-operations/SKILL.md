@@ -1,6 +1,6 @@
 ---
 name: cluster-operations
-description: "Use when the k3s and operating-system upgrade plans, the etcd snapshots to R2 with the cluster-reset restore, or node loss, the grow rule, capacity telemetry, quotas and priority classes change (C-07, C-08, C-09). NOT for the host firewall, the three-server install or the rehearsal node (use k3s-cluster), nor for the Contabo servers and the hosting pipeline (use contabo-hosting)."
+description: "Use when the k3s and OS upgrade plans, the etcd snapshots to R2 with cluster-reset restore, or node loss, the grow rule, capacity telemetry, quotas and priority classes change (C-07, C-08, C-09). NOT for the host firewall, the server install or the rehearsal node (use k3s-cluster), nor for the Contabo servers and hosting (use contabo-hosting)."
 ---
 
 # Cluster operations

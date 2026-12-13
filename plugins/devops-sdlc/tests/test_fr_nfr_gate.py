@@ -1,4 +1,4 @@
-"""Tests for the FR/NFR gate of service pull requests (Story 5.5, FR-18, NFR-9)."""
+"""Tests for the FR/NFR gate of service and platform pull requests (5.5, 5.6)."""
 
 from __future__ import annotations
 
@@ -662,6 +662,279 @@ class ArgumentTests(unittest.TestCase):
                         str(PLUGIN / "scripts" / "fr_nfr_gate.py"), run_name="__main__"
                     )
         self.assertEqual(raised.exception.code, 2)
+
+
+QUICK_FILES = (
+    "epics.md",
+    "scale-decision.json",
+    "rollout-plan.md",
+    "flag-plan.md",
+    "contract-table.md",
+)
+PRD = (
+    "# Executive Summary\n# Functional Requirements\n"
+    "# Non-Functional Requirements\n# Product Scope\n"
+)
+
+
+class PlatformCase(GateCase):
+    """Story 5.6: the gate on a platform-repository pull request."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        previous = Path.cwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, previous)
+        (self.bundle / "prd.md").write_text(PRD, encoding="utf-8")
+        for name in QUICK_FILES:
+            (self.bundle / name).write_text("x\n", encoding="utf-8")
+        decision = {"scale": "quick-flow", "signals": {"S2": False}}
+        (self.bundle / "scale-decision.json").write_text(
+            json.dumps(decision), encoding="utf-8"
+        )
+        self.profile.write_text(
+            f"models:\n  review: {OPUS}\nplatform_repo: {REPO}\norg_app: vilna-app\n",
+            encoding="utf-8",
+        )
+
+    def pull(self, body=None, user="agent"):
+        text = "Change.\nBundle: bundle\n" if body is None else body
+        return {
+            "head": {"sha": SHA},
+            "title": "T",
+            "body": text,
+            "user": {
+                "login": user,
+                "type": "Bot" if user.endswith("[bot]") else "User",
+            },
+        }
+
+    def run_platform(self, pull=None, files=None, extra=None, session=None):
+        gh = FakeGh(
+            pull=pull or self.pull(), files=files or [[{"filename": CHART_PATH}]]
+        )
+        return self.run_gate(gh=gh, session=session, extra=extra)
+
+
+class PlatformTests(PlatformCase):
+    def test_a_platform_run_passes_the_kind_and_posts_the_status(self):
+        session = FakeSession()
+        code, out, _, gh, _ = self.run_platform(session=session)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[-1], "FR_NFR_NEW_FINDINGS: 0")
+        self.assertEqual(gh.statuses[0]["state"], "success")
+        self.assertIn("diff kind: values", session.calls[0][0])
+        self.assertEqual(session.calls[0][3]["model"], OPUS)
+
+    def test_the_kind_is_classified_from_the_changed_paths(self):
+        cases = {
+            "addon-pin": ["platform/versions.yaml", CHART_PATH],
+            "flags": ["deploy/flags/test.yaml", "deploy/flags/prod.yaml"],
+            "values": ["deploy/flags/test.yaml", CHART_PATH],
+        }
+        for kind, paths in cases.items():
+            self.assertEqual(gate.classify_diff(paths), kind)
+        self.assertEqual(gate.classify_diff([]), "values")
+
+    def test_the_flag_run_names_its_kind(self):
+        session = FakeSession()
+        files = [[{"filename": "deploy/flags/test.yaml"}]]
+        self.run_platform(files=files, session=session)
+        self.assertIn("diff kind: flags", session.calls[0][0])
+
+    def test_a_service_run_has_no_kind(self):
+        session = FakeSession()
+        self.profile.write_text(f"models:\n  review: {OPUS}\n", encoding="utf-8")
+        self.run_gate(session=session)
+        self.assertNotIn("diff kind", session.calls[0][0])
+
+    def test_the_platform_flag_selects_the_mode_and_takes_the_body_path(self):
+        self.profile.write_text(f"models:\n  review: {OPUS}\n", encoding="utf-8")
+        gh = FakeGh(pull=self.pull())
+        argv = [
+            "--pr",
+            "7",
+            "--repo",
+            REPO,
+            "--platform",
+            "--profile",
+            str(self.profile),
+        ]
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = gate.main(argv, runner=gh, session=FakeSession())
+        self.assertEqual(code, 0)
+        self.assertEqual(gh.statuses[0]["state"], "success")
+
+    def test_the_body_path_is_compared_with_the_bundle_argument(self):
+        pull = self.pull("Bundle: ./bundle/\n")
+        code, *_ = self.run_platform(pull=pull)
+        self.assertEqual(code, 0)
+        code, _, err, gh, _ = self.run_platform(pull=self.pull("Bundle: other/dir\n"))
+        self.assertEqual(code, 1)
+        self.assertIn("another path", err)
+        self.assertEqual(gh.statuses[0]["state"], "failure")
+
+
+class PlatformFailClosedTests(PlatformCase):
+    def assert_missing(self, code, err, gh, item):
+        self.assertEqual(code, 1)
+        self.assertIn("missing item", err)
+        self.assertIn(item, err)
+        self.assertEqual([s["state"] for s in gh.statuses], ["failure"])
+        self.assertIn(item, gh.statuses[0]["description"])
+
+    def test_no_bundle_line(self):
+        code, _, err, gh, session = self.run_platform(pull=self.pull("No line.\n"))
+        self.assert_missing(code, err, gh, "Bundle: line")
+        self.assertEqual(session.calls, [])
+
+    def test_an_empty_body(self):
+        code, _, err, gh, _ = self.run_platform(pull={"head": {"sha": SHA}})
+        self.assert_missing(code, err, gh, "Bundle: line")
+
+    def test_an_unreadable_bundle_path(self):
+        gone = self.root / "gone"
+        gh = FakeGh(pull=self.pull("Bundle: gone\n"))
+        argv = ["--pr", "7", "--repo", REPO, "--bundle", str(gone)]
+        argv += ["--profile", str(self.profile)]
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = gate.main(argv, runner=gh, session=FakeSession())
+        self.assert_missing(code, err.getvalue(), gh, "cannot be read")
+
+    def test_a_missing_artifact_is_named(self):
+        (self.bundle / "flag-plan.md").unlink()
+        code, _, err, gh, _ = self.run_platform()
+        self.assert_missing(code, err, gh, "flag-plan.md")
+
+    def test_a_missing_scale_decision_is_named(self):
+        (self.bundle / "scale-decision.json").unlink()
+        code, _, err, gh, _ = self.run_platform()
+        self.assert_missing(code, err, gh, "scale-decision.json")
+
+    def test_an_unreadable_decision_and_an_unknown_scale(self):
+        decision = self.bundle / "scale-decision.json"
+        decision.write_text("{", encoding="utf-8")
+        code, _, err, gh, _ = self.run_platform()
+        self.assert_missing(code, err, gh, "scale-decision.json")
+        for scale in ('"huge"', '"Enterprise"', "3", "null"):
+            decision.write_text('{"scale": %s, "signals": {"S2": false}}' % scale)
+            code, _, err, gh, session = self.run_platform()
+            self.assert_missing(code, err, gh, "scale-decision.json scale")
+            self.assertEqual(session.calls, [])
+
+    def test_a_scale_that_needs_more_files(self):
+        decision = {"scale": "enterprise", "signals": {"S2": False}}
+        (self.bundle / "scale-decision.json").write_text(json.dumps(decision))
+        code, _, err, gh, _ = self.run_platform()
+        self.assert_missing(code, err, gh, "research.md")
+
+    def test_an_unreadable_prd_fails_closed(self):
+        (self.bundle / "prd.md").write_bytes(b"\xff\xfe")
+        code, _, err, gh, _ = self.run_platform()
+        self.assert_missing(code, err, gh, "unreadable")
+
+    def test_a_sonnet_model_is_refused_with_a_failure_status(self):
+        code, _, _, gh, session = self.run_platform(extra=["--model", SONNET])
+        self.assertEqual(code, 2)
+        self.assertEqual(gh.statuses[0]["state"], "failure")
+        self.assertEqual(session.calls, [])
+
+
+class AppAuthoredTests(PlatformCase):
+    def test_an_app_pull_request_is_not_applicable(self):
+        gh = FakeGh(pull=self.pull(user="vilna-app[bot]"))
+        code, out, _, gh, session = self.run_gate(gh=gh)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "not applicable: App-authored")
+        self.assertEqual(gh.statuses, [])
+        self.assertEqual(gh.comments, [])
+        self.assertEqual(session.calls, [])
+
+    def test_a_user_account_named_like_the_app_is_reviewed(self):
+        for user in ("vilna-app", "vilna-app[bot]"):
+            pull = self.pull(user=user)
+            pull["user"]["type"] = "User"
+            code, out, _, gh, session = self.run_platform(pull=pull)
+            self.assertEqual(code, 0)
+            self.assertRegex(out.splitlines()[-1], LAST)
+            self.assertEqual(gh.statuses[0]["state"], "success")
+            self.assertEqual(len(session.calls), 1)
+
+    def test_another_bot_and_a_profile_without_an_app_are_reviewed(self):
+        code, out, *_ = self.run_platform(pull=self.pull(user="dependabot[bot]"))
+        self.assertEqual(code, 0)
+        self.assertRegex(out.splitlines()[-1], LAST)
+        self.profile.write_text(f"models:\n  review: {OPUS}\n", encoding="utf-8")
+        gh = FakeGh(pull=self.pull(user="vilna-app[bot]"))
+        _, out, *_ = self.run_gate(gh=gh)
+        self.assertRegex(out.splitlines()[-1], LAST)
+
+    def test_helpers_read_odd_profiles(self):
+        self.assertEqual(gate.read_profile(str(self.root / "none.yml")), {})
+        scalar = self.root / "scalar.yml"
+        scalar.write_text("just text\n", encoding="utf-8")
+        self.assertEqual(gate.read_profile(str(scalar)), {})
+        self.assertFalse(gate.app_authored({"org_app": ""}, "", True))
+        self.assertFalse(gate.app_authored({"org_app": 3}, "x", True))
+        pull = {"head": {"sha": SHA}, "user": "x"}
+        self.assertEqual(gate.pull_request(FakeGh(pull=pull), REPO, 7)["author"], "")
+
+
+class PlatformBodyPathTests(PlatformCase):
+    def test_a_body_with_windows_line_endings_is_read(self):
+        for body in ("Intro\r\nBundle: bundle\r\n", "Intro\rBundle: bundle\r"):
+            code, _, _, gh, session = self.run_platform(pull=self.pull(body))
+            self.assertEqual(code, 0, body)
+            self.assertEqual(gh.statuses[0]["state"], "success")
+
+    def test_an_absolute_or_traversing_path_is_never_read(self):
+        outside = self.root.parent / "outside-secret"
+        outside.mkdir(exist_ok=True)
+        self.addCleanup(outside.rmdir)
+        (outside / "secret.md").write_text("SECRET\n", encoding="utf-8")
+        self.addCleanup((outside / "secret.md").unlink)
+        for declared in (str(outside), "../outside-secret", "bundle/../../x", "."):
+            pull = self.pull(f"Bundle: {declared}\n")
+            code, _, err, gh, session = self.run_platform(pull=pull)
+            self.assertEqual(code, 1, declared)
+            self.assertIn("missing item", err)
+            self.assertNotIn(declared, gh.statuses[0]["description"])
+            self.assertEqual(session.calls, [])
+
+    def test_a_symlink_out_of_the_checkout_is_never_read(self):
+        outside = self.root.parent / "outside-link-target"
+        outside.mkdir(exist_ok=True)
+        self.addCleanup(outside.rmdir)
+        (self.root / "escape").symlink_to(outside)
+        pull = self.pull("Bundle: escape\n")
+        code, _, err, _, session = self.run_platform(pull=pull)
+        self.assertEqual(code, 1)
+        self.assertIn("inside the checkout", err)
+        self.assertEqual(session.calls, [])
+
+    def test_the_tail_is_compared_on_path_components(self):
+        for given in ("/tmp/x/notbundle", "/tmp/x/bundle2", "bundle/sub"):
+            code, _, err, _, _ = self.run_platform(
+                pull=self.pull("Bundle: bundle\n"), extra=["--bundle", given]
+            )
+            self.assertEqual(code, 1, given)
+            self.assertIn("another path", err)
+        code, *_ = self.run_platform(
+            pull=self.pull("Bundle: bundle\n"), extra=["--bundle", str(self.bundle)]
+        )
+        self.assertEqual(code, 0)
+
+
+class PlatformArgumentTests(unittest.TestCase):
+    def test_a_bundle_is_required_without_the_platform_flag(self):
+        with self.assertRaises(SystemExit) as raised:
+            with redirect_stderr(io.StringIO()):
+                gate.parse_args(["--pr", "7", "--repo", REPO])
+        self.assertEqual(raised.exception.code, 2)
+        args = gate.parse_args(["--pr", "7", "--repo", REPO, "--platform"])
+        self.assertIsNone(args.bundle)
 
 
 if __name__ == "__main__":

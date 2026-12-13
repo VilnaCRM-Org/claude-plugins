@@ -1,6 +1,6 @@
 ---
 name: contabo-hosting
-description: "Use when the Pulumi hosting program for the Contabo servers, the hosting pipeline from empty accounts with its approval gate and state export, or the SMTP relay and its DNS records change (C-01, C-03, C-04). NOT for the host firewall, the k3s cluster or the rehearsal node (use k3s-cluster), nor for Cloudflare zones, tunnels and buckets (use cloudflare-edge)."
+description: "Use when the Pulumi hosting program for the Contabo servers, the hosting pipeline from empty accounts with its approval gate and state export, or the SMTP relay and its DNS change (C-01, C-03, C-04). NOT for the host firewall, the k3s cluster or the rehearsal node (use k3s-cluster), nor for Cloudflare zones, tunnels, buckets (use cloudflare-edge)."
 ---
 
 # Contabo hosting

@@ -1,6 +1,6 @@
 ---
 name: k3s-cluster
-description: "Use when the host firewall with its WireGuard peer set, the three-server k3s cluster with embedded etcd, or the one-node rehearsal cluster in the second region changes (C-02, C-05, C-06). NOT for the Contabo servers, the hosting pipeline or the mail relay (use contabo-hosting), nor for upgrades, etcd restore, node loss and capacity rules (use cluster-operations)."
+description: "Use when the host firewall with its WireGuard peer set, the three-server k3s cluster with embedded etcd, or the one-node rehearsal cluster in region two changes (C-02, C-05, C-06). NOT for the Contabo servers, the hosting pipeline or the mail relay (use contabo-hosting), nor for upgrades, etcd restore, node loss and capacity (use cluster-operations)."
 ---
 
 # k3s cluster

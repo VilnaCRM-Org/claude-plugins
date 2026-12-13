@@ -1,6 +1,6 @@
 ---
 name: postgres-platform
-description: "Use when the CloudNativePG operator and the cluster pg, the PgBouncer Pooler, or the pgBackRest plugin with its R2 archive, point-in-time recovery and restore drills change (C-29, C-30, C-31). NOT for a schema migration or a zero-downtime column change (use zero-downtime-database), nor for backup policy and RPO review of a whole estate (use backup-recovery)."
+description: "Use when the CloudNativePG operator, the cluster pg, the PgBouncer Pooler, or the pgBackRest plugin with its R2 archive, point-in-time recovery, restore drills change (C-29, C-30, C-31). NOT for a schema migration or zero-downtime column change (use zero-downtime-database), nor for backup policy and RPO review of an estate (use backup-recovery)."
 ---
 
 # Postgres platform

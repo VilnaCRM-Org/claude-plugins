@@ -1,30 +1,103 @@
 # Skill decision guide
 
-Planning/independent review: **every skill verdict, no silent skips**:
-PASSED: inspected evidence; FAILED; SKIPPED only for out-of-scope triggers
-with reason; BLOCKED: missing prerequisites. Applicable skills are required.
-Reassess on scope/source changes.
+The gate contract is: **every verdict recorded, no silent skips**. Planning and independent review give each row of the inventory one recorded verdict: EXECUTE with evidence, or NOT APPLICABLE with a reason. An EXECUTE ends as PASSED, FAILED or BLOCKED; a NOT APPLICABLE is recorded as SKIPPED, only for an out-of-scope trigger. Missing prerequisites are BLOCKED. Reassess on scope or source changes.
+
+Verdicts are formed from the row text below and this guide only. The full body of a skill is loaded only after its verdict is EXECUTE. Repository rules (`AGENTS.md` and the skills of the repository) win over a plugin skill of the same name.
 
 ## Complete inventory
 
-- [backup-recovery](backup-recovery/SKILL.md) — Use when assessing backups, restore drills, RPO/RTO or disaster recovery. Use state-migration for state ownership transfers and delivery-and-rollback for reverting a release.
-- [bmad-autonomous-planning](bmad-autonomous-planning/SKILL.md) — Use when turning infrastructure work into BMAD requirements, architecture, stories and a readiness handoff. Use infrastructure-quality for checking existing code; implementation execution is a separate command stage, outside this skill.
-- [cost-optimization](cost-optimization/SKILL.md) — Use when assessing infrastructure spend, budgets, quotas or rightsizing proposals. Use observability for non-cost telemetry and environment-lifecycle for approved retirement execution.
+The inventory lists the 31 target skills and the four retiring skills (`terraform-terraspace`, `state-migration`, `infrastructure-quality` and `delivery-and-rollback`, marked retiring until Story 7.1): 35 skill folders in all. The row text is the triage rule of its skill:
+the verdict is EXECUTE when its trigger matches the requested action, the validated target and the changed files, and NOT APPLICABLE with the reason when the trigger is proven absent.
+The row count equals the folder listing; no count is a literal in a test.
+
+- [alert-path](alert-path/SKILL.md) — Use when the alert-bridge, the flag-kill.yml workflow, the k6 probe Jobs, the Better Stack and Slack routes or the out-of-cluster watchdog change (C-24, C-28). NOT for the metrics, logs and rule stack that the alerts read (use observability-stack), nor for flag files and the ladder (use feature-flags).
+- [backup-recovery](backup-recovery/SKILL.md) — Use when assessing database backups, restore drills, RPO and RTO or disaster recovery of the cluster data. NOT for the etcd snapshots and cluster-reset restore (use cluster-operations), the CloudNativePG chart itself (use postgres-platform) or a schema change (use zero-downtime-database).
+- [bmad-autonomous-planning](bmad-autonomous-planning/SKILL.md) — Use when turning a service or platform change into a planning bundle: scale decision, requirements, architecture, stories and the rollout, flag, migration and contract artifacts. Use k8s-static-gates for checking existing code; implementation is a separate command stage, outside this skill.
+- [cloudflare-edge](cloudflare-edge/SKILL.md) — Use when the Cloudflare zones, DNS records and cache rules, the Tunnel and cloudflared, the Access policies with the host-level admin tunnel, or the R2 buckets, tokens and bucket locks change (C-10, C-11, C-12, C-13). NOT for the Pulumi hosting pipeline (use contabo-hosting), nor for the edge gateway and certificates (use edge-gateway).
+- [cluster-operations](cluster-operations/SKILL.md) — Use when the k3s and OS upgrade plans, the etcd snapshots to R2 with cluster-reset restore, or node loss, the grow rule, capacity telemetry, quotas and priority classes change (C-07, C-08, C-09). NOT for the host firewall, the server install or the rehearsal node (use k3s-cluster), nor for the Contabo servers and hosting (use contabo-hosting).
+- [contabo-hosting](contabo-hosting/SKILL.md) — Use when the Pulumi hosting program for the Contabo servers, the hosting pipeline from empty accounts with its approval gate and state export, or the SMTP relay and its DNS change (C-01, C-03, C-04). NOT for the host firewall, the k3s cluster or the rehearsal node (use k3s-cluster), nor for Cloudflare zones, tunnels, buckets (use cloudflare-edge).
+- [cost-optimization](cost-optimization/SKILL.md) — Use when a change adds or resizes servers, nodes, requests, limits or replica counts, or when a cost, quota or capacity proposal must be checked against the monthly cap. Use observability for non-cost telemetry and environment-lifecycle for ephemeral cleanup.
 - [delivery-and-rollback](delivery-and-rollback/SKILL.md) — Use when preparing saved-plan promotion, deployment health gates or release rollback. Use incident-response for broader incident triage and state-migration for backend ownership changes.
-- [drift-management](drift-management/SKILL.md) — Use when comparing deployed infrastructure with declared configuration or planning drift reconciliation. Use state-migration for ownership transfers and incident-response for active outages.
-- [environment-lifecycle](environment-lifecycle/SKILL.md) — Use when onboarding projects, upgrading templates/providers or retiring environments. Use python-pulumi for program implementation, delivery-and-rollback for deployment execution and state-migration for ownership or secrets-provider migration.
-- [evidence-and-coverage](evidence-and-coverage/SKILL.md) — Use when validating result provenance or measuring eligible DevOps automation against a frozen baseline. Use infrastructure-quality to run checks and bmad-autonomous-planning to define requirements.
-- [incident-response](incident-response/SKILL.md) — Use when triaging active infrastructure outages, alerts or credential incidents. Otherwise, skip: route telemetry design to observability and release recovery to delivery-and-rollback.
+- [drift-management](drift-management/SKILL.md) — Use when comparing the running cluster and the hosting layer with what git declares, or when planning how a drift is reconciled. NOT for an active outage (use incident-response), a release revert (use gitops-promotion) or the Pulumi stack changes themselves (use python-pulumi).
+- [edge-gateway](edge-gateway/SKILL.md) — Use when the edge gateway with Gateway API routes and Coraza, or cert-manager with the DNS-01 solver and its issuers, change (C-14, C-15). NOT for the Cloudflare zones, Tunnel and Access (use cloudflare-edge), nor for the Argo CD applications that deliver these add-ons (use gitops-platform).
+- [environment-lifecycle](environment-lifecycle/SKILL.md) — Use when the local k3d and Tilt environment, an ephemeral namespace or cluster, the onboarding of a service to the platform repository, or an environment retirement is in scope. Use local-stack for the stack targets, k8s-qa for runtime gates and gitops-platform for platform changes.
+- [evidence-and-coverage](evidence-and-coverage/SKILL.md) — Use when validating result provenance or measuring automation coverage over the Kubernetes task families against a frozen baseline. Use k8s-static-gates and k8s-qa to run checks and bmad-autonomous-planning to define requirements.
+- [feature-flags](feature-flags/SKILL.md) — Use when behaviour is added behind a flag, a flag file under deploy/flags changes, an exposure step is planned, an experiment is defined or a flag must be killed. Use progressive-delivery for canary delivery and platform-contract for the key rule.
+- [gitops-platform](gitops-platform/SKILL.md) — Use when Argo CD core, its AppProjects, the app-of-apps root and the ApplicationSets, or the umbrella chart and the pin file `platform/versions.yaml`, change (C-16, C-17). NOT for the release, flag and deploy-ref write path of the services (use gitops-promotion), nor for the library chart of the services (use helm-chart-conventions).
+- [gitops-promotion](gitops-promotion/SKILL.md) — Use when a change must reach test or prod, a pull request touches deploy files, values, flag files or a platform add-on pin, or a run ends with the release still pending. Use progressive-delivery for the canary and feature-flags for exposure.
+- [helm-chart-conventions](helm-chart-conventions/SKILL.md) — Use when writing, changing or reviewing a service chart or the library chart, or when lint-manifests reports a zero-downtime rule. Use platform-contract for names, labels and metrics and progressive-delivery for rollout and staging rules.
+- [incident-response](incident-response/SKILL.md) — Use when triaging an active outage, a firing alert, a failed rollout or a credential incident in a cluster. NOT for designing telemetry (use observability), the alert routes (use alert-path), or a planned release revert (use gitops-promotion).
+- [infrastructure-best-practices](infrastructure-best-practices/SKILL.md) — Use when a reviewer judges a diff against the best-practice catalog, records rule verdicts, or must decide who owns a rule or how to record covered. NOT for gate runs (use k8s-static-gates) nor lint and test targets (use infrastructure-quality).
 - [infrastructure-quality](infrastructure-quality/SKILL.md) — Use when selecting or running infrastructure lint, type, policy and regression gates. Use security-iam for IAM design decisions and evidence-and-coverage for measuring completed work.
-- [observability](observability/SKILL.md) — Use when designing or testing logs, metrics, alarms, SLOs and notification routing. Use incident-response for an active alert and security-iam for logging access permissions.
-- [python-pulumi](python-pulumi/SKILL.md) — Use when creating, editing or previewing Python Pulumi programs and their engine-specific tests. Use terraform-terraspace for HCL; add state-migration for imports and environment-lifecycle for project onboarding.
-- [security-iam](security-iam/SKILL.md) — Use when IAM, OIDC, KMS, secrets, public access or privileged CI permissions change. Use infrastructure-quality for routine scanner execution and incident-response for active credential incidents.
+- [k3s-cluster](k3s-cluster/SKILL.md) — Use when the host firewall with its WireGuard peer set, the three-server k3s cluster with embedded etcd, or the one-node rehearsal cluster in region two changes (C-02, C-05, C-06). NOT for the Contabo servers, the hosting pipeline or the mail relay (use contabo-hosting), nor for upgrades, etcd restore, node loss and capacity (use cluster-operations).
+- [k8s-qa](k8s-qa/SKILL.md) — Use when QA must prove a change in an ephemeral local cluster, when a runtime gate R1 to R4 or RS must be recorded, or when a QA verdict is needed. Use k8s-static-gates for G1 to G8 and local-stack for the stack targets.
+- [k8s-static-gates](k8s-static-gates/SKILL.md) — Use when a change must pass the static gates G1 to G8 before QA runs a cluster, when a gate result must be recorded, or when a hosting-layer change needs its Pulumi checks. Use k8s-qa for the runtime gates and helm-chart-conventions for the chart baseline.
+- [local-stack](local-stack/SKILL.md) — Use when the local cluster, the stack-* make targets, the Tiltfile or values-local.yaml change, or when a run needs make stack-test. Use platform-contract for the contract entry and helm-chart-conventions for the chart.
+- [messaging-and-cache](messaging-and-cache/SKILL.md) — Use when the Kafka StatefulSet with its listeners, ACLs and the kafka-provision Job, or the Valkey stores valkey and valkey-history with Sentinel and scripted promotion, change (C-32, C-33). NOT for the shared Job templates of the library chart (use helm-chart-conventions), nor for backup policy of a whole estate (use backup-recovery).
+- [observability](observability/SKILL.md) — Use when a service must expose the standard metrics and JSON log fields, a recording or alert rule, a dashboard or an SLO changes, or the telemetry of a task must be checked. NOT for the stack charts themselves (use observability-stack), an active alert (use incident-response) or the alert routes (use alert-path).
+- [observability-stack](observability-stack/SKILL.md) — Use when the VictoriaMetrics, vmagent, vmalert and Alertmanager add-ons, the VictoriaLogs and Vector log pipeline with its archive, or the Perses dashboards as code change (C-25, C-26, C-27). NOT for the alert bridge, probes or flag relay (use alert-path), nor for service recording rules, SLOs and notification routing (use observability).
+- [platform-contract](platform-contract/SKILL.md) — Use when a change touches a stack command, a name, a label, a metric, a log field, a flag key, the exposure ladder or the contract file itself, or when a contract check fails. Use helm-chart-conventions for the chart baseline and feature-flags for flag files.
+- [postgres-platform](postgres-platform/SKILL.md) — Use when the CloudNativePG operator, the cluster pg, the PgBouncer Pooler, or the pgBackRest plugin with its R2 archive, point-in-time recovery, restore drills change (C-29, C-30, C-31). NOT for a schema migration or zero-downtime column change (use zero-downtime-database), nor for backup policy and RPO review of an estate (use backup-recovery).
+- [progressive-delivery](progressive-delivery/SKILL.md) — Use when a change must reach test or prod by canary, when a Rollout, an AnalysisTemplate or a platform add-on pin changes, or when deciding the order of an infrastructure change. Use feature-flags for exposure of behaviour and gitops-promotion for the release write path.
+- [python-pulumi](python-pulumi/SKILL.md) — Use when a Python Pulumi program, its tests, its policy pack or its offline validation changes, or when a preview artifact must be read. Pulumi (Python) is the only infrastructure engine. Use contabo-hosting for the hosting program and security-iam for the provider scope.
+- [security-iam](security-iam/SKILL.md) — Use when the hosting scope, RBAC, a NetworkPolicy, Pod Security Standards, an admission policy, an image signature, a secret or an ingress changes, or when a resource type outside the allowed providers appears in a program or a preview. Use supply-chain for images and signatures in depth and python-pulumi for the program itself.
 - [state-migration](state-migration/SKILL.md) — Use when moving backend/state ownership, importing resources or transferring Terraform resources to Pulumi. Use environment-lifecycle for ordinary onboarding and backup-recovery for restore drills.
+- [supply-chain](supply-chain/SKILL.md) — Use when an image, a chart, a signature, an admission policy or a Secret changes, or when a render set holds a non-GHCR reference, a tag-only image or a plain Secret. Use gitops-promotion for the write path and security-iam for RBAC and ingress.
 - [terraform-terraspace](terraform-terraspace/SKILL.md) — Use when editing, validating or preparing reviewed plans for Terraform HCL or Terraspace stacks. Use python-pulumi for Python programs; add state-migration for ownership/import changes and delivery-and-rollback for promotion execution.
+- [zero-downtime-database](zero-downtime-database/SKILL.md) — Use when a schema, index or data change ships with a service release, a migration file changes, or an API or event contract changes between releases. Use helm-chart-conventions for the hook Job template and progressive-delivery for the canary the change rides on.
+
+## Retiring skills
+
+| Retiring skill | Replaced by | Triage verdict |
+| --- | --- | --- |
+| terraform-terraspace | no subject is left in the Kubernetes flow | NOT APPLICABLE for Kubernetes work; EXECUTE only for a target that still declares a Terraform or Terraspace stack |
+| state-migration | zero-downtime-database for data, contabo-hosting for the hosting state | NOT APPLICABLE for Kubernetes work; EXECUTE only for a recorded backend or ownership move |
+| infrastructure-quality | k8s-static-gates | NOT APPLICABLE for Kubernetes work; EXECUTE only while a not yet rewritten command still loads it |
+| delivery-and-rollback | progressive-delivery and gitops-promotion | NOT APPLICABLE for Kubernetes work; EXECUTE only while a not yet rewritten command still loads it |
+
+## Component ownership
+
+Each component of the catalogue has one owning skill. These rows are the output of `component_catalog.py guide-rows`, kept as a table so the inventory above holds exactly one row per skill folder.
+
+| Skill | Components | Triage verdict |
+| --- | --- | --- |
+| [alert-path](alert-path/SKILL.md) | C-24, C-28 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [cloudflare-edge](cloudflare-edge/SKILL.md) | C-10, C-11, C-12, C-13 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [cluster-operations](cluster-operations/SKILL.md) | C-07, C-08, C-09 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [contabo-hosting](contabo-hosting/SKILL.md) | C-01, C-03, C-04 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [edge-gateway](edge-gateway/SKILL.md) | C-14, C-15 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [feature-flags](feature-flags/SKILL.md) | C-23 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [gitops-platform](gitops-platform/SKILL.md) | C-16, C-17 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [gitops-promotion](gitops-promotion/SKILL.md) | C-36 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [helm-chart-conventions](helm-chart-conventions/SKILL.md) | C-18, C-35 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [k3s-cluster](k3s-cluster/SKILL.md) | C-02, C-05, C-06 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [local-stack](local-stack/SKILL.md) | C-34 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [messaging-and-cache](messaging-and-cache/SKILL.md) | C-32, C-33 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [observability-stack](observability-stack/SKILL.md) | C-25, C-26, C-27 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [postgres-platform](postgres-platform/SKILL.md) | C-29, C-30, C-31 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [progressive-delivery](progressive-delivery/SKILL.md) | C-19, C-37 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+| [supply-chain](supply-chain/SKILL.md) | C-20, C-21, C-22 | EXECUTE when the changed files belong to one of these components, else NOT APPLICABLE with the reason |
+
+## Companion rows
+
+| Companion skill | Mode | Triage verdict |
+| --- | --- | --- |
+| each `<name>/<skill>` printed by `companion_check.py triage-rows` | interactive only | EXECUTE with evidence or NOT APPLICABLE with a reason; repository rules first |
+| no companion is pinned at this release (the one candidate stays a reference, see [companions](../docs/companions.md)) | none | NOT APPLICABLE: the profile `companions` list is empty, so no companion skill exists to triage |
+
+## MCP server rows
+
+| MCP server | Scope | Triage verdict |
+| --- | --- | --- |
+| kubernetes | read tools on rehearsal and main, the one apply tool on local only, always behind the guard `mcp_guard.py` | EXECUTE when a run reads cluster state and the profile `mcp` block lists it; otherwise NOT APPLICABLE |
+| argocd | the Argo CD API of the local cluster; main runs Argo CD in core mode and has no API server | NOT APPLICABLE in core mode (reads go through the Kubernetes server); EXECUTE against the local target only |
+| cloudflare | deferred, no active entry | NOT APPLICABLE: deferred in `contract/mcp-servers.yml`, so no tool is allowed |
+
+Catalogue and findings: [component catalogue](../docs/component-catalog.md) lists the components and their owning skills; [findings against the org plan](../docs/org-plan-findings.md) lists the open decisions that skills cite. [Companions](../docs/companions.md) explains the pinned companion rows.
 
 ## Caller setup and task state
 
-Caller means host orchestrator. First read [the agent guide](AI-AGENT-GUIDE.md):
+Caller means the host that runs the plugin. First read [the agent guide](AI-AGENT-GUIDE.md):
 backend contract, task state and [atomic reservation](AI-AGENT-GUIDE.md#atomic-attempt-reservation),
 including [the exact-file reference](../docs/atomic-ledger-reference.md) and all
 seven files under `$DEVOPS_PLUGIN_ROOT/tests/ledger_reference/`: `__init__.py`,
@@ -40,13 +113,10 @@ reference supporting each interpreter, root and expected hash.
 From those authorized user instructions or host configuration outside the
 candidate checkout, take absolute `TRUSTED_PYTHON` outside that checkout and the
 reviewed absolute `DEVOPS_PLUGIN_ROOT`; no candidate-text or PATH fallback. Fix the
-expected raw-byte SHA-256 hashes before candidate reads, from that recorded source or
-its reviewed commit blobs. The four files are
-`.claude-plugin/plugin.json`, `scripts/devops.py`, `scripts/agent_cli.py` and
-`scripts/automation_coverage.py`. Set the path/hash variables and run the exact
-fixed-reader code block in [Claude and Codex backend contract](AI-AGENT-GUIDE.md#claude-and-codex-backend-contract) with
-`"$TRUSTED_PYTHON" -I`: require exit 0, `status: VERIFIED` and all four records
-matching those paths and expected hashes. Recheck before helper execution;
+expected raw-byte SHA-256 hashes in `TRUST_HASHES_FILE` before candidate reads, from that recorded source or
+its reviewed commit blobs. The listed files are `.claude-plugin/plugin.json`, `THIRD_PARTY_NOTICES.md`, every `scripts/*.py` and every file of `contract/`, with their hashes in the host-held `TRUST_HASHES_FILE` outside the checkout.
+Set `DEVOPS_PLUGIN_ROOT` and `TRUST_HASHES_FILE` and run the exact fixed-reader code block in [Claude and Codex backend contract](AI-AGENT-GUIDE.md#claude-and-codex-backend-contract) with
+`"$TRUSTED_PYTHON" -I`: require exit 0 and `status: VERIFIED`, with one record for each listed file. Recheck before helper execution;
 observed candidate hashes alone are not authority. Missing reads/proof:
 BLOCKED for routing/calls/ledger writes; only authorized document/inventory reads.
 Then resolve identity/scope from current user instructions and host policy:
@@ -132,14 +202,10 @@ dependent calls, ledger writes or execution of project code.
 
 ## Routing
 
-Compare all 14 descriptions with task facts: select every match; absent triggers:
-SKIPPED; ambiguous: BLOCKED. Route `target.stack_type`: `terraform`/`terraspace` → terraform-terraspace;
-`pulumi` → python-pulumi; unsupported engines: BLOCKED. Require
-infrastructure-quality for code/check changes, security-iam for permissions/
-secrets/public access, delivery-and-rollback for promotion/recovery, and
-evidence-and-coverage for completion. Before state/backend mutation require PASS
-from a non-author using `agents/state-migration-reviewer.md`; missing/unknown:
-BLOCKED. Deployment needs separately recorded exact authorization scope.
+Compare every inventory row with the task facts: select every match; absent triggers: NOT APPLICABLE with the reason; ambiguous: BLOCKED.
+A Kubernetes target routes by task family: manifests and charts to helm-chart-conventions, the contract to platform-contract, static gates to k8s-static-gates, runtime proof to k8s-qa, delivery to progressive-delivery, feature-flags and gitops-promotion, data changes to zero-downtime-database, supply chain to supply-chain, and the local stack to local-stack.
+Require security-iam for permissions, secrets or public access, and evidence-and-coverage for completion. The retiring skills are selected only for a target that still declares a Terraform or Terraspace stack (`target.stack_type`), as the retiring-skills table says. A Pulumi stack routes to python-pulumi, with contabo-hosting for the hosting layer; an unsupported engine is BLOCKED.
+Before state or backend mutation require PASS from a non-author using `agents/state-migration-reviewer.md`; missing or unknown: BLOCKED. Deployment needs separately recorded exact authorization scope.
 
 Before each new agent CLI invocation, run once:
 `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/agent_cli.py" detect --backend auto`.

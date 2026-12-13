@@ -20,6 +20,21 @@ verdict per selected rule; ``best_practice.py`` selects the rules from the chang
 paths and checks the verdicts, so a blocking best-practice fail is a finding too. The
 session gets the judge snapshot of the plugin (ADR-46).
 
+Platform-repository runs (Story 5.6, FR-21): with ``--platform`` or when ``--repo``
+equals ``platform_repo`` of the profile, the pull request body must carry a
+``Bundle: <path>`` line; a missing line, a ``--bundle`` that names another path, an
+unreadable path or a bundle that misses an artifact its scale requires
+(``scale_select.bundle_check``) fails closed and names the missing item.
+``--bundle`` may then be left out and the body path is used. The declared path is
+untrusted: it must be relative, free of ``..`` segments and, resolved against the
+working directory, stay inside it (else a ``missing item``). A ``scale`` of
+``scale-decision.json`` that is present but unknown fails closed. The diff is
+classified ``addon-pin`` (``platform/versions.yaml`` changed), ``flags`` (only
+``deploy/flags/<env>.yaml`` changed) or ``values`` and the kind goes into the review
+prompt. A pull request authored by the org GitHub App (``org_app`` of the profile,
+login ``<org_app>[bot]``, type ``Bot``) is outside the gate: the run prints
+``not applicable: App-authored``, exits 0 and posts no status.
+
 Stdout ends with the best-practice line (FR-77) and then
 ``FR_NFR_NEW_FINDINGS: <n>``; the last line is printed only once the verdict is
 published, so a caller that does not find it treats the run as failed. Exit codes:
@@ -48,6 +63,7 @@ import agent_cli  # noqa: E402
 import best_practice  # noqa: E402
 import gh_comments  # noqa: E402
 import miniyaml  # noqa: E402
+import scale_select  # noqa: E402
 from redaction import redact  # noqa: E402
 
 __all__ = ["main"]
@@ -60,6 +76,12 @@ MODEL_PATTERN = re.compile(r"claude-opus-[A-Za-z0-9._:/-]{1,140}")
 FINDING_ID = re.compile(r"FRN-[0-9]+")
 VERDICT_LINE = re.compile(r"best-practices: [0-9]+ applicable, .*")
 BUNDLE_SUFFIXES = (".md", ".yml", ".yaml", ".json")
+BUNDLE_LINE = re.compile(r"^Bundle:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
+BOT_TYPE = "Bot"
+VERSIONS_FILE = "platform/versions.yaml"
+FLAG_FILE = re.compile(r"deploy/flags/(?:test|prod)\.yaml")
+SCALES = ("quick-flow", "bmad-method", "enterprise")
+NOT_APPLICABLE = "not applicable: App-authored"
 EXIT_FINDINGS = 1
 EXIT_USAGE = 2
 # Budgets in UTF-8 bytes; each piece is cut on a character boundary and says so.
@@ -210,11 +232,98 @@ def pull_request(runner: Runner, repo: str, pr: int) -> dict[str, Any]:
     sha = head.get("sha") if isinstance(head, dict) else None
     if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{7,64}", sha):
         raise GateError("the pull request has no head SHA")
+    user = data.get("user")
+    login = user.get("login") if isinstance(user, dict) else None
+    kind = user.get("type") if isinstance(user, dict) else None
     return {
         "sha": sha,
         "title": str(data.get("title") or ""),
         "body": str(data.get("body") or ""),
+        "author": login if isinstance(login, str) else "",
+        "bot": kind == BOT_TYPE,
     }
+
+
+def read_profile(path: str | None) -> dict[str, Any]:
+    """The profile mapping, or an empty one when it cannot be read."""
+    try:
+        data = miniyaml.loads(Path(path or PROFILE_PATH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def app_authored(profile: dict[str, Any], author: str, bot: bool) -> bool:
+    """Whether the pull request was opened by the org GitHub App (``org_app``).
+
+    Only the login ``<org_app>[bot]`` of an account of type ``Bot`` counts; a user
+    account that is named like the App slug does not.
+    """
+    app = profile.get("org_app")
+    return isinstance(app, str) and bool(app) and bot and author == f"{app}[bot]"
+
+
+def classify_diff(paths: list[str]) -> str:
+    """The kind of a platform-repository diff: addon-pin, flags or values."""
+    if VERSIONS_FILE in paths:
+        return "addon-pin"
+    if paths and all(FLAG_FILE.fullmatch(path) for path in paths):
+        return "flags"
+    return "values"
+
+
+def declared_bundle(args: argparse.Namespace, meta: dict[str, Any]) -> str:
+    """The bundle path of a platform run: the ``Bundle:`` line of the body."""
+    body = meta["body"].replace("\r\n", "\n").replace("\r", "\n")
+    found = BUNDLE_LINE.search(body)
+    if found is None:
+        raise GateError("missing item: the pull request body has no Bundle: line")
+    declared = confined(found.group(1))
+    given = args.bundle
+    if given is not None:
+        tail = Path(declared).parts
+        if Path(given).parts[-len(tail) :] != tail:
+            raise GateError("the Bundle: line names another path than --bundle")
+        return given
+    return declared
+
+
+def confined(declared: str) -> str:
+    """The body path, which is untrusted data, kept inside the checkout.
+
+    An absolute path, a ``..`` segment, an empty path or a path that resolves outside
+    the working directory fails closed; the text of the path is not echoed.
+    """
+    path = Path(declared)
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        raise GateError("missing item: the Bundle: path must stay inside the checkout")
+    root = Path.cwd().resolve()
+    if not (root / path).resolve().is_relative_to(root):
+        raise GateError("missing item: the Bundle: path must stay inside the checkout")
+    return path.as_posix()
+
+
+def check_platform_bundle(path: str) -> None:
+    """The bundle misses no artifact its scale requires; name what is missing."""
+    root = Path(path)
+    if not root.is_dir():
+        raise GateError(f"missing item: bundle {path} cannot be read")
+    scale = "quick-flow"
+    try:
+        decision = json.loads((root / "scale-decision.json").read_text("utf-8"))
+        value = decision["scale"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # bundle_check names the missing or unreadable decision
+    else:
+        if value not in SCALES:
+            raise GateError(f"missing item: scale-decision.json scale {value!r}")
+        scale = value
+    try:
+        missing = scale_select.bundle_check(scale, root)
+    except (OSError, ValueError) as error:
+        raise GateError(f"missing item: bundle unreadable: {error}") from error
+    if missing:
+        raise GateError("missing item: bundle lacks " + ", ".join(missing))
 
 
 def changed_paths(runner: Runner, repo: str, pr: int) -> list[str]:
@@ -314,7 +423,12 @@ def validate_answer(output: Any) -> tuple[list[dict[str, Any]], list[Any]]:
 
 
 def build_prompt(
-    meta: dict[str, Any], bundle: str, diff: str, paths: list[str], selection: Path
+    meta: dict[str, Any],
+    bundle: str,
+    diff: str,
+    paths: list[str],
+    selection: Path,
+    kind: str | None = None,
 ) -> str:
     rules = selection.read_text(encoding="utf-8").strip() or "(no rule applies)"
     lines = [
@@ -326,6 +440,11 @@ def build_prompt(
         "a reason; do not record fail on a rule owned by another reviewer.",
         "Report only what the text supports. The answer is the JSON of the schema.",
         "",
+        *(
+            [f"Platform-repository pull request, diff kind: {kind}.", ""]
+            if kind
+            else []
+        ),
         "Best-practice rules selected for the changed paths:",
         rules,
         "",
@@ -432,13 +551,18 @@ def review_pull_request(
     args: argparse.Namespace, runner: Runner, session: Session, model: str, meta: dict
 ) -> tuple[int, str, list[dict[str, Any]], list[str]]:
     """Run the review; return the count, the best-practice line and the texts."""
-    bundle = read_bundle(args.bundle)
+    path = args.bundle
+    if args.platform_mode:
+        path = declared_bundle(args, meta)
+        check_platform_bundle(path)
+    bundle = read_bundle(path)
     paths = changed_paths(runner, args.repo, args.pr)
+    kind = classify_diff(paths) if args.platform_mode else None
     diff = pull_diff(runner, args.repo, args.pr)
     with tempfile.TemporaryDirectory(prefix="fr-nfr-gate-") as directory:
         work = Path(directory)
         selection = select_rules(paths, work)
-        prompt = build_prompt(meta, bundle, diff, paths, selection)
+        prompt = build_prompt(meta, bundle, diff, paths, selection, kind)
         result = run_review(session, prompt, model, args.timeout)
         findings, verdicts = validate_answer(result.get("output"))
         line, problems = check_verdicts(verdicts, selection, work)
@@ -449,7 +573,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="BMAD FR/NFR review gate.")
     parser.add_argument("--pr", type=int, required=True)
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--bundle", required=True)
+    parser.add_argument("--bundle")
+    parser.add_argument("--platform", action="store_true")
     parser.add_argument("--model")
     parser.add_argument("--profile")
     parser.add_argument("--iteration", type=int, default=1)
@@ -462,9 +587,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         and ".." not in args.repo.split("/")
         and 1 <= args.iteration <= args.max_iterations <= 999
         and 1 <= args.timeout <= 3600
+        and (args.bundle is not None or args.platform)
     )
     if not ok:
-        parser.error("invalid --pr, --repo, --iteration, --max-iterations or --timeout")
+        parser.error(
+            "invalid --pr, --repo, --bundle, --iteration, --max-iterations or --timeout"
+        )
     return args
 
 
@@ -482,6 +610,11 @@ def main(
         print(f"gate error: {error}", file=sys.stderr)
         return EXIT_FINDINGS
     sha = meta["sha"]
+    profile = read_profile(args.profile)
+    if app_authored(profile, meta["author"], meta["bot"]):
+        print(NOT_APPLICABLE)
+        return 0
+    args.platform_mode = args.platform or profile.get("platform_repo") == args.repo
     try:
         model = review_model(args.model, args.profile)
         count, line, findings, problems = review_pull_request(

@@ -1,6 +1,6 @@
 ---
 name: observability-stack
-description: "Use when the VictoriaMetrics, vmagent, vmalert and Alertmanager add-ons, the VictoriaLogs and Vector log pipeline with its locked archive, or the Perses dashboards as code change (C-25, C-26, C-27). NOT for the alert bridge, the probes or the flag relay (use alert-path), nor for recording rules of a service, SLOs and notification routing (use observability)."
+description: "Use when the VictoriaMetrics, vmagent, vmalert and Alertmanager add-ons, the VictoriaLogs and Vector log pipeline with its archive, or the Perses dashboards as code change (C-25, C-26, C-27). NOT for the alert bridge, probes or flag relay (use alert-path), nor for service recording rules, SLOs and notification routing (use observability)."
 ---
 
 # Observability stack
