@@ -24,6 +24,18 @@ additions form the roster of owning skills (default ``tests/component_manifest.j
 must match at least once, and ``--org-export`` is a file of org plan ids (whitespace
 or comma separated) that every id cited in ``org`` must be listed in (NFR-22).
 
+An optional ``degrade_notes`` list holds the decisions that the catalog records instead
+of resolving them (the Perses kinds of the G2 families, Story 8.14).
+
+``component_catalog.py schemas --schema-dir DIR [--catalog PATH] FILE...`` is the
+offline schema check of G2 (Story 8.14, FR-61). It reads the manifests of the files.
+For each document whose group and kind belong to a ``crd_families`` entry it needs the
+file ``DIR/<group>/<kind in lower case>_<version>.json``, the layout that
+``kubeconform`` reads with ``-schema-location``, never a download. A document with no
+such file prints ``not run (unsupported input): KIND apiVersion has no schema in DIR``
+and the run exits 1 (the gate escalates, never passes); a clean run prints
+``SCHEMAS: <n> documents covered``.
+
 ``component_catalog.py show C-nn`` prints the catalog fields of one component, no
 procedure text. ``component_catalog.py guide-rows`` prints one decision-guide triage
 row for each owning skill with its component ids, from the catalog and the skill
@@ -90,6 +102,8 @@ APPLY_OWNERS = ("ci", "argo-cd", "org-app", "human", "local")
 NEEDS = tuple(f"N{n}" for n in range(1, 11))
 ORG_KEYS = ("fr", "adr", "epic", "story")
 TOP_KEYS = ("catalog_version", "crd_families", "non_component_globs", "components")
+OPTIONAL_TOP_KEYS = ("degrade_notes",)
+SCHEMA_DIR = PLUGIN / "tests" / "fixtures" / "crd-schemas"
 ENTRY_KEYS = (
     "id",
     "name",
@@ -267,7 +281,7 @@ def _check_kinds(cid: str, entry: dict[str, Any], env: Env, out: list[str]) -> N
         out.append(f"{cid}: kinds must be a list of kinds")
         return
     out.extend(
-        f"{cid}: kind {kind} is not listed by any crd family"
+        f"{cid}: kind {kind} is not listed by any crd family: no schema"
         for kind in entry["kinds"]
         if kind not in env.kinds
     )
@@ -462,8 +476,13 @@ def _literals(globs: Any) -> tuple[str, ...]:
 
 
 def _check_top(data: dict[str, Any], out: list[str]) -> None:
-    unknown = sorted(set(data) - set(TOP_KEYS))
+    unknown = sorted(set(data) - set(TOP_KEYS) - set(OPTIONAL_TOP_KEYS))
     out.extend(f"catalog: unknown key {key}" for key in unknown)
+    if "degrade_notes" in data and not (
+        _is_list_of_str(data["degrade_notes"])
+        and all(note.strip() for note in data["degrade_notes"])
+    ):
+        out.append("catalog: degrade_notes must be a list of non-empty notes")
     out.extend(f"catalog: missing key {key}" for key in TOP_KEYS if key not in data)
     if data.get("catalog_version") != CATALOG_VERSION:
         out.append(f"catalog: catalog_version must be {CATALOG_VERSION}")
@@ -559,6 +578,52 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         print(f"INVALID: {len(findings)} findings", file=sys.stderr)
         return 1
     print(f"VALID: {count} components, {layers} layers")
+    return 0
+
+
+def _family_groups(path: str) -> dict[str, set[str]]:
+    """Return the kinds of each group that a ``crd_families`` entry lists."""
+    groups: dict[str, set[str]] = {}
+    for family in _load_catalog(path)["crd_families"]:
+        groups.setdefault(family.get("group", ""), set()).update(family["kinds"])
+    return groups
+
+
+def _schema_gaps(
+    docs: list[Any], groups: dict[str, set[str]], schema_dir: Path
+) -> tuple[list[str], int]:
+    """Return the ``not run`` lines of documents with no schema file, and the count."""
+    gaps: list[str] = []
+    covered = 0
+    for doc in docs:
+        api = doc.get("apiVersion") if isinstance(doc, dict) else None
+        kind = doc.get("kind") if isinstance(doc, dict) else None
+        group, _, version = str(api).rpartition("/")
+        if not (isinstance(kind, str) and kind in groups.get(group, ())):
+            continue
+        if (schema_dir / group / f"{kind.lower()}_{version}.json").is_file():
+            covered += 1
+        else:
+            gaps.append(
+                f"not run (unsupported input): {kind} {api} "
+                f"has no schema in {schema_dir}"
+            )
+    return gaps, covered
+
+
+def _cmd_schemas(args: argparse.Namespace) -> int:
+    try:
+        groups = _family_groups(args.catalog)
+        docs = [
+            doc for path in args.files for doc in miniyaml.loads_all(_read_text(path))
+        ]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        return _usage_error(f"cannot read an input: {error}")
+    gaps, covered = _schema_gaps(docs, groups, Path(args.schema_dir))
+    if gaps:
+        print("\n".join(gaps), file=sys.stderr)
+        return 1
+    print(f"SCHEMAS: {covered} documents covered")
     return 0
 
 
@@ -1147,6 +1212,11 @@ def _parser() -> argparse.ArgumentParser:
     rows.add_argument("--catalog", default=str(CATALOG))
     rows.add_argument("--skills-dir", default=str(SKILLS))
     rows.set_defaults(func=_cmd_guide_rows)
+    schemas = commands.add_parser("schemas", help="check manifests for CRD schemas")
+    schemas.add_argument("files", nargs="+", help="rendered manifest files")
+    schemas.add_argument("--schema-dir", default=str(SCHEMA_DIR))
+    schemas.add_argument("--catalog", default=str(CATALOG))
+    schemas.set_defaults(func=_cmd_schemas)
     _add_select_parsers(commands)
     return parser
 

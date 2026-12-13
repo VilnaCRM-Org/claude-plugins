@@ -32,6 +32,16 @@ def keys(profile) -> list[str]:
     return [key for key, _ in validate_profile.validate(profile)]
 
 
+def fixture_keys(profile) -> list[str]:
+    """Findings against the fixture contract, where every server is active.
+
+    The shipped contract defers the Cloudflare server (Story 8.33), so a test of
+    the declaration structure of that server reads the fixture contract instead.
+    """
+    contract = str(PROFILES / "mcp" / "contract.yml")
+    return [key for key, _ in validate_profile.validate(profile, mcp_contract=contract)]
+
+
 def run_cli(*arguments: str) -> tuple[int, str]:
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
@@ -1456,9 +1466,7 @@ class McpTests(unittest.TestCase):
         self.assertEqual(validate_profile.validate(with_mcp()), [])
         self.assertEqual(validate_profile.validate(valid()), [])
         for server_id, contexts in validate_profile.MCP_ID_CONTEXTS.items():
-            found = validate_profile.validate(
-                with_mcp(id=server_id, context=list(contexts))
-            )
+            found = fixture_keys(with_mcp(id=server_id, context=list(contexts)))
             self.assertEqual(found, [])
         profile = valid()
         profile["mcp"] = {}
@@ -1501,7 +1509,7 @@ class McpTests(unittest.TestCase):
         ):
             server = with_mcp(id=server_id, context=context, endpoint=None)
             del server["mcp"]["servers"][0]["endpoint"]
-            self.assertEqual(keys(server), [], server_id)
+            self.assertEqual(fixture_keys(server), [], server_id)
 
     def test_kubeconfig_servers_need_an_endpoint_for_shared_contexts_only(self):
         context = ["local", "rehearsal", "main"]
@@ -1578,7 +1586,7 @@ class McpTests(unittest.TestCase):
             ("cloudflare", ["local"]),
         ):
             with self.subTest(server_id=server_id, context=context):
-                found = keys(with_mcp(id=server_id, context=context))
+                found = fixture_keys(with_mcp(id=server_id, context=context))
                 self.assertEqual(found, ["mcp.servers[0].context"])
         self.assertEqual(
             keys(with_mcp(id="grafana", context=["main"])), ["mcp.servers[0].id"]

@@ -5,6 +5,7 @@ The delivery scale decides how much planning a change gets. `scripts/scale_selec
 ```text
 python3 -I scripts/scale_select.py --changes FILE [--profile FILE] [--repo DIR] [--label scale:NAME] [--protected FILE]
 python3 -I scripts/scale_select.py bundle-check --scale S --dir D [--ledger FILE]
+python3 -I scripts/scale_select.py platform --selection FILE [--catalog PATH] [--profile FILE] [--sizes FILE]
 ```
 
 ## Input
@@ -75,3 +76,13 @@ When the name is absent `MISSING: ledger entry: rollout-safety-reviewer pass` is
 The ledger writer is a later story, so the check stays opt-in until the ledger schema lands. Until then an enterprise run without `--ledger` prints `degrade_notes: enterprise: rollout-safety-reviewer pass not checked, no --ledger` and still exits 0. The follow-up is to make the ledger mandatory for enterprise once Epic 5 and Epic 6 define it.
 
 Exit codes: 0 success, 1 invalid profile or incomplete bundle, 2 usage error or unreadable input.
+
+## Platform short form
+
+A sizing or platform change has no service directories to count, so `platform` takes the output of `component_catalog.py select` instead of a change list. It prints one JSON object whose `checks` list
+holds every required proof and every drill of the selected components (each with the component ids that need it) and, last, the cost check. Without `--profile` the cost row is the bare node count;
+with `--profile` it is the `cost_check.py money` run on the profile `cost` block.
+
+`--sizes` is a file with `main_nodes`, or with `nodes` (its length counts). A count above three adds the three-node limit finding to `findings` and the run exits 1. Without `--profile` and without
+`--sizes` no sizing input was read, so the cost row reads `outcome: not run` with the reason `no sizing input`; it is never a pass. A `main_nodes` that is not an integer or a `nodes` that is not a
+list exits 2. A component id that the catalog does not hold, an unreadable file or a profile without a usable `cost` block exits 2; a clean run exits 0.

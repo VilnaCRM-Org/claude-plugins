@@ -534,5 +534,124 @@ class BundleCheck(unittest.TestCase):
         self.assertEqual(raised.exception.code, 2)
 
 
+COST_PROFILE = """cost:
+  cap_usd_incl_vat: 125
+  vat_percent: 20
+  scenario: worst
+  price_table:
+    server_price_eur: 15.5
+    second_region_fee_eur: 5
+    usd_per_eur: 1.3
+"""
+
+
+class PlatformList(unittest.TestCase):
+    """The short form for platform changes (Story 8.22, FR-46, FR-67)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.profile = self._write("profile.yml", COST_PROFILE)
+        self.selection = self._write(
+            "selection.json",
+            json.dumps({"components": [{"id": "C-03"}, {"id": "C-01"}]}),
+        )
+
+    def _write(self, name: str, text: str) -> str:
+        path = self.tmp / name
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def _cli(self, *extra: str) -> tuple[int, dict | None, str]:
+        code, out, err = run(["platform", "--selection", self.selection, *extra])
+        return code, (json.loads(out) if out else None), err
+
+    def test_lists_proofs_drills_and_cost_in_one_list(self) -> None:
+        code, data, _ = self._cli("--profile", self.profile)
+        self.assertEqual(code, 0)
+        assert data is not None
+        pairs = [(c["kind"], c["name"]) for c in data["checks"]]
+        self.assertIn(("proof", "G7-pulumi"), pairs)
+        self.assertIn(("drill", "full-rebuild"), pairs)
+        self.assertEqual(pairs[-1], ("cost", "money"))
+        self.assertEqual(data["components"], ["C-01", "C-03"])
+        owners = {c["name"]: c["components"] for c in data["checks"][:-1]}
+        self.assertEqual(owners["G7-pulumi"], ["C-01", "C-03"])
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["checks"][-1]["total_usd_incl_vat"], "104.52")
+
+    def test_node_count_above_three_adds_the_finding(self) -> None:
+        sizes = self._write("sizes.yml", "main_nodes: 4\n")
+        code, data, _ = self._cli("--profile", self.profile, "--sizes", sizes)
+        assert data is not None
+        self.assertEqual(code, 1)
+        self.assertTrue(
+            any("4 main nodes, the limit is three" in f for f in data["findings"])
+        )
+
+    def test_node_count_without_profile(self) -> None:
+        sizes = self._write("sizes.yml", "main_nodes: 5\n")
+        code, data, _ = self._cli("--sizes", sizes)
+        assert data is not None
+        self.assertEqual(code, 1)
+        self.assertEqual(data["checks"][-1]["name"], "node-count")
+        self.assertIn("5 main nodes", data["findings"][0])
+        sizes = self._write("sizes.yml", "main_nodes: 3\n")
+        self.assertEqual(self._cli("--sizes", sizes)[0], 0)
+
+    def test_node_count_from_nodes_list(self) -> None:
+        nodes = "nodes:\n" + "  - name: a\n" * 4
+        sizes = self._write("sizes.yml", nodes)
+        code, data, _ = self._cli("--sizes", sizes)
+        assert data is not None
+        self.assertEqual(code, 1)
+        self.assertIn("4 main nodes", data["findings"][0])
+
+    def test_no_sizing_input_is_a_cost_row_that_did_not_run(self) -> None:
+        code, data, _ = self._cli()
+        assert data is not None
+        self.assertEqual(code, 0)
+        row = data["checks"][-1]
+        self.assertEqual(
+            (row["name"], row["outcome"], row["reason"]),
+            ("node-count", "not run", "no sizing input"),
+        )
+
+    def test_malformed_sizes_are_an_input_error(self) -> None:
+        for text in ("main_nodes: true\n", "main_nodes: x\n", "nodes: 5\n"):
+            sizes = self._write("sizes.yml", text)
+            code, _, err = self._cli("--sizes", sizes)
+            self.assertEqual(code, 2, text)
+            self.assertIn("sizes:", err)
+
+    def test_unknown_id_exits_2(self) -> None:
+        self.selection = self._write(
+            "bad.json", json.dumps({"components": [{"id": "C-99"}]})
+        )
+        code, _, err = self._cli()
+        self.assertEqual(code, 2)
+        self.assertIn("unknown component id: C-99", err)
+
+    def test_bad_selection_shapes_exit_2(self) -> None:
+        for text in ("[]", '{"components": [1]}', '{"components": [{"id": 3}]}', "{"):
+            self.selection = self._write("bad.json", text)
+            self.assertEqual(self._cli()[0], 2, text)
+
+    def test_bad_inputs_exit_2(self) -> None:
+        self.assertEqual(self._cli("--sizes", str(self.tmp / "none.yml"))[0], 2)
+        self.assertEqual(self._cli("--profile", str(self.tmp / "none.yml"))[0], 2)
+        sizes = self._write("sizes.yml", "- a\n")
+        self.assertEqual(self._cli("--sizes", sizes)[0], 2)
+        bare = self._write("bare.yml", "other: 1\n")
+        code, _, err = self._cli("--profile", bare)
+        self.assertEqual(code, 2)
+        self.assertIn("cost check:", err)
+        self.assertEqual(self._cli("--catalog", str(self.tmp / "none.yml"))[0], 2)
+        broken = self._write("broken.yml", "components: 1\n")
+        code, _, err = self._cli("--catalog", broken)
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read catalog", err)
+
+
 if __name__ == "__main__":
     unittest.main()

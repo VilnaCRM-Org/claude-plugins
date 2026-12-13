@@ -85,6 +85,8 @@ crd_families:
       - Perses
       - PersesDashboard
       - PersesDatasource
+degrade_notes:
+  - "perses: the open item on the Perses kinds takes the recommended option, so the perses family stays in crd_families with Perses, PersesDashboard and PersesDatasource, because C-27 lists the kinds that its chart renders; a kind that the chart stops rendering leaves the family in the same change"
 non_component_globs:
   - "docs/**"
   - "tests/**"

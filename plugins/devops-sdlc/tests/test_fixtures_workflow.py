@@ -254,7 +254,13 @@ class RunnerTests(unittest.TestCase):
         self.assertIn(False, admission)
 
     def test_main_returns_the_verdict(self):
-        groups = ("check_charts", "check_promtool", "check_conftest", "check_policies")
+        groups = (
+            "check_charts",
+            "check_promtool",
+            "check_conftest",
+            "check_policies",
+            "check_crd",
+        )
         with contextlib.ExitStack() as stack:
             for name in groups:
                 stack.enter_context(

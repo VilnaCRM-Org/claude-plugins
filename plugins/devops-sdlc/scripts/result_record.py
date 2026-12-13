@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import dataclasses
 import json
 import re
 import subprocess  # nosec B404
@@ -42,7 +43,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import component_catalog  # noqa: E402
 import gh_comments as gh  # noqa: E402
+import mcp_guard  # noqa: E402
 import miniyaml  # noqa: E402
 import scale_select  # noqa: E402
 import validate_profile  # noqa: E402
@@ -81,6 +84,12 @@ ESCALATION_KEYS = (
 STAGE_KEYS = ("stage", "result", "iterations")
 GATE_KEYS = ("name", "outcome", "reason")
 EXTENSION_KEYS = ("scale", "scale_reason", "services_touched", "flags", "rollouts")
+CATALOG_PATH = (
+    Path(__file__).resolve().parents[1] / "contract" / "component-catalog.yml"
+)
+OPTIONAL_EXTENSION_KEYS = ("components", "mcp", "best_practices")
+MCP_KEYS = ("calls", "counts", "denied")
+DENIED_KEYS = ("server", "tool", "reason")
 REPORT_FIELDS = (
     "task",
     "branch",
@@ -103,6 +112,11 @@ DEFAULT_CONTRACT = (
 RESULT_DIR = "target/do-sdlc/result"
 EXIT_USAGE = 2
 _WORKER = re.compile(r"[a-z][a-z0-9-]*")
+_COMPONENT = re.compile(r"C-\d{2}")
+_BEST_PRACTICES = re.compile(
+    r"best-practices: (\d+) applicable, (\d+) pass, (\d+) not applicable, "
+    r"(\d+) blocking fail"
+)
 _SHA = re.compile(r"[0-9a-f]{7,40}")
 _REF = re.compile(r"[A-Za-z0-9_.@^~/][A-Za-z0-9_.@^~/-]*")
 _DEFAULTS: dict[str, Any] = {
@@ -129,6 +143,7 @@ class Context:
     paths: list[str] | None = None
     contract: dict[str, Any] | None = None
     today: date | None = None
+    mcp_log: str | None = None
 
 
 def record_path(issue: int, slug: str) -> str:
@@ -300,14 +315,127 @@ def _extension_rules() -> tuple[tuple[str, str, str, Callable[[Any], bool]], ...
     )
 
 
+def _check_components(node: dict[str, Any], out: list[str]) -> None:
+    """``components`` is the sorted array of unique ids; empty for a docs-only run."""
+    if "components" not in node:
+        return
+    ids = node["components"]
+    where = f"extensions.{WORKER}.components"
+    if not (
+        isinstance(ids, list)
+        and all(isinstance(i, str) and _COMPONENT.fullmatch(i) for i in ids)
+    ):
+        out.append(f"extension-components: {where} must be a list of C-nn ids")
+    elif ids != sorted(set(ids)):
+        out.append(f"extension-components: {where} must be sorted, no duplicates")
+    else:
+        _check_catalog_ids(ids, where, out)
+
+
+def _check_catalog_ids(ids: list[str], where: str, out: list[str]) -> None:
+    """Every component id of the record must be a row of the shipped catalog."""
+    try:
+        known = {row["id"] for row in component_catalog._components(str(CATALOG_PATH))}  # noqa: SLF001
+    except (OSError, ValueError, KeyError, TypeError):
+        out.append("extension-components: the component catalog is unreadable")
+        return
+    unknown = [i for i in ids if i not in known]
+    if unknown:
+        text = ", ".join(unknown)
+        out.append(f"extension-components: {where} names {text}, not in the catalog")
+
+
+def _counts_ok(counts: Any) -> bool:
+    return isinstance(counts, dict) and all(
+        isinstance(server, str)
+        and isinstance(per_class, dict)
+        and all(
+            isinstance(cls, str) and _positive(number)
+            for cls, number in per_class.items()
+        )
+        for server, per_class in counts.items()
+    )
+
+
+def _denied_ok(denied: Any) -> bool:
+    return isinstance(denied, list) and all(
+        isinstance(item, dict)
+        and set(item) == set(DENIED_KEYS)
+        and all(isinstance(item[key], str) for key in DENIED_KEYS)
+        for item in denied
+    )
+
+
+def _mcp_shape_problem(mcp: Any) -> str | None:
+    if not isinstance(mcp, dict):
+        return "must be an object"
+    if set(mcp) != set(MCP_KEYS):
+        return f"must hold exactly {MCP_KEYS}"
+    if not (_is_int(mcp["calls"]) and mcp["calls"] >= 0):
+        return "calls must be an integer >= 0"
+    if not _counts_ok(mcp["counts"]):
+        return "counts must map a server to a class to a positive integer"
+    if not _denied_ok(mcp["denied"]):
+        return f"denied must be a list of objects with {DENIED_KEYS}"
+    if sum(n for per in mcp["counts"].values() for n in per.values()) != mcp["calls"]:
+        return "calls must equal the sum of counts"
+    return None
+
+
+def _check_mcp(node: dict[str, Any], out: list[str]) -> None:
+    problem = _mcp_shape_problem(node["mcp"]) if "mcp" in node else None
+    if problem:
+        out.append(f"extension-mcp: extensions.{WORKER}.mcp {problem}")
+
+
+def _check_best_practices(
+    record: dict[str, Any], node: dict[str, Any], out: list[str]
+) -> None:
+    if "best_practices" not in node:
+        return
+    line = node["best_practices"]
+    found = _BEST_PRACTICES.fullmatch(line) if isinstance(line, str) else None
+    if found is None:
+        out.append(
+            f"extension-best-practices: extensions.{WORKER}.best_practices must be "
+            "the line printed by best_practice.py check"
+        )
+        return
+    applicable, passed, not_applicable, blocking = map(int, found.groups())
+    if passed + not_applicable + blocking > applicable:
+        out.append(
+            "extension-best-practices: the verdict counts exceed the applicable count"
+        )
+    if record.get("status") == "SUCCESS" and blocking:
+        out.append("best-practices-blocking: a SUCCESS record has 0 blocking fail")
+
+
+def _check_mcp_log(record: dict[str, Any], ctx: Context, out: list[str]) -> None:
+    """The ``mcp`` summary equals the summary of the lines of ``mcp-calls.jsonl``."""
+    node = _own_extension(record)
+    if ctx.mcp_log is None or "mcp" not in node:
+        return
+    try:
+        expected = _redacted(mcp_guard.summarize(ctx.mcp_log))
+    except mcp_guard.GuardError as error:
+        out.append(f"mcp-log: {error}")
+        return
+    if node["mcp"] != expected:
+        out.append("mcp-log: the mcp summary differs from mcp-calls.jsonl")
+
+
 def _check_own_extension(
     record: dict[str, Any], node: dict[str, Any], out: list[str]
 ) -> None:
-    for key in sorted(set(node) - set(EXTENSION_KEYS)):
+    known = (*EXTENSION_KEYS, *OPTIONAL_EXTENSION_KEYS)
+    for key in sorted(set(node) - set(known)):
         out.append(f"extension-key: extensions.{WORKER} has unknown key {key!r}")
     for key, rule, message, valid in _extension_rules():
         if key in node and not valid(node[key]):
             out.append(f"{rule}: extensions.{WORKER}.{key} {message}")
+    _check_components(node, out)
+    _check_mcp(node, out)
+    _check_best_practices(record, node, out)
     if record.get("status") == "SUCCESS" and record.get("worker") == WORKER:
         out.extend(
             f"extension-key: SUCCESS needs extensions.{WORKER}.{key}"
@@ -554,6 +682,7 @@ def validate(record: Any, ctx: Context | None = None) -> list[str]:
     _check_extensions(record, out)
     _check_secrets(record, out)
     _check_rs(record, ctx, out)
+    _check_mcp_log(record, ctx, out)
     if record.get("status") == "SUCCESS":
         _check_success(record, ctx, out)
     return out
@@ -581,6 +710,54 @@ def render(facts: Any) -> dict[str, Any]:
     merged = {**copy.deepcopy(_DEFAULTS), **copy.deepcopy(facts)}
     merged["schema_version"] = SCHEMA_VERSION
     return _ordered(merged)
+
+
+def _redacted(node: Any) -> Any:
+    if isinstance(node, str):
+        return redact(node)
+    if isinstance(node, dict):
+        return {redact(key): _redacted(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_redacted(value) for value in node]
+    return node
+
+
+def mcp_summary(log_path: str | Path) -> dict[str, Any]:
+    """Return the summary of ``mcp-calls.jsonl`` with no credential value in it."""
+    try:
+        summary = mcp_guard.summarize(log_path)
+    except mcp_guard.GuardError as error:
+        raise RecordError(str(error)) from error
+    return _redacted(summary)
+
+
+def with_extensions(
+    facts: Any,
+    *,
+    components: list[str] | None = None,
+    mcp_log: str | Path | None = None,
+    best_practices: str | None = None,
+) -> Any:
+    """Return facts whose own extension carries components, mcp and best_practices.
+
+    ``components`` is stored sorted without duplicates (empty for a docs-only
+    run). An argument left out leaves its key as the facts hold it; facts that
+    are not an object are returned for ``render`` to refuse.
+    """
+    if not isinstance(facts, dict):
+        return facts
+    merged = copy.deepcopy(facts)
+    extensions = merged.setdefault("extensions", {})
+    own = extensions.setdefault(WORKER, {}) if isinstance(extensions, dict) else None
+    if not isinstance(own, dict):
+        raise RecordError(f"facts extensions.{WORKER} must be an object")
+    if components is not None:
+        own["components"] = sorted(set(components))
+    if mcp_log is not None:
+        own["mcp"] = mcp_summary(mcp_log)
+    if best_practices is not None:
+        own["best_practices"] = best_practices.strip()
+    return merged
 
 
 def _escalation_line(record: dict[str, Any]) -> str:
@@ -781,7 +958,16 @@ def _parser() -> argparse.ArgumentParser:
     render_parser.add_argument("--format", choices=("json", "report"), default="json")
     render_parser.add_argument("--task")
     render_parser.add_argument("--out", type=Path)
-    _add_context_arguments(sub.add_parser("validate"))
+    render_parser.add_argument(
+        "--components", help="comma separated component ids, empty for none"
+    )
+    render_parser.add_argument("--mcp-log", help="path of mcp-calls.jsonl")
+    render_parser.add_argument(
+        "--best-practices", help="the line printed by best_practice.py check"
+    )
+    validate_parser = sub.add_parser("validate")
+    _add_context_arguments(validate_parser)
+    validate_parser.add_argument("--mcp-log", help="path of mcp-calls.jsonl")
     post_parser = sub.add_parser("post")
     _add_context_arguments(post_parser)
     post_parser.add_argument("--issue", required=True, type=int)
@@ -792,7 +978,18 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _run_render(args: argparse.Namespace) -> str:
-    record = render(_read_json(args.facts))
+    components = (
+        None
+        if args.components is None
+        else [item for item in args.components.split(",") if item]
+    )
+    facts = with_extensions(
+        _read_json(args.facts),
+        components=components,
+        mcp_log=args.mcp_log,
+        best_practices=args.best_practices,
+    )
+    record = render(facts)
     text = json.dumps(record, indent=2) + "\n"
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -802,7 +999,8 @@ def _run_render(args: argparse.Namespace) -> str:
 
 def _run_validate(args: argparse.Namespace, differ: Callable) -> tuple[int, str]:
     record = _read_json(args.record)
-    violations = validate(record, build_context(args, differ))
+    ctx = dataclasses.replace(build_context(args, differ), mcp_log=args.mcp_log)
+    violations = validate(record, ctx)
     if violations:
         return 1, "".join(f"VIOLATION: {item}\n" for item in violations)
     return 0, "VALID\n"

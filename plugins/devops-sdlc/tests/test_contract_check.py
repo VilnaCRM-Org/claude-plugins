@@ -22,6 +22,7 @@ import miniyaml  # noqa: E402
 CONTRACT = PLUGIN / "contract" / "platform-contract.yml"
 FIXTURES = PLUGIN / "tests" / "fixtures" / "contracts"
 SCRIPT = PLUGIN / "scripts" / "contract_check.py"
+CATALOG = PLUGIN / "contract" / "component-catalog.yml"
 
 # Each mutated fixture and the rule its violation line must name.
 MUTATIONS = {
@@ -505,6 +506,15 @@ CASES = {
 }
 
 
+def without_components(out: str) -> str:
+    """Drop the COMPONENT lines that lint-deploy-diff prints before its verdict."""
+    return "".join(
+        line
+        for line in out.splitlines(keepends=True)
+        if not line.startswith("COMPONENT:")
+    )
+
+
 def lint(docs: list) -> tuple[int, str]:
     with tempfile.TemporaryDirectory() as tmp:
         text = "---\n".join(miniyaml.dumps(doc) for doc in docs)
@@ -516,7 +526,7 @@ def lint(docs: list) -> tuple[int, str]:
 class GoodFixtureTests(unittest.TestCase):
     def test_good_fixture_exits_zero(self):
         code, out, _ = run_cli("lint-manifests", str(GOOD), "--env", "test")
-        self.assertEqual((code, out), (0, "OK\n"))
+        self.assertEqual((code, without_components(out)), (0, "OK\n"))
 
     def test_other_workload_kinds_are_findings(self):
         for kind in ("Deployment", "StatefulSet", "DaemonSet"):
@@ -722,7 +732,7 @@ class UnsupportedInputTests(unittest.TestCase):
                     path.read_text(encoding="utf-8"), encoding="utf-8"
                 )
             code, out, _ = run_cli("lint-manifests", tmp, "--env", "test")
-        self.assertEqual((code, out), (0, "OK\n"))
+        self.assertEqual((code, without_components(out)), (0, "OK\n"))
 
     def test_missing_directory_exits_two(self):
         code, _, err = run_cli("lint-manifests", str(GOOD / "absent"), "--env", "test")
@@ -845,7 +855,7 @@ class ImageRuleTests(unittest.TestCase):
                 'images:\n  local_registry_pattern: "localhost:*/*"\n', encoding="utf-8"
             )
             code, out = lint_env(docs, "local", str(profile))
-            self.assertEqual((code, out), (0, "OK\n"))
+            self.assertEqual((code, without_components(out)), (0, "OK\n"))
             profile.write_text("images: {}\n", encoding="utf-8")
             self.assertEqual(lint_env(docs, "local", str(profile))[0], 1)
             profile.write_text(
@@ -1069,7 +1079,7 @@ class EnvOptionTests(unittest.TestCase):
             root = Path(tmp)
             dirs = [write_set(root, n) for n in ("local", "test", "prod")]
             code, out, _ = run_cli("lint-manifests", "--compare", *dirs)
-        self.assertEqual((code, out), (0, "OK\n"))
+        self.assertEqual((code, without_components(out)), (0, "OK\n"))
 
     def test_call_without_directory_or_compare_exits_two(self):
         self.assertEqual(self.exit_code("lint-manifests", "--env", "test"), 2)
@@ -1197,7 +1207,7 @@ class ChartParityTests(unittest.TestCase):
             code, out, _ = run_cli(
                 "lint-manifests", str(GOOD), "--env", "prod", "--compare", *dirs
             )
-        self.assertEqual((code, out), (0, "OK\n"))
+        self.assertEqual((code, without_components(out)), (0, "OK\n"))
 
     def test_unreadable_set_is_not_run_and_missing_set_exits_two(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1233,9 +1243,10 @@ def run_cli_flag_files(path: Path) -> tuple[int, str, str]:
 
 
 def deploy(name: str, opener: str, body: Path = BODY) -> tuple[int, str, str]:
-    return run_cli(
+    code, out, err = run_cli(
         "lint-deploy-diff", str(DIFFS / name), "--opener", opener, "--body", str(body)
     )
+    return code, without_components(out), err
 
 
 TEST_FLAGS_HEADER = "diff --git a/deploy/flags/test.yaml b/deploy/flags/test.yaml\n"
@@ -1273,7 +1284,7 @@ class DeployDiffTests(unittest.TestCase):
             path = Path(tmp) / "test.yaml"
             path.write_text(post, encoding="utf-8")
             code, out, _ = run_cli_flag_files(path)
-        self.assertEqual((code, out), (0, "OK\n"))
+        self.assertEqual((code, without_components(out)), (0, "OK\n"))
 
     def deploy_with_head(self, name: str, post: str) -> tuple[int, str, str]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1297,7 +1308,7 @@ class DeployDiffTests(unittest.TestCase):
             "  defaultRule: {variation: off, percentage: {on: 0, off: 100}}\n"
         )
         code, out, _ = self.deploy_with_head("app-kill-mapping.diff", post)
-        self.assertEqual((code, out), (0, "OK\n"))
+        self.assertEqual((code, without_components(out)), (0, "OK\n"))
 
     def test_app_kill_beside_a_live_scalar_flag_in_the_context_passes(self):
         diff = "@@ -1,2 +1,2 @@\n a.live: on\n-a.b: on\n+a.b: off\n"
@@ -1425,7 +1436,7 @@ class DeployDiffTests(unittest.TestCase):
             code, out, _ = run_cli(
                 "lint-deploy-diff", str(empty), "--opener", "agent", *args
             )
-        self.assertEqual((code, out), (0, "OK\n"))
+        self.assertEqual((code, without_components(out)), (0, "OK\n"))
 
     def test_two_add_on_pins_are_refused_naming_both(self):
         code, out, _ = deploy("agent-two-pins.diff", "agent")
@@ -1570,7 +1581,7 @@ class DeployDiffTests(unittest.TestCase):
                 "--head",
                 str(DIFFS / "head-long"),
             )
-        self.assertEqual((code, out), (0, "OK\n"))
+        self.assertEqual((code, without_components(out)), (0, "OK\n"))
 
     def test_unreadable_head_versions_file_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1607,7 +1618,7 @@ class DeployDiffTests(unittest.TestCase):
                 "--body",
                 str(BODY),
             )
-        self.assertEqual((code, out), (0, "OK\n"))
+        self.assertEqual((code, without_components(out)), (0, "OK\n"))
 
     def test_hunk_body_lines_that_look_like_file_headers_are_not_paths(self):
         lines = [
@@ -2085,3 +2096,171 @@ class LastLineTests(unittest.TestCase):
         code, _, err = self.run_last(b"\xff\xfe")
         self.assertEqual(code, 2)
         self.assertIn("cannot read", err)
+
+
+SUC = "platform/addons/system-upgrade-controller/plan.yaml"
+
+
+def plan_diff(old: str, new: str, concurrency: int = 1, path: str = SUC) -> list[str]:
+    """Return a diff that moves the ``version`` of a Plan and sets its concurrency."""
+    return [
+        f"diff --git a/{path} b/{path}",
+        f"--- a/{path}",
+        f"+++ b/{path}",
+        "@@ -1,5 +1,5 @@",
+        " kind: Plan",
+        " spec:",
+        f"   concurrency: {concurrency}",
+        f"-  version: {old}",
+        f"+  version: {new}",
+    ]
+
+
+class PlatformKindTests(unittest.TestCase):
+    def run_diff(self, lines: list[str], *extra: str) -> tuple[int, str, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            diff = Path(tmp) / "pr.diff"
+            diff.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return run_cli(
+                "lint-deploy-diff",
+                str(diff),
+                "--opener",
+                "agent",
+                "--body",
+                str(BODY),
+                *extra,
+            )
+
+    def test_two_add_on_pins_fail_with_both_pins_named(self):
+        code, out, _ = deploy("agent-two-pins.diff", "agent")
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"VIOLATION: staging order: more than one add-on pin")
+
+    def test_docs_only_diff_prints_no_component_and_exits_zero(self):
+        lines = ["diff --git a/docs/a.md b/docs/a.md", "@@ -1 +1 @@", "-a", "+b"]
+        self.assertEqual(self.run_diff(lines, "--catalog")[:2], (0, "OK\n"))
+
+    def test_changed_file_is_classified_by_component_and_kind(self):
+        code, out, _ = self.run_diff(plan_diff("v1.30.1", "v1.31.0"), "--catalog")
+        self.assertEqual(code, 0)
+        self.assertIn(f"COMPONENT: C-07 kinds=Plan files={SUC}\n", out)
+        self.assertTrue(out.endswith("OK\n"))
+
+    def test_component_without_kinds_prints_a_dash(self):
+        lines = ["diff --git a/platform/versions.yaml b/platform/versions.yaml"]
+        code, out, _ = self.run_diff(lines, "--catalog", str(CATALOG))
+        self.assertEqual(code, 0)
+        self.assertIn("COMPONENT: C-17 kinds=", out)
+
+    def test_unowned_file_is_a_finding(self):
+        lines = [
+            "diff --git a/mystery/x.bin b/mystery/x.bin",
+            "@@ -1 +1 @@",
+            "-a",
+            "+b",
+        ]
+        code, out, _ = self.run_diff(lines, "--catalog")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: unowned: mystery/x.bin: no catalog component", out)
+
+    def test_unreadable_catalog_exits_two(self):
+        lines = ["diff --git a/docs/a.md b/docs/a.md"]
+        code, _, err = self.run_diff(lines, "--catalog", "/nonexistent/catalog.yml")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read the catalog", err)
+
+    def test_without_catalog_nothing_is_classified(self):
+        lines = [
+            "diff --git a/mystery/x.bin b/mystery/x.bin",
+            "@@ -1 +1 @@",
+            "-a",
+            "+b",
+        ]
+        self.assertEqual(self.run_diff(lines)[:2], (0, "OK\n"))
+
+    def findings(self, lines: list[str], head: str | None = None) -> list:
+        return contract_check.lint_deploy_diff(lines, "agent", head)
+
+    def plans(self, lines: list[str], head: str) -> list:
+        sections = contract_check._hunk_sections(lines)
+        return contract_check._plan_findings(sections, head)
+
+    def test_one_minor_with_concurrency_one_passes(self):
+        self.assertEqual(self.findings(plan_diff("v1.30.1+k3s1", "v1.31.0+k3s1")), [])
+
+    def test_patch_move_and_rollback_pass(self):
+        self.assertEqual(self.findings(plan_diff("v1.31.0", "v1.31.4")), [])
+        self.assertEqual(self.findings(plan_diff("v1.31.0", "v1.30.9")), [])
+
+    def test_skipped_minor_names_the_field_and_both_values(self):
+        found = self.findings(plan_diff("v1.29.4", "v1.31.0"))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0][0], "upgrade plan")
+        self.assertIn(
+            "version v1.29.4 to v1.31.0 moves more than one minor", found[0][1]
+        )
+
+    def test_platform_diff_is_classified_without_the_catalog_flag(self):
+        code, out, _ = run_cli(
+            "lint-deploy-diff",
+            str(DIFFS / "agent-one-pin.diff"),
+            "--opener",
+            "agent",
+            "--body",
+            str(BODY),
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("COMPONENT: C-17", out)
+
+    def test_downgrade_of_several_minors_is_refused(self):
+        found = self.findings(plan_diff("v1.32.4+k3s1", "v1.29.1+k3s1"))
+        self.assertEqual(len(found), 1)
+        self.assertIn("v1.32.4+k3s1 to v1.29.1+k3s1", found[0][1])
+
+    def test_major_change_is_refused(self):
+        self.assertEqual(len(self.findings(plan_diff("v1.31.0", "v2.0.0"))), 1)
+
+    def test_concurrency_above_one_names_the_value_and_the_limit(self):
+        found = self.findings(plan_diff("v1.30.1", "v1.31.0", concurrency=2))
+        self.assertEqual(len(found), 1)
+        self.assertIn("concurrency 2 is above the limit 1", found[0][1])
+
+    def test_new_plan_without_a_previous_pin_is_not_compared(self):
+        lines = plan_diff("v1.30.1", "v1.31.0")
+        del lines[-2]
+        self.assertEqual(self.findings(lines), [])
+
+    def test_non_plan_yaml_and_non_yaml_files_are_ignored(self):
+        other = plan_diff("v1.0.0", "v3.0.0", 5, "deploy/values-test.yaml")
+        other[4] = " kind: ConfigMap"
+        self.assertEqual(self.findings(other), [])
+        self.assertEqual(
+            self.findings(plan_diff("v1.0.0", "v3.0.0", 5, "notes/plan.txt")), []
+        )
+
+    def test_headerless_hunk_lines_are_not_read(self):
+        lines = ["@@ -1 +1 @@", " kind: Plan", "+  concurrency: 9"]
+        self.assertEqual(self.findings(lines), [])
+
+    def test_head_file_supplies_the_whole_plan(self):
+        lines = plan_diff("v1.30.1", "v1.31.0")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / SUC
+            target.parent.mkdir(parents=True)
+            target.write_text(
+                "kind: Plan\nspec:\n  concurrency: 3\n  version: v1.31.0\n",
+                encoding="utf-8",
+            )
+            found = self.plans(lines, tmp)
+        self.assertEqual(len(found), 1)
+        self.assertIn("concurrency 3", found[0][1])
+
+    def test_unreadable_head_file_falls_back_to_the_hunks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            found = self.plans(plan_diff("v1.30.1", "v1.31.0", 2), tmp)
+        self.assertEqual(len(found), 1)
+
+    def test_plan_cli_run_fails_with_exit_one(self):
+        code, out, _ = self.run_diff(plan_diff("v1.29.0", "v1.31.0"))
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: upgrade plan:", out)

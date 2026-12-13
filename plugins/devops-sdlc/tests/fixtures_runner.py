@@ -20,6 +20,9 @@ import tempfile
 from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import crd_cases  # noqa: E402  (the G2 manifests of Story 8.14)
+
 PLUGIN = FIXTURES.parents[1]
 CHARTS = FIXTURES / "charts"
 SCHEMA_VERSION = "1.32.0"
@@ -249,6 +252,40 @@ def check_policies() -> list[bool]:
     return checks
 
 
+def crd_vector(target: Path) -> list[str]:
+    """Return the offline G2 vector: strict, stored schemas, no missing schema."""
+    location = f"{crd_cases.SCHEMA_DIR}/{crd_cases.SCHEMA_LOCATION}"
+    return [
+        "kubeconform",
+        "-strict",
+        "-schema-location",
+        location,
+        "-kubernetes-version",
+        SCHEMA_VERSION,
+        str(target),
+    ]
+
+
+def check_crd() -> list[bool]:
+    """Run kubeconform offline over a generated manifest of every kind (G2, FR-61)."""
+    checks = []
+    with tempfile.TemporaryDirectory() as work:
+        cases = [
+            (f"valid {kind}", "passed", doc) for kind, doc in crd_cases.valid().items()
+        ]
+        cases += [
+            (f"invalid {name}", "failed", doc)
+            for name, (doc, _) in crd_cases.invalid().items()
+        ]
+        for index, (name, wanted, doc) in enumerate(cases):
+            path = Path(work) / f"{index}.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            checks.append(
+                compare(f"kubeconform crd {name}", wanted, outcome(crd_vector(path)))
+            )
+    return checks
+
+
 def check_admission() -> list[bool]:
     """Apply the admission policies, then dry-run each case on the server."""
     root = FIXTURES / "policies"
@@ -283,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
             *check_promtool(),
             *check_conftest(),
             *check_policies(),
+            *check_crd(),
         ]
     return 0 if all(checks) else 1
 

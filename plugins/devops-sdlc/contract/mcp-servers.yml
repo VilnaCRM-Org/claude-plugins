@@ -167,3 +167,39 @@ servers:
       resources_scale: {class: write, targets: [local]}
     deny_args:
       - {arg: kind, deny: [Secret]}
+  # X-10 cloudflare/mcp-server-cloudflare (the Cloudflare MCP servers, Apache-2.0).
+  # Rubric re-run 2026-12-13, reviewed_by vilnacrm-org (entry key `reviewed_by`):
+  #   L licence Apache-2.0 (allow-list) pass; P publisher is Cloudflare itself pass;
+  #   M, F and Q were judged from the public description of the project, because the
+  #   upstream repository was not readable from this build session (the repository access
+  #   of the session is limited to the plugin repository), so no commit is recorded;
+  #   E and S are replaced by the guard conditions, and they cannot be met here: the
+  #   servers run as remote servers hosted by Cloudflare, so there is no container image,
+  #   no 40-hex commit that the host runs and no digest to pin (the digest rule of FR-79
+  #   cannot hold), and a request goes out with whatever method the remote tool chooses
+  #   instead of through the method rule of the guard. Result: REFERENCE, so the entry is
+  #   deferred (Story 8.33, finding F-3, IR-80, OI-6).
+  # Effect of the deferral: `validate_profile.py` refuses a profile that enables the
+  #   server, `verify` prints `NOT APPLICABLE (no image)` only while no profile enables
+  #   it (a runtime that cannot report a digest is never a pass, NFR-35), and every
+  #   `mcp__cloudflare-account__*` call is denied as deferred. The deferred entry
+  #   lists no tool and no credential, so no write tool against the account exists in the
+  #   contract: DNS, Tunnel and Access edits are not in it. The guard keeps the method
+  #   rule (`allow_only: [GET]`) and the single instance `cloudflare-account`
+  #   (floor rules in mcp_guard.py) for the day that an image exists; reads of DNS and
+  #   Tunnel state keep the allowlisted command path of devops.py until then.
+  # To lift the deferral (a later story, not this one): pin a container image of a
+  #   local stdio server by sha256 digest and its 40-hex commit, re-run the rubric, read the
+  #   token scope (a Cloudflare API token scoped to read on the account, held as a named
+  #   variable by the network proxy only), classify every tool as read, and replace this
+  #   entry with an active one.
+  - id: cloudflare
+    source: https://github.com/cloudflare/mcp-server-cloudflare
+    state: deferred
+    reviewed_on: 2026-12-13
+    reviewed_by: vilnacrm-org
+    degrade_notes: >-
+      No container image: the Cloudflare MCP servers are remote servers hosted by
+      Cloudflare, so the sha256 digest rule of FR-79 cannot hold. Remote-server form,
+      endpoint hosted by the vendor, OAuth or API token held by the vendor session; not
+      enabled. Reads of DNS and Tunnel state use the allowlisted command path.

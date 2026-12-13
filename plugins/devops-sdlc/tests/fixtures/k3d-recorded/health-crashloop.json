@@ -1,0 +1,64 @@
+{
+  "kind": "List",
+  "items": [
+    {
+      "kind": "Deployment",
+      "metadata": {
+        "namespace": "cert-manager",
+        "name": "controller"
+      },
+      "spec": {
+        "replicas": 1
+      },
+      "status": {
+        "readyReplicas": 0
+      }
+    },
+    {
+      "kind": "StatefulSet",
+      "metadata": {
+        "namespace": "cert-manager",
+        "name": "store"
+      },
+      "spec": {
+        "replicas": 1
+      },
+      "status": {
+        "readyReplicas": 1
+      }
+    },
+    {
+      "kind": "CustomResourceDefinition",
+      "metadata": {
+        "name": "certificates.cert-manager.io"
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Established",
+            "status": "True"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "Pod",
+      "metadata": {
+        "namespace": "cert-manager",
+        "name": "cert-manager-0"
+      },
+      "status": {
+        "containerStatuses": [
+          {
+            "name": "controller",
+            "state": {
+              "waiting": {
+                "reason": "CrashLoopBackOff"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

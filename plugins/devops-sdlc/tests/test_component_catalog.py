@@ -19,8 +19,11 @@ from unittest import mock
 
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "scripts"))
+sys.path.insert(0, str(PLUGIN / "tests"))
 
 import component_catalog  # noqa: E402
+import crd_cases  # noqa: E402
+import fixtures_runner  # noqa: E402
 import miniyaml  # noqa: E402
 
 SCRIPT = PLUGIN / "scripts" / "component_catalog.py"
@@ -1525,6 +1528,194 @@ class Budget(unittest.TestCase):
         broken.write_text("{}", encoding="utf-8")
         self.assertEqual(run_cli("budget", "--selection", str(broken))[0], 2)
         self.assertEqual(run_cli("budget")[0], 2)
+
+
+class CrdSchemaSet(unittest.TestCase):
+    """The G2 schema set: twelve families as offline fixtures (Story 8.14, FR-61)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.data = shipped()
+        cls.files = sorted(p for p in crd_cases.SCHEMA_DIR.rglob("*") if p.is_file())
+
+    def families(self) -> dict[str, str]:
+        return {
+            kind: family["group"]
+            for family in self.data["crd_families"]
+            for kind in family["kinds"]
+        }
+
+    def schema_of(self, doc: dict[str, Any]) -> dict[str, Any]:
+        group, _, version = doc["apiVersion"].rpartition("/")
+        path = crd_cases.SCHEMA_DIR / group / f"{doc['kind'].lower()}_{version}.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_twelve_families_cover_every_catalog_kind(self) -> None:
+        self.assertEqual(len(self.data["crd_families"]), 12)
+        listed = set(self.families())
+        for row in self.data["components"]:
+            self.assertLessEqual(set(row["kinds"]), listed, row["id"])
+        code, out, err = run_cli("validate", "--org-export", str(ORG_IDS))
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("VALID", out)
+
+    def test_a_kind_in_no_family_exits_one_with_no_schema(self) -> None:
+        ws = Workspace(self)
+        data = make_catalog()
+        comp(data, 11)["kinds"] = ["Nope"]
+        ws.write(data)
+        code, _, err = run_cli(*ws.args("validate", "--manifest", str(ws.manifest)))
+        self.assertEqual(code, 1)
+        self.assertIn("C-11: kind Nope is not listed by any crd family: no schema", err)
+
+    def test_every_listed_kind_has_a_schema_and_no_schema_is_extra(self) -> None:
+        expected = {
+            f"{group}/{kind.lower()}_{version}.json"
+            for kind, group in self.families().items()
+            for version in (crd_cases.KINDS[kind][1],)
+        }
+        self.assertEqual(set(crd_cases.KINDS), set(self.families()))
+        found = {str(p.relative_to(crd_cases.SCHEMA_DIR)) for p in self.files}
+        self.assertEqual(found, expected)
+        for kind, (group, _, _) in crd_cases.KINDS.items():
+            self.assertEqual(self.families()[kind], group, kind)
+
+    def test_fixture_economy(self) -> None:
+        """NFR-29: at most 60 schema files and a small share of the 600,000 bytes."""
+        self.assertLessEqual(len(self.files), 60)
+        size = sum(p.stat().st_size for p in self.files)
+        self.assertLessEqual(size, 150_000)
+        for path in self.files:
+            self.assertEqual(path.suffix, ".json", path)
+            json.loads(path.read_text(encoding="utf-8"))
+
+    def test_every_valid_manifest_passes_its_schema(self) -> None:
+        for kind, doc in crd_cases.valid().items():
+            with self.subTest(kind):
+                self.assertEqual(crd_cases.check(self.schema_of(doc), doc), [])
+
+    def test_the_four_invalid_manifests_fail_with_a_named_finding(self) -> None:
+        cases = crd_cases.invalid()
+        self.assertEqual(len(cases), 4)
+        for name, (doc, finding) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(crd_cases.check(self.schema_of(doc), doc), [finding])
+
+    def test_the_reader_names_enum_minimum_and_item_findings(self) -> None:
+        schema = {
+            "type": "object",
+            "properties": {
+                "a": {"enum": ["x"]},
+                "n": {"type": "integer", "minimum": 1},
+                "m": {"type": "object", "additionalProperties": {"type": "string"}},
+            },
+        }
+        found = crd_cases.check(schema, {"a": "y", "n": 0, "m": {"k": 1}})
+        self.assertEqual(
+            found,
+            ["a: must be one of ['x']", "n: below the minimum", "m.k: must be string"],
+        )
+        self.assertEqual(
+            crd_cases.check({"type": "integer"}, True), [".: must be integer"]
+        )
+        self.assertEqual(
+            crd_cases.check({"type": "array", "items": {"type": "string"}}, [1]),
+            ["[0]: must be string"],
+        )
+
+    def test_the_runner_never_ignores_a_missing_schema(self) -> None:
+        vector = fixtures_runner.crd_vector(Path("m.json"))
+        self.assertNotIn("-ignore-missing-schemas", vector)
+        self.assertIn("-strict", vector)
+        location = vector[vector.index("-schema-location") + 1]
+        self.assertTrue(location.startswith(str(crd_cases.SCHEMA_DIR)))
+        text = (PLUGIN / "tests" / "fixtures_runner.py").read_text(encoding="utf-8")
+        body = text[text.index("def check_crd") : text.index("def check_admission")]
+        self.assertNotIn("ignore-missing", body)
+
+    def test_the_runner_compares_every_kind_and_every_invalid_case(self) -> None:
+        with mock.patch.object(
+            fixtures_runner, "outcome", side_effect=lambda argv: "passed"
+        ):
+            with contextlib.redirect_stdout(io.StringIO()):
+                checks = fixtures_runner.check_crd()
+        self.assertEqual(len(checks), len(crd_cases.KINDS) + 4)
+        self.assertEqual(checks.count(False), 4)
+
+    def test_the_perses_decision_is_recorded_in_degrade_notes(self) -> None:
+        notes = self.data["degrade_notes"]
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(
+            notes[0].startswith("perses: the open item on the Perses kinds")
+        )
+        for kind in ("Perses", "PersesDashboard", "PersesDatasource"):
+            self.assertIn(kind, notes[0])
+        perses = next(f for f in self.data["crd_families"] if f["name"] == "perses")
+        self.assertEqual(
+            perses["kinds"], ["Perses", "PersesDashboard", "PersesDatasource"]
+        )
+
+    def test_degrade_notes_must_be_a_list_of_notes(self) -> None:
+        ws = Workspace(self)
+        for bad in ("x", [1], [" "]):
+            with self.subTest(bad=bad):
+                data = make_catalog()
+                data["degrade_notes"] = bad
+                ws.write(data)
+                code, _, err = run_cli(*ws.args("validate"))
+                self.assertEqual(code, 1)
+                self.assertIn("catalog: degrade_notes must be a list of non-empty", err)
+        data = make_catalog()
+        data["degrade_notes"] = ["a note"]
+        ws.write(data)
+        self.assertEqual(run_cli(*ws.args("validate"))[0], 0)
+
+    def manifests(self, docs: list[dict[str, Any]]) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "render.yaml"
+        path.write_text("---\n".join(miniyaml.dumps(d) for d in docs), encoding="utf-8")
+        return path
+
+    def test_schemas_passes_when_every_rendered_kind_has_a_schema(self) -> None:
+        other = {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "s"}}
+        path = self.manifests([*crd_cases.valid().values(), other, {"x": 1}])
+        code, out, err = run_cli("schemas", str(path))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            out.strip(), f"SCHEMAS: {len(crd_cases.KINDS)} documents covered"
+        )
+
+    def test_a_pinned_version_absent_from_schema_dir_is_not_run_and_escalates(
+        self,
+    ) -> None:
+        doc = crd_cases.manifest("Application")
+        doc["apiVersion"] = "argoproj.io/v1beta9"
+        path = self.manifests([doc, crd_cases.manifest("Plan")])
+        code, out, err = run_cli("schemas", str(path))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn(
+            "not run (unsupported input): Application argoproj.io/v1beta9", err
+        )
+        self.assertEqual(err.count("not run"), 1)
+
+    def test_an_empty_schema_dir_leaves_every_kind_without_a_schema(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = self.manifests([crd_cases.manifest("Certificate")])
+        code, _, err = run_cli("schemas", str(path), "--schema-dir", tmp.name)
+        self.assertEqual(code, 1)
+        self.assertIn("Certificate cert-manager.io/v1 has no schema", err)
+
+    def test_schemas_refuses_an_unreadable_input(self) -> None:
+        missing = str(Path(tempfile.gettempdir()) / "no-such-render.yaml")
+        self.assertEqual(run_cli("schemas", missing)[0], 2)
+        ws = Workspace(self)
+        path = self.manifests([crd_cases.manifest("Plan")])
+        code, _, _ = run_cli("schemas", str(path), "--catalog", str(ws.root / "x"))
+        self.assertEqual(code, 2)
+        path.write_text("a: [", encoding="utf-8")
+        self.assertEqual(run_cli("schemas", str(path))[0], 2)
 
 
 if __name__ == "__main__":

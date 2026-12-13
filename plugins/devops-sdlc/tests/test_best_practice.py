@@ -733,6 +733,130 @@ class Check(unittest.TestCase):
         self.assertEqual(go("BP-K8S-01\n", self.ws.write("l.yml", row)), 1)
 
 
+class ShippedCatalogPart1(unittest.TestCase):
+    """The K8S, HELM, SEC and GITOPS rules of the shipped catalog (Story 8.25)."""
+
+    COUNTS = {"K8S": 10, "HELM": 7, "SEC": 9, "GITOPS": 8}
+    PROMOTION = {
+        "BP-GITOPS-03",
+        "BP-GITOPS-04",
+        "BP-GITOPS-05",
+        "BP-GITOPS-06",
+    }
+    OWNER_OF_AREA = {
+        "K8S": "k8s-quality-reviewer",
+        "HELM": "k8s-quality-reviewer",
+        "SEC": "security-reviewer",
+    }
+
+    @classmethod
+    def rules(cls) -> list[dict[str, Any]]:
+        data = miniyaml.loads(SHIPPED.read_text(encoding="utf-8"))
+        return [r for r in data["rules"] if r["area"] in cls.COUNTS]
+
+    def test_validate_exits_zero_with_the_four_areas(self) -> None:
+        code, out, err = run(["validate"])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"VALID: {len(self.rules())} rules", out)
+        self.assertIn("4 areas", out)
+
+    def test_counts_per_area(self) -> None:
+        found: dict[str, int] = {}
+        for rule_ in self.rules():
+            found[rule_["area"]] = found.get(rule_["area"], 0) + 1
+        self.assertEqual(found, self.COUNTS)
+        self.assertEqual(len(self.rules()), 34)
+        ids = [r["id"] for r in self.rules()]
+        self.assertEqual(len(ids), len(set(ids)))
+        for area, count in self.COUNTS.items():
+            expected = [f"BP-{area}-{n:02d}" for n in range(1, count + 1)]
+            self.assertEqual(sorted(i for i in ids if f"-{area}-" in i), expected)
+
+    def test_every_rule_has_a_confirmed_public_source(self) -> None:
+        for rule_ in self.rules():
+            with self.subTest(rule=rule_["id"]):
+                source = rule_["source"]
+                for key in ("name", "version", "url"):
+                    self.assertTrue(str(source[key]).strip())
+                self.assertNotIn("?", source["version"])
+                self.assertTrue(source["url"].startswith("https://"))
+
+    def test_owners_follow_the_division(self) -> None:
+        for rule_ in self.rules():
+            with self.subTest(rule=rule_["id"]):
+                self.assertEqual(rule_["status"], "active")
+                self.assertIn(rule_["owner"], bp.OWNERS)
+                area = rule_["area"]
+                if area in self.OWNER_OF_AREA:
+                    self.assertEqual(rule_["owner"], self.OWNER_OF_AREA[area])
+                elif rule_["id"] in self.PROMOTION:
+                    self.assertEqual(rule_["owner"], "rollout-safety-reviewer")
+                else:
+                    self.assertEqual(rule_["owner"], "fr-nfr-reviewer")
+        owners = {r["id"]: r["owner"] for r in self.rules()}
+        self.assertEqual(
+            {i for i, o in owners.items() if o == "rollout-safety-reviewer"},
+            self.PROMOTION,
+        )
+
+    def test_k8s_01_names_gate_g3_and_a_missing_limit_fails(self) -> None:
+        rule_ = next(r for r in self.rules() if r["id"] == "BP-K8S-01")
+        self.assertEqual(rule_["check"], {"kind": "gate", "gate": "G3"})
+        self.assertEqual(rule_["severity"], "blocking")
+        self.assertIn("memory", rule_["statement"])
+        ws = Workspace(self)
+        changes = ws.write(
+            "changes.txt", "charts/vilna-service/templates/deploy.yaml\n"
+        )
+        code, out, _ = run(["select", "--changes", changes])
+        self.assertEqual(code, 0)
+        row = next(x for x in out.splitlines() if x.startswith("BP-K8S-01 "))
+        self.assertIn("| gate:G3 |", row)
+        self.assertNotIn("G2", row)
+        selection = ws.write("selection.txt", row + "\n")
+        verdicts = ws.write(
+            "verdicts.yml",
+            {"verdicts": [v("BP-K8S-01", "fail", evidence="deploy.yaml:12 no limit")]},
+        )
+        code, _, err = run(["check", "--verdicts", verdicts, "--selection", selection])
+        self.assertEqual(code, 1)
+        self.assertIn("BP-K8S-01", err)
+
+    def test_blocking_count_of_the_four_areas_is_recorded(self) -> None:
+        by_area: dict[str, int] = {}
+        for rule_ in self.rules():
+            if rule_["severity"] == "blocking":
+                by_area[rule_["area"]] = by_area.get(rule_["area"], 0) + 1
+        self.assertEqual(by_area, {"K8S": 4, "HELM": 3, "SEC": 6, "GITOPS": 5})
+        self.assertEqual(sum(by_area.values()), 18)
+
+    def test_rules_state_no_version_literal(self) -> None:
+        import test_version_literals as literals
+
+        for rule_ in self.rules():
+            text = "\n".join(
+                [
+                    rule_["title"],
+                    rule_["statement"],
+                    rule_["check"].get("evidence", ""),
+                    *rule_["applies_to"],
+                ]
+            )
+            with self.subTest(rule=rule_["id"]):
+                self.assertEqual(literals.find_literals(text), [])
+
+    def test_a_single_component_selection_stays_small(self) -> None:
+        catalog = str(SHIPPED)
+        for number in range(1, 38):
+            component = f"C-{number:02d}"
+            with self.subTest(component=component):
+                code, out, _ = run(
+                    ["select", "--catalog", catalog, "--components", component]
+                )
+                self.assertEqual(code, 0)
+                self.assertLessEqual(len(out.splitlines()), 18)
+
+
 class Entry(unittest.TestCase):
     def test_script_runs_as_main(self) -> None:
         with (

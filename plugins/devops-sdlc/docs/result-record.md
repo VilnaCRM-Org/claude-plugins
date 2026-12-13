@@ -25,7 +25,17 @@ The keys appear in this order. `escalation` appears only when `status` is `ESCAL
 
 ## The devops-sdlc extension
 
-`extensions.devops-sdlc` holds `scale` (`quick-flow`, `bmad-method` or `enterprise`), `scale_reason`, `services_touched` (the integer S1 of the scale decision), `flags` and `rollouts` (names). A `SUCCESS` record of this worker must hold all five. The namespace of another worker is checked only to be an object; its strings still pass the secret check.
+`extensions.devops-sdlc` holds `scale` (`quick-flow`, `bmad-method` or `enterprise`), `scale_reason`, `services_touched` (the integer S1 of the scale decision), `flags` and `rollouts` (names). A
+`SUCCESS` record of this worker must hold all five. Three more keys are optional and checked when present (Story 8.35): `components`, `mcp` and `best_practices`. The namespace of another worker is
+checked only to be an object; its strings still pass the secret check.
+
+### Components, MCP and best-practice keys
+
+- `components`: the sorted array of the selected component ids (`C-nn`, no duplicates); it is empty for a docs-only run (`extension-components`).
+- `mcp`: the summary of `target/do-sdlc/mcp-calls.jsonl` as `mcp_guard.py summary` prints it: `calls`, `counts` per server and class, and `denied` (server, tool, reason). `validate --mcp-log FILE` requires it to equal the summary of that file (`mcp-log`). The log holds only an argument hash and size, and `render` redacts the summary, so no credential value reaches the record (`extension-mcp`).
+- `best_practices`: the line `best-practices: N applicable, N pass, N not applicable, N blocking fail` printed by `best_practice.py check`. A `SUCCESS` record needs 0 blocking fail (`extension-best-practices`, `best-practices-blocking`).
+
+`render` fills them from `--components IDS` (comma separated, empty for none), `--mcp-log FILE` and `--best-practices LINE`.
 
 ## Commands
 

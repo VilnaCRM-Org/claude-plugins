@@ -27,6 +27,7 @@ sys.path.insert(0, str(PLUGIN / "scripts"))
 
 import mcp_guard  # noqa: E402
 import miniyaml  # noqa: E402
+import validate_profile  # noqa: E402
 
 SCRIPT = PLUGIN / "scripts" / "mcp_guard.py"
 FIXTURES = PLUGIN / "tests" / "fixtures" / "profiles" / "mcp"
@@ -2661,6 +2662,92 @@ class KubernetesPinTests(TempCase):
         ):
             result = self.decide(instance, tool, args)
             self.assertFalse(result.allowed, (instance, tool))
+
+
+class CloudflarePinTests(TempCase):
+    """The shipped entry of the Cloudflare server (Story 8.33, X-10): deferred."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.entry = next(
+            e for e in mcp_guard.load_servers(REAL_CONTRACT) if e["id"] == "cloudflare"
+        )
+        self.contract = {"cloudflare": self.entry}
+
+    def enabling_profile(self) -> dict:
+        return {
+            "mcp": {
+                "servers": [
+                    {
+                        "id": "cloudflare",
+                        "context": ["cloudflare-account"],
+                        "credential_env": ["CLOUDFLARE_API_TOKEN_RO"],
+                        "credential_path": "proxy",
+                    }
+                ]
+            }
+        }
+
+    def test_shipped_contract_validates_with_the_deferred_entry(self) -> None:
+        code, out, err = run("validate", "--contract", str(REAL_CONTRACT))
+        self.assertEqual((code, out, err), (0, "VALID\n", ""))
+        self.assertEqual(mcp_guard.validate_contract([self.entry]), [])
+
+    def test_the_entry_is_deferred_with_the_review_and_the_reason(self) -> None:
+        entry = self.entry
+        self.assertEqual(entry["state"], "deferred")
+        self.assertRegex(entry["reviewed_on"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertTrue(entry["reviewed_by"])
+        self.assertEqual(
+            entry["source"], "https://github.com/cloudflare/mcp-server-cloudflare"
+        )
+        for word in ("No container image", "remote", "FR-79"):
+            self.assertIn(word, entry["degrade_notes"])
+        for key in ("image", "commit", "tools", "credential_path"):
+            self.assertNotIn(key, entry)
+
+    def test_the_contract_holds_no_write_tool_against_the_account(self) -> None:
+        self.assertEqual(self.entry.get("tools", {}), {})
+        self.assertEqual(tools_of({"tools": self.entry.get("tools", {})}, "write"), [])
+
+    def test_every_call_of_the_deferred_server_is_denied(self) -> None:
+        for tool, args in (
+            ("list_zones", {}),
+            ("list_dns_records", {"zone": "z"}),
+            ("api_request", {"method": "GET"}),
+            ("api_request", {"method": "POST"}),
+            ("dns_record_create", {"zone": "z"}),
+        ):
+            result = mcp_guard.decide(self.contract, "cloudflare-account", tool, args)
+            self.assertFalse(result.allowed, tool)
+            self.assertIn("is deferred", result.reason)
+
+    def test_a_pin_added_to_the_deferred_entry_is_still_checked(self) -> None:
+        entry = copy.deepcopy(self.entry)
+        entry["image"] = "ghcr.io/cloudflare/mcp-server-cloudflare:latest"
+        keys = [key for key, _ in mcp_guard.validate_contract([entry])]
+        self.assertEqual(keys, ["cloudflare.image"])
+
+    def test_a_profile_that_enables_the_server_is_refused(self) -> None:
+        found = validate_profile.validate(self.enabling_profile())
+        reasons = [(key, reason) for key, reason in found if "mcp" in key]
+        self.assertIn(("mcp.servers[0].id", "the contract entry is deferred"), reasons)
+
+    def test_verify_prints_not_applicable_only_while_no_profile_enables_it(
+        self,
+    ) -> None:
+        runtime = write_json(self.tmp, "runtime.json", {})
+        argv = ["verify", "--contract", str(REAL_CONTRACT), "--runtime", runtime]
+        argv += ["--python", sys.executable, "--plugin-root", "/opt/plugin"]
+        argv += ["--hash-list", "/etc/h/sums"]
+        with unittest.mock.patch.dict(os.environ, {}, clear=True):
+            _, out, _ = run(*argv)
+            self.assertIn("NOT APPLICABLE (no image): cloudflare", out)
+            enabling = write_yaml(self.tmp, "enabled.yml", self.enabling_profile())
+            code, out, _ = run(*argv, "--profile", enabling)
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL cloudflare: a deferred server is enabled", out)
+        self.assertNotIn("NOT APPLICABLE (no image)", out)
 
 
 class EntryPointTests(unittest.TestCase):

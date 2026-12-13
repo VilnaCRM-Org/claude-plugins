@@ -1,0 +1,20 @@
+{
+  "kind": "List",
+  "items": [
+    {
+      "kind": "Application",
+      "metadata": {
+        "namespace": "argocd",
+        "name": "cert-manager"
+      },
+      "status": {
+        "health": {
+          "status": "Healthy"
+        },
+        "sync": {
+          "status": "Synced"
+        }
+      }
+    }
+  ]
+}

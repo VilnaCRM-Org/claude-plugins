@@ -25,8 +25,18 @@ and lists what is missing. The ledger check for the ``rollout-safety-reviewer``
 pass of an enterprise bundle runs only when ``--ledger`` is given, because the
 ledger writer belongs to a later story.
 
-Exit codes: 0 success or complete bundle, 1 invalid profile or incomplete
-bundle, 2 usage error or unreadable input.
+``scale_select.py platform --selection FILE [--catalog PATH] [--profile FILE]
+[--sizes FILE]`` is the short form for platform changes (Story 8.22, FR-46,
+FR-67). ``FILE`` is the output of ``component_catalog.py select``. It prints one
+JSON object whose ``checks`` list holds every required proof, every drill and the
+cost check, each proof and drill with the component ids that need it. The cost
+check is the ``cost_check.py money`` run when ``--profile`` is given; it and the
+bare node count of ``--sizes`` (``main_nodes``, else the length of ``nodes``) add
+the three-node limit finding when the count is above three. A component id that
+the catalog does not hold is a usage error (exit 2); a finding exits 1.
+
+Exit codes: 0 success or complete bundle, 1 invalid profile, incomplete bundle or
+a finding of ``platform``, 2 usage error or unreadable input.
 """
 
 from __future__ import annotations
@@ -40,9 +50,12 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import component_catalog  # noqa: E402
+import cost_check  # noqa: E402
+import miniyaml  # noqa: E402
 import validate_profile  # noqa: E402
 
-__all__ = ["bundle_check", "compute", "main"]
+__all__ = ["bundle_check", "compute", "main", "platform_list"]
 
 SCALES = ("quick-flow", "bmad-method", "enterprise")
 CONTRACT_CHANGES = ("none", "additive", "breaking")
@@ -372,6 +385,130 @@ def _run_bundle(args: argparse.Namespace) -> int:
     return 0
 
 
+def _selected_ids(selection: Any) -> list[str]:
+    items = selection.get("components") if isinstance(selection, dict) else None
+    if not isinstance(items, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("id"), str) for item in items
+    ):
+        raise InputError("selection must hold components, each with an id")
+    return sorted({item["id"] for item in items})
+
+
+def _node_count(sizes: dict[str, Any]) -> int | None:
+    """The main node count of the sizes, or None when no sizing input names one."""
+    if "main_nodes" in sizes:
+        main = sizes["main_nodes"]
+        if isinstance(main, bool) or not isinstance(main, int):
+            raise InputError("sizes: main_nodes must be an integer")
+        return main
+    if "nodes" in sizes:
+        nodes = sizes["nodes"]
+        if not isinstance(nodes, list):
+            raise InputError("sizes: nodes must be a list")
+        return len(nodes)
+    return None
+
+
+def _cost_row(profile: Any, sizes: dict[str, Any]) -> dict[str, Any]:
+    """The cost check row: the priced run with a profile, the node count without."""
+    count = _node_count(sizes)
+    if profile is None:
+        if count is None:
+            return {
+                "kind": "cost",
+                "name": "node-count",
+                "outcome": "not run",
+                "reason": "no sizing input",
+                "findings": [],
+            }
+        over = count > cost_check.MAX_MAIN_NODES
+        findings = [cost_check.THREE_NODE_FINDING.format(n=count)] if over else []
+        return {"kind": "cost", "name": "node-count", "findings": findings}
+    priced = dict(sizes)
+    if count is not None:
+        priced["main_nodes"] = count
+    try:
+        result = cost_check.money(profile, priced)
+    except cost_check.InputError as error:
+        raise InputError(f"cost check: {error}") from error
+    return {
+        "kind": "cost",
+        "name": "money",
+        "total_usd_incl_vat": result["total_usd_incl_vat"],
+        "cap_usd_incl_vat": result["cap_usd_incl_vat"],
+        "findings": result["findings"],
+    }
+
+
+def platform_list(
+    selection: Any,
+    rows: list[dict[str, Any]],
+    profile: Any = None,
+    sizes: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """One list of the proofs, drills and cost check of a catalog selection."""
+    by_id = {row["id"]: row for row in rows}
+    ids = _selected_ids(selection)
+    unknown = [cid for cid in ids if cid not in by_id]
+    if unknown:
+        raise InputError(f"unknown component id: {', '.join(unknown)}")
+    needed: dict[tuple[str, str], list[str]] = {}
+    for cid in ids:
+        for kind, key in (("proof", "proof"), ("drill", "drills")):
+            for name in by_id[cid][key]:
+                needed.setdefault((kind, name), []).append(cid)
+    checks: list[dict[str, Any]] = [
+        {"kind": kind, "name": name, "components": owners}
+        for (kind, name), owners in sorted(needed.items())
+    ]
+    cost = _cost_row(profile, sizes or {})
+    checks.append(cost)
+    return {
+        "command": "platform",
+        "components": ids,
+        "checks": checks,
+        "findings": list(cost["findings"]),
+        "ok": not cost["findings"],
+    }
+
+
+def _read_yaml(path: str, what: str) -> Any:
+    try:
+        return miniyaml.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, miniyaml.YamlError) as exc:
+        raise InputError(f"cannot read {what} {path}: {exc}") from exc
+
+
+def _sizes_mapping(args: argparse.Namespace) -> dict[str, Any]:
+    if args.sizes is None:
+        return {}
+    sizes = _read_yaml(args.sizes, "sizes")
+    if not isinstance(sizes, dict):
+        raise InputError("sizes must be a mapping")
+    return sizes
+
+
+def _run_platform(args: argparse.Namespace) -> int:
+    selection = _read_json(Path(args.selection), "selection")
+    try:
+        rows = component_catalog._components(args.catalog)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise InputError(f"cannot read catalog {args.catalog}: {exc}") from exc
+    profile = _read_yaml(args.profile, "profile") if args.profile else None
+    result = platform_list(selection, rows, profile, _sizes_mapping(args))
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0 if result["ok"] else 1
+
+
+def _platform_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="scale_select.py platform")
+    parser.add_argument("--selection", required=True, help="component_catalog select")
+    parser.add_argument("--catalog", default=str(component_catalog.CATALOG))
+    parser.add_argument("--profile", help="profile with the cost block")
+    parser.add_argument("--sizes", help="sizes file (main_nodes or nodes)")
+    return parser
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Delivery-scale selection.")
     parser.add_argument("--changes", required=True, help="planned change list (JSON)")
@@ -402,6 +539,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args[:1] == ["bundle-check"]:
             return _run_bundle(_bundle_parser().parse_args(args[1:]))
+        if args[:1] == ["platform"]:
+            return _run_platform(_platform_parser().parse_args(args[1:]))
         return _run_select(_parser().parse_args(args))
     except InputError as error:
         print(f"error: {error}", file=sys.stderr)

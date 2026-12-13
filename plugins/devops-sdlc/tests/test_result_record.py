@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from datetime import date
 from pathlib import Path
 from unittest import mock
@@ -804,6 +805,218 @@ class CliTests(unittest.TestCase):
             )
         self.assertEqual(stopped.exception.code, 0)
         self.assertEqual(out.getvalue(), "VALID\n")
+
+
+class ExtensionTests(unittest.TestCase):
+    """Story 8.35: components, mcp and best_practices of the own extension."""
+
+    LINE = "best-practices: 5 applicable, 3 pass, 2 not applicable, 0 blocking fail"
+
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.tmp = Path(self.dir.name)
+
+    def log(self, *items: dict) -> str:
+        path = self.tmp / "mcp-calls.jsonl"
+        lines = [json.dumps(item) for item in items]
+        path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+        return str(path)
+
+    @staticmethod
+    def call(server: str, cls: str, verdict: str, reason: str = "ok") -> dict:
+        return {
+            "server": server,
+            "tool": "get",
+            "class": cls,
+            "verdict": verdict,
+            "reason": reason,
+        }
+
+    def calls(self) -> str:
+        return self.log(
+            self.call("argocd", "read", "allowed"),
+            self.call("argocd", "read", "allowed"),
+            self.call("kubernetes", "write", "denied", "write to main"),
+        )
+
+    def record(self, **changes) -> dict:
+        record = load("valid-success.json")
+        record["extensions"][rr.WORKER].update(changes)
+        return record
+
+    def rules(self, record: dict, ctx: rr.Context | None = None) -> list[str]:
+        return [item.split(":")[0] for item in rr.validate(record, ctx)]
+
+    def test_components_are_sorted_and_empty_for_docs_only(self) -> None:
+        self.assertEqual(self.rules(self.record(components=[])), [])
+        self.assertEqual(self.rules(self.record(components=["C-02", "C-10"])), [])
+        for bad in (["C-10", "C-02"], ["C-02", "C-02"], ["c-1"], [3], "C-02"):
+            self.assertEqual(
+                self.rules(self.record(components=bad)), ["extension-components"]
+            )
+
+    def test_with_extensions_sorts_and_dedupes(self) -> None:
+        facts = {"extensions": {}}
+        out = rr.with_extensions(facts, components=["C-10", "C-02", "C-10"])
+        self.assertEqual(out["extensions"][rr.WORKER]["components"], ["C-02", "C-10"])
+        self.assertEqual(facts, {"extensions": {}})
+        docs_only = rr.with_extensions({}, components=[])
+        self.assertEqual(docs_only["extensions"][rr.WORKER]["components"], [])
+        untouched = rr.with_extensions({"extensions": {rr.WORKER: {"flags": []}}})
+        self.assertEqual(untouched["extensions"][rr.WORKER], {"flags": []})
+        self.assertEqual(rr.with_extensions([1]), [1])
+
+    def test_with_extensions_refuses_a_bad_extension(self) -> None:
+        for facts in ({"extensions": []}, {"extensions": {rr.WORKER: 1}}):
+            with self.assertRaises(rr.RecordError):
+                rr.with_extensions(facts, components=[])
+
+    def test_mcp_summary_equals_the_log(self) -> None:
+        path = self.calls()
+        summary = rr.mcp_summary(path)
+        self.assertEqual(summary["calls"], 3)
+        self.assertEqual(summary["counts"]["argocd"], {"read": 2})
+        self.assertEqual(
+            summary["denied"],
+            [{"server": "kubernetes", "tool": "get", "reason": "write to main"}],
+        )
+        record = rr.with_extensions(load("valid-success.json"), mcp_log=path)
+        ctx = rr.Context(mcp_log=path)
+        self.assertEqual(rr.validate(record, ctx), [])
+        self.assertEqual(rr.validate(record), [])
+        empty = rr.mcp_summary(self.log())
+        self.assertEqual(empty, {"calls": 0, "counts": {}, "denied": []})
+
+    def test_record_from_a_secret_bearing_log_validates_against_it(self) -> None:
+        secret = "ghp_" + "a1B2c3D4e5" * 4
+        path = self.log(
+            self.call("kubernetes", "write", "denied", f"token={secret} refused")
+        )
+        record = rr.with_extensions(load("valid-success.json"), mcp_log=path)
+        self.assertNotIn(secret, json.dumps(record))
+        self.assertEqual(rr.validate(record, rr.Context(mcp_log=path)), [])
+
+    def test_unknown_component_id_is_refused(self) -> None:
+        found = rr.validate(self.record(components=["C-99"]))
+        self.assertEqual(len(found), 1)
+        self.assertIn("C-99", found[0])
+        self.assertIn("not in the catalog", found[0])
+
+    def test_unreadable_catalog_is_a_violation(self) -> None:
+        with unittest.mock.patch.object(
+            rr.component_catalog, "_components", side_effect=OSError("gone")
+        ):
+            found = rr.validate(self.record(components=["C-02"]))
+        self.assertEqual(
+            found, ["extension-components: the component catalog is unreadable"]
+        )
+
+    def test_mcp_summary_differing_from_the_log_is_refused(self) -> None:
+        path = self.calls()
+        record = rr.with_extensions(load("valid-success.json"), mcp_log=path)
+        other = self.log(self.call("argocd", "read", "allowed"))
+        self.assertEqual(
+            rr.validate(record, rr.Context(mcp_log=other)),
+            ["mcp-log: the mcp summary differs from mcp-calls.jsonl"],
+        )
+        missing = rr.Context(mcp_log=str(self.tmp / "none.jsonl"))
+        self.assertEqual(self.rules(record, missing), ["mcp-log"])
+        plain = load("valid-success.json")
+        self.assertEqual(rr.validate(plain, rr.Context(mcp_log=path)), [])
+
+    def test_mcp_shape_rules(self) -> None:
+        good = {"calls": 1, "counts": {"argocd": {"read": 1}}, "denied": []}
+        self.assertEqual(self.rules(self.record(mcp=good)), [])
+        denied = [{"server": "a", "tool": "t", "reason": "r"}]
+        cases = (
+            "x",
+            {**good, "extra": 1},
+            {**good, "calls": -1},
+            {**good, "calls": True},
+            {**good, "calls": 2},
+            {**good, "counts": []},
+            {**good, "counts": {"a": 1}},
+            {**good, "counts": {"a": {"read": 0}}, "calls": 0},
+            {**good, "counts": {1: {"read": 1}}},
+            {**good, "denied": {}},
+            {**good, "denied": [1]},
+            {**good, "denied": [{"server": "a"}]},
+            {**good, "denied": [{"server": "a", "tool": 1, "reason": "r"}]},
+        )
+        for bad in cases:
+            self.assertEqual(self.rules(self.record(mcp=bad)), ["extension-mcp"], bad)
+        self.assertEqual(self.rules(self.record(mcp={**good, "denied": denied})), [])
+
+    def test_best_practices_line(self) -> None:
+        self.assertEqual(self.rules(self.record(best_practices=self.LINE)), [])
+        for bad in (3, "best-practices: 1 applicable", self.LINE + " "):
+            self.assertEqual(
+                self.rules(self.record(best_practices=bad)),
+                ["extension-best-practices"],
+            )
+        over = self.LINE.replace("5 applicable", "4 applicable")
+        self.assertEqual(
+            self.rules(self.record(best_practices=over)), ["extension-best-practices"]
+        )
+
+    def test_blocking_fail_only_in_an_escalated_record(self) -> None:
+        line = "best-practices: 5 applicable, 3 pass, 1 not applicable, 1 blocking fail"
+        self.assertEqual(
+            self.rules(self.record(best_practices=line)), ["best-practices-blocking"]
+        )
+        escalated = load("valid-escalated.json")
+        escalated["extensions"][rr.WORKER]["best_practices"] = line
+        self.assertEqual(rr.validate(escalated), [])
+
+    def test_a_secret_shaped_argument_never_reaches_the_record(self) -> None:
+        secret = "password=" + "hunter2" * 3
+        path = self.log(self.call("argocd", "write", "denied", secret))
+        record = rr.with_extensions(load("valid-success.json"), mcp_log=path)
+        self.assertNotIn("hunter2", json.dumps(record))
+        self.assertEqual(rr.validate(record), [])
+        leaked = self.record(
+            mcp={
+                "calls": 1,
+                "counts": {"argocd": {"write": 1}},
+                "denied": [{"server": "argocd", "tool": "t", "reason": secret}],
+            }
+        )
+        self.assertEqual(self.rules(leaked), ["secret-shape"])
+
+    def test_mcp_summary_errors(self) -> None:
+        with self.assertRaises(rr.RecordError):
+            rr.mcp_summary(self.tmp / "none.jsonl")
+
+    def test_cli_renders_and_validates_the_extensions(self) -> None:
+        facts = load("valid-success.json")
+        for key in ("schema_version", "pr", "evidence", "degrade_notes"):
+            del facts[key]
+        facts_path = self.tmp / "facts.json"
+        facts_path.write_text(json.dumps(facts), encoding="utf-8")
+        log = self.calls()
+        argv = ["render", str(facts_path), "--mcp-log", log]
+        code, out, _ = run(
+            [*argv, "--components", "C-10,C-02,", "--best-practices", self.LINE]
+        )
+        self.assertEqual(code, 0)
+        record_path = self.tmp / "record.json"
+        record_path.write_text(out, encoding="utf-8")
+        own = json.loads(out)["extensions"][rr.WORKER]
+        self.assertEqual(own["components"], ["C-02", "C-10"])
+        self.assertEqual(own["best_practices"], self.LINE)
+        code, text, _ = run(["validate", "--mcp-log", log, str(record_path)])
+        self.assertEqual((code, text), (0, "VALID\n"))
+        code, text, _ = run(["validate", "--mcp-log", self.log(), str(record_path)])
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: mcp-log:", text)
+        code, out, _ = run(["render", str(facts_path), "--components", ""])
+        self.assertEqual(json.loads(out)["extensions"][rr.WORKER]["components"], [])
+        code, _, err = run(
+            ["render", str(facts_path), "--mcp-log", str(self.tmp / "x")]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read the call log", err)
 
 
 class GitDiffTests(unittest.TestCase):

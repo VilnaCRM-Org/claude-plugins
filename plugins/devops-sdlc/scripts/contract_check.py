@@ -44,6 +44,16 @@ release path: the release file is App-owned, an App diff stays inside the releas
 ref and flag-file shapes, and an agent diff changes one add-on pin. The body file is
 reserved for a later check; it is only read to prove that it exists.
 
+Story 8.21 extends ``lint-deploy-diff`` for the platform kinds. ``--catalog [FILE]``
+(the shipped catalog when no file is given) prints one ``COMPONENT: <id> kinds=...
+files=...`` line for each catalog component that owns a changed file and reports each
+file that no component owns and no non-component glob allows as an ``unowned``
+violation, so a docs-only diff prints no component and exits 0. An agent diff that
+changes a system-upgrade-controller ``Plan`` (a YAML file with ``kind: Plan``) is also
+checked: a ``version`` that moves more than one minor from the previous pin and a
+``concurrency`` above 1 are ``upgrade plan`` violations that name the field and both
+values.
+
 Story 2.4 adds ``lint-makefile <Makefile>``: the four stack targets
 (``stack-up``, ``stack-test``, ``stack-logs``, ``stack-down``) must exist, each with a
 ``## help`` comment on its target line, in the Makefile or an ``include`` file. With
@@ -75,12 +85,14 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import component_catalog  # noqa: E402
 import miniyaml  # noqa: E402
 import validate_profile  # noqa: E402
 from redaction import redact  # noqa: E402
 
 __all__ = [
     "ANALYSIS_TEMPLATES",
+    "classify_diff",
     "compare_charts",
     "lint_deploy_diff",
     "ENVIRONMENTS",
@@ -1403,7 +1415,133 @@ def _agent_findings(
                 ("release file is App-owned", f"{path}: the agent never edits it")
             )
     out.extend(_staging_findings(lines, head))
+    out.extend(_plan_findings(_hunk_sections(lines), head))
     return out
+
+
+# --- platform kinds of lint-deploy-diff (Story 8.21) ------------------------------
+
+CATALOG_PATH = (
+    Path(__file__).resolve().parents[1] / "contract" / "component-catalog.yml"
+)
+PLAN_RULE = "upgrade plan"
+MAX_CONCURRENCY = 1
+_PLAN_KIND_RE = re.compile(r"^\s*kind:\s*Plan\s*$")
+_PLAN_VERSION_RE = re.compile(r"^\s*version:\s*[\"']?(v?(\d+)\.(\d+)[^\"'\s]*)")
+_CONCURRENCY_RE = re.compile(r"^\s*concurrency:\s*[\"']?(\d+)")
+YAML_SUFFIXES = (".yaml", ".yml")
+
+
+def _hunk_sections(lines: list[str]) -> dict[str, list[str]]:
+    """Return the hunk lines of each file (by its new path) of a unified diff."""
+    sections: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    inside = False
+    for line in lines:
+        git = _GIT_RE.match(line)
+        if git:
+            current, inside = sections.setdefault(git.group(2), []), False
+        elif _HUNK_HEAD_RE.match(line):
+            inside = True
+        elif inside and current is not None and line[:1] in (" ", "+", "-"):
+            current.append(line)
+    return sections
+
+
+def _head_lines(head: str | None, path: str) -> list[str] | None:
+    """Return the lines of ``path`` in the head checkout, or ``None`` without them."""
+    if head is None:
+        return None
+    try:
+        return (Path(head) / path).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _values(lines: list[str], mark: str, pattern: re.Pattern[str]) -> list[re.Match]:
+    return [m for t in lines if t[:1] == mark and (m := pattern.match(t[1:]))]
+
+
+def _skip_findings(path: str, lines: list[str]) -> list[Finding]:
+    """Refuse a ``version`` that moves a different major or more than one minor.
+
+    Either direction counts: a downgrade of several minors is as unsupported as a skip.
+    """
+    out: list[Finding] = []
+    old = _values(lines, "-", _PLAN_VERSION_RE)
+    new = _values(lines, "+", _PLAN_VERSION_RE)
+    for before, after in zip(old, new, strict=False):
+        major, minor = (
+            int(after.group(2)) - int(before.group(2)),
+            int(after.group(3)) - int(before.group(3)),
+        )
+        if major != 0 or abs(minor) > 1:
+            out.append(
+                (
+                    PLAN_RULE,
+                    f"{path}: version {before.group(1)} to {after.group(1)} "
+                    "moves more than one minor version from the previous pin",
+                )
+            )
+    return out
+
+
+def _concurrency_findings(path: str, post: list[str]) -> list[Finding]:
+    """Refuse a ``concurrency`` above one: one server at a time."""
+    return [
+        (
+            PLAN_RULE,
+            f"{path}: concurrency {match.group(1)} is above the limit "
+            f"{MAX_CONCURRENCY}",
+        )
+        for text in post
+        if (match := _CONCURRENCY_RE.match(text))
+        and int(match.group(1)) > MAX_CONCURRENCY
+    ]
+
+
+def _plan_findings(sections: dict[str, list[str]], head: str | None) -> list[Finding]:
+    """Check each system-upgrade-controller ``Plan`` the diff changes (FR-48).
+
+    A file is a ``Plan`` when its head file or its hunk lines carry ``kind: Plan``.
+    The version of each ``Plan`` may move one minor of the previous pin, and the
+    concurrency of the post-change file may not exceed one.
+    """
+    out: list[Finding] = []
+    for path, lines in sections.items():
+        if not path.endswith(YAML_SUFFIXES):
+            continue
+        whole = _head_lines(head, path)
+        post = whole or [t[1:] for t in lines if t[:1] in (" ", "+")]
+        if not any(_PLAN_KIND_RE.match(t) for t in post + [t[1:] for t in lines]):
+            continue
+        out.extend(_skip_findings(path, lines))
+        out.extend(_concurrency_findings(path, post))
+    return out
+
+
+def classify_diff(
+    lines: list[str], catalog: str | Path
+) -> tuple[list[str], list[Finding]]:
+    """Classify the files of a diff by catalog component and kind.
+
+    Returns the ``COMPONENT`` lines (one for each owning component, with its kinds
+    and its changed files) and one ``unowned`` finding for each file that no
+    component owns and no non-component glob allows: the input of the ``CQ-n``
+    lens row. A docs-only diff has no line and no finding.
+    """
+    box = component_catalog._selectable(str(catalog), ())  # noqa: SLF001
+    owned, unowned = component_catalog._classify(  # noqa: SLF001
+        box, _diff_files(lines)
+    )
+    found = [
+        f"COMPONENT: {box.rows[i]['id']} kinds={','.join(box.rows[i]['kinds']) or '-'} "
+        f"files={','.join(sorted(owned[i]))}"
+        for i in sorted(owned)
+    ]
+    return found, [
+        ("unowned", f"{path}: no catalog component owns it") for path in unowned
+    ]
 
 
 def lint_deploy_diff(
@@ -1435,6 +1573,17 @@ def _cmd_lint_deploy_diff(args: argparse.Namespace) -> int:
         print(f"ERROR: cannot read the input: {error}", file=sys.stderr)
         return 2
     findings = lint_deploy_diff(lines, args.opener, args.head)
+    try:
+        components, unowned = classify_diff(lines, args.catalog or CATALOG_PATH)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"ERROR: cannot read the catalog: {error}", file=sys.stderr)
+        return 2
+    for line in components:
+        print(line)
+    # Without --catalog the shipped catalog still classifies the diff (the CQ-n
+    # input); only an explicit --catalog turns an unowned file into a violation.
+    if args.catalog:
+        findings = findings + unowned
     for rule, detail in findings:
         print(f"VIOLATION: {rule}: {detail}")
     if findings:
@@ -1777,6 +1926,12 @@ def main(argv: list[str] | None = None) -> int:
     deploy.add_argument(
         "--head",
         help="head checkout directory (judges flag files and pin scopes whole)",
+    )
+    deploy.add_argument(
+        "--catalog",
+        nargs="?",
+        const=str(CATALOG_PATH),
+        help="catalog file (default: the shipped catalog); also prints COMPONENT lines",
     )
     deploy.set_defaults(func=_cmd_lint_deploy_diff)
     make = commands.add_parser("lint-makefile", help="check the stack targets")
