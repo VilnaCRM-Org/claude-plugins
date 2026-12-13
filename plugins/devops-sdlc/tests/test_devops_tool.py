@@ -1,0 +1,753 @@
+"""Tests for the guarded routes of ``devops_k8s.py`` (Story 2.6).
+
+Every process the routes start is a fake placed first on ``PATH``: one script that
+logs its argument vector and environment to a JSON-lines file, so the command
+recorder shows exactly what was launched.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+PLUGIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PLUGIN / "scripts"))
+
+import allowlist  # noqa: E402
+import devops  # noqa: E402
+import devops_k8s  # noqa: E402
+
+PROFILE = (PLUGIN / "tests" / "fixtures" / "profiles" / "valid.yml").read_text(
+    encoding="utf-8"
+)
+FAKE = f"""#!{sys.executable}
+import json, os, subprocess, sys, time
+
+name = os.path.basename(sys.argv[0])
+args = sys.argv[1:]
+fake = os.environ["FAKE_DIR"]
+
+
+def read(file):
+    with open(os.path.join(fake, file), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def option(flag):
+    return args[args.index(flag) + 1] if flag in args else None
+
+
+def log(extra=None):
+    entry = {{"tool": name, "args": args, "env": dict(os.environ), "extra": extra}}
+    with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry) + "\\n")
+
+
+log()
+if os.environ.get("FAKE_SLEEP"):
+    time.sleep(30)
+if name == "kubectl":
+    if "can-i" in args:
+        print(read("cani-" + option("--context") + ".txt"), end="")
+    elif "current-context" in args:
+        with open(os.environ["KUBECONFIG"], encoding="utf-8") as handle:
+            for line in handle.read().splitlines():
+                if line.startswith("current-context:"):
+                    print(line.split(":", 1)[1].strip())
+    elif os.environ.get("FAKE_FAIL"):
+        sys.stderr.write("boom\\n")
+        sys.exit(3)
+    else:
+        print("API_TOKEN=supersecretvalue123456")
+elif name == "k3d":
+    if not os.path.exists(os.path.join(fake, "k3d.yaml")):
+        sys.exit(1)
+    print(read("k3d.yaml"), end="")
+elif name == "make":
+    if args[0] == "stack-test":
+        subprocess.run(["kubectl", "config", "current-context"], check=False)
+    elif args[0] == "pulumi-validate":
+        subprocess.run(["pulumi", "preview"], check=False)
+    sys.exit(int(os.environ.get("FAKE_MAKE_EXIT", "0")))
+elif name == "pulumi":
+    credentials = os.path.join(os.environ["HOME"], ".pulumi", "credentials.json")
+    log({{"credentials": os.path.exists(credentials)}})
+elif name == "gh":
+    path = os.path.join(fake, "gh-" + args[1].split("?")[0].replace("/", "_"))
+    if not os.path.exists(path):
+        sys.exit(1)
+    print(read(os.path.basename(path)), end="")
+"""
+K3D_DEMO = """apiVersion: v1
+contexts:
+- context: {cluster: k3d-demo, user: admin}
+  name: k3d-demo
+current-context: k3d-demo
+kind: Config
+"""
+HOST_KUBECONFIG = "apiVersion: v1\nkind: Config\ncurrent-context: acme-main\n"
+READ_ONLY = """Resources   Non-Resource URLs   Resource Names   Verbs
+selfsubjectreviews.authentication.k8s.io   []   []   [create]
+selfsubjectaccessreviews.authorization.k8s.io   []   []   [create]
+selfsubjectrulesreviews.authorization.k8s.io   []   []   [create]
+pods   []   []   [get list watch]
+   [/healthz]   []   [get]
+"""
+CAN_CREATE = READ_ONLY + "pods/exec    []   []   [get create]\n"
+CAN_ALL = READ_ONLY + "*.*    []   []   [*]\n"
+NON_RESOURCE_WRITE = READ_ONLY + "                  [/metrics]   []   [delete]\n"
+GARBAGE = READ_ONLY + "this is not a permission row\n"
+PLATFORM = "acme/platform"
+BOOTSTRAP = "acme/bootstrap-infrastructure"
+STATUSES = ["BMAD FR/NFR Review Gate", "devops-sdlc/static-gates"]
+
+
+def ruleset(
+    *,
+    statuses=STATUSES,
+    pull_request=True,
+    bypass=(),
+    include=("~DEFAULT_BRANCH",),
+    exclude=(),
+    enforcement="active",
+    **extra,
+) -> dict:
+    rules = [{"type": "pull_request"}] if pull_request else []
+    rules.append(
+        {
+            "type": "required_status_checks",
+            "parameters": {
+                "required_status_checks": [{"context": c} for c in statuses]
+            },
+        }
+    )
+    return {
+        "id": 11,
+        "name": "default",
+        "target": "branch",
+        "enforcement": enforcement,
+        "conditions": {
+            "ref_name": {"include": list(include), "exclude": list(exclude)}
+        },
+        "rules": rules,
+        "bypass_actors": list(bypass),
+        **extra,
+    }
+
+
+def listing(*entries) -> list:
+    return [
+        {"id": e["id"], "enforcement": e["enforcement"], "target": e["target"]}
+        for e in entries
+    ]
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        base = Path(self.temp.name).resolve()
+        self.root = base / "repo"
+        self.fake = base / "fake"
+        self.bin = base / "bin"
+        for directory in (self.root / ".claude", self.fake, self.bin):
+            directory.mkdir(parents=True)
+        for name in ("kubectl", "helm", "argocd", "k3d", "make", "pulumi", "gh"):
+            script = self.bin / name
+            script.write_text(FAKE, encoding="utf-8")
+            script.chmod(script.stat().st_mode | stat.S_IXUSR)
+        self.log = base / "log.jsonl"
+        self.host_kubeconfig = base / "host-kube.yaml"
+        self.host_kubeconfig.write_text(HOST_KUBECONFIG, encoding="utf-8")
+        self.profile(PROFILE)
+        environment = {
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_DIR": str(self.fake),
+            "FAKE_LOG": str(self.log),
+            "KUBECONFIG": str(self.host_kubeconfig),
+            "CLOUDFLARE_API_TOKEN": "cf-host-value",
+            "CONTABO_CLIENT_ID": "contabo-host-value",
+            "PULUMI_ACCESS_TOKEN": "pulumi-host-value",
+            "AWS_PROFILE": "host-profile",
+            "ARGOCD_AUTH_TOKEN": "argocd-host-value",
+            "GH_TOKEN": "gh-host-value",
+            "GITHUB_TOKEN": "github-host-value",
+        }
+        patcher = mock.patch.dict(os.environ, environment)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def profile(self, text: str) -> None:
+        (self.root / ".claude" / "devops-sdlc.yml").write_text(text, encoding="utf-8")
+
+    def write(self, relative: str, text: str) -> Path:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def put(self, name: str, content) -> None:
+        text = content if isinstance(content, str) else json.dumps(content)
+        (self.fake / name).write_text(text, encoding="utf-8")
+
+    def run_cli(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = devops_k8s.main(list(argv))
+            except SystemExit as stopped:
+                code = int(stopped.code)
+        return code, out.getvalue(), err.getvalue()
+
+    def tool(self, *vector: str, context: str | None = None, extra=()) -> tuple:
+        argv = ["tool", "--repo", str(self.root), *extra]
+        if context:
+            argv += ["--context", context]
+        return self.run_cli(*argv, "--", *vector)
+
+    def exec_key(self, key: str, *extra: str) -> tuple[int, str, str]:
+        return self.run_cli("exec", "--repo", str(self.root), "--make-key", key, *extra)
+
+    def preflight(self, *extra: str) -> tuple[int, str, str]:
+        return self.run_cli("preflight", "--repo", str(self.root), *extra)
+
+    def launched(self) -> list[dict]:
+        if not self.log.exists():
+            return []
+        lines = self.log.read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines]
+
+    def evidence(self) -> list[Path]:
+        return sorted((self.root / devops.ARTIFACT_ROOT).glob("*.json"))
+
+
+class ToolRouteTests(Base):
+    def test_allowed_vector_runs_without_a_shell_and_leaves_evidence(self) -> None:
+        code, out, _ = self.tool("kubectl", "get", "pods", context="k3d-demo")
+        self.assertEqual(code, 0)
+        record = json.loads(out)
+        self.assertEqual(record["status"], "COMPLETED")
+        self.assertNotIn("supersecretvalue123456", out)
+        self.assertEqual(
+            self.launched()[0]["args"], ["--context", "k3d-demo", "get", "pods"]
+        )
+        (path,) = self.evidence()
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(stored["intention_sha256"], record["intention_sha256"])
+        self.assertEqual(
+            stored["intention_sha256"], devops.canonical_hash(stored["intention"])
+        )
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertNotIn("supersecretvalue123456", path.read_text(encoding="utf-8"))
+
+    def test_evidence_files_are_not_overwritten(self) -> None:
+        self.tool("kubectl", "get", "pods", context="k3d-demo")
+        self.tool("kubectl", "get", "pods", context="k3d-demo")
+        self.assertEqual(len(self.evidence()), 2)
+
+    def test_context_flag_is_not_injected_twice_or_for_other_tools(self) -> None:
+        self.tool("kubectl", "--context", "k3d-demo", "get", "pods", context="k3d-demo")
+        self.tool("helm", "get", "all", "rel", context="k3d-demo")
+        self.tool("argocd", "app", "list", context="k3d-demo")
+        self.tool("make", "helm-lint")
+        args = [entry["args"] for entry in self.launched()]
+        self.assertEqual(args[0], ["--context", "k3d-demo", "get", "pods"])
+        self.assertEqual(args[1][:2], ["--kube-context", "k3d-demo"])
+        self.assertEqual(args[2][:2], ["--argocd-context", "k3d-demo"])
+        self.assertEqual(args[3], ["helm-lint"])
+
+    def test_denied_verb_matrix_starts_no_process(self) -> None:
+        contexts = ("acme-main", "acme-rehearsal", "unknown-prod")
+        vectors = [
+            [tool, *verb]
+            for tool, verbs in allowlist.DENIED_VERBS.items()
+            for verb in verbs
+        ]
+        vectors += [["kubectl", "frobnicate"], ["kubectl", "autoscale", "x"]]
+        vectors += [["gh", "pr", "merge", "1"], ["git", "push", "origin", "main"]]
+        for context in contexts:
+            for vector in vectors:
+                with self.subTest(context=context, vector=vector):
+                    code, out, err = self.tool(*vector, context=context)
+                    self.assertEqual(code, 2)
+                    self.assertEqual(json.loads(out)["status"], "REFUSED")
+                    self.assertIn("refused:", err)
+        self.assertEqual(self.launched(), [])
+        self.assertEqual(self.evidence(), [])
+
+    def test_read_verb_is_allowed_on_a_main_context(self) -> None:
+        code, _, _ = self.tool("kubectl", "get", "pods", context="acme-main")
+        self.assertEqual(code, 0)
+
+    def test_failed_and_unstartable_and_slow_processes(self) -> None:
+        with mock.patch.dict(os.environ, {"FAKE_FAIL": "1"}):
+            code, out, _ = self.tool("kubectl", "get", "pods", context="k3d-demo")
+        self.assertEqual((code, json.loads(out)["status"]), (1, "FAILED"))
+        self.assertIn("boom", json.loads(out)["stderr"])
+        code, out, _ = self.tool("kubeconform", "-h")
+        self.assertEqual((code, json.loads(out)["status"]), (2, "NOT_STARTED"))
+        self.assertFalse(json.loads(out)["executed"])
+        with mock.patch.dict(os.environ, {"FAKE_SLEEP": "1"}):
+            code, out, _ = self.tool(
+                "kubectl", "get", "pods", context="k3d-demo", extra=("--timeout", "1")
+            )
+        self.assertEqual((code, json.loads(out)["status"]), (1, "TIMEOUT"))
+
+    def test_usage_and_profile_errors(self) -> None:
+        self.assertEqual(self.run_cli("tool", "--repo", str(self.root))[0], 2)
+        self.assertEqual(
+            self.run_cli("preflight", "--repo", str(self.root), "--", "git")[0], 2
+        )
+        self.assertEqual(self.tool("git", "status", extra=("--timeout", "0"))[0], 2)
+        (self.root / ".claude" / "devops-sdlc.yml").unlink()
+        code, _, err = self.tool("git", "status")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: profile", err)
+        code, _, err = self.run_cli(
+            "tool", "--repo", str(self.root / "missing"), "--", "git"
+        )
+        self.assertEqual(code, 2)
+
+    def test_operating_system_error_is_reported(self) -> None:
+        with mock.patch.object(
+            devops_k8s.Route, "run", side_effect=OSError(5, "disk", "x")
+        ):
+            self.assertEqual(self.tool("git", "status")[0], 2)
+
+
+class ExecRouteTests(Base):
+    def test_mapped_key_runs_make_with_that_target_only(self) -> None:
+        self.put("k3d.yaml", K3D_DEMO)
+        code, out, _ = self.exec_key("helm_lint")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["status"], "COMPLETED")
+        makes = [e for e in self.launched() if e["tool"] == "make"]
+        self.assertEqual([m["args"] for m in makes], [["helm-lint"]])
+        (kubeconfig,) = [e for e in self.evidence() if "kubeconfig" in e.name]
+        self.assertNotIn("admin", kubeconfig.read_text(encoding="utf-8"))
+
+    def test_null_mapping_reports_capability_absent(self) -> None:
+        code, out, _ = self.exec_key("contract_lint")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["status"], "CAPABILITY_ABSENT")
+        self.assertEqual(self.launched(), [])
+
+    def test_unknown_key_is_a_usage_error(self) -> None:
+        code, _, err = self.exec_key("raw_command")
+        self.assertEqual(code, 2)
+        self.assertIn("Unknown make key", err)
+
+    def test_child_sees_only_a_local_context_and_a_scrubbed_environment(self) -> None:
+        self.put("k3d.yaml", K3D_DEMO)
+        code, out, _ = self.exec_key("stack_test")
+        self.assertEqual(code, 0)
+        self.assertIn("k3d-demo", json.loads(out)["stdout"])
+        self.assertNotIn("acme-main", json.loads(out)["stdout"])
+        entries = {e["tool"]: e for e in self.launched() if e["tool"] != "kubectl"}
+        env = entries["make"]["env"]
+        isolated = self.root / "target" / "do-sdlc"
+        self.assertEqual(env["KUBECONFIG"], str(isolated / "kubeconfig-local.yaml"))
+        self.assertEqual(env["HOME"], str(isolated / "home"))
+        self.assertEqual(env["XDG_CONFIG_HOME"], str(isolated / "home"))
+        for name in env:
+            for prefix in ("CLOUDFLARE_", "CONTABO_", "AWS_", "ARGOCD_"):
+                self.assertFalse(name.startswith(prefix), name)
+        self.assertNotIn("GH_TOKEN", env)
+        self.assertNotIn("GITHUB_TOKEN", env)
+        self.assertEqual(
+            sorted(name for name in env if name.startswith("PULUMI_")),
+            ["PULUMI_BACKEND_URL", "PULUMI_HOME"],
+        )
+        self.assertEqual(self.launched()[-1]["env"]["KUBECONFIG"], env["KUBECONFIG"])
+
+    def test_pulumi_sees_an_empty_home_and_no_credentials(self) -> None:
+        self.put("k3d.yaml", K3D_DEMO)
+        stale = self.root / "target" / "do-sdlc" / "home" / ".pulumi"
+        stale.mkdir(parents=True)
+        (stale / "credentials.json").write_text("{}", encoding="utf-8")
+        code, _, _ = self.exec_key("pulumi_validate")
+        self.assertEqual(code, 0)
+        (call,) = [e for e in self.launched() if e["tool"] == "pulumi" and e["extra"]]
+        env = call["env"]
+        isolated = self.root / "target" / "do-sdlc"
+        self.assertEqual(env["PULUMI_HOME"], str(isolated / "pulumi-home"))
+        self.assertEqual(
+            env["PULUMI_BACKEND_URL"], f"file://{isolated / 'pulumi-empty'}"
+        )
+        self.assertNotIn("PULUMI_ACCESS_TOKEN", env)
+        self.assertEqual(call["extra"], {"credentials": False})
+        self.assertEqual(list((isolated / "pulumi-home").iterdir()), [])
+        self.assertEqual(list((isolated / "pulumi-empty").iterdir()), [])
+
+    def test_non_local_context_in_the_isolated_file_exits_before_make(self) -> None:
+        for text in (
+            K3D_DEMO.replace("k3d-demo", "acme-main"),
+            K3D_DEMO.replace("name: k3d-demo", "name: k3d-other\n- name: prod"),
+            K3D_DEMO.replace("current-context: k3d-demo", "current-context: prod"),
+            "apiVersion: v1\ncontexts:\n- plain\n",
+        ):
+            self.put("k3d.yaml", text)
+            code, _, err = self.exec_key("stack_test")
+            self.assertEqual(code, 2, text)
+            self.assertIn("isolated kubeconfig", err)
+        self.assertEqual(
+            [e["tool"] for e in self.launched() if e["tool"] == "make"], []
+        )
+
+    def test_unreadable_k3d_output_exits_before_make(self) -> None:
+        for text in ("a: [unterminated", "- a\n- b\n"):
+            self.put("k3d.yaml", text)
+            code, _, err = self.exec_key("stack_test")
+            self.assertEqual(code, 2, text)
+            self.assertIn("k3d kubeconfig", err)
+        self.assertNotIn("make", [e["tool"] for e in self.launched()])
+
+    def test_missing_clusters_leave_an_empty_kubeconfig(self) -> None:
+        code, _, _ = self.exec_key("helm_lint")
+        self.assertEqual(code, 0)
+        path = self.root / "target" / "do-sdlc" / "kubeconfig-local.yaml"
+        self.assertEqual(path.read_text(encoding="utf-8"), devops_k8s.EMPTY_KUBECONFIG)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_failing_make_exits_one(self) -> None:
+        with mock.patch.dict(os.environ, {"FAKE_MAKE_EXIT": "5"}):
+            code, out, _ = self.exec_key("helm_lint")
+        self.assertEqual((code, json.loads(out)["exit_code"]), (1, 5))
+
+    def test_governed_makefile_with_a_credential_exits_before_any_process(self) -> None:
+        self.write(
+            "Makefile", "stack-test:\n\tkubectl --kubeconfig ~/.kube/config get pods\n"
+        )
+        code, _, err = self.exec_key("stack_test")
+        self.assertEqual(code, 2)
+        self.assertIn("LINT: kubeconfig: Makefile:2:", err)
+        self.write("Makefile", "stack-test:\n\tpulumi up --yes\n")
+        self.assertEqual(self.exec_key("stack_test")[0], 2)
+        self.assertEqual(self.launched(), [])
+        self.assertFalse((self.root / "target").exists())
+
+    def test_refused_make_vector_exits_two(self) -> None:
+        refusal = allowlist.Decision(False, "no")
+        with mock.patch.object(allowlist, "decide", return_value=refusal):
+            code, _, err = self.exec_key("helm_lint")
+        self.assertEqual(code, 2)
+        self.assertIn("refused: no", err)
+        self.assertEqual(self.launched(), [])
+
+    def test_symlinked_isolated_directory_is_refused(self) -> None:
+        (self.root / "target").mkdir()
+        (self.root / "target" / "do-sdlc").symlink_to(self.fake)
+        self.assertEqual(self.exec_key("helm_lint")[0], 2)
+        self.assertEqual(self.launched(), [])
+
+
+class LintTests(Base):
+    def reasons(self, makefile: str, **files: str) -> list[tuple[str, str]]:
+        self.write("Makefile", makefile)
+        for name, text in files.items():
+            self.write(name.replace("__", "/"), text)
+        return devops_k8s.lint_credentials(self.root)
+
+    def test_every_forbidden_reference_is_reported_with_file_and_line(self) -> None:
+        cases = {
+            "kubectl get pods --kubeconfig ~/.kube/config": "kubeconfig",
+            "kubectl get pods --kubeconfig=/tmp/prod.yaml": "kubeconfig",
+            "KUBECONFIG=/tmp/prod.yaml kubectl get pods": "kubeconfig",
+            "helm list --kube-context prod-main": "context",
+            "kubectl --context=prod-main get pods": "context",
+            "kubectl config use-context prod-main": "context",
+            "cat ~/.pulumi/credentials.json": "credential path",
+            "cat $HOME/.aws/credentials": "credential path",
+            "pulumi up --yes": "pulumi",
+            "pulumi --non-interactive destroy": "pulumi",
+            "pulumi -s prod up": "pulumi",
+            "pulumi login": "pulumi",
+        }
+        for command, rule in cases.items():
+            with self.subTest(command=command):
+                found = self.reasons(f"all:\n\t@{command}\n")
+                self.assertTrue(any(f[0] == rule for f in found), found)
+                self.assertTrue(all(f[1].startswith("Makefile:2:") for f in found))
+
+    def test_stack_target_findings_are_not_credential_findings(self) -> None:
+        self.assertEqual(self.reasons("all:\n\ttrue\n"), [])
+
+    def test_local_references_are_clean(self) -> None:
+        clean = (
+            "KUBECONFIG ?= target/do-sdlc/kubeconfig-local.yaml\n"
+            "# kubectl --kubeconfig ~/.kube/config is only a comment\n"
+            "a:\n\tkubectl --kubeconfig=$(KUBECONFIG) --context k3d-demo get pods\n"
+            "\tkubectl --kubeconfig $$KUBECONFIG --context=k3d-$(NAME) get pods\n"
+            "\tkubectl --kubeconfig ${KUBECONFIG} get pods\n"
+            "\tKUBECONFIG=$KUBECONFIG kubectl get pods\n"
+            "\tkubectl --kubeconfig $(CURDIR)/target/do-sdlc/kubeconfig-local.yaml\n"
+            "\tpulumi preview\n\thelm lint charts/x\n"
+        )
+        self.assertEqual(self.reasons(clean), [])
+
+    def test_included_files_and_recipe_scripts_are_scanned(self) -> None:
+        found = self.reasons(
+            "include mk/extra\n-include missing.mk\n"
+            "sinclude Makefile\n"
+            "run:\n\t./scripts/run arg\n\t@bash scripts/dir.sh 'x'\n\tsh $(SCRIPT)\n"
+            "\tmake -C scripts\n",
+            mk__extra="all:\n\tpulumi up\n",
+            scripts__run="kubectl --context prod get pods\n",
+        )
+        self.assertEqual(
+            sorted((rule, detail.split(": ")[0]) for rule, detail in found),
+            [("context", "scripts/run:1"), ("pulumi", "mk/extra:2")],
+        )
+
+    def test_scan_follows_cycles_once(self) -> None:
+        self.write("a.mk", "include b.mk\n")
+        self.write("b.mk", "include a.mk\n\tpulumi up\n")
+        self.write("Makefile", "include a.mk\n\tpulumi up\n")
+        self.assertEqual(len(devops_k8s.lint_credentials(self.root)), 2)
+
+    def test_every_makefile_name_is_linted_and_directories_are_ignored(self) -> None:
+        self.write("Makefile", "a:\n\tpulumi up\n")
+        self.write("makefile", "a:\n\tpulumi login\n")
+        (self.root / "GNUmakefile").mkdir()
+        self.assertEqual(len(devops_k8s.lint_credentials(self.root)), 2)
+
+    def test_a_symlinked_makefile_is_linted_through_the_link(self) -> None:
+        self.write("real/Makefile", "a:\n\tkubectl --context prod-main delete ns x\n")
+        (self.root / "Makefile").symlink_to(self.root / "real" / "Makefile")
+        found = devops_k8s.lint_credentials(self.root)
+        self.assertEqual([rule for rule, _ in found], ["context"])
+        code, _, err = self.exec_key("stack_test")
+        self.assertEqual(code, 2)
+        self.assertIn("LINT: context:", err)
+        self.assertEqual(self.launched(), [])
+
+    def test_a_makefile_that_cannot_be_read_is_a_finding(self) -> None:
+        (self.root / "Makefile").write_bytes(b"\xff\xfe")
+        found = devops_k8s.lint_credentials(self.root)
+        self.assertEqual([rule for rule, _ in found], ["not scanned"])
+        self.assertIn("Makefile cannot be read", found[0][1])
+
+    def test_the_lint_is_the_contract_check_lint(self) -> None:
+        self.write("Makefile", "a:\n\tpulumi up\n")
+        with mock.patch.object(
+            devops_k8s.contract_check, "lint_makefile", return_value=[]
+        ) as lint:
+            self.assertEqual(devops_k8s.lint_credentials(self.root), [])
+        lint.assert_called_once_with(self.root / "Makefile", credentials=True)
+
+
+class PreflightTests(Base):
+    def conforming(self, repo: str = PLATFORM, **options) -> None:
+        entry = ruleset(**options)
+        key = repo.replace("/", "_")
+        self.put(f"gh-repos_{key}_rulesets", listing(entry))
+        self.put(f"gh-repos_{key}_rulesets_11", entry)
+
+    def passing(self) -> None:
+        for context in ("acme-main", "acme-rehearsal"):
+            self.put(f"cani-{context}.txt", READ_ONLY)
+        self.conforming(PLATFORM)
+        self.conforming(BOOTSTRAP)
+
+    def test_read_only_credentials_and_conforming_rulesets_pass(self) -> None:
+        self.passing()
+        code, out, _ = self.preflight()
+        self.assertEqual((code, out), (0, "PREFLIGHT: ok\n"))
+        calls = [(e["tool"], e["args"]) for e in self.launched()]
+        self.assertIn(
+            ("kubectl", ["--context", "acme-main", "auth", "can-i", "--list"]), calls
+        )
+        self.assertIn(("gh", ["api", f"repos/{PLATFORM}/rulesets?per_page=100"]), calls)
+
+    def test_write_verbs_on_a_context_fail_naming_the_context(self) -> None:
+        for listing_text, reason in (
+            (CAN_CREATE, "can create on pods/exec"),
+            (CAN_ALL, "can * on *.*"),
+            (NON_RESOURCE_WRITE, "can delete on non-resource URLs"),
+            (GARBAGE, "unreadable permission line"),
+        ):
+            self.passing()
+            self.put("cani-acme-rehearsal.txt", listing_text)
+            code, out, _ = self.preflight()
+            self.assertEqual(code, 1)
+            self.assertIn("PREFLIGHT: failed", out)
+            self.assertIn(f"context acme-rehearsal: {reason}", out)
+            self.assertNotIn("context acme-main", out)
+
+    def test_unreachable_context_and_refused_vector_fail(self) -> None:
+        self.passing()
+        (self.fake / "cani-acme-main.txt").unlink()
+        code, out, _ = self.preflight()
+        self.assertEqual(code, 1)
+        self.assertIn("context acme-main: kubectl auth can-i --list failed", out)
+        refusal = allowlist.Decision(False, "denied here")
+        with mock.patch.object(allowlist, "decide", return_value=refusal):
+            code, out, _ = self.preflight()
+        self.assertIn("context acme-main: denied here", out)
+        self.assertIn(f"{PLATFORM}: the rulesets cannot be read", out)
+
+    def test_ruleset_failures_name_the_missing_rule(self) -> None:
+        cases = {
+            "no active default-branch ruleset": {"enforcement": "disabled"},
+            "the default-branch ruleset does not require a pull request": {
+                "pull_request": False
+            },
+            "does not require the status devops-sdlc/static-gates": {
+                "statuses": ["BMAD FR/NFR Review Gate"]
+            },
+            "bypass actor RepositoryRole 5 is not the org app": {
+                "bypass": [{"actor_type": "RepositoryRole", "actor_id": 5}]
+            },
+        }
+        for reason, options in cases.items():
+            with self.subTest(reason=reason):
+                self.passing()
+                self.conforming(PLATFORM, **options)
+                code, out, _ = self.preflight()
+                self.assertEqual(code, 1)
+                self.assertIn(reason, out)
+                self.assertIn(PLATFORM, out)
+                self.assertNotIn(f"{BOOTSTRAP}:", out)
+
+    def test_ruleset_on_another_branch_is_not_the_default_branch_ruleset(self) -> None:
+        self.passing()
+        self.conforming(PLATFORM, include=("refs/heads/feature/x",))
+        self.assertIn("no active default-branch ruleset", self.preflight()[1])
+        self.conforming(PLATFORM, include=("refs/heads/main",))
+        self.assertEqual(self.preflight()[0], 0)
+        self.conforming(PLATFORM, include=("~ALL",))
+        self.assertEqual(self.preflight()[0], 0)
+
+    def test_a_hidden_bypass_list_fails_closed(self) -> None:
+        self.passing()
+        entry = ruleset()
+        del entry["bypass_actors"]
+        key = PLATFORM.replace("/", "_")
+        self.put(f"gh-repos_{key}_rulesets", listing(entry))
+        self.put(f"gh-repos_{key}_rulesets_11", entry)
+        code, out, _ = self.preflight()
+        self.assertEqual(code, 1)
+        self.assertIn(f"{PLATFORM}: ruleset default: bypass actors cannot be read", out)
+        self.assertNotIn(f"{BOOTSTRAP}:", out)
+
+    def test_an_agent_identity_that_can_bypass_fails(self) -> None:
+        for value, ok in (("never", True), ("always", False), ("exempt", False)):
+            with self.subTest(value=value):
+                self.passing()
+                self.conforming(PLATFORM, current_user_can_bypass=value)
+                code, out, _ = self.preflight()
+                self.assertEqual(code, 0 if ok else 1)
+                if not ok:
+                    self.assertIn("the agent identity can bypass it", out)
+
+    def test_a_ruleset_that_excludes_the_default_branch_does_not_count(self) -> None:
+        for exclude in ("~DEFAULT_BRANCH", "refs/heads/main"):
+            with self.subTest(exclude=exclude):
+                self.passing()
+                self.conforming(PLATFORM, include=("~ALL",), exclude=(exclude,))
+                self.assertIn("no active default-branch ruleset", self.preflight()[1])
+        self.conforming(PLATFORM, include=("~ALL",), exclude=("refs/heads/dev",))
+        self.assertEqual(self.preflight()[0], 0)
+
+    def test_a_full_page_of_rulesets_fails_closed(self) -> None:
+        self.passing()
+        entries = [dict(ruleset(), id=number) for number in range(100)]
+        self.put(f"gh-repos_{PLATFORM.replace('/', '_')}_rulesets", listing(*entries))
+        code, out, _ = self.preflight()
+        self.assertEqual(code, 1)
+        self.assertIn(f"{PLATFORM}: more than 99 rulesets, not all can be read", out)
+
+    def test_the_org_app_may_bypass_and_nobody_else(self) -> None:
+        self.passing()
+        app = {"actor_type": "Integration", "actor_id": 7}
+        self.put("gh-apps_acme-release-app", {"id": 7})
+        self.conforming(PLATFORM, bypass=[app])
+        self.assertEqual(self.preflight()[0], 0)
+        self.put("gh-apps_acme-release-app", {"id": 8})
+        code, out, _ = self.preflight()
+        self.assertEqual(code, 1)
+        self.assertIn("bypass actor Integration 7 is not the org app", out)
+        (self.fake / "gh-apps_acme-release-app").unlink()
+        self.assertIn("the rulesets cannot be read", self.preflight()[1])
+
+    def test_integration_bypass_without_an_org_app_fails(self) -> None:
+        text = PROFILE.replace("platform_repo: acme/bootstrap-infrastructure\n", "")
+        self.profile(text.replace("org_app: acme-release-app\n", ""))
+        self.passing()
+        app = {"actor_type": "Integration", "actor_id": 7}
+        self.conforming(PLATFORM, bypass=[app])
+        code, out, _ = self.preflight()
+        self.assertEqual(code, 1)
+        self.assertIn("bypass actor Integration 7", out)
+        self.assertNotIn(BOOTSTRAP, out)
+
+    def test_unreadable_rulesets_fail_closed(self) -> None:
+        self.passing()
+        self.put(f"gh-repos_{PLATFORM.replace('/', '_')}_rulesets", "not json")
+        self.assertIn("the rulesets cannot be read", self.preflight()[1])
+        self.put(f"gh-repos_{PLATFORM.replace('/', '_')}_rulesets", [{"id": 1}])
+        self.assertIn("(KeyError)", self.preflight()[1])
+        (self.fake / f"gh-repos_{BOOTSTRAP.replace('/', '_')}_rulesets").unlink()
+        self.assertIn(f"{BOOTSTRAP}: the rulesets cannot be read", self.preflight()[1])
+
+    def test_one_repository_is_checked_once(self) -> None:
+        self.profile(PROFILE.replace(BOOTSTRAP, PLATFORM))
+        self.passing()
+        self.assertEqual(self.preflight()[0], 0)
+        listed = [e for e in self.launched() if e["tool"] == "gh"]
+        self.assertEqual(len([e for e in listed if "/rulesets?" in e["args"][1]]), 1)
+
+    def test_makefile_credentials_fail_naming_file_and_line(self) -> None:
+        self.passing()
+        self.write(
+            "Makefile", "stack-test:\n\tkubectl --kubeconfig ~/.kube/config get\n"
+        )
+        other = Path(self.temp.name) / "other"
+        other.mkdir()
+        (other / "Makefile").write_text("x:\n\tpulumi login\n", encoding="utf-8")
+        code, out, _ = self.preflight("--checkout", str(other))
+        self.assertEqual(code, 1)
+        self.assertIn("PREFLIGHT: failed", out)
+        self.assertIn("makefile kubeconfig: Makefile:2:", out)
+        self.assertIn(f"makefile pulumi: {other}/Makefile:2:", out)
+
+    def test_no_shared_contexts_still_checks_the_repositories(self) -> None:
+        text = PROFILE.replace('main: ["acme-main"]', "main: []")
+        self.profile(text.replace('rehearsal: ["acme-rehearsal"]', "rehearsal: []"))
+        self.passing()
+        self.assertEqual(self.preflight()[0], 0)
+        self.assertNotIn("kubectl", [e["tool"] for e in self.launched()])
+
+
+class MainTests(Base):
+    def test_unknown_command_exits_two(self) -> None:
+        self.assertEqual(self.run_cli("bogus")[0], 2)
+
+    def test_script_runs_as_main(self) -> None:
+        import runpy
+
+        with mock.patch.object(sys, "argv", ["devops_k8s.py", "bogus"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as stopped:
+                    runpy.run_path(
+                        str(PLUGIN / "scripts" / "devops_k8s.py"), run_name="__main__"
+                    )
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_main_reads_the_process_arguments_by_default(self) -> None:
+        with mock.patch.object(sys, "argv", ["devops_k8s.py", "bogus"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    devops_k8s.main()
+
+
+if __name__ == "__main__":
+    unittest.main()

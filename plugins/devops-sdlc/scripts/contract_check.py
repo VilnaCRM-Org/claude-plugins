@@ -41,6 +41,23 @@ agent|app --body FILE`` checks a pull request diff against the ownership rule of
 release path: the release file is App-owned, an App diff stays inside the release,
 ref and flag-file shapes, and an agent diff changes one add-on pin. The body file is
 reserved for a later check; it is only read to prove that it exists.
+
+Story 2.4 adds ``lint-makefile <Makefile>``: the four stack targets
+(``stack-up``, ``stack-test``, ``stack-logs``, ``stack-down``) must exist, each with a
+``## help`` comment on its target line, in the Makefile or an ``include`` file. With
+``--credentials`` the Makefile, its ``include`` files and the scripts its recipes name
+are also scanned line by line; a ``KUBECONFIG=`` or ``--kubeconfig`` other than the
+isolated file, a ``--context`` or ``--kube-context`` that is not ``k3d-*``, a path under
+``.kube``, ``.pulumi`` or ``.aws``, a ``credentials`` file and ``pulumi
+up|destroy|login`` are findings that name file and line. Names resolve against the
+directory of the Makefile, as make does. An include or recipe file that cannot be
+scanned (outside that directory, a variable, unreadable or over 1 MB) is a
+``not scanned`` finding, so the lint fails closed.
+It is a guard for honest mistakes, not a sandbox.
+``check-last-line <file>`` checks the last non-empty line of a captured stack command
+output: a JSON object with exactly the keys ``command``, ``status`` and ``services``.
+Both print ``VIOLATION: <rule>: <detail>`` per finding and exit 1; exit 2 means an
+unreadable file.
 """
 
 from __future__ import annotations
@@ -68,6 +85,8 @@ __all__ = [
     "LADDER",
     "RECORDING_RULES",
     "flag_key_valid",
+    "check_last_line",
+    "lint_makefile",
     "lint_manifests",
     "main",
     "validate",
@@ -1363,6 +1382,294 @@ def _cmd_lint_deploy_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- lint-makefile and check-last-line (Story 2.4) --------------------------------
+
+LAST_LINE_STATUSES = ("ok", "failed")
+ISOLATED_KUBECONFIG = "target/do-sdlc/kubeconfig-local.yaml"
+LOCAL_CONTEXT_PREFIX = "k3d-"
+INCLUDE_WORDS = ("include", "-include", "sinclude")
+STACK_RULES = ("stack target", "stack help")
+LINT_BYTES = 1_000_000
+KUBECONFIG_VARIABLES = ("$KUBECONFIG", "$$KUBECONFIG", "${KUBECONFIG}", "$(KUBECONFIG)")
+_TARGET_RE = re.compile(
+    r"^([A-Za-z0-9_./-]+(?:[ \t]+[A-Za-z0-9_./-]+)*)[ \t]*::?(?![:=])(.*)$"
+)
+_HELP_RE = re.compile(r"##\s*\S")
+_SCRIPT_RE = re.compile(r"^[A-Za-z0-9_./-]+\.(?:sh|bash|py)$")
+_KUBECONFIG_RE = re.compile(r"(?:\bKUBECONFIG\s*[:?+]?=|--kubeconfig(?:=|\s+))\s*(\S+)")
+_CONTEXT_RE = re.compile(r"(?:--(?:kube-)?context(?:=|\s+)|use-context\s+)(\S+)")
+_CRED_PATH_RE = re.compile(
+    r"(?:~|\$\{?HOME\}?)?/?\.(?:kube|pulumi|aws)(?:/|\b)"
+    r"|/credentials(?:\.\w+)?\b|\bcredentials\.(?:json|ya?ml|toml|ini)\b"
+)
+_COMMAND_SPLIT_RE = re.compile(r"[;&|()`]")
+PULUMI_VERBS = ("up", "destroy", "login")
+Source = tuple[Path, list[str]]
+
+
+def check_last_line(text: str) -> list[Finding]:
+    """Check the last JSON line of a stack command against the contract."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return [("last line", "no output line to check")]
+    try:
+        doc = json.loads(lines[-1])
+    except ValueError:
+        return [("last line", "the last line is not JSON")]
+    if not isinstance(doc, dict):
+        return [("last line", "the last line is not a JSON object")]
+    out: list[Finding] = []
+    for key in LAST_LINE_KEYS:
+        if key not in doc:
+            out.append(("last line", f"missing key {key!r}"))
+    for key in sorted(set(doc) - set(LAST_LINE_KEYS)):
+        out.append(("last line", f"unknown key {key!r}"))
+    _last_line_values(doc, out)
+    return out
+
+
+def _last_line_values(doc: dict, out: list[Finding]) -> None:
+    checks = (
+        ("command", STACK_COMMANDS, "command"),
+        ("status", LAST_LINE_STATUSES, "status"),
+    )
+    for key, allowed, label in checks:
+        if key in doc and doc[key] not in allowed:
+            out.append(("last line", f"{label} {doc[key]!r} is not in {list(allowed)}"))
+    services = doc.get("services", [])
+    if not isinstance(services, list) or not all(isinstance(s, str) for s in services):
+        out.append(("last line", "services is not a list of strings"))
+
+
+def _runs_pulumi(line: str) -> bool:
+    """Return whether a command of ``line`` runs ``pulumi`` with up, destroy or login.
+
+    Global flags and their values may stand between ``pulumi`` and the verb
+    (``pulumi -s prod up``), so any later word of the same command counts.
+    """
+    for command in _COMMAND_SPLIT_RE.split(line):
+        words = [word.strip("'\"").lstrip("@+-") for word in command.split()]
+        for index, word in enumerate(words):
+            if word.rsplit("/", 1)[-1] == "pulumi":
+                if any(later in PULUMI_VERBS for later in words[index + 1 :]):
+                    return True
+    return False
+
+
+def _include_of(line: str) -> list[str]:
+    words = line.split()
+    if words and words[0] in INCLUDE_WORDS:
+        return words[1:]
+    return []
+
+
+def _script_words(line: str, recipe: bool) -> list[str]:
+    """Return the words of a recipe or script line that may name a file."""
+    if recipe and not line.startswith("\t"):
+        return []
+    words = [word.strip("'\"@-") for word in line.split()]
+    return [word.removeprefix("./") for word in words if word and "$" not in word]
+
+
+def _read_source(path: Path) -> tuple[list[str] | None, str | None]:
+    """Return ``(lines, problem)``; at most ``LINT_BYTES`` are read."""
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(LINT_BYTES + 1)
+    except OSError as error:
+        return None, f"cannot be read ({error.strerror or 'error'})"
+    text = raw[:LINT_BYTES].decode("utf-8", "replace")
+    return text.splitlines(), (
+        "is larger than 1 MB and was read in part" if len(raw) > LINT_BYTES else None
+    )
+
+
+class _Scan:
+    """Walk a Makefile, its includes and the scripts it names, like make would.
+
+    Every name resolves against the directory of the Makefile, the working
+    directory of make. A file that cannot be scanned is a finding, so the lint
+    fails closed.
+    """
+
+    def __init__(self, makefile: Path, scripts: bool) -> None:
+        self.root = makefile.absolute().parent.resolve()
+        self.scripts = scripts
+        self.sources: list[Source] = []
+        self.unscanned: list[Finding] = []
+        self.seen: set[Path] = set()
+        self.queue: list[tuple[Path, bool]] = [(makefile.absolute().resolve(), False)]
+
+    def run(self) -> None:
+        while self.queue:
+            path, is_script = self.queue.pop(0)
+            if path not in self.seen:
+                self.seen.add(path)
+                self._read(path, is_script)
+
+    def _read(self, path: Path, is_script: bool) -> None:
+        lines, problem = _read_source(path)
+        if problem:
+            self._unscanned(path, problem)
+        if lines is None:
+            return
+        self.sources.append((path, lines))
+        for line in lines:
+            self._follow(line, is_script)
+
+    def _follow(self, line: str, is_script: bool) -> None:
+        if line.lstrip().startswith("#"):
+            return
+        for word in _include_of(line):
+            self._include(word)
+        if self.scripts:
+            for word in _script_words(line, recipe=not is_script):
+                self._script(word)
+
+    def _unscanned(self, path: Path | str, reason: str) -> None:
+        name = path.name if isinstance(path, Path) else path
+        self.unscanned.append(("not scanned", f"{name} {reason}"))
+
+    def _include(self, word: str) -> None:
+        if "$" in word:
+            self._unscanned(word, "names a variable and was not followed")
+            return
+        pattern = word.removeprefix("./")
+        if not any(mark in pattern for mark in "*?["):
+            self._enqueue(word, self.root / pattern, True, include=True)
+        elif pattern.startswith("/"):
+            self._unscanned(word, "is outside the Makefile directory")
+        else:
+            for match in sorted(self.root.glob(pattern)):
+                self._enqueue(word, match, True, include=True)
+
+    def _script(self, word: str) -> None:
+        self._enqueue(word, self.root / word, always=_SCRIPT_RE.match(word) is not None)
+
+    def _enqueue(
+        self, word: str, candidate: Path, always: bool, include: bool = False
+    ) -> None:
+        try:
+            resolved = candidate.resolve()
+            found = resolved.is_file()
+        except (OSError, RuntimeError, ValueError):
+            found = False  # a word that cannot be a file name, such as a very long one
+        if not found:
+            return
+        if resolved.is_relative_to(self.root):
+            self.queue.append((resolved, not include))
+        elif always:
+            self._unscanned(word, "is outside the Makefile directory")
+
+
+def _makefile_sources(path: Path, scripts: bool) -> tuple[list[Source], list[Finding]]:
+    """Return the files a Makefile pulls in, and findings for files not scanned."""
+    scan = _Scan(path, scripts)
+    scan.run()
+    return scan.sources, scan.unscanned
+
+
+def _stack_findings(sources: list[Source]) -> list[Finding]:
+    helped: dict[str, bool] = {}
+    for _, lines in sources:
+        for line in lines:
+            match = _TARGET_RE.match(line)
+            if match:
+                has_help = _HELP_RE.search(match.group(2)) is not None
+                for name in match.group(1).split():
+                    helped[name] = helped.get(name, False) or has_help
+    out: list[Finding] = []
+    for name in STACK_COMMANDS:
+        if name not in helped:
+            out.append(("stack target", f"missing target {name}"))
+        elif not helped[name]:
+            out.append(("stack help", f"target {name} has no ## help comment"))
+    return out
+
+
+def _strip(value: str) -> str:
+    return value.strip("'\"")
+
+
+def _line_credentials(line: str) -> list[Finding]:
+    out: list[Finding] = []
+    for match in _KUBECONFIG_RE.finditer(line):
+        value = _strip(match.group(1))
+        if value not in KUBECONFIG_VARIABLES and not value.endswith(
+            ISOLATED_KUBECONFIG
+        ):
+            out.append(("kubeconfig", f"{match.group(1)} is not {ISOLATED_KUBECONFIG}"))
+    for match in _CONTEXT_RE.finditer(line):
+        if not _strip(match.group(1)).startswith(LOCAL_CONTEXT_PREFIX):
+            out.append(("context", f"{match.group(1)} is not a k3d-* context"))
+    if _CRED_PATH_RE.search(line):
+        out.append(("credential path", "names a kube, pulumi, aws or credentials file"))
+    if _runs_pulumi(line):
+        out.append(("pulumi", "runs pulumi up, destroy or login"))
+    return out
+
+
+def _credential_findings(sources: list[Source], root: Path) -> list[Finding]:
+    out: list[Finding] = []
+    for path, lines in sources:
+        name = (
+            path.relative_to(root).as_posix()
+            if path.is_relative_to(root)
+            else path.name
+        )
+        for number, line in enumerate(lines, start=1):
+            if line.lstrip().startswith("#"):
+                continue
+            out.extend(
+                (rule, f"{name}:{number}: {detail}")
+                for rule, detail in _line_credentials(line)
+            )
+    return out
+
+
+def lint_makefile(path: str | Path, credentials: bool = False) -> list[Finding]:
+    """Check the four stack targets, and with ``credentials`` the credential rules.
+
+    A Makefile that is a symlink is read through the link. Raises ``OSError`` or
+    ``UnicodeDecodeError`` when the Makefile cannot be read.
+    """
+    makefile = Path(path)
+    makefile.read_text(encoding="utf-8")
+    sources, unscanned = _makefile_sources(makefile, scripts=credentials)
+    out = _stack_findings(sources)
+    if credentials:
+        root = makefile.absolute().parent.resolve()
+        out += _credential_findings(sources, root) + unscanned
+    return out
+
+
+def _report(findings: list[Finding], ok: str) -> int:
+    for rule, detail in findings:
+        print(f"VIOLATION: {rule}: {detail}")
+    if findings:
+        return 1
+    print(ok)
+    return 0
+
+
+def _cmd_lint_makefile(args: argparse.Namespace) -> int:
+    try:
+        findings = lint_makefile(args.makefile, args.credentials)
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"ERROR: cannot read {args.makefile}: {error}", file=sys.stderr)
+        return 2
+    return _report(findings, "OK")
+
+
+def _cmd_check_last_line(args: argparse.Namespace) -> int:
+    try:
+        text = Path(args.file).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"ERROR: cannot read {args.file}: {error}", file=sys.stderr)
+        return 2
+    return _report(check_last_line(text), "OK")
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
     try:
         findings = validate_file(args.file)
@@ -1411,6 +1718,19 @@ def main(argv: list[str] | None = None) -> int:
         help="head checkout directory (judges flag files and pin scopes whole)",
     )
     deploy.set_defaults(func=_cmd_lint_deploy_diff)
+    make = commands.add_parser("lint-makefile", help="check the stack targets")
+    make.add_argument("makefile", help="path of the Makefile")
+    make.add_argument(
+        "--credentials",
+        action="store_true",
+        help="also check the Makefile, its includes and recipe scripts for credentials",
+    )
+    make.set_defaults(func=_cmd_lint_makefile)
+    last = commands.add_parser(
+        "check-last-line", help="check a stack command's last line"
+    )
+    last.add_argument("file", help="file with the captured output of a stack command")
+    last.set_defaults(func=_cmd_check_last_line)
     args = parser.parse_args(argv)
     if args.command == "lint-manifests" and not (args.directory or args.compare):
         parser.error("lint-manifests needs a directory or --compare")

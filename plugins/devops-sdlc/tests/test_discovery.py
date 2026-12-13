@@ -283,13 +283,15 @@ class MakeIsNeverRunTests(TempCase):
         report = discovery.discover(self.root)
         self.assertEqual(report["rollouts"], ["k8s/same.yaml"])
 
-    def test_modules_start_no_process(self) -> None:
+    def test_modules_start_no_process_through_a_shell_or_the_network(self) -> None:
         for name in ("discovery.py", "devops_k8s.py"):
             text = (PLUGIN / "scripts" / name).read_text(encoding="utf-8")
-            self.assertNotRegex(
-                text, r"(?m)^\s*(import|from)\s+(subprocess|socket|urllib)"
-            )
+            self.assertNotRegex(text, r"(?m)^\s*(import|from)\s+(socket|urllib)")
             self.assertNotIn("os.system", text)
+            self.assertNotIn("shell=True", text)
+        # Story 2.6: only the guarded routes of devops_k8s.py start processes.
+        text = (PLUGIN / "scripts" / "discovery.py").read_text(encoding="utf-8")
+        self.assertNotRegex(text, r"(?m)^\s*(import|from)\s+subprocess")
 
     def test_makefile_name_order_and_limits(self) -> None:
         write(self.root, "makefile", "helm-lint:\n")

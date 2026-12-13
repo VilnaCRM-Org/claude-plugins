@@ -1,4 +1,4 @@
-"""Tests of the platform contract validator and manifest lint (Stories 2.1-2.3)."""
+"""Tests of the platform contract validator and manifest lint (Stories 2.1-2.4)."""
 
 from __future__ import annotations
 
@@ -1596,3 +1596,346 @@ class DeployDiffTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+MAKEFILES = PLUGIN / "tests" / "fixtures" / "makefiles"
+
+
+def lint_make(name: str, *flags: str) -> tuple[int, str, str]:
+    return run_cli("lint-makefile", str(MAKEFILES / name), *flags)
+
+
+class StackTargetTests(unittest.TestCase):
+    def test_four_targets_with_help_exit_zero(self):
+        self.assertEqual(lint_make("good.mk"), (0, "OK\n", ""))
+
+    def test_missing_target_is_named(self):
+        code, out, _ = lint_make("missing-stack-down.mk")
+        self.assertEqual(code, 1)
+        self.assertIn("VIOLATION: stack target: missing target stack-down", out)
+
+    def test_missing_help_comment_is_named(self):
+        code, out, _ = lint_make("missing-help.mk")
+        self.assertEqual(code, 1)
+        self.assertIn("stack help: target stack-logs has no ## help comment", out)
+
+    def test_targets_may_come_from_an_include_file(self):
+        self.assertEqual(lint_make("isolated.mk")[0], 0)
+
+    def test_help_on_a_later_definition_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Makefile"
+            path.write_text(
+                "stack-up stack-test:\nstack-up: ## up\nstack-test: ## t\n"
+                "stack-logs: ## l\nstack-down: ## d\nX := 1\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(contract_check.lint_makefile(path), [])
+
+    def test_unreadable_makefile_exits_two(self):
+        code, _, err = lint_make("does-not-exist.mk")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read", err)
+
+    def test_stack_checks_ignore_credentials_without_the_flag(self):
+        self.assertEqual(lint_make("bad-pulumi-up.mk")[0], 0)
+
+
+class CredentialLintTests(unittest.TestCase):
+    CASES = {
+        "bad-home-kube.mk": ("kubeconfig", "credential path"),
+        "bad-env-kubeconfig.mk": ("kubeconfig",),
+        "bad-prod-context.mk": ("context",),
+        "bad-pulumi-credentials.mk": ("credential path",),
+        "bad-pulumi-up.mk": ("pulumi",),
+    }
+
+    def test_each_forbidden_reference_exits_one_with_file_and_line(self):
+        for name, rules_named in self.CASES.items():
+            with self.subTest(name):
+                code, out, _ = lint_make(name, "--credentials")
+                self.assertEqual(code, 1)
+                for rule in rules_named:
+                    self.assertIn(f"VIOLATION: {rule}: {name}:", out)
+
+    def test_line_number_is_reported(self):
+        _, out, _ = lint_make("bad-prod-context.mk", "--credentials")
+        self.assertIn("bad-prod-context.mk:10:", out)
+
+    def test_include_file_is_scanned(self):
+        code, out, _ = lint_make("bad-include.mk", "--credentials")
+        self.assertEqual(code, 1)
+        self.assertIn("pulumi: inc/bad.mk:", out)
+
+    def test_recipe_script_is_scanned(self):
+        code, out, _ = lint_make("bad-script.mk", "--credentials")
+        self.assertEqual(code, 1)
+        self.assertIn("context: scripts/leak.sh:2:", out)
+
+    def test_k3d_contexts_and_isolated_kubeconfig_pass(self):
+        self.assertEqual(lint_make("isolated.mk", "--credentials"), (0, "OK\n", ""))
+        self.assertEqual(lint_make("good.mk", "--credentials")[0], 0)
+
+    def test_comment_lines_are_not_scanned(self):
+        findings = contract_check._credential_findings(
+            [(Path("/x/Makefile"), ["# pulumi up", "\t@# KUBECONFIG=/a"])],
+            Path("/x"),
+        )
+        self.assertEqual([rule for rule, _ in findings], ["kubeconfig"])
+
+    def test_a_file_outside_the_root_is_named_by_its_file_name(self):
+        findings = contract_check._credential_findings(
+            [(Path("/elsewhere/Makefile"), ["\tpulumi up"])], Path("/x")
+        )
+        self.assertEqual(findings[0][1][:11], "Makefile:1:")
+
+    def lint_tree(self, files: dict[str, str], credentials: bool = True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve() / "repo"
+        for name, text in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.root = root
+        return contract_check.lint_makefile(root / "Makefile", credentials)
+
+    def credential_rules(self, findings):
+        return sorted(
+            rule for rule, _ in findings if rule not in contract_check.STACK_RULES
+        )
+
+    def test_names_resolve_against_the_makefile_directory_like_make(self):
+        findings = self.lint_tree(
+            {
+                "Makefile": "include parts/stack.mk\n",
+                "parts/stack.mk": "a:\n\t./scripts/leak.sh\n",
+                "scripts/leak.sh": "pulumi up\n",
+            }
+        )
+        self.assertIn(
+            ("pulumi", "scripts/leak.sh:1: runs pulumi up, destroy or login"), findings
+        )
+
+    def test_a_script_named_by_a_script_is_followed(self):
+        findings = self.lint_tree(
+            {
+                "Makefile": "a:\n\tsh run.sh\n",
+                "run.sh": "echo hi\nbash ./inner.sh\n",
+                "inner.sh": "pulumi destroy\n",
+            }
+        )
+        self.assertEqual(self.credential_rules(findings), ["pulumi"])
+
+    def test_scripts_without_an_extension_are_followed_when_they_exist(self):
+        findings = self.lint_tree(
+            {"Makefile": "a:\n\t./tool arg $(X)\n", "tool": "pulumi login\n"}
+        )
+        self.assertEqual(self.credential_rules(findings), ["pulumi"])
+
+    def test_pulumi_with_global_flags_is_found(self):
+        for command in (
+            "pulumi -s prod up",
+            "pulumi --cwd infra up",
+            "pulumi -C infra up --yes",
+            "@pulumi --stack prod destroy",
+            "/usr/bin/pulumi login",
+            "cd x && pulumi -s p up",
+        ):
+            with self.subTest(command):
+                findings = self.lint_tree({"Makefile": f"a:\n\t{command}\n"})
+                self.assertEqual(self.credential_rules(findings), ["pulumi"])
+        for command in ("pulumi preview", "echo up | pulumi stack ls", "helm up"):
+            with self.subTest(command):
+                findings = self.lint_tree({"Makefile": f"a:\n\t{command}\n"})
+                self.assertEqual(self.credential_rules(findings), [])
+
+    def test_includes_that_cannot_be_scanned_are_findings(self):
+        findings = self.lint_tree(
+            {
+                "Makefile": "include ../shared.mk\ninclude $(DIR)/x.mk\n"
+                "include /abs/*.mk\n",
+                "../shared.mk": "pulumi up\n",
+            }
+        )
+        reasons = [detail for rule, detail in findings if rule == "not scanned"]
+        self.assertEqual(
+            reasons,
+            [
+                "../shared.mk is outside the Makefile directory",
+                "$(DIR)/x.mk names a variable and was not followed",
+                "/abs/*.mk is outside the Makefile directory",
+            ],
+        )
+
+    def test_glob_includes_expand_inside_the_root(self):
+        findings = self.lint_tree(
+            {
+                "Makefile": "include parts/*.mk\n-include none/*.mk\n",
+                "parts/a.mk": "x:\n\tpulumi up\n",
+                "parts/b.mk": "y:\n\ttrue\n",
+            }
+        )
+        self.assertEqual(self.credential_rules(findings), ["pulumi"])
+
+    def test_a_glob_that_leaves_the_root_is_a_finding(self):
+        findings = self.lint_tree({"Makefile": "include ../*.mk\n", "../o.mk": "x:\n"})
+        self.assertEqual(self.credential_rules(findings), ["not scanned"])
+
+    def test_a_script_outside_the_root_is_a_finding_but_other_words_are_not(self):
+        findings = self.lint_tree(
+            {
+                "Makefile": "a:\n\t../out.sh\n\t/bin/sh -c true\n",
+                "../out.sh": "pulumi up\n",
+            }
+        )
+        reasons = [detail for rule, detail in findings if rule == "not scanned"]
+        self.assertEqual(reasons, ["../out.sh is outside the Makefile directory"])
+
+    def test_missing_and_directory_names_are_skipped(self):
+        findings = self.lint_tree(
+            {
+                "Makefile": "include missing.mk\ninclude sub\na:\n\t./gone.sh\n",
+                "sub/x": "y",
+            }
+        )
+        self.assertEqual(self.credential_rules(findings), [])
+
+    def test_a_binary_file_is_scanned_as_text(self):
+        self.lint_tree({"Makefile": "a:\n\tbash bad.sh\n"})
+        (self.root / "bad.sh").write_bytes(b"\xff\xfe pulumi up")
+        findings = contract_check.lint_makefile(self.root / "Makefile", True)
+        self.assertEqual(self.credential_rules(findings), ["pulumi"])
+
+    def test_an_unreadable_script_is_a_finding(self):
+        self.lint_tree({"Makefile": "a:\n\tbash locked.sh\n", "locked.sh": "x\n"})
+        real = contract_check._read_source
+
+        def refuse(path):
+            if path.name == "locked.sh":
+                return None, "cannot be read (denied)"
+            return real(path)
+
+        with unittest.mock.patch.object(contract_check, "_read_source", refuse):
+            findings = contract_check.lint_makefile(self.root / "Makefile", True)
+        self.assertEqual(self.credential_rules(findings), ["not scanned"])
+        self.assertIn(("not scanned", "locked.sh cannot be read (denied)"), findings)
+
+    def test_a_file_over_one_megabyte_is_read_in_part_and_reported(self):
+        big = "pulumi up\n" + "x" * contract_check.LINT_BYTES
+        findings = self.lint_tree({"Makefile": "a:\n\tbash big.sh\n", "big.sh": big})
+        self.assertEqual(self.credential_rules(findings), ["not scanned", "pulumi"])
+        self.assertIn(
+            ("not scanned", "big.sh is larger than 1 MB and was read in part"), findings
+        )
+
+    def test_a_word_that_cannot_be_a_file_name_is_skipped(self):
+        findings = self.lint_tree({"Makefile": "a:\n\techo " + "x" * 5000 + "\n"})
+        self.assertEqual(self.credential_rules(findings), [])
+
+    def test_unreadable_source_reports_the_error(self):
+        with unittest.mock.patch.object(
+            Path, "open", side_effect=PermissionError(13, "denied")
+        ):
+            self.assertEqual(
+                contract_check._read_source(Path("/x")),
+                (None, "cannot be read (denied)"),
+            )
+
+    def test_a_symlinked_makefile_is_linted_through_the_link(self):
+        self.lint_tree(
+            {
+                "Makefile": "",
+                "real/Makefile": "a:\n\tkubectl --context prod-main delete ns x\n",
+            }
+        )
+        (self.root / "Makefile").unlink()
+        (self.root / "Makefile").symlink_to(self.root / "real" / "Makefile")
+        findings = contract_check.lint_makefile(self.root / "Makefile", True)
+        self.assertEqual(self.credential_rules(findings), ["context"])
+
+    def test_a_kubeconfig_variable_is_the_isolated_file_at_run_time(self):
+        findings = self.lint_tree(
+            {
+                "Makefile": "a:\n\tKUBECONFIG=$KUBECONFIG kubectl get x\n"
+                "\tkubectl --kubeconfig $(KUBECONFIG) get y\n"
+                "\tKUBECONFIG=/tmp/p.yaml kubectl get z\n"
+            }
+        )
+        self.assertEqual(self.credential_rules(findings), ["kubeconfig"])
+
+    def test_use_context_is_a_context_finding(self):
+        findings = self.lint_tree(
+            {"Makefile": "a:\n\tkubectl config use-context prod\n"}
+        )
+        self.assertEqual(self.credential_rules(findings), ["context"])
+
+    def test_a_posix_assignment_is_not_a_target(self):
+        sources = [(Path("/x/Makefile"), ["FOO ::= x", "BAR := y", "stack-up:: ## up"])]
+        helped = contract_check._stack_findings(sources)
+        self.assertNotIn(("stack target", "missing target stack-up"), helped)
+        self.assertIn(("stack target", "missing target stack-test"), helped)
+        self.assertIsNone(contract_check._TARGET_RE.match("FOO ::= x"))
+        self.assertIsNone(contract_check._TARGET_RE.match("FOO := x"))
+
+    def test_non_recipe_lines_name_no_script(self):
+        self.assertEqual(contract_check._script_words("run ./x.sh", recipe=True), [])
+        self.assertEqual(
+            contract_check._script_words("run ./x.sh", recipe=False), ["run", "x.sh"]
+        )
+        self.assertEqual(contract_check._include_of("X = include"), [])
+
+
+def write_temp(text: str | bytes) -> Path:
+    handle = tempfile.NamedTemporaryFile(delete=False)
+    handle.write(text if isinstance(text, bytes) else text.encode("utf-8"))
+    handle.close()
+    return Path(handle.name)
+
+
+class LastLineTests(unittest.TestCase):
+    GOOD = '{"command": "stack-up", "status": "ok", "services": ["api"]}'
+
+    def run_last(self, text: str | bytes) -> tuple[int, str, str]:
+        path = write_temp(text)
+        self.addCleanup(path.unlink)
+        return run_cli("check-last-line", str(path))
+
+    def test_a_conforming_last_line_exits_zero(self):
+        self.assertEqual(self.run_last("noise\n" + self.GOOD + "\n\n"), (0, "OK\n", ""))
+
+    def test_findings_name_the_rule(self):
+        cases = {
+            "": "no output line to check",
+            "plain text": "the last line is not JSON",
+            "[1]": "the last line is not a JSON object",
+            "{}": "missing key 'command'",
+            '{"command": "stack-up", "status": "ok", "services": [], "x": 1}': (
+                "unknown key 'x'"
+            ),
+            '{"command": "stack-sideways", "status": "ok", "services": []}': (
+                "command 'stack-sideways' is not in"
+            ),
+            '{"command": "stack-up", "status": "maybe", "services": []}': (
+                "status 'maybe' is not in"
+            ),
+            '{"command": "stack-up", "status": "ok", "services": "api"}': (
+                "services is not a list of strings"
+            ),
+            '{"command": "stack-up", "status": "ok", "services": [1]}': (
+                "services is not a list of strings"
+            ),
+        }
+        for text, expected in cases.items():
+            with self.subTest(text):
+                code, out, _ = self.run_last(text)
+                self.assertEqual(code, 1)
+                self.assertIn(f"VIOLATION: last line: {expected}", out)
+
+    def test_unreadable_file_exits_two(self):
+        code, _, err = run_cli("check-last-line", "/does/not/exist")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read", err)
+        code, _, err = self.run_last(b"\xff\xfe")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read", err)
