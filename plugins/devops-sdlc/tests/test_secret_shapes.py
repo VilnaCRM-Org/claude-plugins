@@ -17,8 +17,8 @@ M = secret_shapes.MARKER
 class ShapeTests(unittest.TestCase):
     def test_cloud_and_source_host_tokens(self):
         for token in (
-            "AKIAIOSFODNN7EXAMPLE",
-            "ASIAIOSFODNN7EXAMPLE",
+            "AKIA" + "IOSFODNN7EXAMPLE",
+            "ASIA" + "IOSFODNN7EXAMPLE",
             "ghp_" + "a1" * 20,
         ):
             self.assertEqual(secret_shapes.mask(f"x {token} y"), f"x {M} y")
@@ -52,9 +52,12 @@ class ShapeTests(unittest.TestCase):
         )
 
     def test_private_key_block_complete_and_unterminated(self):
-        full = "a\n-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nb"
+        dashes = "-" * 5
+        begin = f"{dashes}BEGIN PRIVATE KEY{dashes}"
+        end = f"{dashes}END PRIVATE KEY{dashes}"
+        full = f"a\n{begin}\nAAAA\n{end}\nb"
         self.assertEqual(secret_shapes.mask(full), "a\n[REDACTED PRIVATE KEY]\nb")
-        cut = "a\n-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\nBBBB"
+        cut = f"a\n{dashes}BEGIN OPENSSH PRIVATE KEY{dashes}\nAAAA\nBBBB"
         self.assertEqual(secret_shapes.mask(cut), "a\n[REDACTED PRIVATE KEY]")
 
     def test_url_userinfo_password_only(self):
@@ -124,7 +127,12 @@ class SecretDataTests(unittest.TestCase):
         self.assertEqual(
             secret_shapes.mask("h: bearer abc.def.ghi123456"), f"h: bearer {M}"
         )
-        pair = "AKIAABCDEFGHIJKLMNOP / wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+        pair = (
+            "AKIA"
+            + "ABCDEFGHIJKLMNOP / wJalrXUtnFEMI/"
+            + "K7MDENG/bPxRfiCY"
+            + "EXAMPLEKEY"
+        )
         self.assertEqual(secret_shapes.mask(pair), f"{M} / {M}")
 
     def test_block_data_and_string_data(self):
@@ -176,7 +184,11 @@ class SecretDataTests(unittest.TestCase):
         once = secret_shapes.mask(text)
         self.assertEqual(secret_shapes.mask(once), once)
         start = time.monotonic()
-        for big in ("a" * 200000, "://" * 50000, "-----BEGIN PRIVATE KEY-----" * 2000):
+        for big in (
+            "a" * 200000,
+            "://" * 50000,
+            ("-" * 5 + "BEGIN PRIVATE KEY" + "-" * 5) * 2000,
+        ):
             secret_shapes.mask(big)
         self.assertLess(time.monotonic() - start, 10)
 

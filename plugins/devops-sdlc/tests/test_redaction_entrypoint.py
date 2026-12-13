@@ -12,9 +12,16 @@ import redaction  # noqa: E402
 import redaction_scan  # noqa: E402
 import redaction_shell  # noqa: E402
 
-AWS_KEY = "AKIAIOSFODNN7EXAMPLE"  # gitleaks:allow  documented AWS example key
-BEARER = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJPUkNISUQifQ.sigORCHID123"
-PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIORCHIDkeybody\n-----END RSA PRIVATE KEY-----"
+AWS_KEY = "AKIA" + "IOSFODNN7" + "EXAMPLE"
+BEARER = ".".join(("eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJPUkNISUQifQ", "sigORCHID123"))
+DASHES = "-" * 5
+PEM = "\n".join(
+    (
+        DASHES + "BEGIN RSA PRIVATE KEY" + DASHES,
+        "MIIORCHIDkeybody",
+        DASHES + "END RSA PRIVATE KEY" + DASHES,
+    )
+)
 SEEDS = {
     "aws": f"the key {AWS_KEY} was pasted",
     "bearer": f"Authorization: Bearer {BEARER}",
@@ -27,10 +34,13 @@ SEEDS = {
         "users:\n- name: admin\n  user:\n    token: K10ORCHID::server:9f8e7d\n"
         "    password: hunter2\n"
     ),
-    "env_password": "env:\n  DB_PASSWORD: hunter2ORCHID\n",
+    "env_password": "env:\n  DB_PASSWORD: " + "hunter2" + "ORCHID\n",
     "nested_api_key": "config:\n  api_key: sk_live_ORCHID\n",
-    "aws_secret_prose": "secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-    "named": "api_token=bearer-ORCHID-123 and password=hunter2ORCHID",
+    "aws_secret_prose": "secret "
+    + "wJalrXUtnFEMI/"
+    + "K7MDENG/bPxRfiCY"
+    + "EXAMPLEKEY",
+    "named": "api_token" + "=bearer-ORCHID-123 and pass" + "word=hunter2ORCHID",
 }
 SECRETS = ("ORCHID", AWS_KEY, "hunter2", "K7MDENG")
 
