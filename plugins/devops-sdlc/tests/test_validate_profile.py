@@ -1549,6 +1549,79 @@ class McpTests(unittest.TestCase):
             self.assertIn("mcp.servers[0].credential_path", text)
 
 
+class McpDeferredTests(unittest.TestCase):
+    """A profile must not enable a server whose contract entry is deferred (8.30)."""
+
+    def contract(self, directory: str, text: str) -> str:
+        path = Path(directory) / "mcp-servers.yml"
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def found(self, profile: dict, contract: str | None):
+        return [
+            key for key, _ in validate_profile.validate(profile, mcp_contract=contract)
+        ]
+
+    def test_enabled_deferred_server_is_refused_with_the_key_named(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.contract(
+                directory,
+                "servers:\n"
+                "  - {id: argocd, state: deferred, degrade_notes: no image}\n"
+                "  - {id: kubernetes, state: active}\n"
+                "  - {state: deferred}\n"
+                "  - 3\n",
+            )
+            self.assertEqual(self.found(with_mcp(), path), ["mcp.servers[0].id"])
+            profile = with_mcp(id="kubernetes", context=["local"])
+            self.assertEqual(self.found(profile, path), [])
+            profile["mcp"]["servers"].append("not a mapping")
+            profile["mcp"]["servers"].append({"id": ["argocd"]})
+            reasons = [
+                reason
+                for _, reason in validate_profile.validate(profile, mcp_contract=path)
+            ]
+            self.assertNotIn("the contract entry is deferred", reasons)
+
+    def test_unusable_contract_is_a_finding_and_a_missing_one_is_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for text in ("a: [\n", "- x\n", "servers: x\n"):
+                path = self.contract(directory, text)
+                self.assertEqual(self.found(with_mcp(), path), ["mcp"], text)
+            missing = str(Path(directory) / "none.yml")
+            self.assertEqual(self.found(with_mcp(), missing), [])
+
+    def test_profiles_without_servers_and_the_default_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.contract(
+                directory, "servers: [{id: argocd, state: deferred}]\n"
+            )
+            profile = valid()
+            self.assertEqual(self.found(profile, path), [])
+            profile["mcp"] = {}
+            self.assertEqual(self.found(profile, path), [])
+            profile["mcp"] = {"servers": []}
+            self.assertEqual(self.found(profile, path), [])
+            self.assertEqual(self.found(with_mcp(), None), [])
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.contract(
+                directory, "servers: [{id: argocd, state: deferred}]\n"
+            )
+            fixture = Path(directory) / "profile.yml"
+            fixture.write_text(
+                (PROFILES / "mcp" / "valid.yml").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            with unittest.mock.patch.object(
+                validate_profile, "MCP_CONTRACT", Path(path)
+            ):
+                with self.assertRaises(validate_profile.ProfileError) as caught:
+                    validate_profile.load_profile(fixture)
+            self.assertEqual(caught.exception.findings[0][0], "mcp.servers[0].id")
+            validated = validate_profile.load_profile(fixture, mcp_contract=directory)
+        self.assertEqual(validated["mcp"]["servers"][0]["id"], "argocd")
+
+
 class ProfileSchemaDocTests(unittest.TestCase):
     def test_v2_schema_is_a_new_file_and_names_every_make_key(self):
         text = (PLUGIN / "docs" / "profile-schema-v2.md").read_text(encoding="utf-8")

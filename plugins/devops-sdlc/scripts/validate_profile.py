@@ -894,6 +894,7 @@ MCP_ID_CONTEXTS = {
 MCP_SERVER_FIELDS = frozenset({"id", "context", "credential_env", "credential_path"})
 MCP_SERVER_OPTIONAL = frozenset({"pin"})
 MCP_CREDENTIAL_PATH = "proxy"
+MCP_CONTRACT = Path(__file__).resolve().parents[1] / "contract" / "mcp-servers.yml"
 
 
 def _companion_label(index: int, entry: Any) -> str:
@@ -1126,6 +1127,42 @@ def _check_mcp(node: Any, out: list[Finding]) -> None:
             seen.add(server_id)
 
 
+def _deferred_ids(path: Path) -> set[str] | None:
+    """Ids of the deferred entries of the MCP contract; None when it is unusable."""
+    try:
+        doc = miniyaml.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    entries = doc.get("servers") if isinstance(doc, dict) else None
+    if not isinstance(entries, list):
+        return None
+    return {
+        entry["id"]
+        for entry in entries
+        if isinstance(entry, dict)
+        and entry.get("state") == "deferred"
+        and isinstance(entry.get("id"), str)
+    }
+
+
+def _check_mcp_deferred(
+    node: Any, contract: str | Path | None, out: list[Finding]
+) -> None:
+    """Refuse a profile that enables a server whose contract entry is deferred."""
+    servers = node.get("servers") if isinstance(node, dict) else None
+    path = Path(contract) if contract else MCP_CONTRACT
+    if not isinstance(servers, list) or not path.is_file():
+        return
+    deferred = _deferred_ids(path)
+    if deferred is None:
+        _add(out, "mcp", "the MCP contract cannot be read")
+        return
+    for index, server in enumerate(servers):
+        server_id = server.get("id") if isinstance(server, dict) else None
+        if isinstance(server_id, str) and server_id in deferred:
+            _add(out, f"mcp.servers[{index}].id", "the contract entry is deferred")
+
+
 def _check_wait_value(node: dict, key: str, low: int, high: int, out: list[Finding]):
     if key in node and not (_is_int(node[key]) and low <= node[key] <= high):
         _add(out, f"wait.{key}", f"must be an integer from {low} to {high}")
@@ -1331,7 +1368,11 @@ def _check_bootstrap(
 
 
 def _check_rules_of_story_1_16(
-    profile: dict, repo: str | Path, today: date, out: list[Finding]
+    profile: dict,
+    repo: str | Path,
+    today: date,
+    out: list[Finding],
+    mcp_contract: str | Path | None = None,
 ) -> None:
     simple = {
         "rollout": _check_rollout,
@@ -1349,6 +1390,8 @@ def _check_rules_of_story_1_16(
     for key, check in simple.items():
         if key in profile:
             check(profile[key], out)
+    if "mcp" in profile:
+        _check_mcp_deferred(profile["mcp"], mcp_contract, out)
     if "hosting_scope" in profile:
         _check_hosting_scope(profile["hosting_scope"], profile, out)
     if "capabilities" in profile:
@@ -1359,12 +1402,17 @@ def _check_rules_of_story_1_16(
 
 
 def validate(
-    profile: Any, repo: str | Path = ".", today: date | None = None
+    profile: Any,
+    repo: str | Path = ".",
+    today: date | None = None,
+    mcp_contract: str | Path | None = None,
 ) -> list[Finding]:
     """Return every finding of a parsed profile, in a fixed order.
 
     ``repo`` locates the platform contract that a ``bootstrap`` entry is checked
     against and ``today`` (default: the current date) dates its expiry.
+    ``mcp_contract`` (default: the plugin contract, when it exists) lists the deferred
+    MCP servers that a profile must not enable.
     """
     out: list[Finding] = []
     if not _check_mapping(profile, "", REQUIRED_KEYS, OPTIONAL_KEYS, out):
@@ -1372,7 +1420,7 @@ def validate(
     for key, check in _SECTION_CHECKS.items():
         if key in profile:
             check(profile[key], out)
-    _check_rules_of_story_1_16(profile, repo, today or date.today(), out)
+    _check_rules_of_story_1_16(profile, repo, today or date.today(), out, mcp_contract)
     return out
 
 
@@ -1380,10 +1428,12 @@ def load_profile(
     path: str | Path | None = None,
     repo: str | Path = ".",
     today: date | None = None,
+    mcp_contract: str | Path | None = None,
 ) -> dict:
     """Read, parse and validate a profile; raise ``ProfileError`` on any finding.
 
-    ``today`` dates the expiry of a ``bootstrap`` entry (default: the clock).
+    ``today`` dates the expiry of a ``bootstrap`` entry (default: the clock);
+    ``mcp_contract`` is passed to ``validate``.
     """
     target = Path(path) if path else Path(repo) / PROFILE_PATH
     try:
@@ -1391,7 +1441,7 @@ def load_profile(
     except (OSError, ValueError) as exc:
         reason = getattr(exc, "strerror", None) or str(exc)
         raise ProfileError([("profile", f"cannot read: {reason}")]) from exc
-    findings = validate(profile, repo, today)
+    findings = validate(profile, repo, today, mcp_contract)
     if findings:
         raise ProfileError(findings)
     return profile

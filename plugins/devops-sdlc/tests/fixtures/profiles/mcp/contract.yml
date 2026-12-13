@@ -1,0 +1,71 @@
+# Fixture contract of the MCP guard tests: three pinned servers (Story 8.30).
+schema_version: 1
+servers:
+  - id: argocd
+    source: https://git.example.test/argocd-mcp
+    commit: 0123456789abcdef0123456789abcdef01234567
+    image: registry.example.test/argocd-mcp@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    licence: MIT
+    state: active
+    credential_path: proxy
+    reviewed_on: 2026-12-12
+    readonly_flag: --read-only
+    tools:
+      list_applications: {class: read, targets: [local, rehearsal, main]}
+      get_application: {class: read, targets: [local, rehearsal, main]}
+      get_resource_tree: {class: read, targets: [local, rehearsal, main]}
+      get_workload_logs: {class: read, targets: [local, rehearsal, main]}
+      get_manifests: {class: read, targets: [local, rehearsal, main]}
+      create_application: {class: write, targets: [local]}
+      update_application: {class: write, targets: [local]}
+      delete_application: {class: write, targets: [local]}
+      sync_application: {class: write, targets: [local]}
+      rollback_application: {class: write, targets: [local]}
+      run_resource_action: {class: write, targets: [local]}
+      terminate_operation: {class: write, targets: [local]}
+  - id: kubernetes
+    source: https://git.example.test/kubernetes-mcp
+    commit: 89abcdef0123456789abcdef0123456789abcdef
+    image: registry.example.test/kubernetes-mcp@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    licence: Apache-2.0
+    state: active
+    credential_path: proxy
+    reviewed_on: 2026-12-12
+    readonly_flag: --read-only
+    tools:
+      get_resources: {class: read, targets: [local, rehearsal, main]}
+      list_resources: {class: read, targets: [local, rehearsal, main]}
+      get_pod_logs: {class: read, targets: [local, rehearsal, main]}
+      list_events: {class: read, targets: [local, rehearsal, main]}
+      list_namespaces: {class: read, targets: [local, rehearsal, main]}
+      top_pods: {class: read, targets: [local, rehearsal, main]}
+      apply_manifest: {class: write, targets: [local]}
+      create_resource: {class: write, targets: [local]}
+      patch_resource: {class: write, targets: [local]}
+      delete_resource: {class: write, targets: [local]}
+      exec_in_pod: {class: write, targets: [local]}
+      run_pod: {class: write, targets: [local]}
+      helm_install: {class: write, targets: [local]}
+      helm_upgrade: {class: write, targets: [local]}
+      helm_uninstall: {class: write, targets: [local]}
+    deny_args:
+      - {arg: kind, deny: [Secret]}
+  - id: cloudflare
+    source: https://git.example.test/cloudflare-mcp
+    commit: fedcba9876543210fedcba9876543210fedcba98
+    image: registry.example.test/cloudflare-mcp@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+    licence: MIT
+    state: active
+    credential_path: proxy
+    reviewed_on: 2026-12-12
+    tools:
+      search_docs: {class: read, targets: [cloudflare-account]}
+      list_zones: {class: read, targets: [cloudflare-account]}
+      list_dns_records: {class: read, targets: [cloudflare-account]}
+      list_tunnels: {class: read, targets: [cloudflare-account]}
+      list_access_apps: {class: read, targets: [cloudflare-account]}
+      list_access_policies: {class: read, targets: [cloudflare-account]}
+      list_r2_buckets: {class: read, targets: [cloudflare-account]}
+      api_request: {class: read, targets: [cloudflare-account]}
+    deny_args:
+      - {arg: method, allow_only: [GET]}

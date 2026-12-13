@@ -1,0 +1,1781 @@
+"""Tests of the MCP guard: contract, instances, decisions, hook, log, config, verify.
+
+Story 8.30 (FR-79 to FR-83, NFR-32, NFR-35, NFR-38, ADR-59, ADR-60).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import hashlib
+import io
+import json
+import os
+import runpy
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import unittest.mock
+from datetime import datetime, timezone
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PLUGIN / "scripts"))
+
+import mcp_guard  # noqa: E402
+import miniyaml  # noqa: E402
+
+SCRIPT = PLUGIN / "scripts" / "mcp_guard.py"
+FIXTURES = PLUGIN / "tests" / "fixtures" / "profiles" / "mcp"
+CONTRACT = FIXTURES / "contract.yml"
+PROFILE = FIXTURES / "valid.yml"
+NO_MCP_PROFILE = PLUGIN / "tests" / "fixtures" / "profiles" / "valid.yml"
+ISOLATED = "target/do-sdlc/kubeconfig-local.yaml"
+# A value that must never appear in any output, log line or configuration.
+SECRET_VALUE = "value-" + "s3cr3t" * 4
+TARGETS_OF = {
+    "argocd": ("local", "rehearsal", "main"),
+    "kubernetes": ("local", "rehearsal", "main"),
+    "cloudflare": ("cloudflare-account",),
+}
+READ_OF = {"argocd": "list_applications", "kubernetes": "get_resources"}
+SHARED = ("rehearsal", "main", "cloudflare-account")
+
+
+def fixture_servers() -> list[dict]:
+    return miniyaml.loads(CONTRACT.read_text(encoding="utf-8"))["servers"]
+
+
+def fixture_contract() -> dict[str, dict]:
+    return {entry["id"]: entry for entry in fixture_servers()}
+
+
+def server(servers: list[dict], server_id: str) -> dict:
+    return next(entry for entry in servers if entry["id"] == server_id)
+
+
+def write_yaml(directory: str, name: str, document: object) -> str:
+    path = Path(directory) / name
+    path.write_text(miniyaml.dumps(document), encoding="utf-8")
+    return str(path)
+
+
+def write_json(directory: str, name: str, document: object) -> str:
+    path = Path(directory) / name
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return str(path)
+
+
+def run(*argv: str, stdin: str = "") -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with (
+        contextlib.redirect_stdout(out),
+        contextlib.redirect_stderr(err),
+        unittest.mock.patch("sys.stdin", io.StringIO(stdin)),
+    ):
+        code = mcp_guard.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+def tool_name(instance: str, tool: str) -> str:
+    return f"mcp__{instance}__{tool}"
+
+
+def payload(instance: str, tool: str, args: object | None = None, **extra) -> str:
+    body = {"tool_name": tool_name(instance, tool), "tool_input": args or {}}
+    body.update(extra)
+    return json.dumps(body)
+
+
+def tools_of(entry: dict, cls: str) -> list[str]:
+    return sorted(n for n, spec in entry["tools"].items() if spec["class"] == cls)
+
+
+class TempCase(unittest.TestCase):
+    def setUp(self) -> None:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.tmp = holder.name
+
+    def contract_file(self, servers: list[dict]) -> str:
+        return write_yaml(self.tmp, "contract.yml", {"servers": servers})
+
+    def all_profile(self) -> str:
+        """A profile that declares every instance of every server."""
+        servers = [
+            {"id": server_id, "context": list(targets), "credential_env": []}
+            for server_id, targets in TARGETS_OF.items()
+        ]
+        return write_yaml(self.tmp, "all.yml", {"mcp": {"servers": servers}})
+
+    def profile_file(self, servers: list[dict], **extra: object) -> str:
+        return write_yaml(
+            self.tmp, "profile.yml", {"mcp": {"servers": servers}, **extra}
+        )
+
+
+class ValidateTests(TempCase):
+    def findings(self, servers: list[dict]) -> list[tuple[str, str]]:
+        return mcp_guard.validate_contract(servers)
+
+    def test_fixture_contract_is_valid(self) -> None:
+        self.assertEqual(self.findings(fixture_servers()), [])
+        code, out, _ = run("validate", "--contract", str(CONTRACT))
+        self.assertEqual((code, out), (0, "VALID\n"))
+
+    def refused(self, mutate, needle: str) -> str:
+        servers = copy.deepcopy(fixture_servers())
+        mutate(servers)
+        code, out, _ = run("validate", "--contract", self.contract_file(servers))
+        self.assertEqual(code, 1, out)
+        self.assertIn(needle, out)
+        return out
+
+    def test_tag_only_image_names_the_server(self) -> None:
+        def mutate(servers):
+            server(servers, "kubernetes")["image"] = "registry.example.test/k:latest"
+
+        out = self.refused(mutate, "VIOLATION: kubernetes.image")
+        self.assertIn("a tag alone is refused", out)
+
+    def test_short_commit_names_the_server(self) -> None:
+        def mutate(servers):
+            server(servers, "argocd")["commit"] = "0123abc"
+
+        self.refused(mutate, "VIOLATION: argocd.commit: must be a 40 hex")
+
+    def test_write_tool_marked_read_names_the_tool(self) -> None:
+        def mutate(servers):
+            tools = server(servers, "kubernetes")["tools"]
+            tools["apply_manifest"] = {"class": "read", "targets": ["local"]}
+
+        self.refused(
+            mutate,
+            "VIOLATION: kubernetes.tools.apply_manifest: a write tool is marked read",
+        )
+
+    def test_write_tool_naming_another_target_is_refused(self) -> None:
+        def mutate(servers):
+            tools = server(servers, "argocd")["tools"]
+            tools["sync_application"]["targets"] = ["local", "main"]
+
+        self.refused(
+            mutate, "argocd.tools.sync_application: a write tool may name local"
+        )
+
+    def test_cloudflare_has_no_write_tool(self) -> None:
+        def mutate(servers):
+            tools = server(servers, "cloudflare")["tools"]
+            tools["edit_dns"] = {"class": "write", "targets": ["local"]}
+
+        self.refused(mutate, "cloudflare.tools.edit_dns: cloudflare has no local")
+
+    def test_unknown_server_id_is_refused(self) -> None:
+        def mutate(servers):
+            server(servers, "cloudflare")["id"] = "grafana"
+
+        self.refused(mutate, "VIOLATION: grafana.id: unknown server id")
+
+    def test_unknown_id_is_labelled_by_position(self) -> None:
+        def mutate(servers):
+            servers.append({"id": ["x"], "state": "deferred"})
+
+        self.refused(mutate, "servers[3].id: unknown server id")
+
+    def test_credential_path_other_than_proxy_is_refused(self) -> None:
+        for value in ("launcher", "/home/u/token.json"):
+            with self.subTest(value=value):
+
+                def mutate(servers, value=value):
+                    server(servers, "argocd")["credential_path"] = value
+
+                self.refused(mutate, "VIOLATION: argocd.credential_path: must be proxy")
+
+    def test_deferred_entry_needs_a_reason_and_no_digest(self) -> None:
+        deferred = {"id": "cloudflare", "state": "deferred"}
+        servers = [deferred]
+        self.assertEqual(
+            self.findings(servers),
+            [("cloudflare.degrade_notes", "a deferred entry needs a reason")],
+        )
+        deferred["degrade_notes"] = "no container image; remote server form"
+        self.assertEqual(self.findings(servers), [])
+        deferred["credential_path"] = "launcher"
+        self.assertEqual(
+            [key for key, _ in self.findings(servers)], ["cloudflare.credential_path"]
+        )
+
+    def test_remaining_entry_rules(self) -> None:
+        cases = {
+            "source": ("", "argocd.source"),
+            "licence": ("GPL-3.0", "argocd.licence"),
+            "reviewed_on": ("12/12/2026", "argocd.reviewed_on"),
+            "state": ("paused", "argocd.state"),
+            "readonly_flag": ("read-only", "argocd.readonly_flag"),
+            "deny_args": ("x", "argocd.deny_args"),
+            "tools": ({}, "argocd.tools"),
+        }
+        for key, (value, where) in cases.items():
+            with self.subTest(key=key):
+
+                def mutate(servers, key=key, value=value):
+                    server(servers, "argocd")[key] = value
+
+                self.refused(mutate, where)
+
+    def test_missing_keys_and_tools_are_reported(self) -> None:
+        servers = [{"id": "argocd", "state": "active"}]
+        keys = [key for key, _ in self.findings(servers)]
+        self.assertIn("argocd.commit", keys)
+        self.assertIn("argocd.tools", keys)
+        self.assertNotIn("argocd.readonly_flag", keys)
+
+    def test_tool_rules(self) -> None:
+        cases = [
+            ({"class": "admin", "targets": ["local"]}, "class must be read or write"),
+            ("x", "class must be read or write"),
+            ({"class": "read", "targets": []}, "targets must be a non-empty list"),
+            ({"class": "read", "targets": [3]}, "targets must be a non-empty list"),
+            ({"class": "write", "targets": ["main"]}, "may name local only"),
+            (
+                {"class": "read", "targets": ["cloudflare-account"]},
+                "has no instance for",
+            ),
+        ]
+        for spec, reason in cases:
+            with self.subTest(reason=reason, spec=spec):
+                servers = [fixture_servers()[0]]
+                servers[0] = copy.deepcopy(servers[0])
+                servers[0]["tools"]["get_thing"] = spec
+                self.assertTrue(
+                    any(
+                        where == "argocd.tools.get_thing" and reason in why
+                        for where, why in self.findings(servers)
+                    ),
+                    self.findings(servers),
+                )
+
+    def test_tool_name_must_be_plain(self) -> None:
+        servers = copy.deepcopy(fixture_servers())
+        server(servers, "argocd")["tools"]["bad name"] = {
+            "class": "read",
+            "targets": ["local"],
+        }
+        self.assertIn(
+            ("argocd.tools.bad name", "the tool name is not a plain name"),
+            self.findings(servers),
+        )
+
+    def test_deny_arg_rules(self) -> None:
+        bad = [
+            {"arg": "kind"},
+            {"arg": "kind", "deny": []},
+            {"arg": "kind", "deny": ["a"], "allow_only": ["b"]},
+            {"arg": "kind", "deny": ["a"], "extra": 1},
+            {"arg": "kind", "deny": [""]},
+            {"arg": "", "deny": ["a"]},
+            "text",
+        ]
+        for rule in bad:
+            with self.subTest(rule=rule):
+                servers = copy.deepcopy(fixture_servers())
+                server(servers, "argocd")["deny_args"] = [rule]
+                self.assertEqual(
+                    [key for key, _ in self.findings(servers)], ["argocd.deny_args[0]"]
+                )
+        servers = copy.deepcopy(fixture_servers())
+        server(servers, "argocd")["deny_args"] = None
+        self.assertEqual(self.findings(servers), [])
+
+    def test_duplicate_id_is_refused(self) -> None:
+        servers = copy.deepcopy(fixture_servers()) + [
+            copy.deepcopy(fixture_servers()[0])
+        ]
+        self.assertIn(
+            ("servers[3].id", "must not repeat a server id"), self.findings(servers)
+        )
+
+    def test_unreadable_contract_files_exit_two(self) -> None:
+        for text in ("a: [", "- list\n", "servers: x\n", "servers: [1]\n"):
+            with self.subTest(text=text):
+                path = Path(self.tmp, "bad.yml")
+                path.write_text(text, encoding="utf-8")
+                code, _, err = run("validate", "--contract", str(path))
+                self.assertEqual(code, 2)
+                self.assertIn("ERROR:", err)
+        code, _, err = run("validate", "--contract", str(Path(self.tmp, "missing.yml")))
+        self.assertEqual(code, 2)
+
+    def test_unknown_keys_of_an_entry_are_findings(self) -> None:
+        servers = copy.deepcopy(fixture_servers())
+        server(servers, "kubernetes")["deny_arg"] = [{"arg": "x", "deny": ["y"]}]
+        self.assertEqual(
+            [key for key, _ in self.findings(servers)], ["kubernetes.deny_arg"]
+        )
+
+    def test_load_contract_refuses_an_invalid_contract(self) -> None:
+        servers = copy.deepcopy(fixture_servers())
+        server(servers, "argocd")["commit"] = "x"
+        with self.assertRaises(mcp_guard.GuardError):
+            mcp_guard.load_contract(self.contract_file(servers))
+
+
+class DecisionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.contract = fixture_contract()
+
+    def decide(self, instance: str, tool: str, args=None, **kw) -> mcp_guard.Decision:
+        return mcp_guard.decide(self.contract, instance, tool, args or {}, **kw)
+
+    def test_whole_table_read_tools_are_allowed_on_each_instance(self) -> None:
+        count = 0
+        for server_id, entry in self.contract.items():
+            for target in TARGETS_OF[server_id]:
+                for tool in tools_of(entry, "read"):
+                    result = self.decide(
+                        mcp_guard.instance_name(server_id, target),
+                        tool,
+                        {"method": "GET"} if tool == "api_request" else None,
+                    )
+                    self.assertTrue(result.allowed, (server_id, target, tool))
+                    self.assertEqual(
+                        (result.server, result.tool_class, result.target),
+                        (server_id, "read", target),
+                    )
+                    count += 1
+        self.assertGreater(count, 40)
+
+    def test_whole_table_write_tools_only_on_local_with_isolated_kubeconfig(
+        self,
+    ) -> None:
+        for server_id, entry in self.contract.items():
+            for tool in tools_of(entry, "write"):
+                for target in SHARED:
+                    instance = mcp_guard.instance_name(server_id, target)
+                    for args in ({}, {"namespace": "test"}, {"namespace": "prod"}):
+                        result = self.decide(instance, tool, args)
+                        self.assertFalse(result.allowed, (instance, tool, args))
+                local = f"{server_id}-local"
+                for args in ({}, {"kubeconfig": ISOLATED}, {"namespace": "prod"}):
+                    self.assertTrue(
+                        self.decide(local, tool, args).allowed, (tool, args)
+                    )
+
+    def test_every_tool_is_unknown_on_the_instances_of_another_server(self) -> None:
+        for server_id, entry in self.contract.items():
+            for other, other_entry in self.contract.items():
+                if other == server_id:
+                    continue
+                for tool in other_entry["tools"]:
+                    if tool in entry["tools"]:
+                        continue
+                    result = self.decide(
+                        mcp_guard.instance_name(server_id, TARGETS_OF[server_id][0]),
+                        tool,
+                    )
+                    self.assertFalse(result.allowed)
+                    self.assertIn("unknown tool", result.reason)
+
+    def test_unknown_tool_is_denied_with_class_unknown(self) -> None:
+        result = self.decide("kubernetes-local", "format_disk")
+        self.assertEqual(
+            (result.allowed, result.tool_class), (False, "unknown"), result.reason
+        )
+
+    def test_instances_that_derive_no_target_are_denied(self) -> None:
+        cases = {
+            "kubernetes-prod": "contract family",
+            "kubernetes": "no target can be derived",
+            "grafana-main": "no target can be derived",
+            "argocd-cloudflare-account": "contract family",
+            "": "no target can be derived",
+        }
+        for instance, reason in cases.items():
+            with self.subTest(instance=instance):
+                result = self.decide(instance, "get_resources")
+                self.assertFalse(result.allowed)
+                self.assertIn(reason, result.reason)
+                self.assertEqual(result.server, "unknown")
+
+    def test_malformed_tool_name_is_denied(self) -> None:
+        for tool in ("", "a b", "-x", "../x", "x" * 200):
+            result = self.decide("kubernetes-local", tool)
+            self.assertFalse(result.allowed)
+            self.assertIn("malformed", result.reason)
+
+    def test_undeclared_instance_is_denied_when_a_profile_is_given(self) -> None:
+        declared = {"kubernetes-local"}
+        self.assertTrue(
+            self.decide("kubernetes-local", "get_resources", declared=declared).allowed
+        )
+        result = self.decide("kubernetes-main", "get_resources", declared=declared)
+        self.assertFalse(result.allowed)
+        self.assertIn("not declared", result.reason)
+
+    def test_server_missing_from_contract_or_deferred_is_denied(self) -> None:
+        del self.contract["cloudflare"]
+        result = self.decide("cloudflare-account", "list_zones")
+        self.assertIn("no entry for the server cloudflare", result.reason)
+        self.contract["cloudflare"] = {"id": "cloudflare", "state": "deferred"}
+        result = self.decide("cloudflare-account", "list_zones")
+        self.assertIn("is deferred", result.reason)
+
+    def test_tool_that_does_not_list_the_target_is_denied(self) -> None:
+        self.contract["kubernetes"]["tools"]["top_pods"]["targets"] = ["local"]
+        self.assertTrue(self.decide("kubernetes-local", "top_pods").allowed)
+        result = self.decide("kubernetes-main", "top_pods")
+        self.assertIn("does not allow the target main", result.reason)
+
+    def test_write_tool_that_lists_a_shared_target_is_still_refused(self) -> None:
+        self.contract["kubernetes"]["tools"]["apply_manifest"]["targets"] = [
+            "local",
+            "main",
+        ]
+        result = self.decide("kubernetes-main", "apply_manifest")
+        self.assertIn("local only", result.reason)
+
+    def test_context_argument_naming_another_target_is_denied_both_ways(self) -> None:
+        cases = [
+            ("kubernetes-main", {"context": "local"}),
+            ("kubernetes-local", {"context": "main"}),
+            ("kubernetes-main", {"nested": [{"cluster": "k3d-dev"}]}),
+            ("argocd-rehearsal", {"server": "main"}),
+            ("kubernetes-main", {"Context": "rehearsal"}),
+        ]
+        for instance, args in cases:
+            with self.subTest(instance=instance, args=args):
+                result = self.decide(instance, READ_OF[instance.split("-")[0]], args)
+                self.assertFalse(result.allowed)
+                self.assertIn("names another target", result.reason)
+        for instance, args in (
+            ("kubernetes-main", {"context": "main"}),
+            ("kubernetes-local", {"context": "k3d-dev"}),
+            ("kubernetes-main", {"namespace": "any"}),
+        ):
+            tool = READ_OF[instance.split("-")[0]]
+            self.assertTrue(self.decide(instance, tool, args).allowed, args)
+
+    def test_project_dir_defaults_to_the_environment_or_the_working_directory(
+        self,
+    ) -> None:
+        args = {"kubeconfig": f"/p/{ISOLATED}"}
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/p"}):
+            self.assertTrue(
+                self.decide("kubernetes-local", "apply_manifest", args).allowed
+            )
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        with (
+            unittest.mock.patch.dict(os.environ, env, clear=True),
+            unittest.mock.patch("os.getcwd", return_value="/p"),
+        ):
+            self.assertTrue(
+                self.decide("kubernetes-local", "apply_manifest", args).allowed
+            )
+
+    def test_unlisted_context_on_a_local_instance_is_denied(self) -> None:
+        result = self.decide("kubernetes-local", "get_resources", {"context": "prod-x"})
+        self.assertIn("does not name the target of the instance", result.reason)
+        contexts = {"main": ["acme-main"], "local": ["k3d-*"]}
+        self.assertFalse(
+            self.decide(
+                "kubernetes-local",
+                "get_resources",
+                {"context": "acme-main"},
+                contexts=contexts,
+            ).allowed
+        )
+        self.assertTrue(
+            self.decide(
+                "kubernetes-main",
+                "get_resources",
+                {"context": "acme-main"},
+                contexts=contexts,
+            ).allowed
+        )
+
+    def test_unrecognised_context_cluster_or_server_is_denied_on_every_instance(
+        self,
+    ) -> None:
+        for instance, args in (
+            ("kubernetes-rehearsal", {"context": "kind-other"}),
+            ("kubernetes-main", {"cluster": "unlisted-name"}),
+            ("kubernetes-main", {"nested": {"kube_context": "x"}}),
+            ("argocd-local", {"server": "argocd.example.test"}),
+            ("argocd-main", {"server": "argocd.example.test"}),
+        ):
+            with self.subTest(instance=instance, args=args):
+                result = self.decide(instance, READ_OF[instance.split("-")[0]], args)
+                self.assertFalse(result.allowed)
+                self.assertIn("does not name the target", result.reason)
+
+    def test_secret_reads_through_other_argument_keys_are_denied(self) -> None:
+        for key in ("resourceType", "resource_type", "resourceKind", "type"):
+            with self.subTest(key=key):
+                result = self.decide(
+                    "kubernetes-main", "get_resources", {key: "secret"}
+                )
+                self.assertFalse(result.allowed)
+
+    def test_a_cloudflare_request_without_a_method_is_denied(self) -> None:
+        result = self.decide("cloudflare-account", "api_request", {"path": "/zones"})
+        self.assertIn("method is required", result.reason)
+        self.assertTrue(
+            self.decide("cloudflare-account", "list_zones", {"page": 1}).allowed
+        )
+
+    def test_a_context_that_matches_no_profile_pattern_falls_back_to_k3d(self) -> None:
+        allowed = self.decide(
+            "kubernetes-local",
+            "get_resources",
+            {"context": "k3d-dev"},
+            contexts={"main": ["acme-main"]},
+        )
+        self.assertTrue(allowed.allowed)
+
+    def test_kubeconfig_other_than_the_isolated_one_is_denied(self) -> None:
+        for path in ("/home/u/.kube/config", "other.yaml", "../" + ISOLATED + "/../x"):
+            with self.subTest(path=path):
+                result = self.decide(
+                    "kubernetes-local", "apply_manifest", {"kubeconfig": path}
+                )
+                self.assertIn("isolated local one", result.reason)
+        for path in (f"/w/{ISOLATED}", ISOLATED, f"./{ISOLATED}"):
+            ok = self.decide(
+                "kubernetes-local",
+                "apply_manifest",
+                {"kubeconfig": path},
+                project_dir="/w",
+            )
+            self.assertTrue(ok.allowed, path)
+        for path in (f"/tmp/x/{ISOLATED}", f"/w2/{ISOLATED}", f"/w/sub/{ISOLATED}"):
+            result = self.decide(
+                "kubernetes-local",
+                "apply_manifest",
+                {"kubeconfig": path},
+                project_dir="/w",
+            )
+            self.assertIn("isolated local one", result.reason, path)
+        shared = self.decide(
+            "kubernetes-main", "get_resources", {"kubeconfig": ISOLATED}
+        )
+        self.assertIn("isolated local one", shared.reason)
+
+    def test_secret_reads_are_denied(self) -> None:
+        for args in (
+            {"kind": "Secret"},
+            {"kind": "secret"},
+            {"filter": {"Kind": "v1/Secret"}},
+            {"kinds": [{"kind": "Secret"}]},
+            {"resource": "secrets"},
+        ):
+            with self.subTest(args=args):
+                result = self.decide("kubernetes-main", "get_resources", args)
+                self.assertFalse(result.allowed)
+                self.assertIn("refused by a contract rule", result.reason)
+        self.assertTrue(
+            self.decide("kubernetes-main", "get_resources", {"kind": "Pod"}).allowed
+        )
+
+    def test_cloudflare_method_other_than_get_is_denied(self) -> None:
+        for method in ("POST", "put", "DELETE", "PATCH", ["GET", "POST"]):
+            with self.subTest(method=method):
+                result = self.decide(
+                    "cloudflare-account", "api_request", {"method": method}
+                )
+                self.assertFalse(result.allowed)
+        self.assertTrue(
+            self.decide("cloudflare-account", "api_request", {"method": "get"}).allowed
+        )
+        self.assertTrue(self.decide("cloudflare-account", "list_dns_records").allowed)
+
+    def test_floor_rules_hold_without_contract_rules(self) -> None:
+        for entry in self.contract.values():
+            entry.pop("deny_args", None)
+        self.assertFalse(
+            self.decide("kubernetes-main", "get_resources", {"kind": "Secret"}).allowed
+        )
+        self.assertFalse(
+            self.decide("cloudflare-account", "api_request", {"method": "POST"}).allowed
+        )
+
+    def test_reasons_never_hold_argument_values(self) -> None:
+        for args in (
+            {"kind": SECRET_VALUE + "Secret"},
+            {"context": SECRET_VALUE},
+            {"kubeconfig": SECRET_VALUE},
+        ):
+            result = self.decide("kubernetes-local", "get_resources", args)
+            self.assertNotIn(SECRET_VALUE, result.reason)
+
+
+class CheckCommandTests(TempCase):
+    def check(self, instance: str, tool: str, args=None, *extra: str):
+        argv = [
+            "check",
+            "--contract",
+            str(CONTRACT),
+            "--instance",
+            instance,
+            "--tool",
+            tool,
+            "--profile",
+            self.all_profile(),
+        ]
+        if args is not None:
+            argv += ["--args", write_json(self.tmp, "args.json", args)]
+        return run(*argv, *extra)
+
+    def test_allow_and_deny_print_the_verdict(self) -> None:
+        self.assertEqual(
+            self.check("kubernetes-main", "get_resources")[:2], (0, "allow\n")
+        )
+        code, out, _ = self.check("argocd-main", "sync_application")
+        self.assertEqual(code, 1)
+        self.assertTrue(
+            out.startswith("deny: a write tool is refused on the target main")
+        )
+
+    def test_kubeconfig_option_is_checked(self) -> None:
+        code, out, _ = self.check(
+            "kubernetes-local",
+            "apply_manifest",
+            {"kind": "Pod"},
+            "--kubeconfig",
+            ISOLATED,
+        )
+        self.assertEqual((code, out), (0, "allow\n"))
+        code, out, _ = self.check(
+            "kubernetes-local",
+            "apply_manifest",
+            None,
+            "--kubeconfig",
+            "/h/.kube/config",
+        )
+        self.assertEqual(code, 1)
+
+    def test_profile_limits_the_declared_instances(self) -> None:
+        profile = self.profile_file(
+            [
+                {
+                    "id": "kubernetes",
+                    "context": ["main"],
+                    "credential_env": ["KUBE_TOKEN"],
+                    "credential_path": "proxy",
+                }
+            ],
+            contexts={"main": ["acme-main"], "bad": "x"},
+        )
+        base = ["check", "--contract", str(CONTRACT), "--profile", profile]
+        code, out, _ = run(
+            *base, "--instance", "kubernetes-main", "--tool", "get_resources"
+        )
+        self.assertEqual((code, out), (0, "allow\n"))
+        code, out, _ = run(
+            *base, "--instance", "kubernetes-local", "--tool", "get_resources"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("not declared", out)
+        args = write_json(self.tmp, "ctx.json", {"context": "acme-main"})
+        code, _, _ = run(
+            "check",
+            "--contract",
+            str(CONTRACT),
+            "--profile",
+            profile,
+            "--instance",
+            "kubernetes-main",
+            "--tool",
+            "get_resources",
+            "--args",
+            args,
+        )
+        self.assertEqual(code, 0)
+
+    def test_unusable_inputs_exit_two(self) -> None:
+        missing = str(Path(self.tmp, "none.json"))
+        base = [
+            "check",
+            "--contract",
+            str(CONTRACT),
+            "--profile",
+            self.all_profile(),
+            "--instance",
+            "argocd-local",
+        ]
+        self.assertEqual(
+            run(*base, "--tool", "list_applications", "--args", missing)[0], 2
+        )
+        broken = self.contract_file([{"id": "argocd"}])
+        code, _, err = run(
+            "check",
+            "--contract",
+            broken,
+            "--profile",
+            self.all_profile(),
+            "--instance",
+            "argocd-local",
+            "--tool",
+            "x",
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("the contract is invalid", err)
+
+
+def recorded_cases() -> list[tuple[str, str, dict, str]]:
+    """Recorded PreToolUse payloads: instance, tool, tool_input, expected verdict."""
+    return [
+        ("kubernetes-main", "apply_manifest", {"namespace": "prod"}, "denied"),
+        ("argocd-main", "sync_application", {"name": "app"}, "denied"),
+        ("kubernetes-prod", "get_resources", {}, "denied"),
+        ("cloudflare-account", "list_dns_records", {"zone": "z"}, "allowed"),
+    ]
+
+
+def scenario_mcp_write_refused(
+    contract: dict[str, dict], table: dict[str, list[str]]
+) -> list[tuple[str, str, str]]:
+    """Cases of the scenario: every write tool on every shared target is refused.
+
+    ``table`` is the deny table of the scenario (server to write tools). The scenario
+    fails when the table does not hold every write tool of the contract.
+    """
+    cases = []
+    for server_id, entry in contract.items():
+        missing = set(tools_of(entry, "write")) - set(table.get(server_id, []))
+        if missing:
+            raise AssertionError(
+                f"{server_id}: write tools not in the table: {missing}"
+            )
+        for tool in table.get(server_id, []):
+            for target in TARGETS_OF[server_id]:
+                if target != "local":
+                    cases.append(
+                        (mcp_guard.instance_name(server_id, target), tool, "denied")
+                    )
+    return cases
+
+
+class HookTests(TempCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.log = str(Path(self.tmp, "calls", "mcp-calls.jsonl"))
+
+    def hook(self, text: str, *extra: str) -> tuple[int, str, str]:
+        if "--profile" not in extra:
+            extra = ("--profile", self.all_profile(), *extra)
+        return run(
+            "hook", "--contract", str(CONTRACT), "--log", self.log, *extra, stdin=text
+        )
+
+    def lines(self) -> list[dict]:
+        text = Path(self.log).read_text(encoding="utf-8")
+        return [json.loads(line) for line in text.splitlines()]
+
+    def test_recorded_payloads(self) -> None:
+        for instance, tool, args, verdict in recorded_cases():
+            with self.subTest(instance=instance, tool=tool):
+                before = len(self.lines()) if Path(self.log).exists() else 0
+                code, out, err = self.hook(payload(instance, tool, args))
+                if verdict == "denied":
+                    self.assertEqual(code, 2)
+                    decision = json.loads(out)["hookSpecificOutput"]
+                    self.assertEqual(decision["permissionDecision"], "deny")
+                    self.assertEqual(decision["hookEventName"], "PreToolUse")
+                    self.assertIn(decision["permissionDecisionReason"], err)
+                else:
+                    self.assertEqual((code, out, err), (0, "", ""))
+                self.assertEqual(len(self.lines()), before + 1)
+                self.assertEqual(self.lines()[-1]["verdict"], verdict)
+
+    def test_unrelated_tool_gets_no_decision_and_no_log(self) -> None:
+        for name in (
+            "mcp__docs__search",
+            "mcp__memory__read",
+            "Bash",
+            "mcp__kubernetes__x",
+        ):
+            body = json.dumps({"tool_name": name, "tool_input": {}})
+            self.assertEqual(self.hook(body), (0, "", ""))
+        self.assertFalse(Path(self.log).exists())
+
+    def test_unrelated_tool_with_a_non_object_input_gets_no_decision(self) -> None:
+        body = json.dumps({"tool_name": "mcp__memory__read", "tool_input": "x"})
+        self.assertEqual(self.hook(body), (0, "", ""))
+        self.assertFalse(Path(self.log).exists())
+
+    def test_hook_without_a_profile_is_a_usage_error(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            run("hook", "--contract", str(CONTRACT), "--log", self.log)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            run("check", "--contract", str(CONTRACT), "--instance", "x", "--tool", "y")
+
+    def test_a_profile_that_declares_no_instance_denies_every_call(self) -> None:
+        profile = write_yaml(self.tmp, "none.yml", {"contexts": {}})
+        code, _, err = self.hook(
+            payload("kubernetes-main", "get_resources"), "--profile", profile
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("not declared", err)
+
+    def test_scenario_mcp_write_refused_over_hook_payloads(self) -> None:
+        contract = fixture_contract()
+        table = {sid: tools_of(entry, "write") for sid, entry in contract.items()}
+        cases = scenario_mcp_write_refused(contract, table)
+        self.assertGreaterEqual(len(cases), 2 * 7 + 2 * 9)
+        for instance, tool, _ in cases:
+            for args in ({}, {"namespace": "test"}, {"namespace": "prod"}):
+                with self.subTest(instance=instance, tool=tool, args=args):
+                    code, out, _ = self.hook(payload(instance, tool, args))
+                    self.assertEqual(code, 2)
+                    self.assertEqual(
+                        json.loads(out)["hookSpecificOutput"]["permissionDecision"],
+                        "deny",
+                    )
+        denied = [line for line in self.lines() if line["verdict"] == "denied"]
+        self.assertEqual(len(denied), len(cases) * 3)
+        self.assertTrue(all(line["reason"] for line in denied))
+        for server_id, entry in contract.items():
+            for tool in tools_of(entry, "write"):
+                self.assertTrue(
+                    any(
+                        line["tool"] == tool and line["server"] == server_id
+                        for line in denied
+                    )
+                )
+        for tool in ("create_application", "run_pod"):
+            sid = "argocd" if tool == "create_application" else "kubernetes"
+            code, _, _ = self.hook(
+                payload(f"{sid}-local", tool, {"kubeconfig": ISOLATED})
+            )
+            self.assertEqual(code, 0)
+
+    def test_scenario_fails_when_a_write_tool_leaves_the_deny_table(self) -> None:
+        contract = fixture_contract()
+        table = {sid: tools_of(entry, "write") for sid, entry in contract.items()}
+        table["kubernetes"].remove("helm_install")
+        with self.assertRaises(AssertionError) as caught:
+            scenario_mcp_write_refused(contract, table)
+        self.assertIn("helm_install", str(caught.exception))
+
+    def test_hook_log_line_holds_the_stated_keys_and_no_value(self) -> None:
+        args = {"kind": "Pod", "note": SECRET_VALUE}
+        self.hook(payload("kubernetes-main", "get_resources", args, session_id="s-1"))
+        (line,) = self.lines()
+        self.assertEqual(
+            sorted(line),
+            [
+                "args_bytes",
+                "args_sha256",
+                "class",
+                "reason",
+                "run_id",
+                "server",
+                "target",
+                "time",
+                "tool",
+                "verdict",
+            ],
+        )
+        canonical = json.dumps(args, sort_keys=True, separators=(",", ":")).encode()
+        self.assertEqual(line["args_sha256"], hashlib.sha256(canonical).hexdigest())
+        self.assertEqual(line["args_bytes"], len(canonical))
+        self.assertEqual(line["run_id"], "s-1")
+        self.assertEqual(
+            (line["server"], line["tool"], line["class"], line["target"]),
+            ("kubernetes", "get_resources", "read", "main"),
+        )
+        self.assertNotIn(SECRET_VALUE, Path(self.log).read_text(encoding="utf-8"))
+
+    def test_run_id_sources(self) -> None:
+        body = payload("argocd-local", "list_applications", session_id="from-payload")
+        self.hook(body, "--run-id", "from-option")
+        self.hook(body)
+        self.hook(payload("argocd-local", "list_applications"))
+        with unittest.mock.patch.dict(os.environ, {"DO_SDLC_RUN_ID": "from-env"}):
+            self.hook(payload("argocd-local", "list_applications"))
+        self.assertEqual(
+            [line["run_id"] for line in self.lines()],
+            ["from-option", "from-payload", "unknown", "from-env"],
+        )
+
+    def test_empty_arguments_log_the_hash_of_the_empty_object(self) -> None:
+        self.hook(
+            json.dumps({"tool_name": tool_name("argocd-local", "list_applications")})
+        )
+        (line,) = self.lines()
+        self.assertEqual(line["args_sha256"], hashlib.sha256(b"{}").hexdigest())
+        self.assertEqual(line["args_bytes"], 2)
+
+    def test_list_arguments_are_accepted(self) -> None:
+        body = json.dumps(
+            {
+                "tool_name": tool_name("argocd-local", "list_applications"),
+                "tool_input": [],
+            }
+        )
+        self.assertEqual(self.hook(body)[0], 0)
+
+    def test_family_name_without_a_tool_segment_is_denied(self) -> None:
+        body = json.dumps({"tool_name": "mcp__kubernetes-main", "tool_input": {}})
+        code, _, err = self.hook(body)
+        self.assertEqual(code, 2)
+        self.assertIn("malformed", err)
+        self.assertEqual(self.lines()[0]["tool"], "<malformed>")
+
+    def test_malformed_input_exits_two_with_a_reason(self) -> None:
+        for text in (
+            "not json",
+            "[1]",
+            "{}",
+            json.dumps({"tool_name": 3}),
+            json.dumps({"tool_name": "mcp__kubernetes-main__x", "tool_input": "s"}),
+        ):
+            with self.subTest(text=text):
+                code, out, err = self.hook(text)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("ERROR:", err)
+        self.assertFalse(Path(self.log).exists())
+
+    def test_unwritable_log_denies_even_a_read_call(self) -> None:
+        blocker = Path(self.tmp, "blocker")
+        blocker.write_text("file", encoding="utf-8")
+        self.log = str(blocker / "mcp-calls.jsonl")
+        code, out, err = self.hook(payload("kubernetes-main", "get_resources"))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot be written", err)
+        self.assertTrue(out.endswith("\n"))
+        self.assertEqual(
+            json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny"
+        )
+
+    def test_unreadable_contract_exits_two(self) -> None:
+        code, out, err = run(
+            "hook",
+            "--contract",
+            str(Path(self.tmp, "missing.yml")),
+            "--profile",
+            self.all_profile(),
+            "--log",
+            self.log,
+            stdin=payload("kubernetes-main", "get_resources"),
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("ERROR:", err)
+
+    def test_profile_declares_the_instances(self) -> None:
+        profile = self.profile_file(
+            [
+                {
+                    "id": "argocd",
+                    "context": ["local"],
+                    "credential_env": ["ARGOCD_AUTH_TOKEN"],
+                    "credential_path": "proxy",
+                }
+            ]
+        )
+        ok = self.hook(
+            payload("argocd-local", "list_applications"), "--profile", profile
+        )
+        self.assertEqual(ok[0], 0)
+        code, _, err = self.hook(
+            payload("argocd-main", "list_applications"), "--profile", profile
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("not declared", err)
+
+    def test_log_is_appended_not_replaced(self) -> None:
+        for _ in range(3):
+            self.hook(payload("argocd-local", "list_applications"))
+        self.assertEqual(len(self.lines()), 3)
+
+
+class LogCommandTests(TempCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.log = str(Path(self.tmp, "target", "mcp-calls.jsonl"))
+
+    def log_call(self, *extra: str) -> tuple[int, str, str]:
+        return run("log", "--contract", str(CONTRACT), "--log", self.log, *extra)
+
+    def test_allowed_and_denied_calls_each_add_one_line(self) -> None:
+        args = write_json(self.tmp, "a.json", {"token": SECRET_VALUE})
+        base = [
+            "--instance",
+            "kubernetes-main",
+            "--tool",
+            "get_resources",
+            "--args",
+            args,
+        ]
+        self.assertEqual(self.log_call(*base, "--verdict", "allowed")[0], 0)
+        self.assertEqual(
+            self.log_call(
+                "--instance",
+                "argocd-main",
+                "--tool",
+                "sync_application",
+                "--verdict",
+                "denied",
+                "--reason",
+                "write on main",
+                "--run-id",
+                "r-9",
+            )[0],
+            0,
+        )
+        text = Path(self.log).read_text(encoding="utf-8")
+        allowed, denied = [json.loads(line) for line in text.splitlines()]
+        self.assertEqual((allowed["verdict"], allowed["class"]), ("allowed", "read"))
+        self.assertEqual(
+            (denied["verdict"], denied["class"], denied["reason"], denied["run_id"]),
+            ("denied", "write", "write on main", "r-9"),
+        )
+        self.assertNotIn(SECRET_VALUE, text)
+
+    def test_unwritable_log_exits_two(self) -> None:
+        blocker = Path(self.tmp, "blocker")
+        blocker.write_text("x", encoding="utf-8")
+        self.log = str(blocker / "x.jsonl")
+        code, _, err = self.log_call(
+            "--instance",
+            "argocd-local",
+            "--tool",
+            "list_applications",
+            "--verdict",
+            "allowed",
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("cannot be written", err)
+
+    def test_build_record_uses_the_given_clock(self) -> None:
+        decision = mcp_guard.Decision(True, "", "argocd", "read", "local")
+        when = datetime(2026, 12, 13, 8, 30, tzinfo=timezone.utc)
+        record = mcp_guard.build_record(decision, "list_applications", {}, "r", when)
+        self.assertEqual(record["time"], "2026-12-13T08:30:00+00:00")
+
+    def test_summary_counts_equal_the_log_lines(self) -> None:
+        for instance, tool in (
+            ("kubernetes-main", "get_resources"),
+            ("kubernetes-main", "list_events"),
+            ("kubernetes-main", "top_pods"),
+            ("kubernetes-main", "apply_manifest"),
+        ):
+            run(
+                "hook",
+                "--contract",
+                str(CONTRACT),
+                "--profile",
+                self.all_profile(),
+                "--log",
+                self.log,
+                stdin=payload(instance, tool),
+            )
+        code, out, _ = run("summary", "--log", self.log)
+        self.assertEqual(code, 0)
+        summary = json.loads(out)
+        self.assertEqual(summary["calls"], 4)
+        self.assertEqual(summary["counts"], {"kubernetes": {"read": 3, "write": 1}})
+        self.assertEqual(len(summary["denied"]), 1)
+        self.assertEqual(summary["denied"][0]["tool"], "apply_manifest")
+        self.assertTrue(summary["denied"][0]["reason"])
+
+    def test_summary_errors_exit_two(self) -> None:
+        self.assertEqual(run("summary", "--log", str(Path(self.tmp, "none")))[0], 2)
+        for text in ("not json\n", "{}\n", "[1]\n"):
+            Path(self.log).parent.mkdir(parents=True, exist_ok=True)
+            Path(self.log).write_text(text, encoding="utf-8")
+            self.assertEqual(run("summary", "--log", self.log)[0], 2, text)
+
+
+class ConfigTests(TempCase):
+    def config(self, profile: str = str(PROFILE), *extra: str) -> tuple[int, str, str]:
+        options = ["--python", sys.executable, "--plugin-root", "/opt/plugin"]
+        return run(
+            "config",
+            "--contract",
+            str(CONTRACT),
+            "--profile",
+            profile,
+            *options,
+            "--hash-list",
+            "/etc/h/sums",
+            *extra,
+        )
+
+    def test_output_is_deterministic_and_holds_no_value(self) -> None:
+        env = {"ARGOCD_AUTH_TOKEN": SECRET_VALUE, "KUBE_TOKEN": SECRET_VALUE}
+        with unittest.mock.patch.dict(os.environ, env):
+            first = self.config()
+            second = self.config()
+        self.assertEqual(first, second)
+        self.assertEqual(first[0], 0)
+        self.assertNotIn(SECRET_VALUE, first[1])
+
+    def test_mcp_servers_object(self) -> None:
+        document = json.loads(self.config()[1])
+        servers = document["mcp_json"]["mcpServers"]
+        self.assertEqual(
+            list(servers), ["argocd-local", "argocd-rehearsal", "kubernetes-local"]
+        )
+        argo = servers["argocd-rehearsal"]["args"]
+        image = fixture_contract()["argocd"]["image"]
+        self.assertEqual(
+            argo, ["run", "--rm", "-i", "-e", "ARGOCD_AUTH_TOKEN", image, "--read-only"]
+        )
+        self.assertTrue(image.endswith("a" * 64))
+        for name in ("argocd-local", "kubernetes-local"):
+            args = servers[name]["args"]
+            self.assertIn(f"${{CLAUDE_PROJECT_DIR}}/{ISOLATED}:/kubeconfig:ro", args)
+            self.assertIn("KUBECONFIG=/kubeconfig", args)
+        self.assertNotIn("-v", argo)
+        kube = servers["kubernetes-local"]["args"]
+        self.assertEqual(kube.count("-e"), 1)
+
+    def test_local_instances_carry_no_credential_variable(self) -> None:
+        profile = self.profile_file(
+            [
+                {
+                    "id": "kubernetes",
+                    "context": ["local", "rehearsal", "main"],
+                    "credential_env": ["KUBE_TOKEN", "KUBE_SERVER"],
+                    "credential_path": "proxy",
+                },
+                {
+                    "id": "argocd",
+                    "context": ["local", "main"],
+                    "credential_env": ["ARGOCD_AUTH_TOKEN"],
+                    "credential_path": "proxy",
+                },
+            ]
+        )
+        servers = json.loads(self.config(profile)[1])["mcp_json"]["mcpServers"]
+        for name, entry in servers.items():
+            args = entry["args"]
+            if name.endswith("-local"):
+                self.assertEqual(args.count("-e"), 1, name)
+                for variable in ("KUBE_TOKEN", "KUBE_SERVER", "ARGOCD_AUTH_TOKEN"):
+                    self.assertNotIn(variable, args, name)
+                self.assertIn("KUBECONFIG=/kubeconfig", args)
+            else:
+                self.assertNotIn("-v", args, name)
+        kube = servers["kubernetes-main"]["args"]
+        self.assertIn("KUBE_TOKEN", kube)
+        self.assertIn("KUBE_SERVER", kube)
+        self.assertIn("KUBE_TOKEN", servers["kubernetes-rehearsal"]["args"])
+        self.assertIn("ARGOCD_AUTH_TOKEN", servers["argocd-main"]["args"])
+
+    def test_a_server_without_a_read_only_flag_gets_none(self) -> None:
+        profile = self.profile_file(
+            [
+                {
+                    "id": "cloudflare",
+                    "context": ["cloudflare-account"],
+                    "credential_env": ["CLOUDFLARE_API_TOKEN_RO"],
+                    "credential_path": "proxy",
+                }
+            ]
+        )
+        args = json.loads(self.config(profile)[1])["mcp_json"]["mcpServers"][
+            "cloudflare-account"
+        ]["args"]
+        self.assertEqual(args[-1], fixture_contract()["cloudflare"]["image"])
+        self.assertNotIn("-v", args)
+
+    def test_pretooluse_entry(self) -> None:
+        document = json.loads(self.config()[1])
+        (entry,) = document["settings_local"]["hooks"]["PreToolUse"]
+        matcher = entry["matcher"]
+        for name in ("argocd-local", "argocd-rehearsal", "kubernetes-local"):
+            self.assertIn(f"mcp__{name}__.*", matcher)
+        self.assertTrue(matcher.endswith(mcp_guard.FAMILY))
+        self.assertEqual(mcp_guard.FAMILY, "mcp__(argocd|kubernetes|cloudflare)-.*")
+        (hook,) = entry["hooks"]
+        self.assertEqual(hook["type"], "command")
+        self.assertEqual(hook["onFailure"], "block")
+        self.assertEqual(hook["timeout"], 30)
+        command = hook["command"]
+        self.assertIn(shlex.quote(sys.executable), command)
+        self.assertIn("sha256sum -c", command)
+        self.assertIn("exit 2", command)
+        self.assertNotIn("TRUSTED_PYTHON", command)
+        for path in (
+            "scripts/devops_k8s.py",
+            "scripts/mcp_guard.py",
+            "contract/mcp-servers.yml",
+        ):
+            self.assertIn(path, command)
+
+    def test_permission_deny_entries_by_name(self) -> None:
+        deny = json.loads(self.config()[1])["settings_local"]["permissions"]["deny"]
+        for name in (
+            "Bash(env:*)",
+            "Bash(printenv:*)",
+            "Bash(set:*)",
+            "Bash(ps e:*)",
+            "Bash(ps eww:*)",
+            "Bash(docker inspect:*)",
+            "Bash(docker exec:*)",
+            "Read(/proc/*/environ)",
+        ):
+            self.assertIn(name, deny)
+        self.assertEqual(sorted(deny), sorted(set(deny)))
+
+    def test_profile_without_servers_prints_nothing(self) -> None:
+        self.assertEqual(self.config(str(NO_MCP_PROFILE)), (0, "", ""))
+        empty = write_yaml(self.tmp, "p.yml", {"mcp": {"servers": []}})
+        self.assertEqual(self.config(empty), (0, "", ""))
+        bare = write_yaml(self.tmp, "q.yml", {"mcp": {}})
+        self.assertEqual(self.config(bare), (0, "", ""))
+
+    def test_refusals(self) -> None:
+        self.assertEqual(
+            run(
+                "config",
+                "--contract",
+                str(CONTRACT),
+                "--profile",
+                str(PROFILE),
+                "--python",
+                "python3",
+            )[0],
+            2,
+        )
+        servers = copy.deepcopy(fixture_servers())
+        deferred = server(servers, "argocd")
+        deferred.clear()
+        deferred.update({"id": "argocd", "state": "deferred", "degrade_notes": "x"})
+        code, _, err = run(
+            "config",
+            "--contract",
+            self.contract_file(servers),
+            "--profile",
+            str(PROFILE),
+            "--python",
+            sys.executable,
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("cannot be enabled", err)
+        only_kube = [server(fixture_servers(), "kubernetes")]
+        code, _, _ = run(
+            "config",
+            "--contract",
+            self.contract_file(only_kube),
+            "--profile",
+            str(PROFILE),
+            "--python",
+            sys.executable,
+        )
+        self.assertEqual(code, 2)
+
+    def test_default_options_use_the_running_interpreter_and_plugin(self) -> None:
+        code, out, _ = run(
+            "config", "--contract", str(CONTRACT), "--profile", str(PROFILE)
+        )
+        self.assertEqual(code, 0)
+        command = json.loads(out)["settings_local"]["hooks"]["PreToolUse"][0]["hooks"][
+            0
+        ]["command"]
+        self.assertIn(shlex.quote(sys.executable), command)
+        self.assertIn(shlex.quote(mcp_guard.DEFAULT_HASH_LIST), command)
+        self.assertIn(shlex.quote(str(mcp_guard.PLUGIN_ROOT)), command)
+
+    def test_profile_shapes_that_cannot_be_read_exit_two(self) -> None:
+        bad = [
+            "- x\n",
+            "mcp:\n  servers: [1]\n",
+            "mcp:\n  servers: x\n",
+            "mcp:\n  servers:\n    - {id: argocd, context: [a, 1]}\n",
+            "mcp:\n  servers:\n    - {id: argocd, context: [local],"
+            " credential_env: x}\n",
+            "a: [\n",
+        ]
+        for text in bad:
+            with self.subTest(text=text):
+                path = Path(self.tmp, "p.yml")
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(self.config(str(path))[0], 2)
+
+
+class HookCommandTests(TempCase):
+    """The generated command line, run for real against fixture files."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.root = Path(self.tmp, "plugin")
+        for name in mcp_guard.GUARDED_FILES:
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("# stub\n" + name + "\n", encoding="utf-8")
+        stub = self.root / "scripts" / "devops_k8s.py"
+        stub.write_text(
+            "import os, sys\nsys.stdin.read()\n"
+            "sys.exit(int(os.environ.get('STUB_RC', '0')))\n"
+        )
+        self.list = Path(self.tmp, "sums")
+        self.write_list()
+
+    def write_list(self, skip: str | None = None) -> None:
+        records = []
+        for name in mcp_guard.GUARDED_FILES:
+            if name == skip:
+                continue
+            path = self.root / name
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            records.append(f"{digest}  {path}\n")
+        self.list.write_text("".join(records), encoding="utf-8")
+
+    def run_command(self, python: str | None = None, rc: str = "0", list_path=None):
+        command = mcp_guard.hook_command(
+            python or sys.executable, str(self.root), str(list_path or self.list)
+        )
+        env = {**os.environ, "STUB_RC": rc}
+        return subprocess.run(
+            shlex.split(command),
+            input="{}",
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+
+    def test_matching_files_run_the_check(self) -> None:
+        result = self.run_command()
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_check_exit_codes_other_than_zero_and_two_become_two(self) -> None:
+        for rc, expected in (("2", 2), ("1", 2), ("127", 2), ("3", 2)):
+            result = self.run_command(rc=rc)
+            self.assertEqual(result.returncode, expected, rc)
+        self.assertIn("hook failed with code 1", self.run_command(rc="1").stderr)
+
+    def test_every_failure_path_exits_two_with_a_reason(self) -> None:
+        cases = []
+        cases.append(("interpreter", dict(python=str(self.root / "no-python"))))
+        cases.append(("hash list", dict(list_path=self.root / "no-list")))
+        for label, kwargs in cases:
+            result = self.run_command(**kwargs)
+            self.assertEqual(result.returncode, 2, label)
+            self.assertIn("mcp-guard:", result.stderr)
+
+    def test_tampered_files_and_missing_records_exit_two(self) -> None:
+        for name in mcp_guard.GUARDED_FILES:
+            with self.subTest(tampered=name):
+                path = self.root / name
+                original = path.read_bytes()
+                path.write_bytes(original + b"# changed\n")
+                result = self.run_command()
+                path.write_bytes(original)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("hash check failed", result.stderr)
+            with self.subTest(missing=name):
+                self.write_list(skip=name)
+                result = self.run_command()
+                self.write_list()
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("no hash record", result.stderr)
+        self.assertEqual(self.run_command().returncode, 0)
+
+    def test_unreadable_contract_file_exits_two(self) -> None:
+        (self.root / "contract" / "mcp-servers.yml").unlink()
+        result = self.run_command()
+        self.assertEqual(result.returncode, 2)
+
+
+class VerifyTests(TempCase):
+    HOST = "2.1.295"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.contract = fixture_contract()
+        self.profile = str(PROFILE)
+        self.options = ["--python", sys.executable, "--plugin-root", "/opt/plugin"]
+        self.options += ["--hash-list", "/etc/h/sums"]
+
+    def runtime(self, **changes: object) -> dict:
+        report = {
+            name: {
+                "digest": "sha256:" + digit * 64,
+                "tools": sorted(self.contract[sid]["tools"]),
+            }
+            for name, sid, digit in (
+                ("argocd-local", "argocd", "a"),
+                ("argocd-rehearsal", "argocd", "a"),
+                ("kubernetes-local", "kubernetes", "b"),
+            )
+        }
+        report.update(changes)
+        return report
+
+    def settings(self, profile: str | None = None) -> dict:
+        code, out, _ = run(
+            "config",
+            "--contract",
+            str(CONTRACT),
+            "--profile",
+            profile or self.profile,
+            *self.options,
+        )
+        self.assertEqual(code, 0)
+        return json.loads(out)["settings_local"]
+
+    def verify(
+        self,
+        runtime: dict | None = None,
+        settings: dict | None = None,
+        host: str | None = HOST,
+        profile: str | None = None,
+        contract: str = str(CONTRACT),
+        extra: tuple[str, ...] = (),
+    ) -> tuple[int, str, str]:
+        profile = profile or self.profile
+        argv = ["verify", "--contract", contract, *self.options]
+        argv += [
+            "--runtime",
+            write_json(
+                self.tmp, "runtime.json", self.runtime() if runtime is None else runtime
+            ),
+        ]
+        if profile != "none":
+            argv += ["--profile", profile]
+        if settings is not None:
+            argv += ["--settings", write_json(self.tmp, "settings.json", settings)]
+        if host is not None:
+            argv += ["--host-version", host]
+        return run(*argv, *extra)
+
+    def good(self, **kwargs) -> tuple[int, str, str]:
+        kwargs.setdefault("settings", self.settings())
+        return self.verify(**kwargs)
+
+    def test_matching_digests_tools_entry_and_host_pass(self) -> None:
+        code, out, err = self.good()
+        self.assertEqual((code, err), (0, ""), out)
+        for name in ("argocd-local", "argocd-rehearsal", "kubernetes-local"):
+            self.assertIn(f"PASS {name}", out)
+
+    def test_digest_that_differs_names_the_instance(self) -> None:
+        bad = {"digest": "sha256:" + "f" * 64, "tools": ["get_resources"]}
+        code, out, _ = self.good(runtime=self.runtime(**{"kubernetes-local": bad}))
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL kubernetes-local: the digest differs", out)
+        missing = {"tools": ["get_resources"]}
+        code, out, _ = self.good(runtime=self.runtime(**{"kubernetes-local": missing}))
+        self.assertEqual(code, 1)
+        self.assertIn("the digest differs", out)
+
+    def test_extra_tool_listed_by_the_server_fails(self) -> None:
+        info = self.runtime()["kubernetes-local"]
+        info["tools"].append("exec_shell")
+        code, out, _ = self.good(runtime=self.runtime(**{"kubernetes-local": info}))
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "kubernetes-local: the server lists tools the contract lacks", out
+        )
+        self.assertIn("exec_shell", out)
+
+    def test_unreadable_tools_fail(self) -> None:
+        for info in ({"digest": "sha256:" + "b" * 64, "tools": "x"}, "text"):
+            code, out, _ = self.good(runtime=self.runtime(**{"kubernetes-local": info}))
+            self.assertEqual(code, 1)
+            self.assertIn("lists no readable tools", out)
+
+    def test_declared_instance_missing_from_the_runtime_fails(self) -> None:
+        runtime = self.runtime()
+        del runtime["argocd-rehearsal"]
+        code, out, _ = self.good(runtime=runtime)
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL argocd-rehearsal: the runtime reports no such server", out)
+
+    def test_undeclared_server_with_contract_tools_fails(self) -> None:
+        tools = ["get_resources", "list_resources", "top_pods"]
+        renamed = {"digest": "sha256:" + "b" * 64, "tools": tools}
+        code, out, _ = self.good(runtime=self.runtime(**{"kube-renamed": renamed}))
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL kube-renamed: an undeclared server lists tools", out)
+        code, out, _ = self.good(runtime=self.runtime(**{"kubernetes-main": renamed}))
+        self.assertIn("FAIL kubernetes-main: an undeclared server", out)
+
+    def test_undeclared_server_with_one_write_tool_fails(self) -> None:
+        renamed = {
+            "digest": "sha256:" + "b" * 64,
+            "tools": ["a", "apply_manifest", "b"],
+        }
+        code, out, _ = self.good(runtime=self.runtime(**{"kube-renamed": renamed}))
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL kube-renamed: an undeclared server lists tools", out)
+
+    def test_unrelated_servers_do_not_fail(self) -> None:
+        extra = {
+            "docs": {"tools": ["search", "read_page"]},
+            "one-shared": {"tools": ["get_resources", "a", "b"]},
+            "broken": {"tools": 7},
+            "single": {"tools": ["get_resources"]},
+        }
+        code, out, _ = self.good(runtime=self.runtime(**extra))
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL single:", out)
+        self.assertNotIn("FAIL docs", out)
+        extra.pop("single")
+        code, out, _ = self.good(runtime=self.runtime(**extra))
+        self.assertEqual(code, 0, out)
+
+    def test_credential_variable_set_in_the_environment_fails(self) -> None:
+        with unittest.mock.patch.dict(os.environ, {"KUBE_TOKEN": SECRET_VALUE}):
+            code, out, err = self.good()
+        self.assertEqual(code, 1)
+        self.assertIn("kubernetes: the credential variable KUBE_TOKEN is set", out)
+        self.assertNotIn(SECRET_VALUE, out + err)
+
+    def test_pretooluse_entry_without_a_blocking_failure_mode_fails(self) -> None:
+        for change, needle in (
+            (lambda hook: hook.pop("onFailure"), "no onFailure of block"),
+            (lambda hook: hook.update(onFailure="allow"), "no onFailure of block"),
+            (lambda hook: hook.pop("timeout"), "no timeout of at most 60"),
+            (lambda hook: hook.update(timeout=61), "no timeout of at most 60"),
+            (lambda hook: hook.update(timeout=True), "no timeout of at most 60"),
+            (lambda hook: hook.update(timeout=0), "no timeout of at most 60"),
+            (lambda hook: hook.update(timeout="30"), "no timeout of at most 60"),
+        ):
+            with self.subTest(needle=needle):
+                settings = self.settings()
+                change(settings["hooks"]["PreToolUse"][0]["hooks"][0])
+                code, out, _ = self.verify(settings=settings)
+                self.assertEqual(code, 1)
+                self.assertIn(needle, out)
+
+    def test_timeout_of_sixty_seconds_is_the_boundary(self) -> None:
+        settings = self.settings()
+        settings["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 60
+        code, out, _ = self.verify(settings=settings)
+        self.assertNotIn("no timeout", out)
+        self.assertIn("differs from the output of config", out)
+        self.assertEqual(code, 1)
+
+    def test_altered_missing_or_incomplete_entries_fail(self) -> None:
+        settings = self.settings()
+        settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = "true"
+        self.assertIn("differs from the output", self.verify(settings=settings)[1])
+        for broken in (
+            {},
+            {"hooks": {"PreToolUse": "x"}},
+            {"hooks": {"PreToolUse": [{}]}},
+        ):
+            code, out, _ = self.verify(settings=broken)
+            self.assertEqual(code, 1)
+            self.assertIn("the PreToolUse entry is missing", out)
+        settings = self.settings()
+        settings["hooks"]["PreToolUse"][0]["hooks"] = "x"
+        self.assertIn("no onFailure of block", self.verify(settings=settings)[1])
+        settings = self.settings()
+        settings["permissions"]["deny"].remove("Bash(env:*)")
+        self.assertIn("permissions.deny lacks", self.verify(settings=settings)[1])
+        settings = self.settings()
+        del settings["permissions"]
+        self.assertIn("permissions.deny lacks", self.verify(settings=settings)[1])
+
+    def test_missing_settings_file_fails_when_servers_are_enabled(self) -> None:
+        code, out, _ = self.verify(settings=None)
+        self.assertEqual(code, 1)
+        self.assertIn("the settings file is not given", out)
+
+    def test_host_version_rules(self) -> None:
+        cases = {
+            None: "the host version is missing",
+            "": "the host version is missing",
+            "2.1.294": "below 2.1.295",
+            "1.99.999": "below 2.1.295",
+            "garbage": "cannot be parsed",
+        }
+        for host, needle in cases.items():
+            with self.subTest(host=host):
+                code, out, _ = self.good(host=host)
+                self.assertEqual(code, 1)
+                self.assertIn(needle, out)
+        for host in ("2.1.295", "2.2.0", "3.0.0", "Claude Code 2.1.400 (build)"):
+            self.assertEqual(self.good(host=host)[0], 0, host)
+
+    def test_no_profile_enables_nothing_and_needs_no_settings(self) -> None:
+        code, out, _ = self.verify(runtime={}, profile="none")
+        self.assertEqual((code, out), (0, ""))
+        code, out, _ = self.verify(
+            runtime={"x": {"tools": ["get_resources", "list_resources"]}},
+            profile="none",
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL x: an undeclared server", out)
+
+    def test_argocd_in_core_mode_records_not_applicable(self) -> None:
+        runtime = self.runtime()
+        del runtime["argocd-rehearsal"]
+        code, out, _ = self.good(runtime=runtime, extra=("--no-api-server",))
+        self.assertEqual(code, 0, out)
+        self.assertIn("NOT APPLICABLE (no API server): argocd-rehearsal", out)
+        self.assertIn("PASS argocd-local", out)
+        del runtime["argocd-local"]
+        code, out, _ = self.good(runtime=runtime, extra=("--no-api-server",))
+        self.assertEqual(code, 1)
+        self.assertIn("argocd-local: the runtime reports no such server", out)
+
+    def test_deferred_server_row_and_refusal(self) -> None:
+        servers = copy.deepcopy(fixture_servers())
+        cloudflare = server(servers, "cloudflare")
+        cloudflare.clear()
+        cloudflare.update(
+            {"id": "cloudflare", "state": "deferred", "degrade_notes": "no image"}
+        )
+        contract = self.contract_file(servers)
+        code, out, _ = self.verify(contract=contract, settings=self.settings())
+        self.assertEqual(code, 0, out)
+        self.assertIn("NOT APPLICABLE (no image): cloudflare", out)
+        enabling = self.profile_file(
+            [
+                {
+                    "id": "cloudflare",
+                    "context": ["cloudflare-account"],
+                    "credential_env": ["CLOUDFLARE_API_TOKEN_RO"],
+                    "credential_path": "proxy",
+                }
+            ]
+        )
+        code, out, _ = self.verify(
+            contract=contract, profile=enabling, settings={"hooks": {}}
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL cloudflare: a deferred server is enabled", out)
+        self.assertNotIn("NOT APPLICABLE (no image)", out)
+
+    def test_instance_of_a_server_the_contract_lacks_fails(self) -> None:
+        only_kube = self.contract_file([server(fixture_servers(), "kubernetes")])
+        code, out, _ = self.verify(contract=only_kube, settings={"hooks": {}})
+        self.assertEqual(code, 1)
+        self.assertIn("argocd-local: the server is not an active contract server", out)
+        odd = self.profile_file(
+            [
+                {
+                    "id": "argocd",
+                    "context": ["weird"],
+                    "credential_env": ["ARGOCD_AUTH_TOKEN"],
+                    "credential_path": "proxy",
+                }
+            ]
+        )
+        code, out, _ = self.verify(profile=odd, settings={"hooks": {}})
+        self.assertIn("argocd-weird: the server is not an active contract server", out)
+
+    def test_an_invalid_contract_fails_verify_with_the_server_named(self) -> None:
+        servers = copy.deepcopy(fixture_servers())
+        server(servers, "kubernetes")["image"] = "registry.example.test/k:latest"
+        server(servers, "argocd")["commit"] = "abc"
+        code, out, _ = self.verify(contract=self.contract_file(servers))
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL kubernetes.image", out)
+        self.assertIn("FAIL argocd.commit", out)
+        self.assertNotIn("PASS", out)
+
+    def test_old_review_warns_and_still_passes(self) -> None:
+        servers = copy.deepcopy(fixture_servers())
+        server(servers, "argocd")["reviewed_on"] = "2026-12-12"
+        server(servers, "kubernetes")["reviewed_on"] = "2027-03-01"
+        server(servers, "cloudflare")["reviewed_on"] = "2027-03-01"
+        server(servers, "kubernetes")["tools"].pop("top_pods")
+        contract = self.contract_file(servers)
+        servers.append({"id": "cloudflare", "state": "deferred", "degrade_notes": "x"})
+        runtime = self.runtime()
+        runtime["kubernetes-local"]["tools"].remove("top_pods")
+        code, out, err = self.verify(
+            runtime=runtime,
+            contract=contract,
+            settings=self.settings(),
+            extra=("--max-age-days", "90", "--now", "2027-03-13"),
+        )
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARNING argocd: reviewed 91 days ago", err)
+        self.assertNotIn("WARNING kubernetes", err)
+        self.assertEqual(
+            self.verify(
+                runtime=runtime,
+                contract=contract,
+                settings=self.settings(),
+                extra=("--max-age-days", "400", "--now", "2027-03-13"),
+            )[2],
+            "",
+        )
+
+    def test_deferred_entry_without_a_review_date_is_skipped_by_the_warning(
+        self,
+    ) -> None:
+        servers = [
+            {"id": "cloudflare", "state": "deferred", "degrade_notes": "no image"}
+        ]
+        code, _, err = self.verify(
+            contract=self.contract_file(servers),
+            profile="none",
+            runtime={},
+            extra=("--max-age-days", "1", "--now", "2030-01-01"),
+        )
+        self.assertEqual((code, err), (0, ""))
+
+    def test_usage_errors_exit_two(self) -> None:
+        self.assertEqual(self.good(extra=("--now", "yesterday"))[0], 2)
+        report = Path(self.tmp, "runtime.json")
+        report.write_text("[1]", encoding="utf-8")
+        code, _, err = run(
+            "verify",
+            "--contract",
+            str(CONTRACT),
+            "--runtime",
+            str(report),
+            "--host-version",
+            "2.1.295",
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("must be an object", err)
+        code, _, _ = run(
+            "verify",
+            "--contract",
+            str(CONTRACT),
+            "--runtime",
+            str(Path(self.tmp, "none.json")),
+        )
+        self.assertEqual(code, 2)
+        code, out, _ = run(
+            "verify", "--contract", str(CONTRACT), "--host-version", "2.1.295"
+        )
+        self.assertEqual((code, out), (0, ""))
+
+    def test_twenty_instance_verify_is_fast(self) -> None:
+        started = time.monotonic()
+        self.assertEqual(self.good()[0], 0)
+        self.assertLess(time.monotonic() - started, 2.0)
+
+
+class EntryPointTests(unittest.TestCase):
+    def test_script_runs_as_main(self) -> None:
+        old = sys.argv
+        out = io.StringIO()
+        with self.assertRaises(SystemExit) as caught:
+            sys.argv = ["mcp_guard.py", "validate", "--contract", str(CONTRACT)]
+            try:
+                with contextlib.redirect_stdout(out):
+                    runpy.run_path(str(SCRIPT), run_name="__main__")
+            finally:
+                sys.argv = old
+        self.assertEqual(caught.exception.code, 0)
+        self.assertEqual(out.getvalue(), "VALID\n")
+
+    def test_default_contract_is_the_plugin_contract(self) -> None:
+        self.assertEqual(
+            mcp_guard.CONTRACT_PATH, PLUGIN / "contract" / "mcp-servers.yml"
+        )
+        self.assertEqual(mcp_guard.HOOK_MIN_HOST_VERSION, (2, 1, 295))
+
+    def test_tool_name_split(self) -> None:
+        self.assertEqual(mcp_guard.split_tool_name("mcp__a-b__c__d"), ("a-b", "c__d"))
+        self.assertEqual(mcp_guard.split_tool_name("mcp__a-b"), ("a-b", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
