@@ -120,12 +120,15 @@ jobs:
           kubectl config use-context "k3d-${CLUSTER}"
       - name: Build and push the probe image
         run: |
-          docker build -t "${REGISTRY_HOST}/vilna/analysis-probe:dryrun" plugins/devops-sdlc/tests/fixtures/k3d/probe
-          docker push "${REGISTRY_HOST}/vilna/analysis-probe:dryrun"
+          # Docker allows plain HTTP only for localhost, so the image is pushed through the
+          # published port; the cluster pulls the same registry as REGISTRY_HOST.
+          push_host="localhost:5000"
+          docker build -t "${push_host}/vilna/analysis-probe:dryrun" plugins/devops-sdlc/tests/fixtures/k3d/probe
+          docker push "${push_host}/vilna/analysis-probe:dryrun"
           # The local render set runs the probe as the billing image: it answers 200 on
           # every path, so the readiness and startup probes of the chart pass.
-          docker tag "${REGISTRY_HOST}/vilna/analysis-probe:dryrun" "${REGISTRY_HOST}/billing:dev"
-          docker push "${REGISTRY_HOST}/billing:dev"
+          docker tag "${push_host}/vilna/analysis-probe:dryrun" "${push_host}/billing:dev"
+          docker push "${push_host}/billing:dev"
       - name: Install the rollouts controller and the fixture Prometheus
         run: |
           kubectl create namespace argo-rollouts
