@@ -9,7 +9,9 @@ local registry and business guardrail rules. ``observability`` and
 ``verification`` are known keys without value rules. Story 8.3 adds the Epic 8
 rules: ``quality.crd_families``, ``conditional_gates`` and ``max_qa_minutes``,
 the ``components``, ``drills``, ``cost`` and ``runner`` blocks and five more
-optional ``make.*`` keys.
+optional ``make.*`` keys. Story 8.4 adds the ``companions``, ``best_practices``
+and ``mcp`` blocks: a pinned companion list, a best-practice catalog reference
+with no waiver, and MCP server declarations that hold variable names only.
 
 Exit 0 prints ``VALID``. Exit 1 prints one ``VIOLATION: <key>: <reason>`` line
 for each finding. ``load_profile()`` returns the parsed profile or raises
@@ -30,6 +32,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import miniyaml  # noqa: E402
+import secret_shapes  # noqa: E402
 
 __all__ = ["ProfileError", "load_profile", "main", "validate"]
 
@@ -70,6 +73,9 @@ OPTIONAL_KEYS = frozenset(
         "drills",
         "cost",
         "runner",
+        "companions",
+        "best_practices",
+        "mcp",
     }
 )
 TARGET_KINDS = frozenset(
@@ -160,6 +166,7 @@ PITR_WEEKLY_PHASE = "P3"
 PITR_WEEKLY_MAX_AGE_DAYS = 7
 COST_CAP_USD = 125
 PRICE_FIELDS = ("server_price_eur", "second_region_fee_eur", "usd_per_eur")
+ZERO_PRICE_FIELDS = ("second_region_fee_eur",)
 SCALE_CEILINGS = {"quick_max_lines": 200, "enterprise_min_services": 3}
 SCALE_LISTS = (
     "service_roots",
@@ -194,6 +201,16 @@ _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _ARTIFACT_NAME = re.compile(r"[A-Za-z0-9._-]+")
 _CATALOG_ID = re.compile(r"C-(?:0[1-9]|[12][0-9]|3[0-7])")
 _PROVIDER_PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+_TREE_HASH = re.compile(r"[0-9a-f]{64}")
+_HTTPS_SOURCE = re.compile(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?/[^\s@]+")
+_ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+_TOKEN_PREFIX = re.compile(
+    r"(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}"
+)
+_CREDENTIAL_FILE = re.compile(
+    r"(?i)(?:^|[/\\~])[^/\\]*(?:\.(?:json|pem|key|crt|p12|pfx|kubeconfig|env|ya?ml)|kubeconfig|credentials?|id_rsa)$"
+)
 
 Finding = tuple[str, str]
 
@@ -210,8 +227,16 @@ def _join(path: str, key: str) -> str:
     return f"{path}.{key}" if path else key
 
 
+def _mask_path(path: str) -> str:
+    """Replace each path segment that looks like a credential (a mapping key)."""
+    parts = re.split(r"([.\[\]])", path)
+    return "".join(
+        secret_shapes.MARKER if _literal_secret(part) else part for part in parts
+    )
+
+
 def _add(out: list[Finding], path: str, reason: str) -> None:
-    out.append((path or "profile", reason))
+    out.append((_mask_path(path) or "profile", reason))
 
 
 def _is_int(value: Any) -> bool:
@@ -778,13 +803,26 @@ def _positive_number(value: Any) -> bool:
     return _is_number(value) and value > 0
 
 
+def _price_ok(value: Any, *, zero_ok: bool = False) -> bool:
+    """One positive number, or a non-empty list of them (the highest is priced)."""
+
+    def one(item: Any) -> bool:
+        return _is_number(item) and (item >= 0 if zero_ok else item > 0)
+
+    if isinstance(value, list):
+        return bool(value) and all(one(item) for item in value)
+    return one(value)
+
+
 def _check_price_table(node: Any, out: list[Finding]) -> None:
     path = "cost.price_table"
     if not _check_mapping(node, path, set(PRICE_FIELDS), set(), out):
         return
     for key in PRICE_FIELDS:
-        if key in node and not _positive_number(node[key]):
-            _add(out, f"{path}.{key}", "must be a positive number")
+        zero_ok = key in ZERO_PRICE_FIELDS
+        if key in node and not _price_ok(node[key], zero_ok=zero_ok):
+            kind = "a number, not negative," if zero_ok else "a positive number"
+            _add(out, f"{path}.{key}", f"must be {kind} or a non-empty list of them")
 
 
 MIN_VAT_PERCENT = 20
@@ -823,6 +861,269 @@ def _check_runner(node: Any, out: list[Finding]) -> None:
     for key in ("vcpu", "memory_gb"):
         if key in node and not _positive_number(node[key]):
             _add(out, f"runner.{key}", "must be a positive number")
+
+
+COMPANION_FIELDS = frozenset(
+    {
+        "name",
+        "source",
+        "commit",
+        "tree_sha256",
+        "licence",
+        "skills_allow",
+        "tier",
+        "reviewed_on",
+        "reviewed_by",
+    }
+)
+COMPANION_FORBIDDEN = ("hooks", "mcp", "bin")
+LICENCE_ALLOW = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC")
+LICENCE_CASE_BY_CASE = ("MPL-2.0", "CC-BY-4.0")
+COMPANION_TIER = "T0"
+BEST_PRACTICE_CATALOG = "contract/best-practices.yml"
+SEVERITIES = ("blocking", "major", "advisory")
+MCP_IDS = ("argocd", "kubernetes", "cloudflare")
+MCP_CONTEXTS = ("local", "rehearsal", "main", "cloudflare-account")
+# The instances that exist: argocd and kubernetes per cluster context, and the one
+# cloudflare-account instance of the cloudflare server.
+MCP_ID_CONTEXTS = {
+    "argocd": ("local", "rehearsal", "main"),
+    "kubernetes": ("local", "rehearsal", "main"),
+    "cloudflare": ("cloudflare-account",),
+}
+MCP_SERVER_FIELDS = frozenset({"id", "context", "credential_env", "credential_path"})
+MCP_SERVER_OPTIONAL = frozenset({"pin"})
+MCP_CREDENTIAL_PATH = "proxy"
+
+
+def _companion_label(index: int, entry: Any) -> str:
+    name = entry.get("name") if isinstance(entry, dict) else None
+    return f"companions[{name if _is_text(name) else index}]"
+
+
+def _companion_pin_reasons(entry: dict) -> list[tuple[str, str]]:
+    """Return the ``(key, reason)`` pairs of a companion's source, commit and hash."""
+    rules = (
+        (
+            "source",
+            _HTTPS_SOURCE,
+            "must be an HTTPS repository URL without credentials",
+        ),
+        (
+            "commit",
+            _COMMIT,
+            "must be a full 40-hex commit, not a tag, branch or short hash",
+        ),
+        ("tree_sha256", _TREE_HASH, "must be a 64-hex tree hash"),
+    )
+    found = []
+    for key, pattern, reason in rules:
+        value = entry.get(key)
+        if key in entry and not (isinstance(value, str) and pattern.fullmatch(value)):
+            found.append((key, reason))
+    return found
+
+
+def _companion_licence_reason(entry: dict) -> str | None:
+    licence = entry.get("licence")
+    if licence in LICENCE_ALLOW:
+        return None
+    if licence in LICENCE_CASE_BY_CASE:
+        if _is_text(entry.get("licence_reason")):
+            return None
+        return "a case-by-case licence needs a written licence_reason"
+    return "must be on the licence allow-list"
+
+
+_SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def _skill_names_ok(value: Any) -> bool:
+    return (
+        _text_list_ok(value)
+        and bool(value)
+        and len(set(value)) == len(value)
+        and all(_SKILL_NAME.fullmatch(name) for name in value)
+    )
+
+
+def _companion_values(entry: dict) -> list[tuple[str, str]]:
+    skills = entry.get("skills_allow")
+    rules = (
+        ("tier", entry.get("tier") == COMPANION_TIER, "must be T0 (Markdown only)"),
+        (
+            "skills_allow",
+            _skill_names_ok(skills),
+            "must be a non-empty list of distinct skill names (a-z, 0-9, -)",
+        ),
+        ("reviewed_on", _valid_date(entry.get("reviewed_on")), "must be a date"),
+        ("name", _is_text(entry.get("name")), "must be a non-empty string"),
+        (
+            "reviewed_by",
+            _is_text(entry.get("reviewed_by")),
+            "must be a non-empty string",
+        ),
+    )
+    return [(key, reason) for key, ok, reason in rules if key in entry and not ok]
+
+
+def _companion_fields(entry: dict) -> list[tuple[str, str]]:
+    found = _companion_pin_reasons(entry)
+    if "licence" in entry:
+        reason = _companion_licence_reason(entry)
+        if reason is not None:
+            found.append(("licence", reason))
+    return found + _companion_values(entry)
+
+
+def _check_companion(index: int, entry: Any, out: list[Finding]) -> None:
+    label = _companion_label(index, entry)
+    if not isinstance(entry, dict):
+        _add(out, f"companions[{index}]", "must be a mapping")
+        return
+    for key in entry:
+        if key in COMPANION_FORBIDDEN:
+            _add(out, f"{label}.{key}", "forbidden key: a companion is Markdown only")
+        elif key not in COMPANION_FIELDS and key != "licence_reason":
+            _add(out, f"{label}.{key}", "unknown key")
+    for key in sorted(COMPANION_FIELDS - entry.keys()):
+        _add(out, f"{label}.{key}", "missing required key")
+    for key, reason in _companion_fields(entry):
+        _add(out, f"{label}.{key}", reason)
+
+
+def _check_companions(node: Any, out: list[Finding]) -> None:
+    if not isinstance(node, list):
+        _add(out, "companions", "must be a list of pinned companions")
+        return
+    for index, entry in enumerate(node):
+        _check_companion(index, entry, out)
+    names = [e["name"] for e in node if isinstance(e, dict) and _is_text(e.get("name"))]
+    if len(set(names)) != len(names):
+        _add(out, "companions", "must not repeat a companion name")
+
+
+def _check_best_practices(node: Any, out: list[Finding]) -> None:
+    keys = {"catalog", "min_blocking_severity", "waivers"}
+    if not _check_mapping(node, "best_practices", set(), keys, out):
+        return
+    if "catalog" in node and node["catalog"] != BEST_PRACTICE_CATALOG:
+        _add(out, "best_practices.catalog", f"must be {BEST_PRACTICE_CATALOG}")
+    severity = node.get("min_blocking_severity")
+    if "min_blocking_severity" in node and severity not in SEVERITIES:
+        _add(
+            out,
+            "best_practices.min_blocking_severity",
+            f"must be one of {', '.join(SEVERITIES)}",
+        )
+    if "waivers" in node and node["waivers"] != []:
+        _add(out, "best_practices.waivers", "must be an empty list: no waiver exists")
+
+
+def _literal_secret(value: str) -> bool:
+    return secret_shapes.mask(value) != value or _TOKEN_PREFIX.search(value) is not None
+
+
+def _scan_literals(node: Any, path: str, out: list[Finding]) -> None:
+    """Report each string below ``path`` that looks like a token; never echo it."""
+    if isinstance(node, dict):
+        children = [(_join(path, str(key)), value) for key, value in node.items()]
+    elif isinstance(node, list):
+        children = [(f"{path}[{i}]", value) for i, value in enumerate(node)]
+    else:
+        if isinstance(node, str) and _literal_secret(node):
+            _add(out, path, "holds a literal credential; give a variable name instead")
+        return
+    for child_path, child in children:
+        _scan_literals(child, child_path, out)
+
+
+def _credential_path_reason(value: Any) -> str | None:
+    if value == MCP_CREDENTIAL_PATH:
+        return None
+    if value == "launcher":
+        return "launcher is deferred; the only value is proxy"
+    if isinstance(value, str) and _CREDENTIAL_FILE.search(value):
+        return "must not be a path to a credential file; the only value is proxy"
+    return "must be proxy"
+
+
+def _env_names_ok(value: Any) -> bool:
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(name, str) and _ENV_NAME.fullmatch(name) for name in value)
+    )
+
+
+def _allowed_contexts(server_id: Any) -> tuple[str, ...]:
+    if isinstance(server_id, str):
+        return MCP_ID_CONTEXTS.get(server_id, MCP_CONTEXTS)
+    return MCP_CONTEXTS
+
+
+def _contexts_ok(value: Any, server_id: Any = None) -> bool:
+    allowed = _allowed_contexts(server_id)
+    return (
+        _text_list_ok(value)
+        and bool(value)
+        and len(set(value)) == len(value)
+        and all(name in allowed for name in value)
+    )
+
+
+def _context_hint(server_id: Any) -> str:
+    allowed = ", ".join(_allowed_contexts(server_id))
+    return f"must be a non-empty subset of {allowed} without repeats"
+
+
+def _mcp_server_reasons(entry: dict) -> list[tuple[str, str]]:
+    rules = (
+        ("id", entry.get("id") in MCP_IDS, f"must be one of {', '.join(MCP_IDS)}"),
+        (
+            "context",
+            _contexts_ok(entry.get("context"), entry.get("id")),
+            _context_hint(entry.get("id")),
+        ),
+        (
+            "credential_env",
+            _env_names_ok(entry.get("credential_env")),
+            "must be a non-empty list of variable names",
+        ),
+        ("pin", _is_text(entry.get("pin")), "must be a non-empty pin reference"),
+    )
+    return [(key, reason) for key, ok, reason in rules if key in entry and not ok]
+
+
+def _check_mcp_server(index: int, entry: Any, out: list[Finding]) -> None:
+    path = f"mcp.servers[{index}]"
+    if not _check_mapping(entry, path, MCP_SERVER_FIELDS, MCP_SERVER_OPTIONAL, out):
+        return
+    reasons = _mcp_server_reasons(entry)
+    if "credential_path" in entry:
+        reason = _credential_path_reason(entry["credential_path"])
+        if reason is not None:
+            reasons.append(("credential_path", reason))
+    for key, reason in reasons:
+        _add(out, f"{path}.{key}", reason)
+
+
+def _check_mcp(node: Any, out: list[Finding]) -> None:
+    if not _check_mapping(node, "mcp", set(), {"servers"}, out):
+        return
+    _scan_literals(node, "mcp", out)
+    servers = node.get("servers", [])
+    if not isinstance(servers, list):
+        _add(out, "mcp.servers", "must be a list of server declarations")
+        return
+    seen: set[str] = set()
+    for index, entry in enumerate(servers):
+        _check_mcp_server(index, entry, out)
+        server_id = entry.get("id") if isinstance(entry, dict) else None
+        if isinstance(server_id, str) and server_id in seen:
+            _add(out, f"mcp.servers[{index}].id", "must not repeat a server id")
+        if isinstance(server_id, str):
+            seen.add(server_id)
 
 
 def _check_wait_value(node: dict, key: str, low: int, high: int, out: list[Finding]):
@@ -1041,6 +1342,9 @@ def _check_rules_of_story_1_16(
         "drills": _check_drills,
         "cost": _check_cost,
         "runner": _check_runner,
+        "companions": _check_companions,
+        "best_practices": _check_best_practices,
+        "mcp": _check_mcp,
     }
     for key, check in simple.items():
         if key in profile:

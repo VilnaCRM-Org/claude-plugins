@@ -1142,8 +1142,29 @@ class Epic8Tests(unittest.TestCase):
         for field in validate_profile.PRICE_FIELDS:
             out = self.mutate(lambda p: p["cost"]["price_table"].pop(field))
             self.assertEqual(out, [f"cost.price_table.{field}"])
-            out = self.mutate(lambda p: p["cost"]["price_table"].update({field: 0}))
-            self.assertEqual(out, [f"cost.price_table.{field}"])
+            zero = self.mutate(lambda p: p["cost"]["price_table"].update({field: 0}))
+            if field in validate_profile.ZERO_PRICE_FIELDS:
+                self.assertEqual(zero, [])
+                zero = self.mutate(
+                    lambda p: p["cost"]["price_table"].update({field: [0, 1]})
+                )
+                self.assertEqual(zero, [])
+                zero = self.mutate(
+                    lambda p: p["cost"]["price_table"].update({field: -1})
+                )
+            self.assertEqual(zero, [f"cost.price_table.{field}"])
+            ok = self.mutate(
+                lambda p: p["cost"]["price_table"].update({field: [1, 2.5]})
+            )
+            self.assertEqual(ok, [])
+            bad_values = ([], [1, 0], [True], ["x"])
+            if field in validate_profile.ZERO_PRICE_FIELDS:
+                bad_values = ([], [1, -1], [True], ["x"])
+            for bad in bad_values:
+                out = self.mutate(
+                    lambda p: p["cost"]["price_table"].update({field: bad})
+                )
+                self.assertEqual(out, [f"cost.price_table.{field}"])
         self.assertEqual(
             self.mutate(lambda p: p["cost"].update(price_table=[])),
             ["cost.price_table"],
@@ -1209,6 +1230,325 @@ class Epic8Tests(unittest.TestCase):
             self.assertIn(f"`{name}`", text)
 
 
+COMPANION = {
+    "name": "example-kube-skills",
+    "source": "https://github.com/example-org/example-kube-skills",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "tree_sha256": "0123456789abcdef" * 4,
+    "licence": "MIT",
+    "skills_allow": ["kubernetes-review"],
+    "tier": "T0",
+    "reviewed_on": "2026-12-12",
+    "reviewed_by": "maintainer",
+}
+
+
+def with_companion(**changes) -> dict:
+    profile = valid()
+    entry = {**COMPANION, **changes}
+    for key in [k for k, v in changes.items() if v is None]:
+        del entry[key]
+    profile["companions"] = [entry]
+    return profile
+
+
+def with_mcp(**changes) -> dict:
+    profile = valid()
+    server = {
+        "id": "argocd",
+        "context": ["local", "rehearsal"],
+        "credential_env": ["ARGOCD_AUTH_TOKEN"],
+        "credential_path": "proxy",
+    }
+    server.update(changes)
+    profile["mcp"] = {"servers": [server]}
+    return profile
+
+
+class CompanionTests(unittest.TestCase):
+    LABEL = "companions[example-kube-skills]"
+
+    def test_a_pinned_t0_companion_passes_and_the_block_is_optional(self):
+        self.assertEqual(validate_profile.validate(with_companion()), [])
+        self.assertEqual(validate_profile.validate(valid()), [])
+        profile = valid()
+        profile["companions"] = []
+        self.assertEqual(validate_profile.validate(profile), [])
+
+    def test_unsafe_pins_name_the_entry_and_the_key(self):
+        bad = {
+            "commit": [
+                "v1.2.3",
+                "main",
+                "0123abc",
+                "0123456789ABCDEF" * 2 + "0" * 8,
+                5,
+            ],
+            "tree_sha256": ["abc", "0123456789abcdef" * 4 + "0", None],
+            "source": [
+                "http://github.com/o/r",
+                "git@github.com:o/r.git",
+                "https://user@github.com/o/r",
+                "https://github.com",
+                7,
+            ],
+            "tier": ["T1", "T2", "t0", 0],
+            "licence": ["GPL-3.0", "Proprietary", "", None],
+            "skills_allow": [
+                [],
+                "x",
+                [1],
+                ["../x"],
+                ["A"],
+                ["-x"],
+                ["a b"],
+                ["ok", "ok"],
+            ],
+            "reviewed_on": ["2026-13-45", "12 Dec", 3],
+            "reviewed_by": ["", 4],
+            "name": ["", 4],
+        }
+        for key, values in bad.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    profile = with_companion()
+                    profile["companions"][0][key] = value
+                    found = validate_profile.validate(profile)
+                    label = self.LABEL if key != "name" else "companions[0]"
+                    self.assertEqual([k for k, _ in found], [f"{label}.{key}"])
+
+    def test_missing_fields_each_exit_naming_the_key(self):
+        for key in validate_profile.COMPANION_FIELDS - {"name"}:
+            with self.subTest(key=key):
+                found = validate_profile.validate(with_companion(**{key: None}))
+                self.assertEqual(
+                    found, [(f"{self.LABEL}.{key}", "missing required key")]
+                )
+        found = validate_profile.validate(with_companion(name=None))
+        self.assertEqual(found, [("companions[0].name", "missing required key")])
+
+    def test_forbidden_and_unknown_keys(self):
+        for key in validate_profile.COMPANION_FORBIDDEN:
+            with self.subTest(key=key):
+                profile = with_companion()
+                profile["companions"][0][key] = "x"
+                self.assertEqual(keys(profile), [f"{self.LABEL}.{key}"])
+        profile = with_companion()
+        profile["companions"][0]["extra"] = 1
+        self.assertEqual(
+            validate_profile.validate(profile),
+            [(f"{self.LABEL}.extra", "unknown key")],
+        )
+
+    def test_licences(self):
+        for licence in validate_profile.LICENCE_ALLOW:
+            self.assertEqual(
+                validate_profile.validate(with_companion(licence=licence)), []
+            )
+        for licence in validate_profile.LICENCE_CASE_BY_CASE:
+            with self.subTest(licence=licence):
+                found = keys(with_companion(licence=licence))
+                self.assertEqual(found, [f"{self.LABEL}.licence"])
+                profile = with_companion(licence=licence, licence_reason="  ")
+                self.assertEqual(keys(profile), [f"{self.LABEL}.licence"])
+                profile = with_companion(licence=licence, licence_reason="reviewed")
+                self.assertEqual(validate_profile.validate(profile), [])
+
+    def test_shape_of_the_list(self):
+        profile = valid()
+        profile["companions"] = "x"
+        self.assertEqual(keys(profile), ["companions"])
+        profile["companions"] = [3]
+        self.assertEqual(keys(profile), ["companions[0]"])
+        profile["companions"] = [dict(COMPANION), dict(COMPANION)]
+        self.assertEqual(keys(profile), ["companions"])
+
+    def test_fixtures(self):
+        directory = PROFILES / "companions"
+        self.assertEqual(run_cli("--profile", str(directory / "valid.yml"))[0], 0)
+        for name, key in (("tag-pin", "commit"), ("hooks-key", "hooks")):
+            code, text = run_cli("--profile", str(directory / f"{name}.yml"))
+            self.assertEqual(code, 1)
+            self.assertIn(f"{self.LABEL}.{key}", text)
+
+
+class BestPracticeTests(unittest.TestCase):
+    def block(self, **changes) -> dict:
+        profile = valid()
+        profile["best_practices"] = {
+            "catalog": "contract/best-practices.yml",
+            "min_blocking_severity": "blocking",
+            "waivers": [],
+            **changes,
+        }
+        return profile
+
+    def test_valid_block_and_each_severity_pass(self):
+        self.assertEqual(validate_profile.validate(self.block()), [])
+        for severity in validate_profile.SEVERITIES:
+            profile = self.block(min_blocking_severity=severity)
+            self.assertEqual(validate_profile.validate(profile), [])
+        profile = valid()
+        profile["best_practices"] = {}
+        self.assertEqual(validate_profile.validate(profile), [])
+
+    def test_violations(self):
+        cases = {
+            "catalog": ["other.yml", "../best-practices.yml", None],
+            "min_blocking_severity": ["critical", "", None],
+            "waivers": [["BP-K8S-01"], "none", None, {}],
+        }
+        for key, values in cases.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    found = keys(self.block(**{key: value}))
+                    self.assertEqual(found, [f"best_practices.{key}"])
+        profile = self.block()
+        profile["best_practices"]["extra"] = 1
+        self.assertEqual(keys(profile), ["best_practices.extra"])
+        profile["best_practices"] = 3
+        self.assertEqual(keys(profile), ["best_practices"])
+
+
+class McpTests(unittest.TestCase):
+    def test_valid_declarations_and_optional_block(self):
+        self.assertEqual(validate_profile.validate(with_mcp()), [])
+        self.assertEqual(validate_profile.validate(valid()), [])
+        for server_id, contexts in validate_profile.MCP_ID_CONTEXTS.items():
+            found = validate_profile.validate(
+                with_mcp(id=server_id, context=list(contexts))
+            )
+            self.assertEqual(found, [])
+        profile = valid()
+        profile["mcp"] = {}
+        self.assertEqual(validate_profile.validate(profile), [])
+        profile["mcp"] = {"servers": []}
+        self.assertEqual(validate_profile.validate(profile), [])
+        self.assertEqual(validate_profile.validate(with_mcp(pin="argocd-mcp-pin")), [])
+
+    def test_field_violations_name_the_key(self):
+        cases = {
+            "id": ["grafana", "", 3],
+            "context": [["main", "prod"], [], "local", ["Local"], ["main", "main"]],
+            "credential_env": [["lower_case"], ["1ABC"], "TOKEN", [3], ["A-B"], []],
+            "credential_path": ["launcher", "file", "", None],
+            "pin": ["", 3],
+        }
+        for key, values in cases.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    found = keys(with_mcp(**{key: value}))
+                    self.assertEqual(found, [f"mcp.servers[0].{key}"])
+
+    def test_instances_follow_the_architecture_model(self):
+        for server_id, context in (
+            ("argocd", ["cloudflare-account"]),
+            ("kubernetes", ["main", "cloudflare-account"]),
+            ("cloudflare", ["main"]),
+            ("cloudflare", ["local"]),
+        ):
+            with self.subTest(server_id=server_id, context=context):
+                found = keys(with_mcp(id=server_id, context=context))
+                self.assertEqual(found, ["mcp.servers[0].context"])
+        self.assertEqual(
+            keys(with_mcp(id="grafana", context=["main"])), ["mcp.servers[0].id"]
+        )
+        self.assertEqual(
+            keys(with_mcp(id=["x"], context=["main"])),
+            ["mcp.servers[0].id"],
+        )
+
+    def test_a_server_id_is_declared_once(self):
+        profile = with_mcp()
+        profile["mcp"]["servers"].append(
+            {**profile["mcp"]["servers"][0], "context": ["main"]}
+        )
+        self.assertEqual(keys(profile), ["mcp.servers[1].id"])
+        profile["mcp"]["servers"][1]["id"] = "kubernetes"
+        self.assertEqual(keys(profile), [])
+        profile["mcp"]["servers"].append("not a mapping")
+        self.assertEqual(keys(profile), ["mcp.servers[2]"])
+
+    def test_credential_path_reasons(self):
+        reason = lambda value: validate_profile._credential_path_reason(value)  # noqa: E731
+        self.assertIsNone(reason("proxy"))
+        self.assertIn("deferred", reason("launcher"))
+        for path in (
+            "/home/u/.kube/config.json",
+            "~/.aws/credentials",
+            "secrets/token.pem",
+            "C:\\keys\\id_rsa",
+            "kubeconfig",
+            "cluster.kubeconfig",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("credential file", reason(path))
+        self.assertEqual(reason("elsewhere"), "must be proxy")
+
+    def test_missing_unknown_and_shape(self):
+        profile = with_mcp()
+        del profile["mcp"]["servers"][0]["credential_path"]
+        self.assertEqual(
+            validate_profile.validate(profile),
+            [("mcp.servers[0].credential_path", "missing required key")],
+        )
+        profile = with_mcp()
+        profile["mcp"]["servers"][0]["image"] = "x"
+        self.assertEqual(keys(profile), ["mcp.servers[0].image"])
+        profile = with_mcp()
+        profile["mcp"]["servers"] = "x"
+        self.assertEqual(keys(profile), ["mcp.servers"])
+        profile["mcp"]["servers"] = [5]
+        self.assertEqual(keys(profile), ["mcp.servers[0]"])
+        profile["mcp"] = [1]
+        self.assertEqual(keys(profile), ["mcp"])
+        profile["mcp"] = {"other": 1}
+        self.assertEqual(keys(profile), ["mcp.other"])
+
+    def test_literal_tokens_are_named_and_never_echoed(self):
+        literals = [
+            "ghp_" + "a1B2" * 9,
+            "eyJhbGciOiJI.eyJzdWIiOiIx.c2ln",
+            "AKIA" + "ABCDEFGHIJKLMNOP",
+            "Bearer abcdef1234567890",
+            "sk-" + "x" * 24,
+            "glpat-" + "y" * 20,
+            "xoxb-" + "1234567890",
+        ]
+        for literal in literals:
+            for key in ("credential_env", "pin", "extra"):
+                with self.subTest(key=key, literal=literal[:6]):
+                    value = [literal] if key == "credential_env" else literal
+                    found = validate_profile.validate(with_mcp(**{key: value}))
+                    self.assertTrue(found)
+                    rendered = " ".join(f"{k} {r}" for k, r in found)
+                    self.assertNotIn(literal, rendered)
+                    self.assertTrue(
+                        any(r.startswith("holds a literal") for _, r in found)
+                    )
+        profile = with_mcp()
+        profile["mcp"]["note"] = {"inner": ["ghp_" + "a1B2" * 9]}
+        self.assertIn("mcp.note.inner[0]", keys(profile))
+
+    def test_a_token_shaped_mapping_key_is_masked_in_the_finding(self):
+        token = "ghp_" + "a1B2" * 9
+        profile = with_mcp()
+        profile["mcp"][token] = "x"
+        found = validate_profile.validate(profile)
+        self.assertTrue(found)
+        rendered = " ".join(f"{k} {r}" for k, r in found)
+        self.assertNotIn(token, rendered)
+        self.assertIn("mcp.[REDACTED]", keys(profile))
+
+    def test_fixtures(self):
+        directory = PROFILES / "mcp"
+        self.assertEqual(run_cli("--profile", str(directory / "valid.yml"))[0], 0)
+        for name in ("launcher", "credential-file"):
+            code, text = run_cli("--profile", str(directory / f"{name}.yml"))
+            self.assertEqual(code, 1)
+            self.assertIn("mcp.servers[0].credential_path", text)
+
+
 class ProfileSchemaDocTests(unittest.TestCase):
     def test_v2_schema_is_a_new_file_and_names_every_make_key(self):
         text = (PLUGIN / "docs" / "profile-schema-v2.md").read_text(encoding="utf-8")
@@ -1216,6 +1556,29 @@ class ProfileSchemaDocTests(unittest.TestCase):
             self.assertIn(f"`{key}`", text)
         for key in validate_profile.REQUIRED_KEYS | validate_profile.OPTIONAL_KEYS:
             self.assertIn(f"`{key}`", text)
+
+    def test_doc_describes_the_companion_best_practice_and_mcp_blocks(self):
+        text = (PLUGIN / "docs" / "profile-schema-v2.md").read_text(encoding="utf-8")
+        for name in (
+            "companions",
+            "best_practices.catalog",
+            "best_practices.min_blocking_severity",
+            "best_practices.waivers",
+            "mcp.servers",
+        ):
+            self.assertIn(f"`{name}`", text)
+        for name in ("credential_env", "credential_path"):
+            self.assertIn(f"`mcp.servers[].{name}`", text)
+        for name in (
+            *validate_profile.COMPANION_FIELDS,
+            *validate_profile.COMPANION_FORBIDDEN,
+            *validate_profile.LICENCE_ALLOW,
+            *validate_profile.LICENCE_CASE_BY_CASE,
+            *validate_profile.SEVERITIES,
+            *validate_profile.MCP_IDS,
+            *validate_profile.MCP_CONTEXTS,
+        ):
+            self.assertIn(f"`{name}`", text)
 
     def test_copy_isolation_of_fixture_loader(self):
         first = valid()

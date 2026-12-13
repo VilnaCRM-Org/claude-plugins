@@ -29,6 +29,7 @@ Every key below is allowed, any other key is a violation named after the key. Th
 | `versions` | yes | Exact versions with a resolution date; may be empty. |
 | `platform_repo`, `org_app`, `observability`, `flags`, `images`, `rollout`, `wait`, `hosting_scope`, `verification`, `bootstrap`, `capabilities`, `versions_unverified` | no | Known keys. The rules of each are in the section Rollout, bootstrap, hosting scope and wait below; `observability` and `verification` have no value rules. |
 | `components`, `drills`, `cost`, `runner` | no | Known keys of the infrastructure component work. The rules are in the section Components, drills, cost and runner below. |
+| `companions`, `best_practices`, `mcp` | no | Known keys of the outside-content policy. The rules are in the section Companions, best practices and MCP servers below. |
 
 ## Targets
 
@@ -107,10 +108,32 @@ Every key of this section is optional. A violation names the key.
 | `cost.cap_usd_incl_vat` | A positive number, at most `125`. |
 | `cost.vat_percent` | A number from 20 to 100; a value under 20 loosens the cap (ADR-55). |
 | `cost.scenario` | Exactly `worst`; a displayed-price scenario is refused. |
-| `cost.price_table` | Exactly `server_price_eur`, `second_region_fee_eur` and `usd_per_eur`, each a positive number. |
+| `cost.price_table` | Exactly `server_price_eur`, `second_region_fee_eur` and `usd_per_eur`, each a positive number or a non-empty list of positive numbers, except that `second_region_fee_eur` may be zero; the cost check prices at the highest. |
 | `runner.vcpu`, `runner.memory_gb` | Positive finite numbers. |
 
 When a `drills` block is present it must hold `pitr-restore`, and that drill needs at least one record with `max_age_days` of 7 or less.
+
+## Companions, best practices and MCP servers
+
+All three blocks are optional and start nothing: a profile that lists no companion and no MCP server passes unchanged and `schema_version` stays 2. A violation names the entry and the key and never repeats a value that looks like a credential.
+
+| Key | Rule |
+| --- | --- |
+| `companions` | A list of pinned companion plugins with unique names; an empty list is valid. |
+| `companions[]` | Exactly `name`, `source` (an HTTPS repository URL without credentials), `commit` (a full 40-hex commit; a tag, a branch or a short hash is refused), `tree_sha256` (64 hex), `licence`, `skills_allow` (a non-empty list of skill names), `tier`, `reviewed_on` (a date) and `reviewed_by`; `licence_reason` is the only optional key. |
+| `companions[].tier` | Only `T0` (Markdown only); `T1` and `T2` are refused. |
+| `companions[].licence` | `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause` or `ISC`; `MPL-2.0` and `CC-BY-4.0` pass only with a written `licence_reason`; any other licence is refused. |
+| `companions[].hooks`, `companions[].mcp`, `companions[].bin` | `hooks`, `mcp` and `bin` are refused whatever their value: a companion carries no executable content. |
+| `best_practices.catalog` | Must equal `contract/best-practices.yml`. |
+| `best_practices.min_blocking_severity` | `blocking`, `major` or `advisory`. |
+| `best_practices.waivers` | Must be the empty list; no waiver exists, so a non-empty list is refused. |
+| `mcp.servers` | A list of declarations; an empty list is valid and starts nothing. |
+| `mcp.servers[].id` | `argocd`, `kubernetes` or `cloudflare`; any other id is refused. |
+| `mcp.servers[].context` | A non-empty subset of `local`, `rehearsal`, `main` and `cloudflare-account`. |
+| `mcp.servers[].credential_env` | A list of variable names matching `^[A-Z][A-Z0-9_]*$`; the name of a variable, never its value. |
+| `mcp.servers[].credential_path` | Only `proxy`. `launcher` is refused as deferred and a path to a credential file is refused. |
+| `mcp.servers[].pin` | Optional; a non-empty pin reference for the server image. |
+| any `mcp` key | A string that has the shape of a token (a cloud access key, a source-host token, a JWT, a bearer value or a prefixed API key) is refused. |
 
 ## Contexts and engines
 

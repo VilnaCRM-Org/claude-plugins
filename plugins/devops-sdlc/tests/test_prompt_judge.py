@@ -192,9 +192,23 @@ class InventoryTests(unittest.TestCase):
         )
         self.assertEqual(subject.expected_artifacts(subject.PLUGIN), 31 + added)
 
+    def test_expected_artifacts_reach_51_once_the_eleven_epic_8_skills_are_on_disk(
+        self,
+    ):
+        manifest = subject.component_state.load_manifest()
+        root = Path(self.temp.name) / "complete"
+        for entry in manifest["additions"]:
+            (root / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (root / entry["path"]).write_text("x")
+        self.assertEqual(subject.expected_artifacts(root), 51)
+        eleven = [e for e in manifest["additions"] if e["epic"] == 8]
+        self.assertEqual(len(eleven), 11)
+        (root / eleven[0]["path"]).unlink()
+        self.assertEqual(subject.expected_artifacts(root), 50)
+
     def test_snapshot_bounds_hold_the_derived_budget_with_headroom(self):
-        self.assertEqual(subject.MAX_SNAPSHOT_BYTES, 4_500_000)
-        self.assertEqual(subject.MAX_FILES, 600)
+        self.assertEqual(subject.MAX_SNAPSHOT_BYTES, 6_500_000)
+        self.assertEqual(subject.MAX_FILES, 810)
         snapshot = subject.plugin_snapshot(subject.PLUGIN)
         self.assertLess(len(snapshot), subject.MAX_FILES)
         total = sum((subject.PLUGIN / name).stat().st_size for name in snapshot)

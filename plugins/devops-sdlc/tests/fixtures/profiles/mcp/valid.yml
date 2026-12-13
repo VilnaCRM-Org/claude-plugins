@@ -1,0 +1,97 @@
+schema_version: 2
+project:
+  name: acme-platform
+  repo: acme/platform
+targets:
+  - id: charts
+    kind: helm
+    root: charts
+  - id: hosting
+    kind: pulumi
+    root: infra/hosting
+make:
+  helm_lint: helm-lint
+  helm_template: helm-template
+  kubeconform: kubeconform
+  kube_linter: kube-linter
+  policy_test: policy-test
+  trivy_config: trivy-config
+  trivy_image: trivy-image
+  trivy_fs: trivy-fs
+  promtool: promtool
+  conftest: conftest
+  contract_lint: null
+  k3d_up: k3d-up
+  deploy_local: deploy-local
+  rollout_dryrun: rollout-dryrun
+  shadow_e2e: shadow-e2e
+  stack_up: stack-up
+  stack_test: stack-test
+  stack_logs: stack-logs
+  stack_down: stack-down
+  k3d_down: k3d-down
+  ci_list: ci-list
+  pulumi_validate: pulumi-validate
+quality:
+  max_trivy_high_critical: 0
+  max_kube_linter_findings: 0
+  max_policy_failures: 0
+  required_gates: [G1, G2, G3, G4, G5, G6, G7, G8, R1, R2, RS, R3, R4, fr-nfr-gate]
+scale:
+  quick_max_lines: 200
+  enterprise_min_services: 3
+  service_roots: [charts/, services/]
+  migration_globs: ["**/migrations/**"]
+  hosting_globs: ["infra/hosting/**"]
+  protected_globs: ["policies/**", "deploy/flags/prod.yaml"]
+  shared_globs: ["charts/vilna-service/**", "contract/**"]
+platform_contract: contract/platform-contract.yml
+platform_repo: acme/bootstrap-infrastructure
+org_app: acme-release-app
+contexts:
+  local: ["k3d-*"]
+  main: ["acme-main"]
+  rehearsal: ["acme-rehearsal"]
+engines: [pulumi]
+observability:
+  endpoints:
+    test: {victoriametrics: "https://vm.test.example.test", victorialogs: "https://vl.test.example.test"}
+    prod: {victoriametrics: "https://vm.prod.example.test"}
+flags:
+  files: {test: deploy/flags/test.yaml, prod: deploy/flags/prod.yaml}
+images:
+  local_registry_pattern: "k3d-registry.localhost:*/*"
+models:
+  review: claude-opus-5-5
+  judge: claude-opus-5-5
+  plan: claude-sonnet-5-5
+  implement: claude-sonnet-5-5
+rollout:
+  soak_seconds: 1800
+  min_requests: 5000
+  max_error_ratio: 0.001
+  max_p95_seconds: 0.3
+  business_guardrails: []
+wait:
+  interval_seconds: 600
+  polls: 6
+hosting_scope:
+  preview_artifact: pulumi-preview
+  extra_allow: []
+verification:
+  post_merge: true
+bootstrap: null
+versions:
+  helm: {version: "4.0.0", date: "2026-12-01", source: registry}
+  kubectl: {version: "1.34.2", date: "2026-12-01", source: registry}
+capabilities: {run_in_container: false, flags: true}
+mcp:
+  servers:
+    - id: argocd
+      context: [local, rehearsal]
+      credential_env: [ARGOCD_AUTH_TOKEN]
+      credential_path: proxy
+    - id: kubernetes
+      context: [local]
+      credential_env: [KUBE_TOKEN, KUBE_SERVER]
+      credential_path: proxy

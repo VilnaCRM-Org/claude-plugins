@@ -265,7 +265,7 @@ def read_plugin_components(
         if re.search(r"!\s*`", body):
             raise AdapterError("Evaluation cannot load dynamic shell prompt expansion.")
         relative_path = path.relative_to(root).as_posix()
-        chunk = f"\n--- {relative_path} ---\n{body}"
+        chunk = component_chunk(root, path, body)
         total_bytes += len(chunk.encode("utf-8"))
         if total_bytes > ceiling:
             raise context_overflow(selection)
@@ -286,6 +286,11 @@ def context_overflow(selection: dict | None) -> AdapterError:
         f"Selected context exceeds the per-session ceiling of {SESSION_CEILING} "
         "bytes (ADR-46); split the selection."
     )
+
+
+def component_chunk(root: Path, path: Path, body: str) -> str:
+    """The text one component adds to a request; the one place that fixes its shape."""
+    return f"\n--- {path.relative_to(root).as_posix()} ---\n{body}"
 
 
 def selected_component_paths(root: Path, selection: dict) -> list[Path]:

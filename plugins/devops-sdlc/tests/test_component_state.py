@@ -89,6 +89,16 @@ MANIFEST = {
         {"path": "agents/last.md", "kind": "agent", "story": "6.1", "epic": 6},
         {"path": "skills/wide/SKILL.md", "kind": "skill", "story": "8.2", "epic": 8},
     ],
+    "bounds": {"skills/new/SKILL.md": 34_000, "skills/wide/SKILL.md": 1_000},
+    "deliverables": [
+        {
+            "path": "scripts/component_catalog.py",
+            "kind": "script",
+            "story": "8.5",
+            "epic": 8,
+        }
+    ],
+    "fixture_globs": ["tests/fixtures/**/*"],
     "retiring": [
         {"path": "agents/gone.md", "kind": "agent", "story": "7.1", "epic": 7},
     ],
@@ -256,6 +266,7 @@ class ManifestTests(unittest.TestCase):
             by_epic.setdefault(entry["epic"], []).append(entry["kind"])
         self.assertEqual(by_epic[4], ["skill"] * 10)
         self.assertEqual(by_epic[5], ["agent"] * 6)
+        self.assertEqual(by_epic[8], ["skill"] * 11)
         self.assertEqual(len(manifest["retiring"]), 7)
         self.assertEqual({e["epic"] for e in manifest["retiring"]}, {7})
         self.assertIn(
@@ -279,8 +290,10 @@ class ManifestTests(unittest.TestCase):
 
 class RequiredTests(unittest.TestCase):
     def test_required_sets_follow_the_epic_rank_on_the_real_base(self):
-        sizes = {epic: len(subject.required(epic)) for epic in range(1, 8)}
-        self.assertEqual(sizes, {1: 31, 2: 31, 3: 31, 4: 41, 5: 47, 6: 47, 7: 40})
+        sizes = {epic: len(subject.required(epic)) for epic in range(1, 9)}
+        self.assertEqual(
+            sizes, {1: 31, 2: 31, 3: 31, 4: 41, 5: 58, 6: 58, 7: 51, 8: 52}
+        )
         self.assertEqual(subject.required(5), subject.required(6))
         seven = subject.required(7)
         self.assertEqual(
@@ -290,11 +303,11 @@ class RequiredTests(unittest.TestCase):
                 sum(p.count("/") == 2 for p in seven if p.startswith("skills/")),
                 sum(p.count("/") == 1 for p in seven if p.startswith("skills/")),
             ),
-            (8, 10, 20, 2),
+            (8, 10, 31, 2),
         )
 
-    def test_epic_outside_one_to_seven_is_rejected(self):
-        for epic in (0, 8):
+    def test_epic_outside_one_to_eight_is_rejected(self):
+        for epic in (0, 9):
             with self.subTest(epic=epic), self.assertRaises(ValueError):
                 subject.required(epic)
 
@@ -619,7 +632,11 @@ class CommandLineTests(unittest.TestCase):
         lifted = any(
             e["epic"] == 4 and (subject.PLUGIN / e["path"]).is_file() for e in additions
         )
-        ceiling = 460000 if lifted else 326104
+        lifted_eight = any(
+            (subject.PLUGIN / e["path"]).is_file()
+            for e in subject.load_manifest()["deliverables"]
+        )
+        ceiling = 746000 if lifted_eight else 460000 if lifted else 326104
         self.assertRegex(
             lines[1],
             rf"^CORPUS: \d+ bytes over {31 + present} components, "
@@ -669,7 +686,7 @@ class CommandLineTests(unittest.TestCase):
 
     def test_epic_outside_the_range_is_rejected_by_the_parser(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            subject.main(["check", "--epic", "8"])
+            subject.main(["check", "--epic", "9"])
 
 
 def pad_body(total, header):
@@ -701,9 +718,10 @@ class CorpusCeilingTests(unittest.TestCase):
         self.addCleanup(empty.rmdir)
         for epic in (1, 2, 3, 4):
             self.assertEqual(subject.corpus_ceiling(epic, empty, MANIFEST), 326_104)
-        self.assertEqual(subject.corpus_ceiling(5, empty, MANIFEST), 592_000)
-        self.assertEqual(subject.corpus_ceiling(6, empty, MANIFEST), 592_000)
-        self.assertEqual(subject.corpus_ceiling(7, empty, MANIFEST), 530_000)
+        self.assertEqual(subject.corpus_ceiling(8, empty, MANIFEST), 326_104)
+        self.assertEqual(subject.corpus_ceiling(5, empty, MANIFEST), 878_000)
+        self.assertEqual(subject.corpus_ceiling(6, empty, MANIFEST), 878_000)
+        self.assertEqual(subject.corpus_ceiling(7, empty, MANIFEST), 816_000)
         with self.assertRaises(ValueError):
             subject.corpus_ceiling(9, empty, MANIFEST)
 
@@ -745,12 +763,59 @@ class CorpusCeilingTests(unittest.TestCase):
         with mock.patch.object(self.adapter, "MAX_CONTEXT", 400_000):
             line, found = subject.corpus_check(5, root, MANIFEST)
         self.assertEqual(line, "")
-        self.assertIn("ceiling 592000", found[0])
+        self.assertIn("ceiling 878000", found[0])
         self.assertIn("Plugin context exceeds the evaluation limit", found[0])
         self.assertIn("ADR-38", found[0])
 
     def test_the_loader_cap_is_the_adr_46_constant(self):
         self.assertEqual(self.adapter.MAX_CONTEXT, 890_000)
+
+    def test_every_constant_is_pinned_to_the_adr_46_figure(self):
+        self.assertEqual(
+            (
+                subject.BASE_CORPUS,
+                subject.ADDITIVE_CORPUS,
+                subject.EPIC8_CORPUS,
+                subject.PEAK_CORPUS,
+                subject.FINAL_CORPUS,
+                subject.SESSION_BUDGET,
+                subject.EXPLICIT_CONTEXT_TOKENS,
+                subject.BYTES_PER_TOKEN,
+            ),
+            (326_104, 460_000, 746_000, 878_000, 816_000, 540_000, 300_000)
+            + ((5.1, 4.0, 3.0),),
+        )
+        self.assertEqual(subject.SESSION_BUDGET, self.adapter.SESSION_CEILING)
+        self.assertLessEqual(subject.PEAK_CORPUS + 8_000, self.adapter.MAX_CONTEXT)
+        self.assertEqual(
+            subject.EPIC8_CORPUS - subject.ADDITIVE_CORPUS,
+            subject.PEAK_CORPUS - 592_000,
+        )
+
+    def test_any_epic_8_deliverable_lifts_the_additive_line_to_746000(self):
+        root = corpus_tree(self, 600_000, skill=True)
+        line, found = subject.corpus_check(4, root, MANIFEST)
+        self.assertEqual(line, "")
+        self.assertIn("ceiling 460000", found[0])
+        self.assertIn("ADR-46", found[0])
+        write(root, "scripts/component_catalog.py", "x")
+        for epic in (1, 4, 8):
+            self.assertEqual(subject.corpus_ceiling(epic, root, MANIFEST), 746_000)
+        line, found = subject.corpus_check(4, root, MANIFEST)
+        self.assertEqual(found, [])
+        self.assertIn("ceiling 746000", line)
+
+    def test_a_tree_of_627604_bytes_loads_and_ceilings_hold_exactly(self):
+        root = corpus_tree(self, 627_604, skill=True)
+        write(root, "scripts/component_catalog.py", "x")
+        self.assertEqual(subject.corpus_check(4, root, MANIFEST)[1], [])
+        exact = corpus_tree(self, 746_000, skill=True)
+        write(exact, "scripts/component_catalog.py", "x")
+        self.assertEqual(subject.corpus_check(4, exact, MANIFEST)[1], [])
+        over = corpus_tree(self, 746_001, skill=True)
+        write(over, "scripts/component_catalog.py", "x")
+        found = subject.corpus_check(4, over, MANIFEST)[1]
+        self.assertIn("headroom -1", found[0])
 
     def test_the_real_corpus_loads_through_the_plugin_context_within_the_cap(self):
         _, context, components = self.adapter.plugin_context(
@@ -780,24 +845,26 @@ class SnapshotBoundTests(unittest.TestCase):
         )
         write(self.root, "docs/extra.md", "a")
         line, found = subject.snapshot_check(self.root)
-        self.assertEqual(line, "")
+        self.assertIn(f"in {self.judge.MAX_FILES + 1} files", line)
         self.assertIn(f"in {self.judge.MAX_FILES + 1} files", found[0])
         self.assertIn("Plugin inputs exceed assessment bounds.", found[0])
 
     def test_bytes_exactly_at_the_limit_pass_and_one_byte_more_fails(self):
         limit = self.judge.MAX_SNAPSHOT_BYTES
         each = self.judge.MAX_FILE_BYTES
-        (self.root / "a.bin").write_bytes(b"a" * each)
-        (self.root / "b.bin").write_bytes(b"a" * each)
-        (self.root / "c.bin").write_bytes(b"a" * (limit - 2 * each))
+        full, rest = divmod(limit, each)
+        for index in range(full):
+            (self.root / f"{index}.bin").write_bytes(b"a" * each)
+        (self.root / "last.bin").write_bytes(b"a" * rest)
+        files = full + 1
         line, found = subject.snapshot_check(self.root)
         self.assertEqual(found, [])
-        self.assertIn(f"{limit} bytes in 3 files", line)
+        self.assertIn(f"{limit} bytes in {files} files", line)
         self.assertTrue(line.endswith("headroom 0"))
-        (self.root / "c.bin").write_bytes(b"a" * (limit - 2 * each + 1))
+        (self.root / "last.bin").write_bytes(b"a" * (rest + 1))
         line, found = subject.snapshot_check(self.root)
-        self.assertEqual(line, "")
-        self.assertIn(f"{limit + 1} bytes in 3 files", found[0])
+        self.assertIn(f"{limit + 1} bytes in {files} files", line)
+        self.assertIn(f"{limit + 1} bytes in {files} files", found[0])
         self.assertIn(f"limits {limit} and {self.judge.MAX_FILES}", found[0])
 
     def test_a_symlink_fails_and_caches_are_not_counted(self):
@@ -808,7 +875,7 @@ class SnapshotBoundTests(unittest.TestCase):
         self.assertIn("1 bytes in 1 files", line)
         (self.root / "link.md").symlink_to(self.root / "docs/a.md")
         line, found = subject.snapshot_check(self.root)
-        self.assertEqual(line, "")
+        self.assertTrue(line.startswith("SNAPSHOT: "))
         self.assertIn("Plugin inputs must not contain symlinks.", found[0])
         self.assertIn("1 files", found[0])
 
@@ -827,7 +894,9 @@ class CheckReportTests(unittest.TestCase):
     def test_corpus_and_snapshot_problems_exit_one_and_print_nothing_on_stdout(self):
         with (
             mock.patch.object(
-                subject, "corpus_check", return_value=("", ["CORPUS: 9 bytes over"])
+                subject,
+                "measure_corpus",
+                return_value=(0, "", ["CORPUS: 9 bytes over"]),
             ),
             mock.patch.object(
                 subject, "snapshot_check", return_value=("", ["SNAPSHOT: 9 bytes in"])
@@ -845,6 +914,311 @@ def fixture_manifest(test, fixture):
     path = Path(directory.name) / "manifest.json"
     path.write_text(json.dumps(fixture.manifest), encoding="utf-8")
     return path
+
+
+def write_manifest(test, data):
+    directory = tempfile.TemporaryDirectory()
+    test.addCleanup(directory.cleanup)
+    path = Path(directory.name) / "manifest.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+class Epic8ManifestTests(unittest.TestCase):
+    def test_real_manifest_declares_bounds_deliverables_and_fixture_globs_once(self):
+        manifest = subject.load_manifest()
+        self.assertEqual(
+            manifest["bounds"],
+            {
+                "skills/contabo-hosting/SKILL.md": 25_000,
+                "skills/k3s-cluster/SKILL.md": 17_000,
+                "skills/cluster-operations/SKILL.md": 22_000,
+                "skills/cloudflare-edge/SKILL.md": 23_000,
+                "skills/edge-gateway/SKILL.md": 12_500,
+                "skills/gitops-platform/SKILL.md": 14_000,
+                "skills/observability-stack/SKILL.md": 24_000,
+                "skills/alert-path/SKILL.md": 15_500,
+                "skills/postgres-platform/SKILL.md": 18_000,
+                "skills/messaging-and-cache/SKILL.md": 12_500,
+                "skills/infrastructure-best-practices/SKILL.md": 7_000,
+                "skills/helm-chart-conventions/SKILL.md": 34_000,
+                "skills/progressive-delivery/SKILL.md": 25_500,
+                "skills/feature-flags/SKILL.md": 20_500,
+                "skills/supply-chain/SKILL.md": 32_500,
+                "skills/local-stack/SKILL.md": 20_000,
+                "skills/gitops-promotion/SKILL.md": 17_000,
+            },
+        )
+        kinds = {}
+        for entry in manifest["deliverables"]:
+            kinds.setdefault(entry["kind"], []).append(entry["path"])
+        self.assertEqual(set(kinds), {"script", "test", "contract", "notices"})
+        self.assertIn("scripts/component_catalog.py", kinds["script"])
+        self.assertEqual(kinds["notices"], ["THIRD_PARTY_NOTICES.md"])
+        self.assertEqual(len(kinds["contract"]), 3)
+        self.assertTrue(manifest["fixture_globs"])
+        for folder in ("drill-samples", "seaweedfs", "webhook-receiver"):
+            self.assertIn(f"tests/fixtures/{folder}/**/*", manifest["fixture_globs"])
+
+    def test_deliverable_of_another_epic_duplicate_or_stray_bound_is_rejected(self):
+        item = {"path": "scripts/x.py", "kind": "script", "story": "8.5", "epic": 8}
+        cases = (
+            {"deliverables": [{**item, "epic": 4}]},
+            {"deliverables": [item, item]},
+            {"deliverables": [{**item, "path": "skills/new/SKILL.md"}]},
+            {"bounds": {"skills/ghost/SKILL.md": 1}},
+        )
+        for extra in cases:
+            data = {"additions": MANIFEST["additions"], "retiring": [], **extra}
+            with (
+                self.subTest(extra=extra),
+                self.assertRaises(subject.ComponentStateError),
+            ):
+                subject.load_manifest(write_manifest(self, data))
+
+    def test_the_manifest_without_epic_8_keys_still_loads(self):
+        data = {"additions": [], "retiring": []}
+        self.assertEqual(subject.load_manifest(write_manifest(self, data)), data)
+
+    def test_required_eight_is_required_four_plus_the_eleven_skills(self):
+        four, eight = subject.required(4), subject.required(8)
+        eleven = {
+            e["path"] for e in subject.load_manifest()["additions"] if e["epic"] == 8
+        }
+        self.assertEqual(len(eleven), 11)
+        self.assertEqual(set(eight), set(four) | eleven)
+        for epic in (5, 6, 7):
+            self.assertTrue(eleven <= set(subject.required(epic)))
+        self.assertFalse(eleven & set(four))
+
+    def test_the_epoch_order_ranks_eight_between_four_and_five(self):
+        self.assertEqual(
+            sorted(subject.RANK, key=subject.RANK.get), [1, 2, 3, 4, 8, 5, 6, 7]
+        )
+
+
+class Epic8CheckTests(unittest.TestCase):
+    def run_main(self, fixture, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(subject, "MANIFEST", fixture_manifest(self, fixture)),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = subject.main([*argv, "--root", str(fixture.plugin)])
+        return code, out.getvalue(), err.getvalue()
+
+    def complete(self):
+        fixture = Fixture(self)
+        write(fixture.plugin, "skills/new/SKILL.md", "# new\n")
+        write(fixture.plugin, "skills/wide/SKILL.md", "# wide\n")
+        return fixture
+
+    def test_epic_8_prints_corpus_skills_snapshot_tokens_and_fixtures(self):
+        fixture = self.complete()
+        write(fixture.plugin, "tests/fixtures/a.txt", "abc")
+        code, out, err = self.run_main(fixture, "check", "--epic", "8")
+        self.assertEqual((code, err), (0, ""))
+        lines = out.splitlines()
+        count = len(subject.required(8, fixture.plugin, manifest=fixture.manifest))
+        self.assertEqual(lines[0], f"OK epic 8: {count} required components present")
+        self.assertRegex(lines[1], r"^CORPUS: \d+ bytes over \d+ components, ceiling")
+        self.assertRegex(lines[2], r"^SNAPSHOT: ")
+        self.assertIn("SKILL new: 6 bytes, bound 12500", lines)
+        self.assertRegex(out, r"SKILL old: \d+ bytes, bound none")
+        self.assertIn("SKILL wide: 7 bytes, bound 1000", lines)
+        size = int(re.match(r"CORPUS: (\d+)", lines[1]).group(1))
+        self.assertIn(
+            f"TOKENS: {-(-size * 10 // 51)} at 5.1 bytes per token, "
+            f"{-(-size // 4)} at 4.0 bytes per token, "
+            f"{-(-size // 3)} at 3.0 bytes per token",
+            lines,
+        )
+        self.assertEqual(
+            lines[-1], "FIXTURES: 3 bytes in 1 files, limits 600000 and 120"
+        )
+
+    def test_lower_epics_print_the_three_lines_only(self):
+        fixture = self.complete()
+        code, out, _ = self.run_main(fixture, "check", "--epic", "4")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.splitlines()), 3)
+
+    def test_epic_8_exits_one_when_a_later_epic_component_is_on_disk(self):
+        fixture = self.complete()
+        write(fixture.plugin, "agents/later.md", "# later\n")
+        code, out, err = self.run_main(fixture, "check", "--epic", "8")
+        self.assertEqual(code, 1)
+        self.assertIn("TOKENS: ", out)
+        self.assertIn("component of epic 5 on disk at epic 8: agents/later.md", err)
+
+    def test_a_skill_one_byte_over_its_bound_names_the_skill_and_the_bound(self):
+        fixture = self.complete()
+        write(fixture.plugin, "skills/wide/SKILL.md", "x" * 1_000)
+        self.assertEqual(self.run_main(fixture, "check", "--epic", "8")[0], 0)
+        write(fixture.plugin, "skills/wide/SKILL.md", "x" * 1_001)
+        code, out, err = self.run_main(fixture, "check", "--epic", "8")
+        self.assertEqual(code, 1)
+        self.assertIn("skill wide: 1001 bytes is over its bound of 1000 bytes", err)
+        for prefix in ("CORPUS: ", "SKILL wide: 1001 bytes, bound 1000", "SNAPSHOT: "):
+            self.assertIn(prefix, out)
+        for prefix in ("TOKENS: ", "FIXTURES: "):
+            self.assertIn(prefix, out)
+        self.assertNotIn("OK epic", out)
+
+    def test_a_corpus_over_the_ceiling_still_reports_every_measurement_at_epic_8(self):
+        fixture = self.complete()
+        with mock.patch.object(
+            subject,
+            "measure_corpus",
+            return_value=(900_000, "CORPUS: 900000 bytes over 1 components", ["over"]),
+        ):
+            code, out, err = self.run_main(fixture, "check", "--epic", "8")
+        self.assertEqual((code, err), (1, "over\n"))
+        self.assertIn("CORPUS: 900000 bytes", out)
+        self.assertIn("300000 at 3.0 bytes per token", out)
+
+    def test_an_extended_skill_of_34000_bytes_passes_epic_4_with_a_deliverable(self):
+        fixture = Fixture(self)
+        write(fixture.plugin, "skills/new/SKILL.md", "x" * 34_000)
+        code, _, err = self.run_main(fixture, "check", "--epic", "4")
+        self.assertEqual(code, 1)
+        self.assertIn("skill new: 34000 bytes is over its bound of 12500", err)
+        write(fixture.plugin, "scripts/component_catalog.py", "x")
+        code, out, err = self.run_main(fixture, "check", "--epic", "4")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("ceiling 746000", out)
+        write(fixture.plugin, "skills/new/SKILL.md", "x" * 34_001)
+        self.assertEqual(self.run_main(fixture, "check", "--epic", "4")[0], 1)
+
+    def test_fixtures_above_120_files_or_600000_bytes_exit_one_with_both_counts(self):
+        fixture = self.complete()
+        for index in range(120):
+            write(fixture.plugin, f"tests/fixtures/{index}.txt", "a")
+        code, out, _ = self.run_main(fixture, "check", "--epic", "8")
+        self.assertEqual(code, 0)
+        self.assertIn("FIXTURES: 120 bytes in 120 files", out)
+        write(fixture.plugin, "tests/fixtures/extra.txt", "a")
+        code, out, err = self.run_main(fixture, "check", "--epic", "8")
+        self.assertEqual(code, 1)
+        self.assertIn("FIXTURES: 121 bytes in 121 files, limits 600000 and 120", out)
+        self.assertIn("FIXTURES: 121 bytes in 121 files, limits 600000 and 120", err)
+        for index in range(121):
+            (
+                fixture.plugin
+                / f"tests/fixtures/{index if index < 120 else 'extra'}.txt"
+            ).unlink()
+        write(fixture.plugin, "tests/fixtures/big.bin", "a" * 600_000)
+        self.assertEqual(self.run_main(fixture, "check", "--epic", "8")[0], 0)
+        write(fixture.plugin, "tests/fixtures/big.bin", "a" * 600_001)
+        code, _, err = self.run_main(fixture, "check", "--epic", "8")
+        self.assertEqual(code, 1)
+        self.assertIn("FIXTURES: 600001 bytes in 1 files", err)
+
+
+class BudgetTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "plugin"
+        self.scratch = Path(directory.name)
+
+    def pad(self, relative, size):
+        header = f"\n--- {relative} ---\n"
+        write(self.root, relative, pad_body(size, header))
+
+    def selection(self, data):
+        path = self.scratch / "selection.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def run_budget(self, selection, *extra, role="platform-planner"):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["budget", "--role", role, "--selection", str(selection)]
+        argv += ["--root", str(self.root), *extra]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = subject.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_report_has_bytes_tokens_at_three_rates_and_the_window_share(self):
+        self.pad("commands/do.md", 225_000)
+        code, out, err = self.run_budget(self.selection({"command": "commands/do.md"}))
+        self.assertEqual((code, err), (0, ""))
+        lines = out.splitlines()
+        self.assertEqual(
+            lines[0],
+            "BUDGET platform-planner: 225000 bytes composed, ceiling 540000, "
+            "headroom 315000",
+        )
+        self.assertEqual(
+            lines[1],
+            "TOKENS: 44118 at 5.1 bytes per token, 56250 at 4.0 bytes per token, "
+            "75000 at 3.0 bytes per token",
+        )
+        self.assertEqual(
+            lines[2],
+            "WINDOW: share of 300000 tokens 14.7 percent at 5.1, 18.8 percent at "
+            "4.0, 25.0 percent at 3.0",
+        )
+
+    def test_exactly_540000_passes_and_540001_fails(self):
+        self.pad("commands/do.md", 540_000)
+        selection = self.selection({"command": "commands/do.md"})
+        self.assertEqual(self.run_budget(selection)[0], 0)
+        self.pad("commands/do.md", 540_001)
+        code, out, err = self.run_budget(selection)
+        self.assertEqual(code, 1)
+        self.assertIn("BUDGET platform-planner: 540001 bytes composed", out)
+        self.assertIn("per-session ceiling of 540000 bytes (ADR-46)", err)
+
+    def test_the_prompt_text_counts_toward_the_ceiling(self):
+        self.pad("commands/do.md", 400_000)
+        selection = self.selection({"command": "commands/do.md"})
+        prompt = self.scratch / "prompt.txt"
+        prompt.write_text("p" * 140_000, encoding="utf-8")
+        self.assertEqual(self.run_budget(selection, "--prompt-file", str(prompt))[0], 0)
+        prompt.write_text("p" * 140_001, encoding="utf-8")
+        code, out, _ = self.run_budget(selection, "--prompt-file", str(prompt))
+        self.assertEqual(code, 1)
+        self.assertIn("540001 bytes composed", out)
+
+    def test_the_whole_corpus_fails_and_a_two_layer_run_passes(self):
+        self.pad("commands/do.md", 10_000)
+        for name, size in (("a", 215_000), ("b", 340_000), ("c", 325_000)):
+            self.pad(f"skills/{name}/SKILL.md", size)
+        two = self.selection({"command": "commands/do.md", "skills": ["a"]})
+        self.assertEqual(self.run_budget(two)[0], 0)
+        whole = self.selection({"command": "commands/do.md", "skills": ["a", "b", "c"]})
+        code, out, _ = self.run_budget(whole)
+        self.assertEqual(code, 1)
+        self.assertIn("890000 bytes composed", out)
+
+    def test_usage_errors_exit_two(self):
+        self.pad("commands/do.md", 100)
+        good = self.selection({"command": "commands/do.md"})
+        missing = self.scratch / "absent"
+        cases = (
+            (good, "--prompt-file", str(missing)),
+            (missing,),
+            (self.selection({"skills": ["ghost"]}),),
+            (self.selection(["not", "an", "object"]),),
+        )
+        for case in cases:
+            with self.subTest(case=case):
+                code, out, err = self.run_budget(*case)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("usage:", err)
+        broken = self.scratch / "broken.json"
+        broken.write_text("{", encoding="utf-8")
+        self.assertEqual(self.run_budget(broken)[0], 2)
+
+    def test_missing_required_options_are_rejected_by_the_parser(self):
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            subject.main(["budget", "--role", "x"])
+        self.assertEqual(raised.exception.code, 2)
 
 
 if __name__ == "__main__":

@@ -61,6 +61,72 @@
       "epic": 4
     },
     {
+      "path": "skills/contabo-hosting/SKILL.md",
+      "kind": "skill",
+      "story": "8.36",
+      "epic": 8
+    },
+    {
+      "path": "skills/k3s-cluster/SKILL.md",
+      "kind": "skill",
+      "story": "8.37",
+      "epic": 8
+    },
+    {
+      "path": "skills/cluster-operations/SKILL.md",
+      "kind": "skill",
+      "story": "8.38",
+      "epic": 8
+    },
+    {
+      "path": "skills/cloudflare-edge/SKILL.md",
+      "kind": "skill",
+      "story": "8.39",
+      "epic": 8
+    },
+    {
+      "path": "skills/edge-gateway/SKILL.md",
+      "kind": "skill",
+      "story": "8.40",
+      "epic": 8
+    },
+    {
+      "path": "skills/gitops-platform/SKILL.md",
+      "kind": "skill",
+      "story": "8.40",
+      "epic": 8
+    },
+    {
+      "path": "skills/observability-stack/SKILL.md",
+      "kind": "skill",
+      "story": "8.41",
+      "epic": 8
+    },
+    {
+      "path": "skills/alert-path/SKILL.md",
+      "kind": "skill",
+      "story": "8.42",
+      "epic": 8
+    },
+    {
+      "path": "skills/postgres-platform/SKILL.md",
+      "kind": "skill",
+      "story": "8.43",
+      "epic": 8
+    },
+    {
+      "path": "skills/messaging-and-cache/SKILL.md",
+      "kind": "skill",
+      "story": "8.44",
+      "epic": 8
+    },
+    {
+      "path": "skills/infrastructure-best-practices/SKILL.md",
+      "kind": "skill",
+      "story": "8.27",
+      "epic": 8
+    },
+    {
       "path": "agents/k8s-quality-reviewer.md",
       "kind": "agent",
       "story": "5.7",
@@ -140,5 +206,207 @@
       "story": "7.1",
       "epic": 7
     }
+  ],
+  "bounds": {
+    "skills/contabo-hosting/SKILL.md": 25000,
+    "skills/k3s-cluster/SKILL.md": 17000,
+    "skills/cluster-operations/SKILL.md": 22000,
+    "skills/cloudflare-edge/SKILL.md": 23000,
+    "skills/edge-gateway/SKILL.md": 12500,
+    "skills/gitops-platform/SKILL.md": 14000,
+    "skills/observability-stack/SKILL.md": 24000,
+    "skills/alert-path/SKILL.md": 15500,
+    "skills/postgres-platform/SKILL.md": 18000,
+    "skills/messaging-and-cache/SKILL.md": 12500,
+    "skills/infrastructure-best-practices/SKILL.md": 7000,
+    "skills/helm-chart-conventions/SKILL.md": 34000,
+    "skills/progressive-delivery/SKILL.md": 25500,
+    "skills/feature-flags/SKILL.md": 20500,
+    "skills/supply-chain/SKILL.md": 32500,
+    "skills/local-stack/SKILL.md": 20000,
+    "skills/gitops-promotion/SKILL.md": 17000
+  },
+  "deliverables": [
+    {
+      "path": "scripts/component_catalog.py",
+      "kind": "script",
+      "story": "8.5",
+      "epic": 8
+    },
+    {
+      "path": "scripts/host_check.py",
+      "kind": "script",
+      "story": "8.11",
+      "epic": 8
+    },
+    {
+      "path": "scripts/cost_check.py",
+      "kind": "script",
+      "story": "8.12",
+      "epic": 8
+    },
+    {
+      "path": "scripts/drill_evidence.py",
+      "kind": "script",
+      "story": "8.13",
+      "epic": 8
+    },
+    {
+      "path": "scripts/addon_proof.py",
+      "kind": "script",
+      "story": "8.16",
+      "epic": 8
+    },
+    {
+      "path": "scripts/datatier_proof.py",
+      "kind": "script",
+      "story": "8.18",
+      "epic": 8
+    },
+    {
+      "path": "scripts/pipeline_proof.py",
+      "kind": "script",
+      "story": "8.19",
+      "epic": 8
+    },
+    {
+      "path": "scripts/best_practice.py",
+      "kind": "script",
+      "story": "8.24",
+      "epic": 8
+    },
+    {
+      "path": "scripts/companion_check.py",
+      "kind": "script",
+      "story": "8.28",
+      "epic": 8
+    },
+    {
+      "path": "scripts/mcp_guard.py",
+      "kind": "script",
+      "story": "8.30",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_component_catalog.py",
+      "kind": "test",
+      "story": "8.5",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_org_findings.py",
+      "kind": "test",
+      "story": "8.6",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_component_coverage.py",
+      "kind": "test",
+      "story": "8.8",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_skill_apply_rules.py",
+      "kind": "test",
+      "story": "8.8",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_version_literals.py",
+      "kind": "test",
+      "story": "8.8",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_host_check.py",
+      "kind": "test",
+      "story": "8.11",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_cost_check.py",
+      "kind": "test",
+      "story": "8.12",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_drill_evidence.py",
+      "kind": "test",
+      "story": "8.13",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_addon_proof.py",
+      "kind": "test",
+      "story": "8.16",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_datatier_proof.py",
+      "kind": "test",
+      "story": "8.18",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_pipeline_proof.py",
+      "kind": "test",
+      "story": "8.19",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_best_practice.py",
+      "kind": "test",
+      "story": "8.24",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_companion_check.py",
+      "kind": "test",
+      "story": "8.28",
+      "epic": 8
+    },
+    {
+      "path": "tests/test_mcp_guard.py",
+      "kind": "test",
+      "story": "8.30",
+      "epic": 8
+    },
+    {
+      "path": "contract/component-catalog.yml",
+      "kind": "contract",
+      "story": "8.6",
+      "epic": 8
+    },
+    {
+      "path": "contract/best-practices.yml",
+      "kind": "contract",
+      "story": "8.25",
+      "epic": 8
+    },
+    {
+      "path": "contract/mcp-servers.yml",
+      "kind": "contract",
+      "story": "8.31",
+      "epic": 8
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "kind": "notices",
+      "story": "8.50",
+      "epic": 8
+    }
+  ],
+  "fixture_globs": [
+    "tests/fixtures/profiles/infra/**/*",
+    "tests/fixtures/profiles/companions/**/*",
+    "tests/fixtures/profiles/mcp/**/*",
+    "tests/fixtures/org-plan-ids.txt",
+    "tests/fixtures/version-literals.allow",
+    "tests/fixtures/crd-schemas/**/*",
+    "tests/fixtures/k3d-recorded/**/*",
+    "tests/fixtures/registry/**/*",
+    "tests/fixtures/drill-samples/**/*",
+    "tests/fixtures/seaweedfs/**/*",
+    "tests/fixtures/webhook-receiver/**/*"
   ]
 }

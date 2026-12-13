@@ -253,7 +253,7 @@ def default_runner(args: list[str]) -> bytes:
     return result.stdout
 
 
-def _listing(runner: Runner, repo: str, key: str, page: int = 1) -> list[Any]:
+def listing(runner: Runner, repo: str, key: str, page: int = 1) -> list[Any]:
     more = f"&page={page}" if page > 1 else ""
     raw = runner(
         [
@@ -319,7 +319,7 @@ def unpack(data: bytes, out: Path) -> list[str]:
 def _find_paged(runner: Runner, repo: str, key: str, sha: str) -> int | None:
     """Look through the listing page by page, up to ``MAX_PAGES`` pages."""
     for page in range(1, MAX_PAGES + 1):
-        listed = _listing(runner, repo, key, page)
+        listed = listing(runner, repo, key, page)
         found = find_artifact(listed, key, sha)
         if found is not None or len(listed) < PAGE_SIZE:
             return found

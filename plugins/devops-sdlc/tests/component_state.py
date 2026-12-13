@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -29,15 +30,26 @@ SKIPPED = {"__pycache__"}
 RANK = {1: 1, 2: 2, 3: 3, 4: 4, 8: 5, 5: 6, 6: 7, 7: 8}
 ADDITIVE = (1, 2, 3, 4, 8)
 UNCHANGED, REWRITTEN, ADDED, RETIRED = "unchanged", "rewritten", "added", "retired"
-# Prompt-corpus ceilings per release point (ADR-38, ADR-42): the measured 0.1.0 corpus,
-# that corpus plus ten skills, the peak of Epics 5 and 6 (the 600,000-byte cap of
-# ADR-38 minus an 8,000-byte request allowance; the loader cap is the ADR-46
-# 890,000-byte MAX_CONTEXT of agent_cli) and the final corpus after the seven
-# retirements.
+# Prompt-corpus ceilings per release point (ADR-38, ADR-42, ADR-46): the measured 0.1.0
+# corpus, that corpus plus ten skills, the additive line once any Epic 8 deliverable is
+# on disk (the 0.2.0 value plus E = 286,000), the peak of Epics 5 and 6 and the final
+# corpus after the seven retirements. The loader cap is the 890,000-byte MAX_CONTEXT of
+# agent_cli (the peak plus an 8,000-byte request allowance, rounded up).
 BASE_CORPUS = 326_104
 ADDITIVE_CORPUS = 460_000
-PEAK_CORPUS = 592_000
-FINAL_CORPUS = 530_000
+EPIC8_CORPUS = 746_000
+PEAK_CORPUS = 878_000
+FINAL_CORPUS = 816_000
+# The per-session budget of ADR-46 Statement 2: 60 percent of the assumed window at the
+# conservative 3.0 bytes per token, and the byte-per-token rates that the report prints.
+EXPLICIT_CONTEXT_TOKENS = 300_000
+SESSION_BUDGET = 540_000
+BYTES_PER_TOKEN = (5.1, 4.0, 3.0)
+# Per-file bound of an extended Epic 4 skill before the Epic 8 lift (ADR-48).
+BASE_SKILL_BOUND = 12_500
+# Fixture economy of the Epic 8 stored fixtures (NFR-29).
+MAX_FIXTURE_FILES = 120
+MAX_FIXTURE_BYTES = 600_000
 SCRIPTS = PLUGIN / "scripts"
 TESTS = Path(__file__).resolve().parent
 
@@ -196,12 +208,22 @@ def load_manifest(path: Path | None = None) -> dict[str, list[dict]]:
                     f"Manifest declares a component twice: {entry['path']}"
                 )
             seen.add(entry["path"])
+    additions = {entry["path"] for entry in data["additions"]}
+    for entry in data.get("deliverables", []):
+        if entry["epic"] != 8 or entry["path"] in seen:
+            raise ComponentStateError(
+                f"Manifest deliverable is not unique or not of epic 8: {entry['path']}"
+            )
+        seen.add(entry["path"])
+    for path in data.get("bounds", {}):
+        if path not in additions:
+            raise ComponentStateError(f"Manifest bound for an undeclared skill: {path}")
     return data
 
 
 def check_epic(epic: int) -> int:
-    if epic not in range(1, 8):
-        raise ValueError(f"epic must be 1 to 7, not {epic}")
+    if epic not in range(1, 9):
+        raise ValueError(f"epic must be 1 to 8, not {epic}")
     return epic
 
 
@@ -264,7 +286,7 @@ def problems(
     for entry in data["retiring"]:
         if RANK[entry["epic"]] <= RANK[epic] and entry["path"] in on_disk:
             found.append(f"retired component still present: {entry['path']}")
-    if epic <= 4:
+    if epic in ADDITIVE:
         found += [
             f"rewritten base component: {p}"
             for p, s in states.items()
@@ -285,14 +307,92 @@ def corpus_ceiling(
     root: Path = PLUGIN,
     manifest: Mapping[str, list[dict]] | None = None,
 ) -> int:
-    """The corpus ceiling of a release point (ADR-38, ADR-42)."""
+    """The corpus ceiling of a release point (ADR-38, ADR-42, ADR-46)."""
     check_epic(epic)
-    if epic > 4:
-        return FINAL_CORPUS if epic == 7 else PEAK_CORPUS
+    if epic in (5, 6):
+        return PEAK_CORPUS
+    if epic == 7:
+        return FINAL_CORPUS
     data = manifest or load_manifest()
+    if epic8_lifted(root, data):
+        return EPIC8_CORPUS
     if any(e["epic"] == 4 and (root / e["path"]).is_file() for e in data["additions"]):
         return ADDITIVE_CORPUS
     return BASE_CORPUS
+
+
+def epic8_lifted(root: Path, manifest: Mapping[str, list[dict]]) -> bool:
+    """True once any Epic 8 deliverable of the manifest is on disk (ADR-46)."""
+    return any(
+        (root / entry["path"]).is_file() for entry in manifest.get("deliverables", [])
+    )
+
+
+def bound_of(path: str, root: Path, manifest: Mapping[str, list[dict]]) -> int | None:
+    """The per-file bound of a skill file, or None when the manifest sets none."""
+    bound = manifest.get("bounds", {}).get(path)
+    if bound is None:
+        return None
+    entry = next(e for e in manifest["additions"] if e["path"] == path)
+    if entry["epic"] == 4 and not epic8_lifted(root, manifest):
+        return BASE_SKILL_BOUND
+    return bound
+
+
+def skill_sizes(root: Path) -> dict[str, int]:
+    """The byte size of every skill file that sits at skills/<name>/SKILL.md."""
+    return {
+        path.relative_to(root).as_posix(): path.stat().st_size
+        for path in sorted((root / "skills").glob("*/SKILL.md"))
+        if path.is_file()
+    }
+
+
+def bound_problems(root: Path, manifest: Mapping[str, list[dict]]) -> list[str]:
+    """Name every skill file that is larger than its per-file bound (ADR-48)."""
+    found = []
+    for path, size in skill_sizes(root).items():
+        bound = bound_of(path, root, manifest)
+        if bound is not None and size > bound:
+            name = path.split("/")[1]
+            found.append(
+                f"skill {name}: {size} bytes is over its bound of {bound} bytes "
+                f"by {size - bound} (ADR-48)"
+            )
+    return found
+
+
+def fixture_counts(root: Path, manifest: Mapping[str, list[dict]]) -> tuple[int, int]:
+    """Files and bytes of the stored Epic 8 fixtures named by the manifest globs."""
+    files = {
+        path
+        for pattern in manifest.get("fixture_globs", [])
+        for path in root.glob(pattern)
+        if path.is_file()
+    }
+    return len(files), sum(path.stat().st_size for path in files)
+
+
+def fixture_check(
+    root: Path, manifest: Mapping[str, list[dict]]
+) -> tuple[str, list[str]]:
+    count, size = fixture_counts(root, manifest)
+    line = (
+        f"FIXTURES: {size} bytes in {count} files, "
+        f"limits {MAX_FIXTURE_BYTES} and {MAX_FIXTURE_FILES}"
+    )
+    if count > MAX_FIXTURE_FILES or size > MAX_FIXTURE_BYTES:
+        return line, [f"{line}, over the fixture economy rule (NFR-29)"]
+    return line, []
+
+
+def token_line(size: int) -> str:
+    """The tokens of a byte count at each rate, from the typical to the conservative."""
+    parts = [
+        f"{math.ceil(size / rate)} at {rate} bytes per token"
+        for rate in BYTES_PER_TOKEN
+    ]
+    return "TOKENS: " + ", ".join(parts)
 
 
 def corpus_check(
@@ -301,6 +401,16 @@ def corpus_check(
     manifest: Mapping[str, list[dict]] | None = None,
 ) -> tuple[str, list[str]]:
     """Measure the corpus that the agent CLI loads; return the line and problems."""
+    _, line, found = measure_corpus(epic, root, manifest)
+    return ("" if found else line), found
+
+
+def measure_corpus(
+    epic: int,
+    root: Path = PLUGIN,
+    manifest: Mapping[str, list[dict]] | None = None,
+) -> tuple[int, str, list[str]]:
+    """Read the whole corpus on the judge-snapshot path; return size, line, problems."""
     adapter = load_module("agent_cli", SCRIPTS)
     ceiling = corpus_ceiling(epic, root, manifest)
     fallback = (
@@ -308,17 +418,18 @@ def corpus_check(
         "which needs a new ADR and story before the cap is raised"
     )
     try:
-        context, loaded = adapter.read_plugin_components(root)
+        context, loaded = adapter.read_plugin_components(root, None, True)
     except adapter.AdapterError as error:
-        return "", [f"CORPUS: loader failed, ceiling {ceiling}: {error}{fallback}"]
+        message = f"CORPUS: loader failed, ceiling {ceiling}: {error}{fallback}"
+        return 0, "", [message]
     size = len(context.encode("utf-8"))
     line = (
         f"CORPUS: {size} bytes over {len(loaded)} components, "
         f"ceiling {ceiling}, headroom {ceiling - size}"
     )
     if size > ceiling:
-        return "", [f"{line}, over the ceiling{fallback}"]
-    return line, []
+        return size, line, [f"{line}, over the ceiling (ADR-46){fallback}"]
+    return size, line, []
 
 
 def snapshot_check(root: Path = PLUGIN) -> tuple[str, list[str]]:
@@ -339,8 +450,76 @@ def snapshot_check(root: Path = PLUGIN) -> tuple[str, list[str]]:
     try:
         judge.plugin_snapshot(root)
     except judge.AssessmentError as error:
-        return "", [f"{line}: {error}"]
+        return line, [f"{line}: {error}"]
     return line, []
+
+
+def composed_bytes(root: Path, selection: object, prompt: str) -> int:
+    """Bytes of the request a session composes: selected chunks plus the prompt.
+
+    The chunks come from ``agent_cli.component_chunk``, the helper the loader uses, so
+    the two counts cannot drift apart. This does not call ``read_plugin_components``:
+    a selection and the judge snapshot exclude each other, and the loader refuses
+    above the session ceiling before it could report a byte count.
+    """
+    adapter = load_module("agent_cli", SCRIPTS)
+    total = len(prompt.encode("utf-8"))
+    for path in adapter.selected_component_paths(root, selection):
+        body = adapter.read_bounded(path, adapter.MAX_CONTEXT)
+        total += len(adapter.component_chunk(root, path, body).encode("utf-8"))
+    return total
+
+
+def budget_report(role: str, size: int) -> list[str]:
+    """The lines of the budget report: bytes, tokens at each rate, window share."""
+    shares = ", ".join(
+        f"{100 * size / rate / EXPLICIT_CONTEXT_TOKENS:.1f} percent at {rate}"
+        for rate in BYTES_PER_TOKEN
+    )
+    return [
+        f"BUDGET {role}: {size} bytes composed, ceiling {SESSION_BUDGET}, "
+        f"headroom {SESSION_BUDGET - size}",
+        token_line(size),
+        f"WINDOW: share of {EXPLICIT_CONTEXT_TOKENS} tokens {shares}",
+    ]
+
+
+def budget_main(args: argparse.Namespace) -> int:
+    """Measure one session against the per-session ceiling (ADR-46); 2 on usage."""
+    adapter = load_module("agent_cli", SCRIPTS)
+    try:
+        selection = json.loads(args.selection.read_text(encoding="utf-8"))
+        prompt = (
+            args.prompt_file.read_text(encoding="utf-8") if args.prompt_file else ""
+        )
+        size = composed_bytes(args.root.resolve(), selection, prompt)
+    except (OSError, ValueError, adapter.AdapterError) as error:
+        print(f"usage: {error}", file=sys.stderr)
+        return 2
+    for line in budget_report(args.role, size):
+        print(line)
+    if size > SESSION_BUDGET:
+        print(
+            f"BUDGET {args.role}: {size} bytes is over the per-session ceiling of "
+            f"{SESSION_BUDGET} bytes (ADR-46); split the selection",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def epic8_report(
+    root: Path, manifest: Mapping[str, list[dict]], size: int
+) -> tuple[list[str], list[str]]:
+    """The extra lines of check --epic 8 and its fixture-economy problems."""
+    bounds = manifest.get("bounds", {})
+    lines = [
+        f"SKILL {path.split('/')[1]}: {bytes_} bytes, bound "
+        + str(bound_of(path, root, manifest) if path in bounds else "none")
+        for path, bytes_ in skill_sizes(root).items()
+    ]
+    fixture_line, found = fixture_check(root, manifest)
+    return [*lines, token_line(size), fixture_line], found
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -349,26 +528,44 @@ def main(argv: list[str] | None = None) -> int:
     check = commands.add_parser(
         "check", help="verify the component state of a release point"
     )
-    check.add_argument("--epic", type=int, required=True, choices=range(1, 8))
+    check.add_argument("--epic", type=int, required=True, choices=range(1, 9))
     check.add_argument("--root", type=Path, default=PLUGIN)
+    budget = commands.add_parser(
+        "budget", help="measure the composed request of one session (ADR-46)"
+    )
+    budget.add_argument("--role", required=True)
+    budget.add_argument("--selection", type=Path, required=True)
+    budget.add_argument("--prompt-file", type=Path)
+    budget.add_argument("--root", type=Path, default=PLUGIN)
     args = parser.parse_args(argv)
+    if args.command == "budget":
+        return budget_main(args)
     try:
         root = args.root.resolve()
+        data = load_manifest()
         found = problems(args.epic, root)
         count = len(required(args.epic, root))
-        corpus_line, corpus_found = corpus_check(args.epic, root)
+        size, corpus_line, corpus_found = measure_corpus(args.epic, root, data)
         snapshot_line, snapshot_found = snapshot_check(root)
-        found += corpus_found + snapshot_found
+        found += corpus_found + snapshot_found + bound_problems(root, data)
+        extra: list[str] = []
+        if args.epic == 8:
+            extra, fixture_found = epic8_report(root, data, size)
+            found += fixture_found
     except ComponentStateError as error:
         print(error, file=sys.stderr)
         return 1
-    for line in found:
-        print(line, file=sys.stderr)
+    report = [line for line in (corpus_line, snapshot_line, *extra) if line]
     if found:
+        if args.epic == 8:
+            for line in report:
+                print(line)
+        for line in found:
+            print(line, file=sys.stderr)
         return 1
     print(f"OK epic {args.epic}: {count} required components present")
-    print(corpus_line)
-    print(snapshot_line)
+    for line in report:
+        print(line)
     return 0
 
 

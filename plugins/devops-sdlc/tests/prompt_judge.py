@@ -39,9 +39,9 @@ from redaction import redacted_source_spans  # noqa: E402
 
 VOTES = 3
 BASE_ARTIFACTS = 31
-MAX_FILES = 600
+MAX_FILES = 810
 MAX_FILE_BYTES = 2_000_000
-MAX_SNAPSHOT_BYTES = 4_500_000
+MAX_SNAPSHOT_BYTES = 6_500_000
 MAX_CITATIONS = 512
 SKIPPED_DIRECTORIES = {"__pycache__", ".pytest_cache", ".ruff_cache"}
 CONTEXT = (
