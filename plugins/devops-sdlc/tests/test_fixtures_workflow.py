@@ -40,7 +40,8 @@ class WorkflowTextTests(unittest.TestCase):
             self.assertRegex(name[1], r"^v?\d+\.\d+\.\d+$")
 
     def test_each_job_has_a_timeout_and_the_cluster_is_deleted_and_listed(self):
-        self.assertEqual(self.text.count("timeout-minutes:"), 2)
+        # The two original jobs and the four runtime jobs of Story 8.52.
+        self.assertEqual(self.text.count("timeout-minutes:"), 2 + 4)
         self.assertIn("if: always()", self.text)
         self.assertIn("k3d cluster delete", self.text)
         self.assertIn("k3d cluster list", self.text)
@@ -99,6 +100,86 @@ class WorkflowTextTests(unittest.TestCase):
         self.assertRegex(dockerfile, r"(?m)^FROM \S+@sha256:[0-9a-f]{64}$")
         prometheus = (fixtures / "prometheus.yaml").read_text(encoding="utf-8")
         self.assertRegex(prometheus, r"image: \S+@sha256:[0-9a-f]{64}")
+
+
+class RuntimeSelectionTests(unittest.TestCase):
+    """The default inputs of a dispatch select what each runtime row proves (NFR-27)."""
+
+    def setUp(self):
+        self.text = WORKFLOW.read_text(encoding="utf-8")
+        self.fixture = TESTS / "fixtures" / "runtime-platform"
+
+    def test_the_jobs_select_from_the_fixture_change_and_not_from_a_diff(self):
+        self.assertNotIn('--diff "${BASE}', self.text)
+        self.assertEqual(self.text.count("--changes "), 4)
+        self.assertEqual(self.text.count('--root "$PLATFORM"'), 4)
+        for name in ("changes", "base_versions", "head_versions"):
+            self.assertRegex(
+                self.text,
+                rf"(?s)      {name}:.*?default: plugins/devops-sdlc/tests/fixtures/"
+                r"runtime-platform/\S+",
+            )
+
+    def test_the_concurrency_group_separates_a_dispatch_from_a_push(self):
+        self.assertIn("github.workflow }}-${{ github.event_name }}-", self.text)
+
+    def test_the_default_inputs_select_a_component_for_each_runtime_row(self):
+        import subprocess
+
+        scripts = TESTS.parent / "scripts"
+        sys.path.insert(0, str(scripts))
+        import addon_proof
+        import datatier_proof
+        import pipeline_proof
+
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(scripts / "component_catalog.py"),
+                "select",
+                "--changes",
+                str(self.fixture / "changes.txt"),
+                "--profile",
+                str(self.fixture / "profile.yml"),
+                "--root",
+                str(self.fixture),
+                "--base-versions",
+                str(self.fixture / "base-versions.yaml"),
+                "--head-versions",
+                str(self.fixture / "head-versions.yaml"),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        selection = json.loads(done.stdout)
+        self.assertEqual(addon_proof.selected_addons(selection), ["cloudflared"])
+        self.assertTrue(addon_proof.cluster_selected(selection))
+        # R6 and R7 select nothing in the fixture: "not run (not applicable)".
+        self.assertEqual(datatier_proof.selected_proofs(selection), [])
+        self.assertEqual(pipeline_proof.selected_parts(selection), [])
+
+    def test_the_fixture_platform_implements_the_cluster_steps(self):
+        script = (self.fixture / "proof.sh").read_text(encoding="utf-8")
+        for step in (
+            "create)",
+            "snapshot)",
+            "restore)",
+            "upgrade)",
+            "state)",
+            "delete)",
+        ):
+            self.assertIn(step, script)
+        self.assertIn("--servers 3", script)
+        self.assertTrue(
+            (self.fixture / "platform/addons/cloudflared/Chart.yaml").is_file()
+        )
+        self.assertRegex(
+            (self.fixture / "profile.yml").read_text(encoding="utf-8"),
+            r"(?m)^  datatier_proof: null$",
+        )
 
 
 class RunnerTests(unittest.TestCase):

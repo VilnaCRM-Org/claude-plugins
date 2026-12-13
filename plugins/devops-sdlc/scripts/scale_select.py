@@ -442,6 +442,29 @@ def _cost_row(profile: Any, sizes: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _names_of(row: dict[str, Any], cid: str, key: str) -> list[str]:
+    names = row.get(key)
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise InputError(f"catalog: {cid} {key} must be a list of strings")
+    return names
+
+
+def _needed_checks(
+    ids: list[str], rows: list[dict[str, Any]]
+) -> dict[tuple[str, str], list[str]]:
+    """Map each (kind, name) proof or drill to the selected components that need it."""
+    by_id = {row["id"]: row for row in rows}
+    unknown = [cid for cid in ids if cid not in by_id]
+    if unknown:
+        raise InputError(f"unknown component id: {', '.join(unknown)}")
+    needed: dict[tuple[str, str], list[str]] = {}
+    for cid in ids:
+        for kind, key in (("proof", "proof"), ("drill", "drills")):
+            for name in _names_of(by_id[cid], cid, key):
+                needed.setdefault((kind, name), []).append(cid)
+    return needed
+
+
 def platform_list(
     selection: Any,
     rows: list[dict[str, Any]],
@@ -449,21 +472,8 @@ def platform_list(
     sizes: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One list of the proofs, drills and cost check of a catalog selection."""
-    by_id = {row["id"]: row for row in rows}
     ids = _selected_ids(selection)
-    unknown = [cid for cid in ids if cid not in by_id]
-    if unknown:
-        raise InputError(f"unknown component id: {', '.join(unknown)}")
-    needed: dict[tuple[str, str], list[str]] = {}
-    for cid in ids:
-        for kind, key in (("proof", "proof"), ("drill", "drills")):
-            names = by_id[cid].get(key)
-            if not isinstance(names, list) or not all(
-                isinstance(name, str) for name in names
-            ):
-                raise InputError(f"catalog: {cid} {key} must be a list of strings")
-            for name in names:
-                needed.setdefault((kind, name), []).append(cid)
+    needed = _needed_checks(ids, rows)
     checks: list[dict[str, Any]] = [
         {"kind": kind, "name": name, "components": owners}
         for (kind, name), owners in sorted(needed.items())

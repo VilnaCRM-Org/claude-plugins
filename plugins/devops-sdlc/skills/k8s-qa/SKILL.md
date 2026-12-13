@@ -57,3 +57,24 @@ R4 runs on every path: after a pass, a failed gate, a crashed gate, `SIGTERM` or
 | `FAILED` | A gate is `failed`. |
 
 R3 is waived only while the profile `bootstrap` entry allows it and the platform contract says the stack is not yet available; the row then reads `not run (not applicable: bootstrap, stack not yet available)` and R1, R2, RS and R4 still run. A `FAILED` report prints a fix-story block with one Given, When, Then line per open gate; only `--append` writes it, once.
+
+## Conditional proof rows
+
+`qa_gates.py conditional --selection FILE` runs the rows that a selected component lists, in the order `G7-host`, R5, R5-cluster, R6, R7, DE, one after the other so that one cluster exists at a time. The sum of their seconds is held to the QA minutes limit of the profile; a row reached above it is `not run (timeout)` and is not started.
+
+- R5: `addon_proof.py` installs each changed add-on pin in k3d, then upgrades from the previous pin; the pin list comes from the diff of the versions file.
+- R5-cluster: the multi-server steps, a snapshot restore and a one-minor upgrade, in a cluster of their own.
+- R6: `datatier_proof.py` proves the data tier against a local S3 store: a restore, a synchronous standby, minimum in-sync replicas above one and a Valkey with a replica.
+- R7: `pipeline_proof.py` fires a test alert end to end and runs the pipeline unit test, inside a budget of 12 minutes.
+- DE: `drill_evidence.py check` reads the drill records for the hosted target. A missing or stale record is `not run (drill evidence missing)`; the worker never restores on a hosted target.
+- R5, R5-cluster, R6, R7 and DE may read `not run (not applicable)` when no selected component needs them; every other `not run` ends the run `ESCALATED`, and a `failed` row ends it `FAILED`.
+
+## MCP rules
+
+The guarded MCP servers (Argo CD, Kubernetes, Cloudflare) are read-only helpers; no gate depends on an MCP result and every step keeps its make or helper path.
+
+- Read tools only against shared targets (`rehearsal`, `main`, `cloudflare-account`); the Kubernetes read tools never read the kind `Secret` and the Cloudflare tools send GET only.
+- Write tools against `local` only, with the isolated k3d kubeconfig. A write against `rehearsal`, `main`, or a test or prod namespace is refused.
+- The target comes from the instance name `<id>-<target>`, never from an argument. An unknown tool, an undeclared instance or a call with no derivable target is denied.
+- Every decided call is appended to `target/do-sdlc/mcp-calls.jsonl` first, as a hash and a size of the arguments, never a value or a result; an unwritable log denies the call.
+- A refusal is recorded with its reason and the step continues by its allowlisted command path. Never retry a refused call through another instance, never read a credential file and never work around the guard.

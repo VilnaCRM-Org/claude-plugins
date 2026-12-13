@@ -25,6 +25,7 @@ PLUGIN = TESTS.parent
 REPOSITORY = PLUGIN.parents[1]
 SCRIPT = TESTS / "component_state.py"
 WORKFLOW = REPOSITORY / ".github/workflows/devops-quality.yml"
+FIXTURES_WORKFLOW = REPOSITORY / ".github/workflows/devops-k8s-fixtures.yml"
 PREFIX = "plugins/devops-sdlc"
 GIT_ENV = {
     **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
@@ -256,6 +257,163 @@ class BaseRefTests(unittest.TestCase):
         )
         self.assertIsNotNone(step)
         self.assertRegex(step.group(1), r"(?m)^\s+fetch-depth: 0$")
+
+
+class FixturesWorkflowRuntimeJobTests(unittest.TestCase):
+    """Story 8.52: one job per runtime row, each with the timeout of its budget."""
+
+    BUDGETS = {
+        "r5-addons": ("R5", 25, "addon_proof.py run"),
+        "r5-cluster": ("R5-cluster", 40, "addon_proof.py cluster"),
+        "r6-datatier": ("R6", 25, "datatier_proof.py run"),
+        "r7-pipeline": ("R7", 12, "pipeline_proof.py run"),
+    }
+    ORDER = ("k3d-smoke", "r5-addons", "r5-cluster", "r6-datatier", "r7-pipeline")
+
+    def setUp(self):
+        self.text = FIXTURES_WORKFLOW.read_text(encoding="utf-8")
+        self.jobs = {}
+        body = self.text.split("\njobs:\n", 1)[1]
+        for name, block in re.findall(
+            r"(?ms)^  ([a-z0-9-]+):\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)", body
+        ):
+            self.jobs[name] = block
+
+    def test_the_budgets_are_the_catalog_figures(self):
+        import component_catalog
+
+        self.assertEqual(self.BUDGETS["r5-addons"][1], component_catalog.R5_MINUTES)
+        self.assertEqual(self.BUDGETS["r6-datatier"][1], component_catalog.R6_MINUTES)
+        for key in ("r5-cluster", "r7-pipeline"):
+            row, minutes, _ = self.BUDGETS[key]
+            self.assertEqual(minutes, component_catalog.FIXED_MINUTES[row])
+
+    def test_each_row_has_a_job_with_the_timeout_of_its_budget(self):
+        for key, (row, minutes, command) in self.BUDGETS.items():
+            job = self.jobs[key]
+            self.assertIn(f"timeout-minutes: {minutes}\n", job, key)
+            self.assertIn(f"ROW: {row}\n", job, key)
+            self.assertIn(command, job, key)
+        self.assertEqual(self.text.count("timeout-minutes:"), 2 + len(self.BUDGETS))
+
+    def test_the_proof_ends_inside_the_budget_and_never_reads_as_passed(self):
+        for key, (row, minutes, _) in self.BUDGETS.items():
+            job = self.jobs[key]
+            match = re.search(r"PROOF_TIMEOUT_SECONDS: (\d+)", job)
+            self.assertIsNotNone(match, key)
+            self.assertLess(int(match.group(1)), minutes * 60, key)
+            self.assertIn("timeout --signal=TERM --kill-after=60", job, key)
+            self.assertIn('echo "$ROW: not run (timeout)"', job, key)
+            self.assertIn("exit 3", job, key)
+
+    def test_the_rows_run_one_after_the_other_and_only_on_a_dispatch(self):
+        for before, after in zip(self.ORDER, self.ORDER[1:]):
+            self.assertRegex(self.jobs[after], rf"(?m)^    needs: {before}$")
+        for key in self.BUDGETS:
+            self.assertIn(
+                "if: ${{ always() && github.event_name == 'workflow_dispatch' }}",
+                self.jobs[key],
+            )
+        self.assertRegex(self.text, r"(?m)^  workflow_dispatch:$")
+
+    def test_the_cluster_is_deleted_listed_and_the_measurement_printed(self):
+        for key in self.BUDGETS:
+            job = self.jobs[key]
+            self.assertIn("addon_proof.py measure --ledger", job, key)
+            self.assertIn('--mem-file "$MEM_FILE"', job, key)
+            self.assertIn("k3d cluster delete", job, key)
+            self.assertIn("clusters left:", job, key)
+            self.assertEqual(job.count("if: always()"), 3, key)
+
+    def proof_lines(self, job: str) -> list[tuple[str, list[str]]]:
+        """The (script, arguments) of each plugin script call of a job, joined."""
+        text = re.sub(r"\\\n\s*", " ", job)
+        calls = re.findall(
+            r"python3 -I plugins/devops-sdlc/scripts/(\w+)\.py ([^\n]+)", text
+        )
+        return [(name, args.split()) for name, args in calls]
+
+    def test_every_script_call_parses_with_the_parser_of_its_script(self):
+        import addon_proof
+        import component_catalog
+        import datatier_proof
+        import pipeline_proof
+
+        parsers = {
+            "addon_proof": addon_proof._parser,
+            "component_catalog": component_catalog._parser,
+            "datatier_proof": datatier_proof._parser,
+            "pipeline_proof": pipeline_proof._parser,
+        }
+        values = {
+            "$SELECTION": "sel.json",
+            "$PLATFORM": "platform",
+            "$PROFILE": "profile.yml",
+            "$GITHUB_RUN_ID": "1",
+            "$CHANGES": "changes.txt",
+            "$BASE_VERSIONS": "base.yaml",
+            "$HEAD_VERSIONS": "head.yaml",
+            "$LEDGER": "ledger.json",
+            "$MEM_FILE": "mem.txt",
+        }
+        for key in self.BUDGETS:
+            calls = self.proof_lines(self.jobs[key])
+            self.assertGreaterEqual(len(calls), 3, key)
+            for name, args in calls:
+                argv = [values.get(a.strip('"'), a.strip('"')) for a in args]
+                argv = [a for a in argv if a not in ("||", "status=1", ">")]
+                if name == "component_catalog":
+                    argv = argv[: argv.index("--root") + 2]
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    try:
+                        parsers[name]().parse_args(argv)
+                    except SystemExit:
+                        self.fail(f"{key}: {name} {argv}: {err.getvalue()}")
+
+    def test_the_addon_proof_run_names_the_files_of_its_versions(self):
+        run = [
+            a for n, a in self.proof_lines(self.jobs["r5-addons"]) if n == "addon_proof"
+        ]
+        self.assertIn("--base-versions", run[0])
+        self.assertIn("--head-versions", run[0])
+        self.assertNotIn("--diff", run[0])
+
+    def test_the_default_platform_and_profile_exist_and_validate(self):
+        import validate_profile
+
+        defaults = dict(
+            re.findall(
+                r"(?m)^      (platform|profile):\n.*\n.*\n        default: (\S+)$",
+                self.text,
+            )
+        )
+        platform = REPOSITORY / defaults["platform"]
+        profile = REPOSITORY / defaults["profile"]
+        self.assertTrue((platform / "Makefile").is_file())
+        self.assertEqual(profile.parent, platform)
+        loaded = validate_profile.load_profile(str(profile), platform)
+        self.assertEqual(loaded["runner"], {"vcpu": 4, "memory_gb": 16})
+        self.assertEqual(loaded["make"]["addon_proof"], "addon-proof")
+        self.assertIn(
+            "addon-proof:", (platform / "Makefile").read_text(encoding="utf-8")
+        )
+
+    def test_every_action_is_pinned_by_commit_and_every_download_by_digest(self):
+        for ref in re.findall(r"(?m)^\s*-?\s*uses:\s*(\S+)", self.text):
+            self.assertRegex(ref, r"@[0-9a-f]{40}$")
+        self.assertEqual(
+            self.text.count("curl -fsSL "), self.text.count("sha256sum -c -")
+        )
+        for key in self.BUDGETS:
+            self.assertNotRegex(self.jobs[key], r"\b\d+\.\d+\.\d+\b", key)
+
+    def test_no_skill_holds_a_version_literal_of_the_pinned_tools(self):
+        versions = re.findall(r"(?m)^  [A-Z0-9_]+_VERSION: v?(\S+)$", self.text)
+        self.assertTrue(versions)
+        for path in (PLUGIN / "skills").rglob("SKILL.md"):
+            body = path.read_text(encoding="utf-8")
+            for version in versions:
+                self.assertNotIn(version, body, f"{path.name} holds {version}")
 
 
 class ManifestTests(unittest.TestCase):

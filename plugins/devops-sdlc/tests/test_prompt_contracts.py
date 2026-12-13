@@ -21,6 +21,7 @@ import component_state  # noqa: E402
 
 sys.path.insert(0, str(PLUGIN / "scripts"))
 import qa_gates  # noqa: E402
+import validate_profile  # noqa: E402
 
 REFERENCE = importlib.import_module("ledger_reference")
 STORAGE = importlib.import_module("ledger_reference.storage")
@@ -1029,6 +1030,50 @@ class K8sGateSkillTests(unittest.TestCase):
                 "k8s-qa": "Kubernetes QA",
             }
             self.assertEqual(re.findall(r"^# (.+)$", text, re.M), [heading[name]])
+
+    def test_static_gates_pins_the_five_lens_rows_and_new_rows(self):
+        raw = raw_skill_text("k8s-static-gates")
+        section = raw.split("## Host rows, CRD families and review lenses", 1)[1]
+        rows = [line for line in section.splitlines() if line.startswith("| `")]
+        self.assertEqual(len(rows), 5)
+        for needle in (
+            "unowned path",
+            "missing component",
+            "rule violated",
+            "apply instruction",
+            "missing proof",
+        ):
+            self.assertEqual(sum(needle in row for row in rows), 1, needle)
+        for needle in ("`G7-host`", "the quality block of the profile", "- DE:"):
+            self.assertIn(needle, section)
+        for family in validate_profile.DEFAULT_CRD_FAMILIES:
+            self.assertIn(family, section)
+        self.assertEqual(len(validate_profile.DEFAULT_CRD_FAMILIES), 12)
+
+    def test_qa_states_the_conditional_rows_and_the_mcp_rules(self):
+        raw = raw_skill_text("k8s-qa")
+        for row in ("R5", "R5-cluster", "R6", "R7", "DE"):
+            self.assertIn(f"- {row}:", raw)
+        self.assertIn("`G7-host`, R5, R5-cluster, R6, R7, DE", raw)
+        mcp = raw.split("## MCP rules", 1)[1]
+        for needle in (
+            "Read tools only against shared targets",
+            "Write tools against `local` only",
+            "target/do-sdlc/mcp-calls.jsonl",
+            "is denied",
+            "A refusal is recorded",
+        ):
+            self.assertIn(needle, mcp)
+
+    def test_the_new_text_adds_no_more_than_the_story_bounds(self):
+        static = raw_skill_text("k8s-static-gates")
+        qa = raw_skill_text("k8s-qa")
+        added_static = static.split("## Host rows, CRD families", 1)[1]
+        added_qa = qa.split("## Conditional proof rows", 1)[1]
+        self.assertLessEqual(len(added_static.encode()), 2800)
+        self.assertLessEqual(len(added_qa.encode()), 6000)
+        self.assertLessEqual(len(qa.split("## MCP rules", 1)[1].encode()), 2400)
+        self.assertLessEqual(len(added_qa.split("## MCP rules", 1)[0].encode()), 3600)
 
 
 if __name__ == "__main__":

@@ -1268,6 +1268,69 @@ class MeasureTests(CliCase):
         self.assertEqual(code, 1)
         self.assertIn("max_qa_minutes 1", out)
 
+    def fit_run(self, profile_text: str | None, samples: str, host: tuple) -> tuple:
+        ledger = self.ledger("fit.json", {"R5": 10})
+        mem = self.write("mem.txt", samples)
+        args = ["measure", "--ledger", ledger, "--mem-file", mem]
+        if profile_text is not None:
+            args += ["--profile", self.write("rp.yml", profile_text)]
+        with unittest.mock.patch.object(
+            addon_proof, "host_resources", return_value=host
+        ):
+            return self.main(args)
+
+    def test_runner_fit_passes_when_the_host_and_the_peak_fit(self) -> None:
+        text = "runner:\n  vcpu: 4\n  memory_gb: 16\n"
+        code, out, _ = self.fit_run(text, "1048576\n2097152\n", (4, 15.6))
+        self.assertEqual(code, 0, out)
+        self.assertIn("runner: 4 vCPU, 15.6 GB; declared 4 vCPU, 16 GB", out)
+        self.assertIn("peak memory of the job: 2.0 GB", out)
+
+    def test_runner_fit_is_over_for_a_small_host_or_a_high_peak(self) -> None:
+        text = "runner:\n  vcpu: 4\n  memory_gb: 16\n"
+        for host, samples in (
+            ((2, 16.0), "1\n"),
+            ((4, 8.0), "1\n"),
+            ((4, 16.0), "20971520\n"),
+        ):
+            code, out, _ = self.fit_run(text, samples, host)
+            self.assertEqual(code, 1, out)
+            self.assertIn("OVER: the hosted runner does not fit", out)
+
+    def test_runner_fit_judges_the_twelve_gb_peak_of_the_rule(self) -> None:
+        text = "runner:\n  vcpu: 4\n  memory_gb: 16\n"
+        code, out, _ = self.fit_run(text, "12582912\n", (4, 16.0))
+        self.assertEqual(code, 0, out)
+        code, out, _ = self.fit_run(text, "12713984\n", (4, 16.0))
+        self.assertEqual(code, 1, out)
+        self.assertIn("rule: at most 12 GB", out)
+
+    def test_runner_fit_rejects_a_boolean_runner_value(self) -> None:
+        for text in (
+            "runner:\n  vcpu: true\n  memory_gb: 16\n",
+            "runner:\n  vcpu: 4\n  memory_gb: false\n",
+        ):
+            code, out, _ = self.fit_run(text, "1\n", (4, 16.0))
+            self.assertEqual(code, 1, out)
+            self.assertIn("are not declared", out)
+
+    def test_runner_fit_needs_a_declared_runner(self) -> None:
+        for text in (None, "quality:\n  max_qa_minutes: 150\n", "runner:\n  vcpu: 4\n"):
+            code, out, _ = self.fit_run(text, "", (4, 16.0))
+            self.assertEqual(code, 1, out)
+            self.assertIn(
+                "OVER: runner.vcpu and runner.memory_gb are not declared", out
+            )
+
+    def test_host_resources_reads_the_cpu_count_and_the_total_memory(self) -> None:
+        meminfo = "MemTotal:  16777216 kB\nMemFree: 1 kB\n"
+        opener = unittest.mock.mock_open(read_data=meminfo)
+        with unittest.mock.patch("builtins.open", opener):
+            with unittest.mock.patch.object(
+                addon_proof.os, "cpu_count", return_value=None
+            ):
+                self.assertEqual(addon_proof.host_resources(), (0, 16.0))
+
     def test_r7_above_twelve_minutes_exits_1(self) -> None:
         slow = self.ledger("a.json", {"R7": 721})
         code, out, _ = self.main(["measure", "--ledger", slow])

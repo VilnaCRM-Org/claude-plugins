@@ -60,3 +60,19 @@ G7 has a Pulumi part that runs only when the change touches the hosting layer; e
 3. The second-run result from that artifact, checked by `hosting_scope.py check DIR --expect-no-changes`: any step that is not `same` or `read` is drift, so a converged stack passes.
 
 A `null` `pulumi_validate` or a missing artifact makes G7 `not run` and the run `ESCALATED`. The agent never runs a Pulumi command; the preview comes from CI and the apply comes from the hosting pipeline after a human approval.
+
+## Host rows, CRD families and review lenses
+
+- `G7-host`: when the change touches a glob of a catalog component whose proof list names it, the host static make target renders the host templates and the offline host checks run on the result. Outside those globs it reads `not run (no hosting layer)` and does not escalate; a `null` key is `not run (capability absent)`.
+- G2 families: the twelve CRD families of the quality block of the profile (rollouts, gateway-api, servicemonitor, prometheusrule, clusterimagepolicy, cloudnativepg, sealedsecret, argo-cd, cert-manager, system-upgrade-controller, victoria-metrics-operator, perses). A family may be added and never removed.
+- DE: the drill row reads the drill records of the platform runs of `k8s-qa`; no fresh passing record is `not run (drill evidence missing)` and its owner is the maintainer.
+
+Review lenses add rows to the findings of a platform change. Each row below exists in this text and the count of five is pinned by a test.
+
+| Row | Lens | A finding when |
+| --- | --- | --- |
+| `CQ-n` unowned path | Manifest quality | A changed path belongs to no catalog component (`contract_check.py lint-deploy-diff` lists it as `unowned`). |
+| `CQ-n` missing component | Manifest quality | A component touched by the diff is absent from the Components section of the plan. |
+| `CQ-n` or `RS-n` rule violated | Manifest quality, rollout safety | The diff breaks a rule of the owning skill: a pin changed with another pin, a sizing change without the cap check, a policy set to enforce too early. |
+| `SEC-n` apply instruction | Security and secrets | A text tells an agent to apply, sync, roll back or delete on a hosted target. |
+| `FRN-n` missing proof | FR/NFR and practices | A selected component has no row for a proof that its catalog entry lists. |

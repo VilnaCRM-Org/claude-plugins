@@ -120,6 +120,7 @@ MAKE_KEY = "addon_proof"
 LIFE_CYCLE = ("create", "install", "upgrade", "delete", "snapshot", "restore", "state")
 CLUSTER_ROW = "R5-cluster"
 CLUSTER_ADDON = "cluster"
+FIT_PEAK_GB = 12  # AS-5: the peak memory of a job on the hosted runner
 CLUSTER_LEDGER = "r5-cluster.json"
 CLUSTER_BUDGET_SECONDS = component_catalog.FIXED_MINUTES[CLUSTER_ROW] * 60
 R7_BUDGET_SECONDS = component_catalog.FIXED_MINUTES["R7"] * 60
@@ -454,6 +455,13 @@ class Proof:
         apps_step, apps = self.listing(gate, "apps", addon, deadline)
         return (step, items + apps) if apps_step.outcome == PASSED else (apps_step, [])
 
+    def found_problems(self, addon: str, items: list[dict[str, Any]]) -> list[str]:
+        """The problems of one snapshot of the add-on, empty when it is healthy."""
+        if addon != CLUSTER_ADDON:
+            items = scoped(items)
+        empty = not items and addon not in NO_FOOTPRINT and addon != CLUSTER_ADDON
+        return problems(items) or ([NO_ADDON_RESOURCES] if empty else [])
+
     def wait(self, gate: str, addon: str, stage: str, deadline: float) -> Step:
         """Poll until the add-on is healthy, crash-loops, or the wait runs out."""
         label = f"wait {stage}"
@@ -462,10 +470,7 @@ class Proof:
             step, items = self.snapshot(gate, addon, deadline)
             if step.outcome != PASSED:
                 return Step(gate, label, step.outcome, step.reason, step.detail)
-            if addon != CLUSTER_ADDON:
-                items = scoped(items)
-            empty = not items and addon not in NO_FOOTPRINT and addon != CLUSTER_ADDON
-            found = problems(items) or ([NO_ADDON_RESOURCES] if empty else [])
+            found = self.found_problems(addon, items)
             if not found:
                 return Step(gate, label, PASSED, "", "")
             crashing = [text for text in found if CRASH in text]
@@ -1113,12 +1118,61 @@ def _cmd_cluster(args: argparse.Namespace, adapters: Adapters | None) -> int:
     return exit_code(report["status"])
 
 
+def host_resources() -> tuple[int, float]:
+    """The vCPU count and the total memory in GB of the machine that runs the proof."""
+    memory = 0.0
+    with open("/proc/meminfo", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("MemTotal:"):
+                memory = int(line.split()[1]) / 1048576
+    return os.cpu_count() or 0, memory
+
+
+def runner_fit(
+    runner: Any, host: tuple[int, float], peak_gb: float
+) -> tuple[list[str], list[str]]:
+    """Compare the host and the peak memory with the declared runner."""
+    if not isinstance(runner, dict) or not all(
+        isinstance(runner.get(key), int | float)
+        and not isinstance(runner.get(key), bool)
+        for key in ("vcpu", "memory_gb")
+    ):
+        return [], ["runner.vcpu and runner.memory_gb are not declared in the profile"]
+    vcpu, memory = host
+    want_cpu, want_mem = runner["vcpu"], runner["memory_gb"]
+    lines = [
+        f"runner: {vcpu} vCPU, {memory:.1f} GB; "
+        f"declared {want_cpu} vCPU, {want_mem} GB",
+        f"peak memory of the job: {peak_gb:.1f} GB (rule: at most {FIT_PEAK_GB} GB)",
+    ]
+    over = []
+    if vcpu < want_cpu or memory < want_mem - 1 or peak_gb > FIT_PEAK_GB:
+        over.append(
+            "the hosted runner does not fit the declared "
+            "runner.vcpu and runner.memory_gb"
+        )
+    return lines, over
+
+
+def _peak_gb(path: str) -> float:
+    """The peak of the used-memory samples (kB, one per line) in GB."""
+    text = Path(path).read_text(encoding="utf-8")
+    return max((int(v) for v in text.split()), default=0) / 1048576
+
+
 def _cmd_measure(args: argparse.Namespace, adapters: Adapters | None) -> int:
     limit = component_catalog._read_profile(args.profile).max_minutes
     result = measure(
         read_timings(args.ledger), limit or component_catalog.DEFAULT_MAX_QA_MINUTES
     )
-    for line in _measure_lines(result):
+    lines = _measure_lines(result)
+    if args.mem_file:
+        text = Path(args.profile).read_text(encoding="utf-8") if args.profile else ""
+        runner = miniyaml.loads(text).get("runner") if text else None
+        extra, over = runner_fit(runner, host_resources(), _peak_gb(args.mem_file))
+        lines += extra + [f"OVER: {reason}" for reason in over]
+        result["over"] = [*result["over"], *over]
+    for line in lines:
         print(line)
     print(json.dumps(result, indent=2))
     return 1 if result["over"] else 0
@@ -1161,6 +1215,10 @@ def _parser() -> argparse.ArgumentParser:
         "--ledger", action="append", required=True, help="runtime ledger"
     )
     gauge.add_argument("--profile", help="profile file with quality.max_qa_minutes")
+    gauge.add_argument(
+        "--mem-file",
+        help="used-memory samples in kB, one per line: compares the job with runner.*",
+    )
     gauge.set_defaults(func=_cmd_measure)
     return parser
 
