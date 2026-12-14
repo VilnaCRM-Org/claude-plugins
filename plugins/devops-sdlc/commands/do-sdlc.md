@@ -131,7 +131,7 @@ seconds, so that no foreground call exceeds 600 seconds.
    ends the run `ESCALATED` with the maintainer as owner.
 4. Loop-backs. A review finding goes back to stage 3 as one remediation task. A QA `FAIL` writes the fix story with
    the script, through `Bash`, because this command has no `Write` or `Edit`, then commits only the changed file as
-   `docs(#N): add QA fix story <n>`, where `n` is the number the script printed, and re-enters stage 3:
+   `docs(#<issue>): add QA fix story <n>`, where `n` is the number the script printed, and re-enters stage 3:
 
    ```bash
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/qa_gates.py" report --repo . --selection target/do-sdlc/qa/selection.json --base BASE --head HEAD --append specs/N-SLUG/epics.md

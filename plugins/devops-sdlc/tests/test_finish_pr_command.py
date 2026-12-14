@@ -109,7 +109,11 @@ class Counters(unittest.TestCase):
     def test_sixth_ci_failure_escalates(self) -> None:
         step = _step(4)
         self.assertIn("`ci-fixer`", step)
-        self.assertIn("the sixth failing pass ends the run `ESCALATED`", step)
+        self.assertIn(
+            "A fifth A pass that still leaves a failing check ends the run", step
+        )
+        self.assertIn("`ESCALATED`", step)
+        self.assertIn("a sixth pass is never reserved", step)
         self.assertIn("discards all earlier check, review and QA evidence", step)
 
     def test_attempts_are_reserved_per_pass_not_per_thread_or_check(self) -> None:
@@ -117,7 +121,7 @@ class Counters(unittest.TestCase):
         self.assertNotIn("For each failing check", flat)
         self.assertNotIn("For each unresolved thread", flat)
         self.assertIn("one A attempt per repair pass", _step(4))
-        self.assertIn("the sixth failing pass ends the run `ESCALATED`", _step(4))
+        self.assertIn("a sixth pass is never reserved", _step(4))
         step = _step(5)
         self.assertIn("one B attempt per comment-resolution pass", step)
         self.assertIn("every unresolved thread of the current head (all pages)", step)
@@ -311,9 +315,16 @@ class PlatformAndHandoff(unittest.TestCase):
 
     def test_empty_base_flag_file_when_absent_at_base(self) -> None:
         raw = _raw_step(8)
-        self.assertIn("BASE_FLAG_FILE 2>/dev/null || : > BASE_FLAG_FILE", raw)
+        self.assertIn(
+            "git cat-file -e BASE:P 2>/dev/null && git show BASE:P > BASE_FLAG_FILE"
+            " || : > BASE_FLAG_FILE",
+            raw,
+        )
         step = _step(8)
         self.assertIn("write an empty one when the path is absent at the base", step)
+        self.assertIn(
+            "a base ref that does not resolve or is not fetched is BLOCKED", step
+        )
         self.assertIn("Exit 2 of the helper (unreadable input) is BLOCKED", step)
         self.assertIn("whose definition differs", step)
 

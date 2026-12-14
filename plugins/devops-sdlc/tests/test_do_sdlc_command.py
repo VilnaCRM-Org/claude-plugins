@@ -87,6 +87,13 @@ class Shape(unittest.TestCase):
         self.assertEqual(tools, ["Bash", "Read", "Glob", "Grep", "Task"])
         self.assertEqual(re.findall(r"^## (.+)$", _read(COMMAND), flags=re.M), H2S)
 
+    def test_stage_zero_guard_checks_the_repository_and_the_setup_result(self) -> None:
+        text = _flat(COMMAND)
+        self.assertIn("it must equal `project.repo` of the validated profile", text)
+        self.assertIn("before `resume` or any `sync` runs", text)
+        self.assertIn("naming stage 0", text)
+        self.assertIn("run /do-sdlc-setup on the d", text)
+
     def test_guard_and_escalation_block(self) -> None:
         text = _read(COMMAND)
         self.assertIn("MAX_ITERATIONS=5", text)
@@ -381,7 +388,7 @@ class Behavior(unittest.TestCase):
         text = _flat(COMMAND)
         self.assertIn("qa_gates.py", text)
         self.assertIn("--append specs/N-SLUG/epics.md", text)
-        self.assertIn("docs(#N): add QA fix story <n>", text)
+        self.assertIn("docs(#<issue>): add QA fix story <n>", text)
 
     def test_loop_doc_covers_resume_record_and_budget(self) -> None:
         text = _flat(LOOP)
@@ -475,7 +482,8 @@ class Hygiene(unittest.TestCase):
 
     def test_commit_literals_match_the_convention(self) -> None:
         pattern = re.compile(
-            r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)\(#[0-9N]+\): .*"
+            r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)"
+            r"\(#(?:[0-9]+|N|<issue>)\): .*"
         )
         for literal in re.findall(r"`((?:\w+)\(#[^`]+)`", _read(COMMAND)):
             self.assertRegex(literal, pattern)

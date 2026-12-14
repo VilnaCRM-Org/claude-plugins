@@ -254,6 +254,12 @@ class Lenses(unittest.TestCase):
 
 
 class GateLoop(unittest.TestCase):
+    def test_gate_model_is_the_profile_value_or_a_checked_model_option(self) -> None:
+        step = _step(6)
+        self.assertIn("the model of `models.review`", step)
+        self.assertIn("the `--model ID` value of the command line", step)
+        self.assertIn("`project.repo`", _section("Inputs"))
+
     def test_gate_runs_to_zero_new_findings_within_the_guard(self) -> None:
         step = _step(6)
         for needle in (

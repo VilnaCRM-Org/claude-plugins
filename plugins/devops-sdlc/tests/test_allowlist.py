@@ -701,11 +701,101 @@ class GhApiTests(unittest.TestCase):
                 self.assertFalse(verdict.allowed)
         self.assertIn("outside", self.api("-XDELETE", "repos/o/r").reason)
 
+    def graphql(self, query: str, *fields: str, paginate: bool = False) -> al.Decision:
+        args = ["graphql", *(["--paginate"] if paginate else [])]
+        for field in fields:
+            args += ["-f", field]
+        return self.api(*args, "-f", f"query={query}")
+
+    def test_graphql_allows_exactly_the_thread_read_and_the_resolve(self):
+        read = ("owner=o", "name=r")
+        self.assertTrue(
+            self.api(
+                "graphql",
+                "--paginate",
+                "-f",
+                "owner=o",
+                "-f",
+                "name=r",
+                "-F",
+                "number=7",
+                "-f",
+                f"query={al.GRAPHQL_READ}",
+            ).allowed
+        )
+        self.assertTrue(
+            self.api(
+                "graphql",
+                "-f",
+                "threadId=PRRT_kwDOabc-1",
+                "-f",
+                f"query={al.GRAPHQL_RESOLVE}",
+            ).allowed
+        )
+        self.assertEqual(read, ("owner=o", "name=r"))
+
+    def test_graphql_refuses_everything_else(self):
+        unresolve = al.GRAPHQL_RESOLVE.replace(
+            "resolveReviewThread", "unresolveReviewThread"
+        )
+        widened = al.GRAPHQL_READ + " viewer{login}"
+        cases = (
+            self.graphql(unresolve, "threadId=T1"),
+            self.graphql(widened, "owner=o", "name=r", "number=7"),
+            self.graphql("query{viewer{login}}"),
+            self.graphql(
+                'mutation{addStar(input:{starrableId:"x"}){clientMutationId}}'
+            ),
+            self.graphql(al.GRAPHQL_READ, "owner=o", "name=other", "number=7"),
+            self.graphql(al.GRAPHQL_READ, "owner=x", "name=r", "number=7"),
+            self.graphql(al.GRAPHQL_READ, "owner=o", "name=r", "number=7x"),
+            self.graphql(al.GRAPHQL_READ, "owner=o", "name=r"),
+            self.graphql(al.GRAPHQL_READ, "owner=o", "name=r", "number=7", "extra=1"),
+            self.graphql(al.GRAPHQL_RESOLVE, "threadId=T1", "extra=1"),
+            self.graphql(al.GRAPHQL_RESOLVE, "threadId=T 1"),
+            self.graphql(al.GRAPHQL_RESOLVE, "threadId=T1", paginate=True),
+            self.graphql(al.GRAPHQL_RESOLVE, "threadId=T1", "threadId=T2"),
+            self.graphql(al.GRAPHQL_RESOLVE, "threadId"),
+            self.api("graphql", "-X", "POST", "-f", f"query={al.GRAPHQL_RESOLVE}"),
+            self.api("graphql", "--input", "q.json"),
+            self.api(
+                "graphql",
+                "graphql",
+                "-f",
+                "threadId=T1",
+                "-f",
+                f"query={al.GRAPHQL_RESOLVE}",
+            ),
+            self.api("graphql", "-f", "threadId=T1", "-f"),
+        )
+        for verdict in cases:
+            self.assertFalse(verdict.allowed, verdict.reason)
+        self.assertFalse(
+            decide(
+                "gh",
+                "api",
+                "graphql",
+                "-f",
+                "threadId=T1",
+                "-f",
+                f"query={al.GRAPHQL_RESOLVE}",
+                profile={},
+            ).allowed
+        )
+
     def test_odd_paths_graphql_and_flags(self):
         self.assertIn("canonical", self.api("repos/o/../x").reason)
         self.assertIn("canonical", self.api("repos/o%2Fr").reason)
         self.assertIn("graphql", self.api("graphql", "-f", "query=x").reason)
+        self.assertIn(
+            "approved repository",
+            self.graphql(al.GRAPHQL_READ, "owner=x", "name=r", "number=1").reason,
+        )
         self.assertFalse(self.api("-X", "GET", "graphql").allowed)
+        self.assertIn(
+            "cannot be inspected",
+            self.api("/graphql", "-f", f"query={al.GRAPHQL_RESOLVE}").reason,
+        )
         self.assertIn("one endpoint", self.api("a", "b").reason)
         self.assertIn("endpoint", self.api("-X", "GET").reason)
         self.assertIn("not allowed", self.api("--unknown", "x").reason)

@@ -1200,7 +1200,8 @@ COMMIT_LITERAL = re.compile(
 )
 COMMIT_PLACEHOLDER = "type(#N): subject"
 COMMIT_TEMPLATE = re.compile(
-    r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)\(#N\): [^<]*<[a-z]+>\S*$"
+    r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)"
+    r"\(#<issue>\): [^<]*<[a-z]+>\S*$"
 )
 PROHIBITION = re.compile(
     r"\b(never|no|not|refus\w*|den(?:y|ied|ies)|forbid\w*|prohibit\w*|without|"
@@ -1480,10 +1481,10 @@ class CommitAndFlagLiteralTests(unittest.TestCase):
         self.assertFalse(is_prohibition("Then set core.hooksPath to a new folder."))
         self.assertTrue(is_prohibition("Never run git commit --no-verify."))
         self.assertFalse(COMMIT_LITERAL.match("update(#3): x"))
-        self.assertFalse(COMMIT_LITERAL.match("feat(#N): real subject"))
+        self.assertFalse(COMMIT_LITERAL.match("feat(#<issue>): real subject"))
         self.assertFalse(COMMIT_LITERAL.match("feat(#3): "))
-        self.assertFalse(COMMIT_TEMPLATE.match("feat(#N): real subject"))
-        self.assertTrue(COMMIT_TEMPLATE.match("docs(#N): add story <n>"))
+        self.assertFalse(COMMIT_TEMPLATE.match("feat(#<issue>): real subject"))
+        self.assertTrue(COMMIT_TEMPLATE.match("docs(#<issue>): add story <n>"))
         self.assertTrue(COMMIT_LITERAL.match("feat(#3): add a rollout"))
 
     def test_raw_tool_and_mutating_span_matchers_see_wrapped_commands(self):

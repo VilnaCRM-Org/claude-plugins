@@ -72,7 +72,7 @@ REFUSED = [
 ]
 COMMON = [
     "org platform plan",
-    "bootstrap-infrastructure PR #311",
+    "pull request vilnacrm-org/bootstrap-infrastructure#311",
     "Contabo k3s",
     "Cloudflare Free",
     "no cloud-managed Kubernetes",
@@ -318,7 +318,7 @@ class RescopeStory74(unittest.TestCase):
     """Story 7.4: the rendered bodies and the owner-acknowledgment gate of #26."""
 
     STATEMENTS = (
-        "the bootstrap-infrastructure PR #311",
+        "the pull request vilnacrm-org/bootstrap-infrastructure#311",
         "Contabo k3s",
         "Cloudflare Free",
         "no cloud-managed Kubernetes",

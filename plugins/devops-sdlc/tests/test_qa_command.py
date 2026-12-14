@@ -210,7 +210,7 @@ class FixStory(unittest.TestCase):
         self.assertIn("no `Write` or `Edit`", step)
         self.assertIn("commit only the changed file", step)
         self.assertIn("git add specs/<N>-<slug>/epics.md", step)
-        self.assertIn('"docs(#N): add QA fix story <n>"', step)
+        self.assertIn('"docs(#<issue>): add QA fix story <n>"', step)
         self.assertIn("git hooks are never bypassed", step)
         self.assertIn("--append", _help("report"))
 

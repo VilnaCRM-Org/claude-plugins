@@ -1080,7 +1080,72 @@ def _api_request(args: list[str]) -> tuple[str, str] | str:
     return (method or ("POST" if body else "GET")), endpoint
 
 
+GRAPHQL_READ = (
+    "query($owner:String!,$name:String!,$number:Int!,$endCursor:String)"
+    "{repository(owner:$owner,name:$name){pullRequest(number:$number)"
+    "{reviewThreads(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} "
+    "nodes{id isResolved isOutdated comments(first:20){pageInfo{hasNextPage} "
+    "nodes{author{login} body path line}}}}}}}"
+)
+GRAPHQL_RESOLVE = (
+    "mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId})"
+    "{thread{id isResolved}}}"
+)
+GRAPHQL_THREAD_ID = re.compile(r"[A-Za-z0-9_=-]{1,128}")
+
+
+def _graphql_fields(args: list[str]) -> dict[str, str] | None:
+    """The ``-f``/``-F`` pairs of a graphql call, or ``None`` for any other shape."""
+    fields: dict[str, str] = {}
+    index = 0
+    while index < len(args):
+        token = args[index]
+        if token in ("graphql", "--paginate"):
+            index += 1
+            continue
+        if token not in ("-f", "-F") or index + 1 >= len(args):
+            return None
+        key, eq, value = args[index + 1].partition("=")
+        if not eq or key in fields:
+            return None
+        fields[key] = value
+        index += 2
+    return fields
+
+
+def _graphql_read(fields: dict[str, str], repo: str) -> Decision | None:
+    if set(fields) != {"owner", "name", "number", "query"}:
+        return None
+    if f"{fields['owner']}/{fields['name']}".lower() != repo.lower():
+        return _no("the review-thread read must name the approved repository")
+    if not fields["number"].isdecimal():
+        return None
+    return _yes("gh api graphql reads the review threads of the approved repo")
+
+
+def _graphql_resolve(fields: dict[str, str], args: list[str]) -> Decision | None:
+    if set(fields) != {"threadId", "query"} or "--paginate" in args:
+        return None
+    if not GRAPHQL_THREAD_ID.fullmatch(fields["threadId"]):
+        return None
+    return _yes("gh api graphql resolves one review thread")
+
+
+def _graphql(args: list[str], repo: str | None) -> Decision:
+    """Allow exactly the review-thread read and the resolve mutation of this repo."""
+    fields = _graphql_fields(args)
+    found = None
+    if fields is not None and args.count("graphql") == 1 and repo is not None:
+        if fields.get("query") == GRAPHQL_READ:
+            found = _graphql_read(fields, repo)
+        elif fields.get("query") == GRAPHQL_RESOLVE:
+            found = _graphql_resolve(fields, args)
+    return found or _no("gh api graphql is refused outside the two review-thread forms")
+
+
 def _gh_api(args: list[str], repo: str | None) -> Decision:
+    if "graphql" in args:
+        return _graphql(args, repo)
     request = _api_request(args)
     if isinstance(request, str):
         return _no(request)

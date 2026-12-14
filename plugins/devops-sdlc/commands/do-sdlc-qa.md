@@ -107,7 +107,7 @@ from the diff alone:
    ```
 
    Print the verdict and the fix-story block, then commit only the changed file with `git add
-   specs/<N>-<slug>/epics.md` and `git commit -m "docs(#N): add QA fix story <n>"` where `n` is the number the
+   specs/<N>-<slug>/epics.md` and `git commit -m "docs(#<issue>): add QA fix story <n>"` where `n` is the number the
    script printed; git hooks are never bypassed. Send the failures to the `platform-implementer` as one task,
    and after the fix rerun steps 3 to 7 on the new SHA, which consumes the next attempt of the Iteration
    guard.
