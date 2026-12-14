@@ -25,10 +25,12 @@ blocking, which is the second-run check of a converged stack (NFR-21).
 allowlist so that consumer repositories can run the same rule with conftest. The
 package is ``hosting_scope``, so conftest needs ``--namespace hosting_scope``.
 
-``hosting_scope.py fetch --repo R --sha S --profile F --out DIR`` finds the preview
-artifact that platform-repository CI uploaded for the head SHA with ``gh api`` GET
-requests only and unpacks it with ``zipfile`` below ``DIR``. When no artifact of
-that SHA exists it prints ``not run (preview artifact missing)`` and exits 1.
+``hosting_scope.py fetch --repo R --sha S --profile F --out DIR --allow-network``
+finds the preview artifact that platform-repository CI uploaded for the head SHA
+with ``gh api`` GET requests only and unpacks it with ``zipfile`` below ``DIR``.
+When no artifact of that SHA exists it prints
+``not run (preview artifact missing)`` and exits 1. Without ``--allow-network`` it
+refuses with exit 2 before it starts ``gh`` (NFR-13).
 
 Exit codes: 0 pass, 1 blocking finding or missing or unsafe artifact, 2 input or
 ``gh`` error. No Pulumi command and no credential is used (NFR-4, NFR-13).
@@ -421,6 +423,9 @@ def _artifact_key(profile: str) -> str:
 
 
 def _cmd_fetch(args: argparse.Namespace) -> int:
+    if not args.allow_network:
+        print("ERROR: fetch needs --allow-network", file=sys.stderr)
+        return 2
     try:
         key = _artifact_key(args.profile)
         names = fetch(args.repo, args.sha, key, Path(args.out))
@@ -456,6 +461,7 @@ def main(argv: list[str] | None = None) -> int:
     fetch_cmd.add_argument("--sha", required=True)
     fetch_cmd.add_argument("--profile", required=True)
     fetch_cmd.add_argument("--out", required=True)
+    fetch_cmd.add_argument("--allow-network", action="store_true")
     fetch_cmd.set_defaults(func=_cmd_fetch)
     args = parser.parse_args(argv)
     return args.func(args)

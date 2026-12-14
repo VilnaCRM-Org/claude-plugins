@@ -86,6 +86,7 @@ every commit and every push, and the git hooks are never bypassed (no `--no-veri
    or a placeholder is not a pass.
 8. Commit what the stories produced. Every subject has the form `type(#N): subject` with type one of `feat`,
    `fix`, `refactor`, `build`, `chore`, `ci`, `docs`, `style`, `perf` or `test` (for example `feat(#31): add canary rollout`), the lines stay within 100 characters, and the hooks run. Push only the task branch.
+   Reuse the task branch and the commits it already holds when they exist; never create a second branch or a second commit for the same story.
 9. Write the pull request body that finish-pr will post to `target/do-sdlc/pr-body.md`, only when the
    implementation completed. It has the line `Bundle: specs/<N>-<slug>` (the path of the bundle directory)
    and a summary of the stories. When a flag file of the diff moves a flag past `qa-cohort` (to 1, 5, 25,

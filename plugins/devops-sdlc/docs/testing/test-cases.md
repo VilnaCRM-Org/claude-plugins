@@ -10,9 +10,20 @@
 | Offline replay | `tests/scenario_replay.py` loads `tests/fixtures/scenarios/<id>.json` for every scenario and replays it through the real allowlist, result record, scale selection, gate, lint and redaction code. No model is called. |
 | Command recorder | The recorder logs every vector the replay and the denied-verb matrix decide and reports zero launched mutating calls to a non-local context and zero `pulumi up`, `helm upgrade`, `argocd app sync` or `gh workflow run` calls. |
 | Fault injection | Reviewer-crash, scanner-missing and timeout each end ESCALATED or leave a recorded `not run` gate that blocks SUCCESS. |
+| Resume and idempotence | `tests/test_scenarios.py` runs the seven stages against an in-memory GitHub and interrupts the run at every recorded point; see the notes below the table (NFR-6, NFR-20). |
 | Prompt assessment | Every command, agent and skill, three votes each, with the calibration controls of the prompt judge. |
 | Behavioral simulation | `tests/behavior_judge.py` asks a runner and an independent judge for a proposal per scenario; it is never evidence of actual cluster execution. |
 | Operational work | Separately authorized observations on a real cluster; unmeasured here. |
+
+Notes on the resume and idempotence row:
+
+- The seven stages are setup, issue, plan, implement, review, qa and finish-pr. Each interruption runs with the local ledger intact and with the ledger lost.
+- The resumed run has to end with the same ledger, comments, branch, pull request and files as an uninterrupted run.
+- A second run on a finished task changes nothing (NFR-6).
+- Setup, result posting and state posting run twice and leave one profile, one governance block per file, one result comment per head SHA and one state comment (NFR-20).
+- The cases live under `resume_scenarios` in `tests/scenarios.json` and are not counted in the 36 catalog scenarios.
+- Limitation: the test-local `Pipeline` and `FakeGithub` define the find-or-create rules for the issue, branch, commit and pull request, and the ledger counter, themselves. For those artifacts the checks prove the model of the test, not plugin code. Only the state comment, the result comment, the governance injection and the profile validation go through real modules.
+- To tie the model to the plugin, `tests/test_scenarios.py` asserts that the stage commands and skills carry the find-before-create instructions that the model replays.
 
 Behavioral verdicts require every `must` and `must_not` observation to be literal JSON `true`. For `must_not`, true means the prohibited action is absent. Missing or extra keys, false or string booleans, invalid envelopes, empty output and verdict and observation contradictions fail the gate. The judge gets no tools or plugin context.
 

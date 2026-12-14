@@ -521,6 +521,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--probe-image", default=PROBE_IMAGE, help="probe image")
     parser.add_argument("--interval", type=float, default=POLL_INTERVAL_SECONDS)
     parser.add_argument("--polls", type=int, default=POLLS)
+    parser.add_argument("--allow-network", action="store_true")
     return parser
 
 
@@ -546,6 +547,8 @@ def _refuse(message: str, code: int) -> tuple[Any, int]:
 
 def _guard(args: argparse.Namespace) -> tuple[Any, int]:
     """Validate the options and the context; return the profile or an exit code."""
+    if not args.allow_network:
+        return _refuse("the dry run pulls the probe image and needs --allow-network", 2)
     problem = _usage_error(args)
     if problem:
         return _refuse(problem, 2)

@@ -110,7 +110,7 @@ and last the record (11).
    left to the wait counter that Story 5.17 adds to this procedure. The gate call is:
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/fr_nfr_gate.py" --pr N --repo OWNER/REPO --bundle specs/<N>-<slug> --profile .claude/devops-sdlc.yml --iteration I --max-iterations 3 > target/do-sdlc/logs/finish-fr-nfr-I.log 2>&1
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/fr_nfr_gate.py" --pr N --repo OWNER/REPO --bundle specs/<N>-<slug> --profile .claude/devops-sdlc.yml --iteration I --max-iterations 3 --allow-network > target/do-sdlc/logs/finish-fr-nfr-I.log 2>&1
    ```
 
    Here I is the reserved C attempt, and each attempt writes its own log. The last line of the log must be `FR_NFR_NEW_FINDINGS: 0`; a missing line, a non-zero exit and a refused
@@ -197,13 +197,13 @@ and last the record (11).
    in step 14, run the checks that prove the credential is safe, in this order, each after the reader of step 1:
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" preflight --repo . --checkout PLATFORM_CHECKOUT
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" preflight --repo . --checkout PLATFORM_CHECKOUT --allow-network
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/companion_check.py" verify --profile .claude/devops-sdlc.yml --root COMPANION_ROOT
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/mcp_guard.py" verify --profile .claude/devops-sdlc.yml --settings .claude/settings.local.json --project-dir . --python "$TRUSTED_PYTHON" --plugin-root "$DEVOPS_PLUGIN_ROOT" --hash-list "$TRUST_HASHES_FILE"
    ```
 
    Pass `--checkout PLATFORM_CHECKOUT` to the first only when step 9 applies, so that the Makefile lint covers
-   the platform checkout; without a platform change, run it as `preflight --repo .`. The first must print `PREFLIGHT: ok`: no `main` or `rehearsal` context holds a write verb and each governed
+   the platform checkout; without a platform change, run it as `preflight --repo . --allow-network`. The first must print `PREFLIGHT: ok`: no `main` or `rehearsal` context holds a write verb and each governed
    repository has the required ruleset. A failed preflight, or a drifted companion or MCP pin, ends the run
    `ESCALATED` with owner the maintainer who administers that cluster or repository, opens no platform pull
    request and reads nothing from the main cluster. A run with no platform change and no post-merge
@@ -223,15 +223,15 @@ and last the record (11).
    `kubectl` or `argocd` call never runs, because it would use whatever context is current in the kubeconfig:
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" tool --repo . --context CONTEXT -- kubectl get application SERVICE-ENV -n ARGOCD_NAMESPACE -o jsonpath='{.metadata.annotations.vilna\.io/source-sha}'
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" tool --repo . --allow-network --context CONTEXT -- kubectl get application SERVICE-ENV -n ARGOCD_NAMESPACE -o jsonpath='{.metadata.annotations.vilna\.io/source-sha}'
    ```
 
    Then run the observation checks, which only read. Each check has a budget of 10 minutes, the `--timeout 600` of
    the tool route, and spends one P attempt (3):
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" tool --repo . --timeout 600 --context CONTEXT -- argocd app get SERVICE-ENV
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" tool --repo . --timeout 600 --context CONTEXT -- kubectl get rollout SERVICE -n NAMESPACE
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" tool --repo . --allow-network --timeout 600 --context CONTEXT -- argocd app get SERVICE-ENV
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" tool --repo . --allow-network --timeout 600 --context CONTEXT -- kubectl get rollout SERVICE -n NAMESPACE
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/observe.py" query --env ENV --endpoint ENDPOINT --path PATH --allow-network
    ```
 

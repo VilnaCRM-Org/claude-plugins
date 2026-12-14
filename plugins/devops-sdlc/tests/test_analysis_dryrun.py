@@ -92,6 +92,7 @@ def base_args(*extra: str) -> list[str]:
         "t",
         "--profile",
         str(VALID),
+        "--allow-network",
         *extra,
     ]
 
@@ -251,6 +252,7 @@ class MainTests(unittest.TestCase):
                 "t",
                 "--profile",
                 str(VALID),
+                "--allow-network",
             ]
             cluster = FakeCluster()
             code, out, err = run_main(args, cluster)
@@ -276,6 +278,14 @@ class MainTests(unittest.TestCase):
             self.assertTrue(err)
             self.assertEqual(json.loads(out)["status"], "failed")
 
+    def test_refuses_without_the_network_flag(self):
+        args = [a for a in base_args() if a != "--allow-network"]
+        cluster = FakeCluster()
+        code, out, err = run_main(args, cluster)
+        self.assertEqual(code, 2)
+        self.assertIn("--allow-network", err)
+        self.assertEqual(json.loads(out)["status"], "failed")
+
     def test_missing_required_option_exits_two(self):
         err, out = io.StringIO(), io.StringIO()
         with redirect_stderr(err), redirect_stdout(out):
@@ -286,7 +296,15 @@ class MainTests(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out):
             code = ad.main(
-                ["--context", LOCAL, "--template-dir", "t", "--profile", "/nonexistent"]
+                [
+                    "--context",
+                    LOCAL,
+                    "--template-dir",
+                    "t",
+                    "--profile",
+                    "/nonexistent",
+                    "--allow-network",
+                ]
             )
         self.assertEqual(code, 1)
         self.assertIn("VIOLATION: profile", out.getvalue())

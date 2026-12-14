@@ -74,7 +74,7 @@ implementer. A missing role is BLOCKED, with no self-approval.
    and sweeps every cluster of the run on every path, including a failure or a signal:
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/qa_gates.py" runtime --repo . --run ID --base BASE --head HEAD > target/do-sdlc/logs/qa-runtime.log 2>&1
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/qa_gates.py" runtime --repo . --allow-network --run ID --base BASE --head HEAD > target/do-sdlc/logs/qa-runtime.log 2>&1
    ```
 
       A host without a container engine ends the run `ESCALATED`; the shadow e2e row RS is never waived, and
@@ -90,7 +90,7 @@ that row. Add `--base-versions` and `--head-versions` when the selection comes f
 from the diff alone:
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/qa_gates.py" conditional --selection target/do-sdlc/qa/selection.json --repo . --run ID --static-ledger target/do-sdlc/qa/static-service.json --diff BASE..HEAD > target/do-sdlc/logs/qa-conditional.log 2>&1
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/qa_gates.py" conditional --selection target/do-sdlc/qa/selection.json --repo . --allow-network --run ID --static-ledger target/do-sdlc/qa/static-service.json --diff BASE..HEAD > target/do-sdlc/logs/qa-conditional.log 2>&1
    ```
 
 6. Fold the ledgers into the verdict and print the evidence table. It has one row for each of G1 to G8, R1 to R4 and RS, plus the `cost`, sub-rows and conditional rows that ran, each `passed`, `failed` or `not run (<reason>)` with its evidence and the source SHA:

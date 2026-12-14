@@ -93,7 +93,7 @@ makes every fix, and this command never commits.
 6. Run the mandatory gate on the head SHA, inside the Iteration guard, with the model of `models.review`:
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/fr_nfr_gate.py" --pr N --repo OWNER/REPO --bundle specs/<N>-<slug> --profile .claude/devops-sdlc.yml --iteration I --max-iterations 5
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/fr_nfr_gate.py" --pr N --repo OWNER/REPO --bundle specs/<N>-<slug> --profile .claude/devops-sdlc.yml --iteration I --max-iterations 5 --allow-network
    ```
 
    Repeat steps 4 to 6 until the last line of the output is `FR_NFR_NEW_FINDINGS: 0` and no blocking lens

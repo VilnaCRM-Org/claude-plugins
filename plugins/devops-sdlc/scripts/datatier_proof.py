@@ -483,7 +483,8 @@ def make_runner(root: Path, profile: Path, run: str) -> Runner:
     def call(op: str, env: dict[str, str], timeout: int) -> ExecResult:
         argv = [sys.executable, "-I", str(script), "exec"]
         argv += ["--repo", str(root), "--profile", str(profile)]
-        argv += ["--timeout", str(timeout), "--make-key", MAKE_KEY]
+        argv += ["--timeout", str(timeout), "--allow-network"]
+        argv += ["--make-key", MAKE_KEY]
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
         logs = qa_gates._inside(root, qa_gates.LOG_DIR)  # noqa: SLF001
         stem = f"{run}-R6-{env['DATATIER_PROOF'] or 'cluster'}-{op}-{stamp}"
@@ -508,6 +509,9 @@ def _cmd_plan(args: argparse.Namespace, adapters: Adapters | None) -> int:
 
 
 def _cmd_run(args: argparse.Namespace, adapters: Adapters | None) -> int:
+    refused = qa_gates.refuse_without_network(args, args.command)
+    if refused is not None:
+        return refused
     run = args.run or secrets.token_hex(4)
     if not qa_gates._RUN_ID.fullmatch(run):  # noqa: SLF001
         raise ValueError("--run must be 1 to 23 characters of a-z, 0-9 and -")
@@ -542,6 +546,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--profile", help="profile file (default the repo profile)")
     run.add_argument("--run", help="run id of the cluster name and the label")
     run.add_argument("--static-ledger", help="static ledger; a failed row stops R6")
+    run.add_argument("--allow-network", action="store_true")
     run.set_defaults(func=_cmd_run)
     return parser
 

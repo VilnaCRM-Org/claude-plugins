@@ -759,7 +759,7 @@ class CliCase(ProofCase):
 
     def run_argv(self, *extra: str) -> list[str]:
         argv = ["run", "--selection", self.selection, "--repo", str(self.root)]
-        return argv + ["--run", "r1", *extra]
+        return argv + ["--run", "r1", "--allow-network", *extra]
 
 
 class CommandLineTests(CliCase):
@@ -1137,7 +1137,7 @@ class ClusterCommandTests(CliCase):
 
     def cluster_argv(self, *extra: str) -> list[str]:
         base = ["cluster", "--selection", self.selection, "--repo", str(self.root)]
-        return base + ["--run", "r1", *extra]
+        return base + ["--run", "r1", "--allow-network", *extra]
 
     def test_cluster_prints_the_line_and_writes_the_ledger(self) -> None:
         self.select(["R5-cluster"])
@@ -1203,12 +1203,27 @@ class ClusterCommandTests(CliCase):
             [0, 1, 3],
         )
 
+    def test_cluster_and_run_refuse_without_the_network_flag(self) -> None:
+        self.select(["R5-cluster"])
+        for argv in (self.cluster_argv(), self.run_argv()):
+            bare = [a for a in argv if a != "--allow-network"]
+            code, out, err = self.main(bare, Replay("cluster-good"))
+            self.assertEqual((code, out), (2, ""), bare[0])
+            self.assertIn("--allow-network", err)
+
     def test_cluster_usage_errors_exit_2(self) -> None:
         self.select(["R5-cluster"])
         bad = self.write("bad.json", "{")
         for argv in (
             self.cluster_argv("--run", "Bad Run"),
-            ["cluster", "--selection", bad, "--repo", str(self.root)],
+            [
+                "cluster",
+                "--selection",
+                bad,
+                "--repo",
+                str(self.root),
+                "--allow-network",
+            ],
         ):
             code, _, err = self.main(argv)
             self.assertEqual(code, 2, argv)

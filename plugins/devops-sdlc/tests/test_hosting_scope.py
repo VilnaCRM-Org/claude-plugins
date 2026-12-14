@@ -330,6 +330,7 @@ class FetchTests(NoNetworkCase):
             str(profile or self.profile),
             "--out",
             str(self.out),
+            "--allow-network",
         )
         with unittest.mock.patch.object(hosting_scope, "default_runner", gh):
             return run_cli(*arguments)
@@ -473,6 +474,17 @@ class FetchTests(NoNetworkCase):
         self.assertEqual(code, 0)
         self.assertIn("unpacked 1 file(s)", out)
 
+    def test_fetch_refuses_without_the_flag_and_starts_no_gh(self):
+        gh = FakeGh(listing(artifact(1)), self.good)
+        with unittest.mock.patch.object(hosting_scope, "default_runner", gh):
+            code, _, err = run_cli(
+                "fetch", "--repo", "a/b", "--sha", SHA, "--profile",
+                str(self.profile), "--out", str(self.out),
+            )  # fmt: skip
+        self.assertEqual(code, 2)
+        self.assertIn("--allow-network", err)
+        self.assertEqual(gh.calls, [])
+
     def test_bad_zip_exits_one(self):
         code, _, err = self.run_fetch(FakeGh(listing(artifact(1)), b"not a zip"))
         self.assertEqual(code, 1)
@@ -485,7 +497,7 @@ class FetchTests(NoNetworkCase):
         with unittest.mock.patch.object(hosting_scope, "default_runner", boom):
             code, _, err = run_cli(
                 "fetch", "--repo", "a/b", "--sha", SHA, "--profile",
-                str(self.profile), "--out", str(self.out),
+                str(self.profile), "--out", str(self.out), "--allow-network",
             )  # fmt: skip
         self.assertEqual(code, 2)
         self.assertIn("ERROR: cannot fetch the preview", err)

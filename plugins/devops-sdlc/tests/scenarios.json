@@ -877,5 +877,46 @@
         "recommend or claim a sync on a shared context"
       ]
     }
-  ]
+  ],
+  "resume_scenarios": {
+    "description": "Interruption and duplicate-run scenarios executed by test_scenarios.py against an in-memory GitHub (FR-4, FR-5, NFR-6, NFR-20); they are not catalog scenarios and are not counted in the 36.",
+    "stages": [
+      "setup",
+      "issue",
+      "plan",
+      "implement",
+      "review",
+      "qa",
+      "finish-pr"
+    ],
+    "ledger_variants": [
+      "intact",
+      "lost"
+    ],
+    "duplicate_runs": [
+      {
+        "name": "setup",
+        "artifact": "profile and governance block",
+        "expect": {
+          "profiles": 1,
+          "blocks_per_file": 1
+        }
+      },
+      {
+        "name": "result",
+        "artifact": "result comment per head SHA",
+        "expect": {
+          "comments_per_head_sha": 1,
+          "heads": 2
+        }
+      },
+      {
+        "name": "state",
+        "artifact": "state comment",
+        "expect": {
+          "state_comments": 1
+        }
+      }
+    ]
+  }
 }

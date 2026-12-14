@@ -213,7 +213,8 @@ jobs:
             --profile plugins/devops-sdlc/tests/fixtures/profiles/valid.yml \
             --template-dir plugins/devops-sdlc/tests/fixtures/k3d/templates \
             --probe-image "${REGISTRY_HOST}/vilna/analysis-probe:dryrun" \
-            --cases good,bad,nodata
+            --cases good,bad,nodata \
+            --allow-network
       - name: Delete the cluster
         if: always()
         run: k3d cluster delete "$CLUSTER" || true
@@ -301,7 +302,8 @@ jobs:
           timeout --signal=TERM --kill-after=60 "$PROOF_TIMEOUT_SECONDS" \
             python3 -I plugins/devops-sdlc/scripts/addon_proof.py run \
             --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID" \
-            --base-versions "$BASE_VERSIONS" --head-versions "$HEAD_VERSIONS"
+            --base-versions "$BASE_VERSIONS" --head-versions "$HEAD_VERSIONS" \
+            --allow-network
           code=$?
           set -e
           # 124 is the wrapper timeout and 137 the kill after it: the row is not run, never passed.
@@ -403,7 +405,7 @@ jobs:
           set +e
           timeout --signal=TERM --kill-after=60 "$PROOF_TIMEOUT_SECONDS" \
             python3 -I plugins/devops-sdlc/scripts/addon_proof.py cluster \
-            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID"
+            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID" --allow-network
           code=$?
           set -e
           # 124 is the wrapper timeout and 137 the kill after it: the row is not run, never passed.
@@ -509,7 +511,7 @@ jobs:
           set +e
           timeout --signal=TERM --kill-after=60 "$PROOF_TIMEOUT_SECONDS" \
             python3 -I plugins/devops-sdlc/scripts/datatier_proof.py run \
-            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID"
+            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID" --allow-network
           code=$?
           set -e
           # 124 is the wrapper timeout and 137 the kill after it: the row is not run, never passed.
@@ -614,7 +616,7 @@ jobs:
           set +e
           timeout --signal=TERM --kill-after=60 "$PROOF_TIMEOUT_SECONDS" \
             python3 -I plugins/devops-sdlc/scripts/pipeline_proof.py run \
-            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID"
+            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID" --allow-network
           code=$?
           set -e
           # 124 is the wrapper timeout and 137 the kill after it: the row is not run, never passed.

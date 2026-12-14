@@ -526,7 +526,7 @@ class CliCase(ProofCase):
 
     def run_argv(self, *extra: str) -> list[str]:
         argv = ["run", "--selection", self.selection, "--repo", str(self.root)]
-        return argv + ["--run", "r1", *extra]
+        return argv + ["--run", "r1", "--allow-network", *extra]
 
 
 class CommandLineTests(CliCase):
@@ -564,7 +564,16 @@ class CommandLineTests(CliCase):
 
     def test_run_fails_a_route_change_without_a_test_alert(self) -> None:
         routed = self.write("routed.json", json.dumps(selection(ROUTE)))
-        argv = ["run", "--selection", routed, "--repo", str(self.root), "--run", "r1"]
+        argv = [
+            "run",
+            "--selection",
+            routed,
+            "--repo",
+            str(self.root),
+            "--run",
+            "r1",
+            "--allow-network",
+        ]
         code, out, _ = self.main(argv, Fake())
         self.assertEqual(code, 1)
         self.assertIn("route-without-test-alert:pager", out)
@@ -581,9 +590,24 @@ class CommandLineTests(CliCase):
         self.assertEqual(code, 3)
         self.assertEqual(out.splitlines()[0], "R7: not run (no container engine)")
 
+    def test_run_refuses_without_the_network_flag(self) -> None:
+        argv = [a for a in self.run_argv() if a != "--allow-network"]
+        code, out, err = self.main(argv, Fake())
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--allow-network", err)
+
     def test_not_applicable_exits_0(self) -> None:
         empty = self.write("empty.json", json.dumps({"components": []}))
-        argv = ["run", "--selection", empty, "--repo", str(self.root), "--run", "r1"]
+        argv = [
+            "run",
+            "--selection",
+            empty,
+            "--repo",
+            str(self.root),
+            "--run",
+            "r1",
+            "--allow-network",
+        ]
         code, out, _ = self.main(argv, Fake())
         self.assertEqual(code, 0)
         self.assertEqual(out.splitlines()[0], "R7: not run (not applicable)")
@@ -602,7 +626,7 @@ class CommandLineTests(CliCase):
         cases = [
             ["plan", "--selection", bad],
             ["plan", "--selection", str(self.root / "missing.json")],
-            self.run_argv()[:-2] + ["--run", "Bad Run"],
+            self.run_argv()[:-3] + ["--run", "Bad Run", "--allow-network"],
             self.run_argv("--static-ledger", bad),
         ]
         for argv in cases:

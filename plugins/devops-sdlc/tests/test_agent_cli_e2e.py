@@ -145,7 +145,7 @@ class AgentCliSubprocessE2ETests(unittest.TestCase):
             SCHEMA,
             self.root,
             plugin_root=options.pop("plugin_root", self.plugin()),
-            **options,
+            **{"judge_snapshot": True, **options},
         )
 
     def events(self):
@@ -168,7 +168,7 @@ class AgentCliSubprocessE2ETests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"Nested instructions: {relative}", encoding="utf-8")
         (plugin / "skills/sample/docs/notes.txt").write_text("Not prompt Markdown.")
-        _, context, components = adapter.plugin_context(plugin)
+        _, context, components = adapter.plugin_context(plugin, judge_snapshot=True)
         by_path = {item["path"]: item["sha256"] for item in components}
         self.assertEqual(
             set(by_path), {"commands/example.md", "skills/sample/SKILL.md", *nested}
@@ -322,6 +322,7 @@ class ShippedPluginContextTests(unittest.TestCase):
                         Path(raw),
                         backend="codex",
                         plugin_root=plugin,
+                        judge_snapshot=True,
                         timeout=300,
                     )
                     self.assertEqual(result["status"], "BLOCKED")

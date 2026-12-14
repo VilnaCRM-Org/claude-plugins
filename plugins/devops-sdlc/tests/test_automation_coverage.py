@@ -642,5 +642,162 @@ class AutomationBoundaryTests(unittest.TestCase):
                 reporter.input_parent(explicit)
 
 
+class KubernetesBaselineTests(unittest.TestCase):
+    """The shipped inventory counts only observed rows over the k8s task families.
+
+    No row is backed by an observed run yet, so the honest rate is 0 percent.
+    """
+
+    ROOT = SCRIPT.parents[1]
+    REPO = SCRIPT.parents[3]
+    DATA = ROOT / "docs" / "automation-inventory.json"
+    SKILL = ROOT / "skills" / "evidence-and-coverage" / "SKILL.md"
+    NOT_OBSERVED = (
+        "hosting-change-edge-change",
+        "platform-addon-datatier-proof",
+        "incident-handling-read-only-diagnosis",
+    )
+
+    def shipped(self):
+        return json.loads(self.DATA.read_text(encoding="utf-8"))
+
+    def skill_families(self):
+        text = self.SKILL.read_text(encoding="utf-8")
+        section = text.split("## Row families", 1)[1].split("\n## ", 1)[0]
+        return {
+            line.split("|")[1].strip(" `")
+            for line in section.splitlines()
+            if line.startswith("| `")
+        }
+
+    def report(self, value):
+        return reporter.build_report(value, value)
+
+    def test_script_runs_on_the_shipped_data_and_reports_the_honest_rate(self):
+        result = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), str(self.DATA)]
+            + ["--baseline", str(self.DATA)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )  # nosec B603
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout)["summary"]
+        self.assertEqual(summary["reported_automation_percentage"], 0)
+        self.assertIs(summary["reported_automation_target_met"], False)
+        self.assertIs(summary["externally_verified"], False)
+
+    def test_rows_cover_exactly_the_ten_task_families(self):
+        families = self.skill_families()
+        self.assertEqual(len(families), 10)
+        rows = self.shipped()["rows"]
+        self.assertEqual({item["family"] for item in rows}, families)
+        for family in families:
+            self.assertEqual(sum(item["family"] == family for item in rows), 4)
+
+    def test_no_simulated_or_blocked_row_is_counted(self):
+        report = self.report(self.shipped())
+        counted = set(report["reported_automated_ids"])
+        by_id = {item["id"]: item for item in report["rows"]}
+        for identifier in counted:
+            self.assertEqual(by_id[identifier]["evidence"]["kind"], "actual")
+            self.assertEqual(by_id[identifier]["outcome"], "complete")
+        for identifier in self.NOT_OBSERVED:
+            self.assertIn(identifier, report["outstanding_automation_ids"])
+            self.assertNotIn(identifier, counted)
+        kinds = report["summary"]["evidence_kind_counts"]
+        self.assertEqual(report["summary"]["reported_automation_numerator"], 0)
+        self.assertEqual(kinds["actual"], 0)
+        self.assertEqual(kinds["simulated"], 1)
+        self.assertEqual(kinds["fixture"], 38)
+
+    def test_marking_a_row_simulated_or_blocked_lowers_the_numerator(self):
+        for change in (
+            {"evidence": {"kind": "simulated", "reference": "repo:x"}},
+            {"evidence": {"kind": "fixture", "reference": "repo:x"}},
+            {"evidence": {"kind": "none", "reference": None}, "outcome": "blocked"},
+        ):
+            with self.subTest(change=change):
+                value = self.shipped()
+                value["rows"][0].update(
+                    evidence={"kind": "actual", "reference": "ci:run-1"}
+                )
+                before = self.report(value)["summary"]
+                self.assertEqual(before["reported_automation_numerator"], 1)
+                value["rows"][0].update(change)
+                summary = self.report(value)["summary"]
+                self.assertEqual(summary["reported_automation_numerator"], 0)
+                self.assertEqual(summary["applicable_denominator"], 40)
+
+    def test_no_actual_row_cites_only_a_unit_test_file(self):
+        for item in self.shipped()["rows"]:
+            reference = item["evidence"]["reference"] or ""
+            if item["evidence"]["kind"] == "actual":
+                self.assertFalse(
+                    reference.startswith("repo:plugins/devops-sdlc/tests/"),
+                    item["id"],
+                )
+
+    def test_a_unit_test_reference_labelled_actual_is_detected(self):
+        value = self.shipped()
+        value["rows"][0]["evidence"]["kind"] = "actual"
+        offenders = [
+            item["id"]
+            for item in value["rows"]
+            if item["evidence"]["kind"] == "actual"
+            and (item["evidence"]["reference"] or "").startswith(
+                "repo:plugins/devops-sdlc/tests/"
+            )
+        ]
+        self.assertEqual(offenders, [value["rows"][0]["id"]])
+
+    def test_all_simulated_rows_give_a_zero_rate(self):
+        value = self.shipped()
+        for item in value["rows"]:
+            item["evidence"] = {"kind": "simulated", "reference": "repo:x"}
+        summary = self.report(value)["summary"]
+        self.assertEqual(summary["reported_automation_numerator"], 0)
+        self.assertEqual(summary["reported_automation_percentage"], 0)
+        self.assertIs(summary["reported_automation_target_met"], False)
+
+    def test_references_name_existing_repository_files(self):
+        for item in self.shipped()["rows"]:
+            reference = item["evidence"]["reference"]
+            if reference is None:
+                continue
+            self.assertTrue(reference.startswith("repo:"), reference)
+            self.assertTrue((self.REPO / reference[5:]).is_file(), reference)
+
+    def test_every_epic8_script_is_exercised_by_a_row(self):
+        manifest = json.loads(
+            (self.ROOT / "tests" / "component_manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        scripts = {
+            Path(item["path"]).name
+            for item in manifest["deliverables"]
+            if item["kind"] == "script" and item["epic"] == 8
+        }
+        self.assertEqual(len(scripts), 10)
+        named = {
+            item["command"][0] for item in self.shipped()["rows"] if "command" in item
+        }
+        self.assertEqual(scripts - named, set())
+        for item in self.shipped()["rows"]:
+            if "command" in item:
+                self.assertTrue((self.ROOT / "scripts" / item["command"][0]).is_file())
+
+    def test_inventory_doc_describes_the_baseline(self):
+        text = (self.ROOT / "docs" / "automation-inventory.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("automation-inventory.json", text)
+        self.assertIn("k8s-baseline-1", text)
+        for identifier in self.NOT_OBSERVED:
+            self.assertIn(identifier, text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -379,13 +379,16 @@ Caller steps, in order:
    reviewed files. Missing/ambiguous paths are BLOCKED; invent no contents. Resolve
    relative paths from the task checkout; assign absolute paths to `SCHEMA_PATH`
    and `PROMPT_PATH`, respectively. Inspect the schema as a JSON object and prompt
-   as UTF-8; record both paths/SHA-256.
+   as UTF-8; record both paths/SHA-256. Take the selection document (an object with
+   `command`, `agent`, `guides` and `skills`; `command` and `agent` are paths relative to the plugin root, `guides` are paths under `skills/`, `skills` are bare skill names, for example `{"command":"commands/do-sdlc-plan.md","agent":"agents/platform-planner.md","guides":["skills/AI-AGENT-GUIDE.md"],"skills":["python-pulumi"]}`) from the same handoff, assign its absolute
+   path to `SELECTION_PATH` and record its path and SHA-256. A session without a
+   selection is refused; only the judge snapshot reads the whole corpus.
 4. Run the exact `detect --backend auto --prefer "$PREFERENCE"` check above,
    substituting an explicitly requested backend for `auto` when required.
 5. Invoke CLI `run`, not the Python function.
 
 ```bash
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/agent_cli.py" run --backend "$BACKEND" --prefer "$PREFERENCE" --schema "$SCHEMA_PATH" --plugin-root "$DEVOPS_PLUGIN_ROOT" --cwd . --timeout 300 < "$PROMPT_PATH"
+"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/agent_cli.py" run --backend "$BACKEND" --prefer "$PREFERENCE" --schema "$SCHEMA_PATH" --plugin-root "$DEVOPS_PLUGIN_ROOT" --selection "$SELECTION_PATH" --cwd . --timeout 300 < "$PROMPT_PATH"
 ```
 
 Pass `--model "$MODEL"` only if the user instruction or caller configuration
@@ -393,7 +396,7 @@ supplies an explicit backend model. Before invocation, record its exact value/so
 in the task ledger. Otherwise omit it, use the CLI configured default, record
 `requested_model: null`, and report an observed model only if the CLI identifies it.
 Never infer a cross-backend alias.
-Prompt uses stdin; schema, root, cwd, model and timeout use the shown options.
+Prompt uses stdin; schema, root, selection, cwd, model and timeout use the shown options.
 Set `BACKEND` to the successful `detect` JSON's `backend`, never `auto`.
 Retain the same `PREFERENCE` used for detection. `MODEL` is the recorded explicit model.
 Unreviewed invocation is forbidden.

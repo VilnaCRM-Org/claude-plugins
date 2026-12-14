@@ -217,16 +217,18 @@ class Base(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def tool(self, *vector: str, context: str | None = None, extra=()) -> tuple:
-        argv = ["tool", "--repo", str(self.root), *extra]
+        argv = ["tool", "--repo", str(self.root), "--allow-network", *extra]
         if context:
             argv += ["--context", context]
         return self.run_cli(*argv, "--", *vector)
 
     def exec_key(self, key: str, *extra: str) -> tuple[int, str, str]:
-        return self.run_cli("exec", "--repo", str(self.root), "--make-key", key, *extra)
+        argv = ["exec", "--repo", str(self.root), "--allow-network"]
+        return self.run_cli(*argv, "--make-key", key, *extra)
 
     def preflight(self, *extra: str) -> tuple[int, str, str]:
-        return self.run_cli("preflight", "--repo", str(self.root), *extra)
+        argv = ["preflight", "--repo", str(self.root), "--allow-network"]
+        return self.run_cli(*argv, *extra)
 
     def launched(self) -> list[dict]:
         if not self.log.exists():
@@ -309,6 +311,28 @@ class ToolRouteTests(Base):
                 "kubectl", "get", "pods", context="k3d-demo", extra=("--timeout", "1")
             )
         self.assertEqual((code, json.loads(out)["status"]), (1, "TIMEOUT"))
+
+    def test_network_routes_refuse_without_the_flag(self) -> None:
+        root = str(self.root)
+        refused = [
+            ("tool", "--repo", root, "--", "kubectl", "get", "pods"),
+            ("preflight", "--repo", root),
+            ("exec", "--repo", root, "--make-key", "addon_proof"),
+            ("exec", "--repo", root, "--make-key", "k3d_up"),
+        ]
+        for argv in refused:
+            with self.subTest(argv=argv[0], key=argv[-1]):
+                code, out, err = self.run_cli(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("--allow-network", err)
+                self.assertEqual(out, "")
+        self.assertEqual(self.launched(), [])
+
+    def test_a_static_make_key_needs_no_flag(self) -> None:
+        argv = ["exec", "--repo", str(self.root), "--make-key", "helm_lint"]
+        code, _, err = self.run_cli(*argv)
+        self.assertNotIn("--allow-network", err)
+        self.assertIn(code, (0, 1))
 
     def test_usage_and_profile_errors(self) -> None:
         self.assertEqual(self.run_cli("tool", "--repo", str(self.root))[0], 2)

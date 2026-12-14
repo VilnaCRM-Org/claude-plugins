@@ -756,7 +756,10 @@ that the first drafts named as new are not new modules: the `devops_k8s.py` test
 - Fault injection for each new runtime row: missing tool, crash, timeout, malformed artifact; each ends `ESCALATED` or a recorded `not run` that blocks `SUCCESS`.
 - Fixtures: all stored fixtures together at most 120 files and 600,000 bytes (NFR-29): at most 60 CRD schema files, one recorded-output file per runtime proof, three profile fixture folders, the registry fixtures, `org-plan-ids.txt`, `version-literals.allow`, a small SeaweedFS manifest, a fake webhook receiver script and drill artifact samples.
 
-Pinned counts that tests assert (AM-51): skills 31, scripts 36 (including `companion_check.py`, `best_practice.py` and `mcp_guard.py`), test modules 44, contract files 5 (the two 0.2.0 files plus `component-catalog.yml`, `best-practices.yml` and `mcp-servers.yml`), prompt-judge artifacts 51, commands 8, agents 10, guides 2, plugin-root notices file 1 (`THIRD_PARTY_NOTICES.md`).
+Pinned counts that tests assert (AM-51): skills 31, scripts 36 (including `companion_check.py`, `best_practice.py` and `mcp_guard.py`), test modules 44,
+contract files 5 (the two 0.2.0 files plus `component-catalog.yml`, `best-practices.yml` and `mcp-servers.yml`), prompt-judge artifacts 51, commands 8, agents 10, guides 2,
+plugin-root notices file 1 (`THIRD_PARTY_NOTICES.md`).
+The script count is reached after the Story 7.1 cutover, because `devops.py` is still present until then and is not counted.
 
 ## Degrade Matrix delta
 

@@ -587,6 +587,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--iteration", type=int, default=1)
     parser.add_argument("--max-iterations", type=int, default=DEFAULT_ITERATIONS)
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
+    parser.add_argument("--allow-network", action="store_true")
     args = parser.parse_args(argv)
     ok = (
         args.pr >= 1
@@ -610,6 +611,9 @@ def main(
     session: Session | None = None,
 ) -> int:
     args = parse_args(argv)
+    if not args.allow_network:
+        print("ERROR: the gate needs --allow-network (NFR-13)", file=sys.stderr)
+        return EXIT_USAGE
     session = session or agent_cli.run_prompt
     try:
         meta = pull_request(runner, args.repo, args.pr)

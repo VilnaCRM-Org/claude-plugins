@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import behavior_judge  # noqa: E402
 import prompt_judge  # noqa: E402
 import redaction  # noqa: E402
+import result_record  # noqa: E402
+import state_comment  # noqa: E402
 
 
 class RedactionBoundaryTests(unittest.TestCase):
@@ -299,6 +302,135 @@ print('bounded-redaction-PASS')
             timeout=10,
         )
         self.assertEqual(result.stdout.strip(), "bounded-redaction-PASS")
+
+
+RESULTS = Path(__file__).resolve().parent / "fixtures" / "results"
+# The one fixture that carries a secret on purpose: the record the poster must refuse.
+SECRET_ON_PURPOSE = "invalid-secret.json"
+
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+# Fixtures that match a secret shape on purpose or by their nature. A path ending in
+# a slash covers the folder. Every other fixture is swept by default (NFR-4), so a
+# new recorded output or artifact fixture needs no registration to be covered.
+SECRET_SHAPE_ALLOWLIST = {
+    "bin/gh": "stub of the GitHub CLI that echoes credential-shaped test input",
+    "charts/expected.json": "expected render of the secret-bearing chart cases",
+    "charts/render/": "chart render inputs that include Secret objects on purpose",
+    "contracts/": "contract inputs with secret marker names in keys",
+    "crd-schemas/": "vendored CRD schemas with token or secret property names",
+    "k3d/prometheus.yaml": "scrape input with a token-named key, placeholder value",
+    "policies/": "admission policy inputs and cases that name Secret kinds",
+    "pulumi-previews/": "previews of password and secret resources (inputs)",
+    "registry/": "registry inputs carrying digest-shaped strings",
+    "results/invalid-secret.json": "the record the poster must refuse",
+    "runtime-platform/platform/addons/cloudflared/templates/configmap.yaml": (
+        "chart template input with a token-named key and a placeholder value"
+    ),
+    "scenarios/credential-masking.json": "scenario that feeds a secret to the masker",
+    "yaml/rendered/": "rendered manifests with Secret-named keys (linter inputs)",
+}
+
+
+def allowed_secret_shape(relative: str) -> bool:
+    return any(
+        relative == entry or (entry.endswith("/") and relative.startswith(entry))
+        for entry in SECRET_SHAPE_ALLOWLIST
+    )
+
+
+class AllFixtureRedactionSweepTests(unittest.TestCase):
+    """Every fixture is swept unless the allowlist names it and gives a reason."""
+
+    def texts(self):
+        for path in sorted(FIXTURES.rglob("*")):
+            if not path.is_file():
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            yield path.relative_to(FIXTURES).as_posix(), text
+
+    def test_every_fixture_outside_the_allowlist_has_zero_matches(self):
+        swept = 0
+        for relative, text in self.texts():
+            if allowed_secret_shape(relative):
+                continue
+            swept += 1
+            with self.subTest(fixture=relative):
+                self.assertEqual(redaction.redact(text), text)
+        self.assertGreater(swept, 100)
+
+    def test_every_allowlist_entry_is_needed_and_has_a_reason(self):
+        matching = {entry: False for entry in SECRET_SHAPE_ALLOWLIST}
+        for relative, text in self.texts():
+            if redaction.redact(text) == text:
+                continue
+            for entry in matching:
+                if relative == entry or (
+                    entry.endswith("/") and relative.startswith(entry)
+                ):
+                    matching[entry] = True
+        for entry, reason in SECRET_SHAPE_ALLOWLIST.items():
+            with self.subTest(entry=entry):
+                self.assertTrue(reason.strip())
+                self.assertTrue(matching[entry], "stale allowlist entry")
+
+
+class ArtifactFixtureRedactionTests(unittest.TestCase):
+    """NFR-4: no artifact fixture, comment body or record body holds a secret shape."""
+
+    def paths(self):
+        paths = [
+            p for p in sorted(RESULTS.glob("*.json")) if p.name != SECRET_ON_PURPOSE
+        ]
+        self.assertGreater(len(paths), 10)
+        return paths
+
+    def test_every_result_record_fixture_has_zero_matches(self):
+        for path in self.paths():
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(fixture=path.name):
+                self.assertEqual(redaction.redact_text(text), text)
+
+    def test_the_deliberate_secret_fixture_is_still_caught(self):
+        text = (RESULTS / SECRET_ON_PURPOSE).read_text(encoding="utf-8")
+        self.assertNotEqual(redaction.redact_text(text), text)
+
+    def test_every_valid_result_comment_body_has_zero_matches(self):
+        bodies = 0
+        for path in self.paths():
+            if not path.name.startswith("valid-"):
+                continue
+            body = result_record.comment_body(json.loads(path.read_text("utf-8")))
+            bodies += 1
+            with self.subTest(fixture=path.name):
+                self.assertEqual(redaction.redact_text(body), body)
+        self.assertGreater(bodies, 0)
+
+    def test_a_state_comment_body_has_zero_matches(self):
+        ledger = {
+            "schema_version": 1,
+            "issue": 7,
+            "counters": {"issue": 1, "plan": 1, "finish-pr": {"A": 1}},
+            "stages": [
+                {
+                    "stage": "plan",
+                    "state": "PASSED",
+                    "head_sha": "3f2a9c1",
+                    "iteration": 1,
+                    "at": "2026-12-01T09:12:44Z",
+                }
+            ],
+            "scale": None,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ledger.json"
+            path.write_text(json.dumps(ledger), encoding="utf-8")
+            body, _ = state_comment.render(state_comment.load_ledger(path), "maint")
+        self.assertIn("DONE_STAGE: plan", body)
+        self.assertEqual(redaction.redact_text(body), body)
 
 
 if __name__ == "__main__":

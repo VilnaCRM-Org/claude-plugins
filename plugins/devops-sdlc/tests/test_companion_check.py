@@ -410,7 +410,9 @@ class HeadlessTests(unittest.TestCase):
             companion.mkdir(parents=True)
             (companion / "SKILL.md").write_text(f"# {marker}\n", encoding="utf-8")
             (root / "skills/own/companions").mkdir()
-            context, components = agent_cli.read_plugin_components(root)
+            context, components = agent_cli.read_plugin_components(
+                root, judge_snapshot=True
+            )
             self.assertIn("Own skill", context)
             self.assertNotIn(marker, context)
             self.assertEqual(len(components), 1)

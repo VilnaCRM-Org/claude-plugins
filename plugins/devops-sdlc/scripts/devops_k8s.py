@@ -60,6 +60,11 @@ format. A tool outside the contract family gets no decision (exit 0, no output, 
 log line). Any input or file that cannot be used ends with exit code 2 and a reason
 on standard error, never 1, so the entry fails closed.
 
+Network (NFR-13): ``tool`` and ``preflight`` (which runs ``gh api``) refuse with exit
+code 2 and no process unless ``--allow-network`` is given, and so does ``exec`` for a
+make key of ``NETWORK_MAKE_KEYS`` (cluster life cycle, chart and image work, the three
+proofs, ``ci_list``). ``generate-profile`` and ``mcp-check`` never reach the network.
+
 Exit codes: 0 done, 1 the profile is invalid, an existing profile would be replaced
 without ``--force``, a started process failed or preflight failed, 2 usage error,
 unreadable repository, refused vector or refused Makefile.
@@ -184,6 +189,27 @@ REDACT_LIMIT = 4_000_000
 OVERSIZE_NOTE = "[output over the redaction limit was withheld]\n"
 CONTINUATION_BYTES = bytes(range(0x80, 0xC0))
 RULESET_PAGE = 100
+# Make keys that create clusters, install charts or pull images, or that read GitHub:
+# ``exec`` refuses them without ``--allow-network``. The static keys (lint, render,
+# schema and policy checks) stay local and need no flag (NFR-13).
+NETWORK_MAKE_KEYS = frozenset(
+    (
+        "k3d_up",
+        "k3d_down",
+        "deploy_local",
+        "rollout_dryrun",
+        "shadow_e2e",
+        "stack_up",
+        "stack_test",
+        "stack_logs",
+        "stack_down",
+        "ci_list",
+        "addon_proof",
+        "datatier_proof",
+        "pipeline_proof",
+        "drill_evidence",
+    )
+)
 DEFAULT_TIMEOUT = 600
 # Only these verbs are read-only; any other verb (a write verb, an unusual one such as
 # approve, sign, connect or use, or the wildcard) fails the preflight.
@@ -738,6 +764,11 @@ def _parser() -> argparse.ArgumentParser:
     guarded.add_argument("--repo", default=".", help="repository root")
     guarded.add_argument("--profile", help="profile file (default the repo profile)")
     guarded.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
+    guarded.add_argument(
+        "--allow-network",
+        action="store_true",
+        help="allow the routes that reach the network (NFR-13)",
+    )
     tool = commands.add_parser("tool", parents=[guarded], help="run one vector")
     tool.add_argument("--context", help="context the vector runs against")
     run = commands.add_parser("exec", parents=[guarded], help="run one make key")
@@ -761,6 +792,15 @@ _ROUTES = {
 }
 
 
+def _network_refusal(parsed: argparse.Namespace) -> str | None:
+    """Name the route that reaches the network without ``--allow-network`` (NFR-13)."""
+    if parsed.command not in ("tool", "exec", "preflight") or parsed.allow_network:
+        return None
+    if parsed.command == "exec" and parsed.make_key not in NETWORK_MAKE_KEYS:
+        return None
+    return f"{parsed.command} reaches the network and needs --allow-network"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     vector = None
@@ -772,6 +812,10 @@ def main(argv: list[str] | None = None) -> int:
     if (parsed.command == "tool") != bool(vector):
         parser.error("tool needs a vector after -- and no other command takes one")
     parsed.vector = vector
+    refusal = _network_refusal(parsed)
+    if refusal:
+        print(f"error: {refusal}", file=sys.stderr)
+        return 2
     try:
         if parsed.command == "generate-profile":
             return _run(parsed)

@@ -247,12 +247,16 @@ def read_plugin_components(
 ) -> tuple[str, list[dict[str, str]]]:
     """Read the plugin corpus.
 
-    Three paths (ADR-46): a selection reads the fixed part and the selected skills
-    under the session ceiling; the judge snapshot and the transition path (neither
-    argument) read the whole corpus under MAX_CONTEXT.
+    Two paths (ADR-46): a selection reads the fixed part and the selected skills
+    under the session ceiling; the judge snapshot reads the whole corpus under
+    MAX_CONTEXT. A call with neither is refused (AM-67).
     """
     if selection is not None and judge_snapshot:
         raise ContextRefusal("A selection and the judge snapshot exclude each other.")
+    if selection is None and not judge_snapshot:
+        raise ContextRefusal(
+            "A plugin session needs a selection or the judge snapshot."
+        )
     if selection is None:
         paths, ceiling = bounded_component_paths(root), MAX_CONTEXT
     else:

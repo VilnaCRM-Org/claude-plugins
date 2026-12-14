@@ -125,7 +125,7 @@ Every helper runs as `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>
 10. When the profile has a `contexts.main` or `contexts.rehearsal` list and a `platform_repo`, run the preflight and record its result:
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" preflight --repo .
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" preflight --repo . --allow-network
    ```
 
    It proves that no `main` or `rehearsal` context holds a write verb, and that each governed

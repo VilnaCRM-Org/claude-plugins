@@ -1838,7 +1838,10 @@ So that the rate counts only observed rows.
 
 **Traces:** FR-35, NFR-12
 
-**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/automation_coverage.py`
+**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/automation_coverage.py plugins/devops-sdlc/docs/automation-inventory.json --baseline plugins/devops-sdlc/docs/automation-inventory.json` (amendment of Story 6.4: the reporter reads only supplied data and FR-35 forbids
+  changing its CLI, so the verification line names the inventory and the baseline)
+
+**Status (owner item):** open. The shipped inventory has no row backed by an observed run, so the reported rate is 0 percent and criterion 1 is not met. The owner supplies observed runs for at least 36 rows or amends criterion 1 and NFR-12 together; fixture evidence is never relabelled as actual.
 
 **Depends on:** 6.1
 
@@ -1922,6 +1925,12 @@ So that coverage, style, types, security and complexity hold for the whole surfa
 **Integration note (delta bundle, IR-82):** the surface is 36 script modules and the test modules are 44 (the delta table of counts); the criteria hold for every module.
 
 **Files:** `tests/test_script_hygiene.py`
+
+**Wiring files (wave W37 review, recorded for the ownership trail):** the flag work of this story also edits `scripts/devops_k8s.py`, `scripts/qa_gates.py`, `scripts/analysis_dryrun.py`, `scripts/addon_proof.py`, `scripts/datatier_proof.py` and `scripts/pipeline_proof.py` with their tests,
+the invocations in `commands/do-sdlc-finish-pr.md`, `commands/do-sdlc-setup.md` and `commands/do-sdlc-qa.md`, and `.github/workflows/devops-k8s-fixtures.yml` (protected-config, flag only).
+
+**Further wiring files:** `commands/do-sdlc-implement.md` (branch and commit reuse sentence required by Story 6.6), `commands/do-sdlc-review.md`, seven skill `SKILL.md` files (the flag on the `fr_nfr_gate.py` and `hosting_scope.py` fetch calls), `tests/test_redaction.py` and `tests/test_companion_check.py` (Story 6.5).
+The test modules number more than the 44 of the plan because the stories split tests by script, command, skill and gate; the test pins 44 as a floor.
 
 **Traces:** NFR-2, NFR-5, NFR-13
 

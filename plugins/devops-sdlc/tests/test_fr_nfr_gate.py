@@ -142,6 +142,7 @@ class GateCase(unittest.TestCase):
         gh = gh or FakeGh()
         session = session or FakeSession()
         argv = ["--pr", "7", "--repo", REPO, "--bundle", str(bundle or self.bundle)]
+        argv += ["--allow-network"]
         if profile:
             argv += ["--profile", str(self.profile)]
         out, err = io.StringIO(), io.StringIO()
@@ -230,9 +231,19 @@ class OutcomeTests(GateCase):
         self.assertEqual(code, 0)
         self.assertIn("best-practices: 0 applicable", out)
 
+    def test_the_gate_refuses_without_allow_network_and_runs_no_gh(self):
+        gh = FakeGh()
+        argv = ["--pr", "7", "--repo", REPO, "--bundle", str(self.bundle)]
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = gate.main(argv, runner=gh, session=FakeSession())
+        self.assertEqual(code, 2)
+        self.assertIn("--allow-network", err.getvalue())
+        self.assertEqual(gh.calls, [])
+
     def test_the_default_session_is_agent_cli_run_prompt(self):
         argv = ["--pr", "7", "--repo", REPO, "--bundle", str(self.bundle)]
-        argv += ["--profile", str(self.profile)]
+        argv += ["--profile", str(self.profile), "--allow-network"]
         fake = FakeSession()
         with mock.patch.object(gate.agent_cli, "run_prompt", fake):
             with redirect_stdout(io.StringIO()):
@@ -762,6 +773,7 @@ class PlatformTests(PlatformCase):
             "--repo",
             REPO,
             "--platform",
+            "--allow-network",
             "--profile",
             str(self.profile),
         ]
@@ -802,7 +814,7 @@ class PlatformFailClosedTests(PlatformCase):
         gone = self.root / "gone"
         gh = FakeGh(pull=self.pull("Bundle: gone\n"))
         argv = ["--pr", "7", "--repo", REPO, "--bundle", str(gone)]
-        argv += ["--profile", str(self.profile)]
+        argv += ["--profile", str(self.profile), "--allow-network"]
         err = io.StringIO()
         with redirect_stderr(err), redirect_stdout(io.StringIO()):
             code = gate.main(argv, runner=gh, session=FakeSession())

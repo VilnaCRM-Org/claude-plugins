@@ -503,6 +503,20 @@ def _capture(call: Callable[[list[str]], int], argv: list[str]) -> ExecResult:
     return ExecResult(code, out.getvalue(), err.getvalue())
 
 
+def refuse_without_network(args: argparse.Namespace, what: str) -> int | None:
+    """Exit code 2 and a message when a network-capable command lacks the flag.
+
+    NFR-13: a command that creates clusters or pulls images and charts refuses to run
+    without ``--allow-network``; ``None`` means the flag is present.
+    """
+    if getattr(args, "allow_network", False):
+        return None
+    print(
+        f"error: {what} needs --allow-network (it reaches the network)", file=sys.stderr
+    )
+    return 2
+
+
 def exec_factory(root: Path, profile: Path, timeout: int) -> Exec:
     """Return the runner of one make key through ``devops_k8s.py exec``."""
 
@@ -1325,7 +1339,7 @@ class Runtime:
         script = Path(__file__).resolve().parent / "devops_k8s.py"
         argv = [sys.executable, "-I", str(script), "exec", "--repo", str(self.root)]
         argv += ["--profile", str(self.profile_path), "--timeout", str(timeout)]
-        argv += ["--make-key", key]
+        argv += ["--allow-network", "--make-key", key]
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
         log = _unused_log(
             _inside(self.root, LOG_DIR), f"{self.run}-{gate}-{key}-{stamp}"
@@ -1693,7 +1707,7 @@ def _host_row(cx: Conditional) -> tuple[dict[str, str], str]:
 
 def _proof_args(cx: Conditional, command: str) -> list[str]:
     argv = [command, "--selection", cx.args.selection, "--repo", str(cx.root)]
-    argv += ["--profile", str(cx.profile_path), "--run", cx.run]
+    argv += ["--profile", str(cx.profile_path), "--run", cx.run, "--allow-network"]
     if cx.args.static_ledger:
         argv += ["--static-ledger", cx.args.static_ledger]
     return argv
@@ -1863,6 +1877,9 @@ def _default_static_ledger(args: argparse.Namespace, root: Path) -> None:
 
 
 def _run_conditional(args: argparse.Namespace, adapters: Adapters) -> int:
+    refused = refuse_without_network(args, "conditional")
+    if refused is not None:
+        return refused
     problem = _conditional_problem(args)
     if problem:
         print(f"error: {problem}", file=sys.stderr)
@@ -2295,6 +2312,9 @@ def _run_static(args: argparse.Namespace, adapters: Adapters) -> int:
 
 
 def _run_runtime(args: argparse.Namespace, adapters: Adapters) -> int:
+    refused = refuse_without_network(args, "runtime")
+    if refused is not None:
+        return refused
     run = args.run or secrets.token_hex(4)
     if not _RUN_ID.fullmatch(run):
         print(
@@ -2352,6 +2372,7 @@ def _parser() -> argparse.ArgumentParser:
     runtime.add_argument("--paths", help="file listing the changed paths")
     runtime.add_argument("--base", help="base ref of the change")
     runtime.add_argument("--head", help="head ref of the change")
+    runtime.add_argument("--allow-network", action="store_true")
     cond = commands.add_parser(
         "conditional", help="run G7-host, R5, R5-cluster, R6, R7 and DE for a selection"
     )
@@ -2368,6 +2389,7 @@ def _parser() -> argparse.ArgumentParser:
     cond.add_argument("--cluster", help="cluster the drill records name (DE)")
     cond.add_argument("--now", help="head commit date (DE)")
     cond.add_argument("--phase", help="catalog phase P0 to P4 (DE)")
+    cond.add_argument("--allow-network", action="store_true")
     report = commands.add_parser("report", help="turn the ledgers into a QA verdict")
     report.add_argument("--repo", default=".", help="repository root")
     report.add_argument("--profile", help="profile file (default the repo profile)")

@@ -1660,7 +1660,7 @@ class RuntimeCase(Case):
     def run_runtime(
         self, *extra: str, paths: list[str] | None = None, run: str = "r1"
     ) -> tuple[int, dict, str]:
-        argv = ["runtime", "--repo", str(self.root), "--run", run]
+        argv = ["runtime", "--repo", str(self.root), "--run", run, "--allow-network"]
         argv += ["--paths", self.paths_file(CHART if paths is None else paths)]
         argv += list(extra)
         out, err = io.StringIO(), io.StringIO()
@@ -1739,7 +1739,7 @@ class RuntimeOrderTests(RuntimeCase):
 
     def test_without_a_change_list_a_service_is_assumed_touched(self) -> None:
         out = io.StringIO()
-        argv = ["runtime", "--repo", str(self.root), "--run", "r1"]
+        argv = ["runtime", "--repo", str(self.root), "--run", "r1", "--allow-network"]
         with contextlib.redirect_stdout(out):
             qa_gates.main(argv, self.adapters())
         self.assertIn("shadow_e2e", self.cluster.keys)
@@ -1934,7 +1934,7 @@ class RuntimeEngineAndBudgetTests(RuntimeCase):
         code, _, _ = self.run_runtime(run="a" * 23)
         self.assertEqual(code, 0)
         out = io.StringIO()
-        argv = ["runtime", "--repo", str(self.root)]
+        argv = ["runtime", "--repo", str(self.root), "--allow-network"]
         with (
             contextlib.redirect_stdout(out),
             unittest.mock.patch.object(
@@ -2199,7 +2199,7 @@ class RealRuntimeTests(RuntimeCase):
             engine=lambda: True,
             leftovers=lambda run: [],
         )
-        argv = ["runtime", "--repo", str(self.root), "--run", "real"]
+        argv = ["runtime", "--repo", str(self.root), "--run", "real", "--allow-network"]
         argv += ["--paths", self.paths_file(CHART)]
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -3457,6 +3457,7 @@ class ConditionalTests(Case):
 
     def conditional(self, selection: str, *extra: str) -> tuple[int, dict, str]:
         argv = ["conditional", "--repo", str(self.root), "--selection", selection]
+        argv += ["--allow-network"]
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = qa_gates.main([*argv, *extra], self.adapters())
@@ -3470,6 +3471,30 @@ class ConditionalTests(Case):
         args += ["--records", "recs", "--cluster", "test", "--phase", "P2"]
         args += ["--now", "2026-12-12T00:00:00Z"]
         return self.conditional(selection, *args, *extra)
+
+    def test_conditional_refuses_without_the_network_flag(self) -> None:
+        selection = self.selection(*ALL_GATES)
+        argv = ["conditional", "--repo", str(self.root), "--selection", selection]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = qa_gates.main(argv, self.adapters())
+        self.assertEqual(code, 2)
+        self.assertIn("--allow-network", err.getvalue())
+        self.assertEqual(self.proof.calls, [])
+
+    def test_every_proof_call_carries_the_network_flag(self) -> None:
+        self.full()
+        runs = [argv for name, argv in self.proof.calls if name != "drill_evidence"]
+        self.assertGreater(len(runs), 0)
+        for argv in runs:
+            self.assertIn("--allow-network", argv)
+
+    def test_runtime_refuses_without_the_network_flag(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = qa_gates.main(["runtime", "--repo", str(self.root)], self.adapters())
+        self.assertEqual(code, 2)
+        self.assertIn("--allow-network", err.getvalue())
 
     def test_the_new_reason_is_part_of_the_closed_set(self) -> None:
         self.assertIn("drill evidence missing", qa_gates.REASONS)

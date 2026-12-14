@@ -53,7 +53,7 @@ Set these repository variables:
 The job `static-gates` runs `qa_gates.py static --scope deploy` on the pull request head with a read-only token.
 The job `post-static-status` is the single writer of the `devops-sdlc/static-gates` context.
 
-The job `fr-nfr-gate` runs `fr_nfr_gate.py --pr N --repo R --bundle D --model M` from the pinned plugin checkout and posts the `BMAD FR/NFR Review Gate` status. It reads the head and never runs a make target of the pull request.
+The job `fr-nfr-gate` runs `fr_nfr_gate.py --pr N --repo R --bundle D --model M --allow-network` from the pinned plugin checkout and posts the `BMAD FR/NFR Review Gate` status. It reads the head and never runs a make target of the pull request.
 That script ships in a later plugin release than the static gates, so `DEVOPS_SDLC_PLUGIN_SHA` must pin a release that contains `fr_nfr_gate.py`; with an older pin the job `fr-nfr-gate` fails and the required status stays red.
 
 Three rules keep the statuses honest.
@@ -151,7 +151,7 @@ jobs:
         run: >
           python3 -I devops-sdlc-plugin/plugins/devops-sdlc/scripts/fr_nfr_gate.py
           --pr "$PR_NUMBER" --repo "${{ github.repository }}"
-          --bundle "${{ vars.FR_NFR_BUNDLE }}" --model "${{ vars.FR_NFR_MODEL }}"
+          --bundle "${{ vars.FR_NFR_BUNDLE }}" --model "${{ vars.FR_NFR_MODEL }}" --allow-network
 ```
 
 The rulesets of the repository must list both contexts as required, pin the expected source of each context (the GitHub Actions app) so that no other writer can satisfy them, and allow no bypass actor except the org GitHub App. The agent reads them with GET and never writes a ruleset.

@@ -52,7 +52,7 @@ Review each area against the platform contract and the render set; a missing con
 ## Procedure
 
 1. Run `component_catalog.py select` over the changed paths and read the matching sections.
-2. For a hosting program change, fetch the CI preview artifact of the head commit with `hosting_scope.py fetch ...` and check it with `hosting_scope.py check DIR --profile F`. A missing artifact is `not run (preview artifact missing)` and the run ends `ESCALATED`.
+2. For a hosting program change, fetch the CI preview artifact of the head commit with `hosting_scope.py fetch ... --allow-network` and check it with `hosting_scope.py check DIR --profile F`. A missing artifact is `not run (preview artifact missing)` and the run ends `ESCALATED`.
 3. For a cluster change, run the mapped render and policy targets and review RBAC, NetworkPolicy, Pod Security Standards, admission policy, signatures, secrets and ingress as above.
 4. Record each rejection as a security finding in `specs/<task-id>/run-summary.md`: the affected principal or resource, the rejected scope, the impact, the least-privilege remediation, the source SHA and the status. An independent reviewer closes it.
 5. Inspect metadata and sanitized summaries only. Raw state, decrypted config, environment dumps and tokens never enter logs, prompts, pull requests or artifacts.

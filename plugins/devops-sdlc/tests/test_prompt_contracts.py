@@ -1704,5 +1704,133 @@ class GrepTests(unittest.TestCase):
         self.assertFalse(LATEST_TAG.search("runs-on: ubuntu-latest"))
 
 
+class PluginQualityConformanceTests(unittest.TestCase):
+    """The prompt-quality lint and the manifest checks (Story 6.7, NFR-1, FR-33)."""
+
+    REPO = PLUGIN.parents[1]
+    LINT = REPO / "tools/plugin-quality/lint/lint_all.py"
+
+    def lint(self, *paths):
+        return subprocess.run(
+            [sys.executable, "-I", str(self.LINT), "--json", *paths],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=self.REPO,
+        )
+
+    def test_the_lint_reports_no_finding_for_the_plugin_and_the_repository(self):
+        for paths in (("plugins/devops-sdlc",), ()):
+            result = self.lint(*paths)
+            with self.subTest(paths=paths):
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout), [])
+
+    def escalation_module(self):
+        lint_dir = str(self.REPO / "tools/plugin-quality/lint")
+        if lint_dir not in sys.path:
+            sys.path.insert(0, lint_dir)
+        import _model
+        import check_escalation
+
+        return _model, check_escalation
+
+    def test_the_escalation_rules_ran_over_the_plugin(self):
+        model, escalation = self.escalation_module()
+        artifacts = model.discover(PLUGIN)
+        commands = [art for art in artifacts if art.kind == "command"]
+        self.assertGreaterEqual(len(commands), 8)
+        guarded = [
+            art
+            for art in commands
+            if model.section_text(art.body, escalation.GUARD_SECTION["command"])
+            is not None
+        ]
+        self.assertTrue(guarded)  # L26 evaluated these guard sections
+        for art in guarded:
+            section = model.section_text(art.body, "Iteration guard")
+            with self.subTest(command=art.rel):
+                self.assertTrue(escalation._has_iteration_bound(section))
+        banners = [
+            block
+            for art in commands
+            for block in escalation._escalation_blocks(art.body)
+            if block[1] == escalation.ESCALATION_BANNER
+        ]
+        self.assertTrue(banners)  # L27 evaluated these blocks
+        for _, _, fields in banners:
+            self.assertTrue(set(escalation.REQUIRED_FIELDS) <= fields)
+        self.assertEqual(escalation.check(PLUGIN), [])
+
+    def test_the_escalation_rules_flag_a_planted_violation(self):
+        _, escalation = self.escalation_module()
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "commands").mkdir()
+            (root / "commands" / "x.md").write_text(
+                "---\ndescription: x\n---\n\n## Iteration guard\n\n"
+                "No cap is stated here.\n\n## Failure escalation\n\n"
+                "=== SDLC ESCALATION ===\nstage: x\n=== END ===\n",
+                encoding="utf-8",
+            )
+            checks = {finding.check for finding in escalation.check(root)}
+        self.assertEqual(checks, {"L26", "L27"})
+
+    def test_no_prompt_file_carries_a_lint_suppression(self):
+        pattern = re.compile(r"plugin-quality\s*:\s*(ignore|disable|skip)", re.I)
+        found = [
+            path.name
+            for path in prompt_files()
+            if pattern.search(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(found, [])
+
+    def test_the_manifest_names_the_plugin_and_the_component_folders_exist(self):
+        manifest = json.loads(
+            (PLUGIN / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest["name"], PLUGIN.name)
+        for key in ("version", "description", "license"):
+            self.assertTrue(manifest[key])
+        for key in ("commands", "agents", "skills"):
+            with self.subTest(key=key):
+                self.assertTrue((PLUGIN / key).is_dir())
+
+    def test_command_agent_and_skill_names_agree_with_their_files(self):
+        commands = sorted(COMMANDS.glob("*.md"))
+        self.assertTrue(commands)
+        for path in commands:
+            meta = frontmatter(path)
+            with self.subTest(command=path.stem):
+                self.assertTrue(path.stem.startswith("do-sdlc"))
+                self.assertTrue(description(path).endswith("."))
+                self.assertIn("allowed-tools", meta)
+                heading = path.read_text(encoding="utf-8").split("\n# ", 1)[1]
+                self.assertTrue(heading.startswith("/" + path.stem))
+        for path in sorted(AGENTS.glob("*.md")):
+            with self.subTest(agent=path.stem):
+                self.assertEqual(frontmatter(path)["name"], path.stem)
+        for path in sorted(SKILLS.glob("*/SKILL.md")):
+            with self.subTest(skill=path.parent.name):
+                self.assertEqual(frontmatter(path)["name"], path.parent.name)
+                self.assertTrue(description(path).endswith("."))
+
+    def test_the_model_values_are_the_routing_table(self):
+        sonnet = {n for n, (model, _) in ROSTER.items() if model == "sonnet"}
+        self.assertEqual(
+            sonnet,
+            {
+                "platform-planner",
+                "platform-implementer",
+                "ci-fixer",
+                "pr-comment-resolver",
+            },
+        )
+        for name, (model, _) in ROSTER.items():
+            with self.subTest(name=name):
+                self.assertEqual(frontmatter(AGENTS / f"{name}.md")["model"], model)
+        self.assertEqual(len(set(ROSTER) - sonnet), 6)
+
+
 if __name__ == "__main__":
     unittest.main()

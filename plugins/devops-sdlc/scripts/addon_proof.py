@@ -1003,6 +1003,7 @@ def make_runner(root: Path, profile: Path, run: str) -> Runner:
             str(profile),
             "--timeout",
             str(timeout),
+            "--allow-network",
         ]
         if op in LIFE_CYCLE:
             argv = [*base, "exec", *common, "--make-key", MAKE_KEY]
@@ -1072,6 +1073,9 @@ def _cmd_plan(args: argparse.Namespace, adapters: Adapters | None) -> int:
 
 
 def _cmd_run(args: argparse.Namespace, adapters: Adapters | None) -> int:
+    refused = qa_gates.refuse_without_network(args, args.command)
+    if refused is not None:
+        return refused
     run = args.run or secrets.token_hex(4)
     if not qa_gates._RUN_ID.fullmatch(run):
         raise ValueError("--run must be 1 to 23 characters of a-z, 0-9 and -")
@@ -1095,6 +1099,9 @@ def _cmd_run(args: argparse.Namespace, adapters: Adapters | None) -> int:
 
 
 def _cmd_cluster(args: argparse.Namespace, adapters: Adapters | None) -> int:
+    refused = qa_gates.refuse_without_network(args, args.command)
+    if refused is not None:
+        return refused
     run = args.run or secrets.token_hex(4)
     if not qa_gates._RUN_ID.fullmatch(run):
         raise ValueError("--run must be 1 to 23 characters of a-z, 0-9 and -")
@@ -1196,6 +1203,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--profile", help="profile file (default the repo profile)")
     run.add_argument("--run", help="run id of the cluster name and the label")
     run.add_argument("--static-ledger", help="static ledger; a failed row stops R5")
+    run.add_argument("--allow-network", action="store_true")
     run.set_defaults(func=_cmd_run)
     cluster = commands.add_parser("cluster", help="R5-cluster: three-server proof")
     cluster.add_argument(
@@ -1206,6 +1214,7 @@ def _parser() -> argparse.ArgumentParser:
     cluster.add_argument("--profile", help="profile file (default the repo profile)")
     cluster.add_argument("--run", help="run id of the cluster name and the label")
     cluster.add_argument("--static-ledger", help="static ledger; a failed row stops it")
+    cluster.add_argument("--allow-network", action="store_true")
     cluster.set_defaults(func=_cmd_cluster)
     gauge = commands.add_parser(
         "measure", help="print the seconds of each step and row"

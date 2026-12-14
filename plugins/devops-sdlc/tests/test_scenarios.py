@@ -1532,5 +1532,526 @@ def result_errors(spec):
     return replay.result_record.validate(replay.build_record(spec))
 
 
+# --- resume and idempotence scenarios (Story 6.6) -----------------------------------
+
+import datetime as dt  # noqa: E402
+import os  # noqa: E402
+
+import gh_comments  # noqa: E402
+import inject_governance  # noqa: E402
+import result_record  # noqa: E402
+import state_comment  # noqa: E402
+import validate_profile  # noqa: E402
+
+REPO = "acme/platform"
+BASE_SHA = "3f2a9c1"
+IMPL_SHA = "b81d0e4a3c9f5d7e2a1b4c6d8e0f1a2b3c4d5e6f"
+CLOCK = "2026-12-01T09:12:44Z"
+TITLE = "Add canary analysis"
+SLUG = "add-canary-analysis"
+BRANCH = "feat/add-canary-analysis"
+SCALE = {
+    "scale": "enterprise",
+    "reason": "S6 library chart changed",
+    "signals": {
+        "S1": 2,
+        "S2": True,
+        "S3": "additive",
+        "S4": False,
+        "S5": False,
+        "S6": True,
+        "S7": 640,
+    },
+}
+PROFILE_TEXT = (HERE / "fixtures" / "profiles" / "valid.yml").read_text("utf-8")
+RESUME = json.loads((HERE / "scenarios.json").read_text("utf-8"))["resume_scenarios"]
+
+
+class Interrupted(Exception):
+    """Raised at the interruption point a scenario names."""
+
+
+class FakeGithub:
+    """An in-memory GitHub: issues, pull requests, branches and issue comments."""
+
+    login = "sdlc-bot"
+
+    def __init__(self):
+        self.issues = {}
+        self.prs = {}
+        self.branches = {}
+        self.comments = {}
+        self.number = 30
+        self.comment_id = 0
+        self.tick = 0
+
+    def next_number(self):
+        self.number += 1
+        return self.number
+
+    def find_issue(self):
+        return next((n for n, title in self.issues.items() if title == TITLE), None)
+
+    def view(self, comment):
+        return {
+            "id": comment["id"],
+            "body": comment["body"],
+            "updated_at": f"2026-12-01T09:{comment['tick']:02d}:00Z",
+            "user": {"login": self.login},
+        }
+
+    def store(self, number, body):
+        self.tick += 1
+        self.comment_id += 1
+        comment = {"id": self.comment_id, "body": body, "tick": self.tick}
+        self.comments.setdefault(number, []).append(comment)
+        return comment
+
+    def locate(self, comment_id):
+        for rows in self.comments.values():
+            for row in rows:
+                if row["id"] == comment_id:
+                    return rows, row
+        raise gh_comments.GhError("no such comment")
+
+    def runner(self, args, stdin):
+        if args[:2] == ["api", "user"]:
+            return self.login + "\n"
+        if "--paginate" in args:
+            number = int(args[-1].split("/")[4])
+            rows = self.comments.get(number, [])
+            return json.dumps([[self.view(row) for row in rows]])
+        method, route = args[2], args[3].split("/")
+        if method == "POST":
+            return json.dumps(
+                self.view(self.store(int(route[4]), json.loads(stdin)["body"]))
+            )
+        rows, row = self.locate(int(route[-1]))
+        if method == "DELETE":
+            rows.remove(row)
+            return ""
+        self.tick += 1
+        row.update(body=json.loads(stdin)["body"], tick=self.tick)
+        return json.dumps(self.view(row))
+
+
+class Pipeline:
+    """The seven stages of /do-sdlc with the idempotent steps each one runs.
+
+    Every step is a find-or-create or an overwrite; the ledger file is the counter
+    authority and the state comment its mirror, as in ``state_comment.py``.
+    """
+
+    def __init__(self, root, github, interrupt=None):
+        self.root, self.github, self.interrupt = root, github, interrupt
+        self.trace = []
+        self.ledger_path = root / "target/do-sdlc/ledger" / f"31-{SLUG}.json"
+
+    def point(self, stage, name):
+        self.trace.append(f"{stage}:{name}")
+        if self.trace[-1] == self.interrupt:
+            raise Interrupted(self.interrupt)
+
+    def head(self):
+        commits = self.github.branches.get(BRANCH, [BASE_SHA])
+        return commits[-1]
+
+    def ancestor(self, sha, head):
+        commits = self.github.branches.get(BRANCH, [BASE_SHA])
+
+        def order(value):
+            return next(
+                i
+                for i, c in enumerate(commits)
+                if c.startswith(value) or value.startswith(c)
+            )
+
+        return order(sha) <= order(head)
+
+    # -- stage work ---------------------------------------------------------------
+
+    def work_setup(self):
+        for name in inject_governance.FILES:
+            path = self.root / name
+            old = inject_governance.read_target(path)
+            inject_governance.atomic_write(path, inject_governance.apply_block(old))
+            self.point("setup", f"work-{name}")
+        profile = self.root / validate_profile.PROFILE_PATH
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        inject_governance.atomic_write(profile, PROFILE_TEXT)
+        self.point("setup", "work-profile")
+
+    def work_issue(self):
+        if self.github.find_issue() is None:
+            self.github.issues[self.github.next_number()] = TITLE
+        self.point("issue", "work-issue")
+
+    def work_plan(self):
+        plan = self.root / "specs" / f"{SLUG}.md"
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        inject_governance.atomic_write(plan, f"# {TITLE}\n")
+        self.point("plan", "work-spec")
+
+    def work_implement(self):
+        self.github.branches.setdefault(BRANCH, [BASE_SHA])
+        self.point("implement", "work-branch")
+        commits = self.github.branches[BRANCH]
+        if IMPL_SHA not in commits:
+            commits.append(IMPL_SHA)
+        self.point("implement", "work-commit")
+        if BRANCH not in self.github.prs.values():
+            self.github.prs[self.github.next_number()] = BRANCH
+        self.point("implement", "work-pr")
+
+    def work_review(self):
+        """The review stage writes only the ledger record."""
+
+    def work_qa(self):
+        """The QA stage writes only the ledger record."""
+
+    def work_finish_pr(self):
+        issue = self.github.find_issue()
+        pr = next(n for n, branch in self.github.prs.items() if branch == BRANCH)
+        record = replay.build_record(
+            {
+                "base": "valid-success.json",
+                "set": {"issue": issue, "pr": pr, "head_sha": self.head()},
+            }
+        )
+        ctx = result_record.Context()
+        for label, number in (("issue", issue), ("pr", pr)):
+            result_record.post(
+                record,
+                ctx,
+                repo=REPO,
+                issue=number,
+                pr=None,
+                allow_network=True,
+                runner=self.github.runner,
+            )
+            self.point("finish-pr", f"work-result-{label}")
+
+    # -- ledger and state comment -------------------------------------------------
+
+    def read_ledger(self):
+        if not self.ledger_path.is_file():
+            return None
+        return {
+            "schema_version": 1,
+            **state_comment.load_ledger(self.ledger_path),
+        }
+
+    def commit(self, stage):
+        """One atomic write: the stage record and its counter."""
+        ledger = self.read_ledger() or {
+            "schema_version": 1,
+            "issue": self.github.find_issue(),
+            "counters": {},
+            "stages": [],
+            "scale": None,
+        }
+        head = self.head()
+        old = next((r for r in ledger["stages"] if r["stage"] == stage), None)
+        record = {
+            "stage": stage,
+            "state": "PASSED",
+            "head_sha": head,
+            "iteration": 1,
+            "at": CLOCK,
+        }
+        if stage != state_comment.LIVE_STAGE and (old is None or old != record):
+            ledger["counters"][stage] = ledger["counters"].get(stage, 0) + 1
+        rows = [r for r in ledger["stages"] if r["stage"] != stage] + [record]
+        ledger["stages"] = sorted(
+            rows, key=lambda r: state_comment.STAGES.index(r["stage"])
+        )
+        if stage == "plan":
+            ledger["scale"] = SCALE
+        self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        inject_governance.atomic_write(
+            self.ledger_path, json.dumps(ledger, indent=2) + "\n"
+        )
+
+    def sync(self):
+        state_comment.sync(
+            state_comment.load_ledger(self.ledger_path),
+            REPO,
+            gate1_login=None,
+            allow_network=True,
+            cache=None,
+            runner=self.github.runner,
+        )
+
+    # -- control flow -------------------------------------------------------------
+
+    def run_stage(self, stage):
+        self.point(stage, "start")
+        if stage == "setup":
+            self.work_setup()
+            return
+        getattr(self, "work_" + stage.replace("-", "_"))()
+        self.commit(stage)
+        self.point(stage, "ledger")
+        self.sync()
+        self.point(stage, "synced")
+
+    def resume_stage(self):
+        """The stage to start at: the local ledger first, else the state comment."""
+        issue = self.github.find_issue()
+        if issue is None:
+            return "issue"
+        if not self.ledger_path.is_file():
+            parsed, _source, _notes = state_comment.read_state(
+                REPO, issue, self.github.runner, None
+            )
+            if parsed is None:
+                return "issue"
+            state_comment.seed_ledger(parsed, issue, self.ledger_path)
+        body, _ = state_comment.render(state_comment.load_ledger(self.ledger_path))
+        verdict = state_comment.validate(
+            state_comment.parse(body), self.head(), self.ancestor
+        )
+        return verdict["resume_stage"]
+
+    def run(self):
+        self.run_stage("setup")
+        start = self.resume_stage()
+        for stage in state_comment.STAGES[state_comment.STAGES.index(start) :]:
+            self.run_stage(stage)
+
+    # -- evidence -----------------------------------------------------------------
+
+    def snapshot(self):
+        files = sorted(
+            str(p.relative_to(self.root)).replace(os.sep, "/")
+            for p in self.root.rglob("*")
+            if p.is_file() and "target" not in p.relative_to(self.root).parts
+        )
+        return {
+            "files": files,
+            "governance": {
+                name: (self.root / name).read_text("utf-8")
+                for name in inject_governance.FILES
+            },
+            "issues": dict(self.github.issues),
+            "prs": dict(self.github.prs),
+            "branches": {k: list(v) for k, v in self.github.branches.items()},
+            "comments": {
+                n: [row["body"] for row in rows]
+                for n, rows in sorted(self.github.comments.items())
+            },
+            "ledger": self.read_ledger(),
+        }
+
+
+def count_comments(github, marker):
+    return sum(
+        marker in row["body"] for rows in github.comments.values() for row in rows
+    )
+
+
+class ResumeScenarioTests(unittest.TestCase):
+    """Interruption at each of the seven stages and duplicate runs (NFR-6, NFR-20)."""
+
+    def fresh(self, interrupt=None):
+        root = pathlib.Path(tempfile.mkdtemp(prefix="resume-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        return Pipeline(root, FakeGithub(), interrupt)
+
+    def reference(self):
+        run = self.fresh()
+        run.run()
+        return run
+
+    def test_the_seven_stages_are_the_catalog_stages_with_real_interruption_points(
+        self,
+    ):
+        reference = self.reference()
+        self.assertEqual(RESUME["stages"], ["setup", *state_comment.STAGES])
+        stages = {point.split(":")[0] for point in reference.trace}
+        self.assertEqual(stages, set(RESUME["stages"]))
+        self.assertGreaterEqual(len(reference.trace), 25)
+        self.assertEqual(self.ledger_stage_names(reference), list(state_comment.STAGES))
+
+    def ledger_stage_names(self, run):
+        return [row["stage"] for row in run.read_ledger()["stages"]]
+
+    def test_interruption_at_every_point_ends_like_an_uninterrupted_run(self):
+        reference = self.reference()
+        expected = reference.snapshot()
+        self.assertEqual(sum(map(len, expected["comments"].values())), 3)
+        for variant in RESUME["ledger_variants"]:
+            for point in reference.trace:
+                with self.subTest(variant=variant, point=point):
+                    run = self.fresh(point)
+                    with self.assertRaises(Interrupted):
+                        run.run()
+                    if variant == "lost" and run.ledger_path.exists():
+                        run.ledger_path.unlink()
+                    resumed = Pipeline(run.root, run.github)
+                    resumed.run()
+                    self.assertEqual(resumed.snapshot(), expected)
+
+    def test_a_second_run_on_a_finished_task_changes_nothing(self):
+        run = self.reference()
+        before = run.snapshot()
+        counters = before["ledger"]["counters"]
+        Pipeline(run.root, run.github).run()
+        self.assertEqual(run.snapshot(), before)
+        self.assertEqual(run.read_ledger()["counters"], counters)
+        self.assertEqual(len(run.github.issues), 1)
+        self.assertEqual(len(run.github.prs), 1)
+        self.assertEqual(run.github.branches[BRANCH], [BASE_SHA, IMPL_SHA])
+
+    def test_setup_twice_leaves_one_profile_and_one_block_per_file(self):
+        expect = self.duplicate("setup")
+        run = self.reference()
+        before = run.snapshot()
+        run.work_setup()
+        self.assertEqual(run.snapshot()["governance"], before["governance"])
+        profiles = list(run.root.glob(".claude/devops-sdlc*.yml"))
+        blocks = {
+            name: before["governance"][name].count(inject_governance.BEGIN)
+            for name in inject_governance.FILES
+        }
+        self.assertEqual(
+            {"profiles": len(profiles), "blocks_per_file": max(blocks.values())},
+            expect,
+        )
+        self.assertEqual(set(blocks.values()), {1})
+        findings = validate_profile.validate(
+            validate_profile.miniyaml.loads(profiles[0].read_text("utf-8")),
+            run.root,
+            dt.date(2026, 12, 13),
+        )
+        self.assertEqual(findings, [])
+
+    def duplicate(self, name):
+        rows = {row["name"]: row for row in RESUME["duplicate_runs"]}
+        self.assertEqual(set(rows), {"setup", "result", "state"})
+        return rows[name]["expect"]
+
+    def post(self, run, head, issue, pr):
+        record = replay.build_record(
+            {
+                "base": "valid-success.json",
+                "set": {"issue": issue, "pr": pr, "head_sha": head},
+            }
+        )
+        return result_record.post(
+            record,
+            result_record.Context(),
+            repo=REPO,
+            issue=issue,
+            pr=pr,
+            allow_network=True,
+            runner=run.github.runner,
+        )
+
+    def test_result_posted_twice_keeps_one_comment_per_head_sha(self):
+        expect = self.duplicate("result")
+        run = self.reference()
+        issue = run.github.find_issue()
+        pr = next(iter(run.github.prs))
+        other = "c" * 40
+        for head in (IMPL_SHA, IMPL_SHA, other, other):
+            self.post(run, head, issue, pr)
+        per_head = {
+            head: [
+                row["body"]
+                for row in run.github.comments[issue]
+                if f"<!-- head: {head} -->" in row["body"]
+            ]
+            for head in (IMPL_SHA, other)
+        }
+        self.assertEqual(
+            {
+                "comments_per_head_sha": max(map(len, per_head.values())),
+                "heads": len(per_head),
+            },
+            expect,
+        )
+        self.assertEqual(set(map(len, per_head.values())), {1})
+        self.assertEqual(count_comments(run.github, result_record.MARKER), 4)
+
+    def test_state_synced_twice_keeps_one_state_comment(self):
+        expect = self.duplicate("state")
+        run = self.reference()
+        run.sync()
+        run.sync()
+        total = count_comments(run.github, state_comment.MARKER)
+        self.assertEqual({"state_comments": total}, expect)
+        issue = run.github.find_issue()
+        self.assertEqual(
+            sum(state_comment.MARKER in r["body"] for r in run.github.comments[issue]),
+            1,
+        )
+
+    def test_a_lagging_comment_never_lowers_a_counter_of_the_ledger(self):
+        run = self.fresh("review:ledger")
+        with self.assertRaises(Interrupted):
+            run.run()
+        ledger = run.read_ledger()
+        self.assertEqual(ledger["counters"]["review"], 1)
+        comment = state_comment.parse(
+            next(iter(run.github.comments[run.github.find_issue()]))["body"]
+        )
+        self.assertEqual(comment["counters"]["review"], 0)
+        self.assertEqual(comment["resume_stage"], "review")
+
+    def test_the_model_rules_are_required_by_the_stage_files(self):
+        """The find-before-create rules the model replays are plugin text."""
+        commands = HERE.parent / "commands"
+        required = {
+            "do-sdlc-issue.md": (
+                "Search before any create",
+                "Adopt only an equivalent issue",
+            ),
+            "do-sdlc-implement.md": ("Resume or start the task record", "reuse"),
+            "do-sdlc-finish-pr.md": (
+                "find the one open pull request of the task branch",
+            ),
+            "do-sdlc-setup.md": ("keep it", "leaves an identical file untouched"),
+        }
+        for name, phrases in required.items():
+            text = " ".join((commands / name).read_text("utf-8").split())
+            for phrase in phrases:
+                with self.subTest(command=name, phrase=phrase):
+                    self.assertIn(" ".join(phrase.split()), text)
+
+    def test_each_find_before_create_rule_of_the_model_has_its_own_sentence(self):
+        """Issue, branch, commit and pull request: one stage sentence per model rule."""
+        commands = HERE.parent / "commands"
+        rules = {
+            "issue": (
+                "do-sdlc-issue.md",
+                "Search before any create.",
+                "if self.github.find_issue() is None:",
+            ),
+            "branch": (
+                "do-sdlc-implement.md",
+                "Reuse the task branch and the commits it already holds when they "
+                "exist; never create a second branch or a second commit",
+                "self.github.branches.setdefault(BRANCH, [BASE_SHA])",
+            ),
+            "commit": (
+                "do-sdlc-implement.md",
+                "never create a second branch or a second commit",
+                "if IMPL_SHA not in commits:",
+            ),
+            "pull request": (
+                "do-sdlc-finish-pr.md",
+                "find the one open pull request of the task branch.",
+                "if BRANCH not in self.github.prs.values():",
+            ),
+        }
+        model = pathlib.Path(__file__).read_text("utf-8")
+        for rule, (name, sentence, code) in rules.items():
+            text = " ".join((commands / name).read_text("utf-8").split())
+            with self.subTest(rule=rule):
+                self.assertIn(" ".join(sentence.split()), text)
+                self.assertIn(code, model)
+
+
 if __name__ == "__main__":
     unittest.main()
