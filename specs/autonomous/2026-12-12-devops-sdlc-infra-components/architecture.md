@@ -744,7 +744,7 @@ Extended 0.2.0 modules (additive, tests extended): `allowlist.py` (forms in AM-4
 
 ## Test Architecture delta
 
-New test modules (14): `test_component_catalog`, `test_component_coverage`, `test_skill_apply_rules`, `test_version_literals`, `test_cost_check`, `test_host_check`, `test_addon_proof`, `test_datatier_proof`, `test_pipeline_proof`, `test_drill_evidence`, `test_org_findings`, `test_companion_check`, `test_best_practice`, `test_mcp_guard`. Total test modules: 44. The two files
+The first plan named these 14 new test modules; the stories later added more, so this list is the first draft and not the full set: `test_component_catalog`, `test_component_coverage`, `test_skill_apply_rules`, `test_version_literals`, `test_cost_check`, `test_host_check`, `test_addon_proof`, `test_datatier_proof`, `test_pipeline_proof`, `test_drill_evidence`, `test_org_findings`, `test_companion_check`, `test_best_practice`, `test_mcp_guard`. The total is 77 test modules, the exact pin of Story 6.8 (owner decision 2026-12-14; the 44 first planned were a floor and the full set is the `tests/test_*.py` files of the plugin). The two files
 that the first drafts named as new are not new modules: the `devops_k8s.py` tests extend `test_devops_tool.py` (0.2.0 Story 2.6, extended by Story 8.34) and the workflow-text assertions of the fixtures workflow extend `test_component_state.py` (Story 1.14, extended by Stories 8.2 and 8.52).
 
 - `test_component_coverage`: every component has exactly one owning skill with a section; every need N1..N10 has one line; the sum of component sections matches the catalog.

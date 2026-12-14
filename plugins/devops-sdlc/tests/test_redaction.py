@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -332,6 +333,11 @@ SECRET_SHAPE_ALLOWLIST = {
 }
 
 
+# Fixtures that are binary on purpose: the sweep skips them and every other fixture
+# must be UTF-8 text. None today; a new entry needs a reason and a reviewer.
+BINARY_FIXTURES: dict[str, str] = {}
+
+
 def allowed_secret_shape(relative: str) -> bool:
     return any(
         relative == entry or (entry.endswith("/") and relative.startswith(entry))
@@ -346,11 +352,36 @@ class AllFixtureRedactionSweepTests(unittest.TestCase):
         for path in sorted(FIXTURES.rglob("*")):
             if not path.is_file():
                 continue
+            relative = path.relative_to(FIXTURES).as_posix()
             try:
                 text = path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
-                continue
-            yield path.relative_to(FIXTURES).as_posix(), text
+                if relative in BINARY_FIXTURES:
+                    continue
+                self.fail(
+                    f"fixture {relative} is not UTF-8 text; the sweep cannot read it. "
+                    "Store it as text or list it in BINARY_FIXTURES with a reason."
+                )
+            yield relative, text
+
+    def test_a_fixture_that_is_not_text_is_rejected_unless_it_is_listed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "blob.bin").write_bytes(b"\xff\xfe\x00secret")
+            with mock.patch.object(sys.modules[__name__], "FIXTURES", root):
+                with self.assertRaises(AssertionError) as raised:
+                    list(self.texts())
+                self.assertIn("blob.bin", str(raised.exception))
+                with mock.patch.dict(BINARY_FIXTURES, {"blob.bin": "test blob"}):
+                    self.assertEqual(list(self.texts()), [])
+
+    def test_every_listed_binary_fixture_exists_and_has_a_reason(self):
+        for relative, reason in BINARY_FIXTURES.items():
+            with self.subTest(fixture=relative):
+                self.assertTrue(reason.strip())
+                data = (FIXTURES / relative).read_bytes()
+                with self.assertRaises(UnicodeDecodeError):
+                    data.decode("utf-8")
 
     def test_every_fixture_outside_the_allowlist_has_zero_matches(self):
         swept = 0
@@ -392,11 +423,11 @@ class ArtifactFixtureRedactionTests(unittest.TestCase):
         for path in self.paths():
             text = path.read_text(encoding="utf-8")
             with self.subTest(fixture=path.name):
-                self.assertEqual(redaction.redact_text(text), text)
+                self.assertEqual(redaction.redact(text), text)
 
     def test_the_deliberate_secret_fixture_is_still_caught(self):
         text = (RESULTS / SECRET_ON_PURPOSE).read_text(encoding="utf-8")
-        self.assertNotEqual(redaction.redact_text(text), text)
+        self.assertNotEqual(redaction.redact(text), text)
 
     def test_every_valid_result_comment_body_has_zero_matches(self):
         bodies = 0
@@ -406,7 +437,7 @@ class ArtifactFixtureRedactionTests(unittest.TestCase):
             body = result_record.comment_body(json.loads(path.read_text("utf-8")))
             bodies += 1
             with self.subTest(fixture=path.name):
-                self.assertEqual(redaction.redact_text(body), body)
+                self.assertEqual(redaction.redact(body), body)
         self.assertGreater(bodies, 0)
 
     def test_a_state_comment_body_has_zero_matches(self):
@@ -430,7 +461,7 @@ class ArtifactFixtureRedactionTests(unittest.TestCase):
             path.write_text(json.dumps(ledger), encoding="utf-8")
             body, _ = state_comment.render(state_comment.load_ledger(path), "maint")
         self.assertIn("DONE_STAGE: plan", body)
-        self.assertEqual(redaction.redact_text(body), body)
+        self.assertEqual(redaction.redact(body), body)
 
 
 if __name__ == "__main__":

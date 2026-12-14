@@ -14,8 +14,9 @@ alert file ``platform/observability/alert-tests/<route>.yml``; a route without o
 the finding ``route-without-test-alert:<route>``. ``run`` applies the same check
 before it creates a cluster.
 
-``run --selection FILE [--repo DIR] [--profile FILE] [--run ID] [--static-ledger FILE]``
-runs the unit part, then, when the alert part applies, creates the cluster
+``run --selection FILE [--repo DIR] [--profile FILE] [--run ID] [--static-ledger FILE]
+--allow-network`` (the flag is required: ``run`` creates a cluster and exits 2 without
+it, NFR-13) runs the unit part, then, when the alert part applies, creates the cluster
 ``qa-<run>-r7``, proves the alert and deletes the cluster on every path (a failure, a
 timeout, SIGTERM, SIGINT). A sweep of what carries the run label follows and lists
 what is left, which must be none (the cleanup sweep R4). Every call is
@@ -46,8 +47,9 @@ A part with no data is ``inconclusive`` and the row is ``failed``, never ``passe
 closed). The rule unit tests (``promtool test rules``) belong to G6 and do not run
 here. The row is ``not run (not applicable)`` only when no component of R7 is touched.
 
-Exit codes: 0 the row passed or is not applicable, 1 a part failed, 2 usage or
-unreadable input, 3 the row did not run (the first printed line names the reason).
+Exit codes: 0 the row passed or is not applicable, 1 a part failed, 2 usage,
+unreadable input or ``run`` without ``--allow-network``, 3 the row did not run (the
+first printed line names the reason).
 """
 
 from __future__ import annotations

@@ -1760,6 +1760,7 @@ class FakeGithub:
         self.number = 30
         self.comment_id = 0
         self.tick = 0
+        self.writes = []
 
     def next_number(self):
         self.number += 1
@@ -1798,6 +1799,7 @@ class FakeGithub:
             rows = self.comments.get(number, [])
             return json.dumps([[self.view(row) for row in rows]])
         method, route = args[2], args[3].split("/")
+        self.writes.append((method, args[3]))
         if method == "POST":
             return json.dumps(
                 self.view(self.store(int(route[4]), json.loads(stdin)["body"]))
@@ -1854,7 +1856,8 @@ class Pipeline:
             self.point("setup", f"work-{name}")
         profile = self.root / validate_profile.PROFILE_PATH
         profile.parent.mkdir(parents=True, exist_ok=True)
-        inject_governance.atomic_write(profile, PROFILE_TEXT)
+        if not profile.exists():
+            inject_governance.atomic_write(profile, PROFILE_TEXT)
         self.point("setup", "work-profile")
 
     def work_issue(self):
@@ -2068,12 +2071,47 @@ class ResumeScenarioTests(unittest.TestCase):
                     resumed.run()
                     self.assertEqual(resumed.snapshot(), expected)
 
+    def remote_comments(self, github):
+        """Every comment with its id and update metadata, not only its body."""
+        return {
+            n: [(row["id"], row["tick"], row["body"]) for row in rows]
+            for n, rows in sorted(github.comments.items())
+        }
+
+    def identities(self, remote):
+        """The comments without their update time: ids and bodies."""
+        return {
+            n: [(row_id, body) for row_id, _tick, body in rows]
+            for n, rows in remote.items()
+        }
+
     def test_a_second_run_on_a_finished_task_changes_nothing(self):
         run = self.reference()
         before = run.snapshot()
+        remote = self.remote_comments(run.github)
+        writes = list(run.github.writes)
+        self.assertTrue(writes)
         counters = before["ledger"]["counters"]
         Pipeline(run.root, run.github).run()
         self.assertEqual(run.snapshot(), before)
+        # Same comments with the same ids and bodies. The rerun may PATCH a comment
+        # with its own body, and the update time shows that it did; it never creates
+        # or deletes one and never PATCHes a comment that the first run did not make.
+        after = self.remote_comments(run.github)
+        self.assertEqual(self.identities(after), self.identities(remote))
+        later = run.github.writes[len(writes) :]
+        known = {
+            f"repos/{REPO}/issues/comments/{row[0]}"
+            for r in remote.values()
+            for row in r
+        }
+        self.assertEqual({method for method, _route in later}, {"PATCH"})
+        self.assertLessEqual({route for _method, route in later}, known)
+        for number, rows in after.items():
+            for (_id, tick, _body), (_old, old_tick, _same) in zip(
+                rows, remote[number], strict=True
+            ):
+                self.assertGreaterEqual(tick, old_tick)
         self.assertEqual(run.read_ledger()["counters"], counters)
         self.assertEqual(len(run.github.issues), 1)
         self.assertEqual(len(run.github.prs), 1)
@@ -2101,6 +2139,24 @@ class ResumeScenarioTests(unittest.TestCase):
             dt.date(2026, 12, 13),
         )
         self.assertEqual(findings, [])
+
+    def test_setup_keeps_an_existing_profile_byte_for_byte(self):
+        # commands/do-sdlc-setup.md: an existing profile is kept; setup creates only
+        # an absent one. A different valid profile is seeded before the first setup.
+        run = self.fresh()
+        seeded = PROFILE_TEXT + "# a choice of the maintainer\n"
+        self.assertNotEqual(seeded, PROFILE_TEXT)
+        profile = run.root / validate_profile.PROFILE_PATH
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_bytes(seeded.encode("utf-8"))
+        findings = validate_profile.validate(
+            validate_profile.miniyaml.loads(seeded), run.root, dt.date(2026, 12, 13)
+        )
+        self.assertEqual(findings, [])
+        run.work_setup()
+        run.work_setup()
+        self.assertEqual(profile.read_bytes(), seeded.encode("utf-8"))
+        self.assertEqual(list(run.root.glob(".claude/devops-sdlc*.yml")), [profile])
 
     def duplicate(self, name):
         rows = {row["name"]: row for row in RESUME["duplicate_runs"]}
@@ -2215,6 +2271,11 @@ class ResumeScenarioTests(unittest.TestCase):
                 "do-sdlc-implement.md",
                 "never re-create a branch, or a commit the branch already holds,",
                 "if IMPL_SHA not in commits:",
+            ),
+            "profile": (
+                "do-sdlc-setup.md",
+                "`.claude/devops-sdlc.yml` exists: keep it.",
+                "if not profile.exists():",
             ),
             "pull request": (
                 "do-sdlc-finish-pr.md",

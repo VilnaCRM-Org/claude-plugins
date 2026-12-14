@@ -1105,10 +1105,6 @@ class SelectionlessPathRemovalTests(unittest.TestCase):
         self.root = Path(temporary.name)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class GuideSelectionExampleTests(unittest.TestCase):
     def test_the_selection_example_of_the_guide_is_accepted_by_the_real_plugin(self):
         guide = (PLUGIN / "skills" / "AI-AGENT-GUIDE.md").read_text(encoding="utf-8")
@@ -1118,3 +1114,7 @@ class GuideSelectionExampleTests(unittest.TestCase):
         paths = adapter.selected_component_paths(PLUGIN, selection)
         self.assertTrue(paths)
         self.assertIn(PLUGIN / selection["command"], paths)
+
+
+if __name__ == "__main__":
+    unittest.main()

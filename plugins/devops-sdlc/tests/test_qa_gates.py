@@ -3852,6 +3852,18 @@ class ConditionalTests(Case):
         self.assertEqual(result.code, 0)
         self.assertEqual(json.loads(result.stdout), {"addons": []})
 
+    def test_the_proof_module_is_chosen_by_a_literal_import(self) -> None:
+        for name in (
+            "addon_proof",
+            "datatier_proof",
+            "pipeline_proof",
+            "drill_evidence",
+        ):
+            with self.subTest(module=name):
+                self.assertIs(qa_gates.proof_main(name), sys.modules[name].main)
+        with self.assertRaises(ValueError):
+            qa_gates.proof_main("other_proof")
+
 
 if __name__ == "__main__":
     unittest.main()

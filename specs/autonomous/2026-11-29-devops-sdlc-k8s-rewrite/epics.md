@@ -1845,7 +1845,7 @@ So that the rate counts only observed rows and the 90 percent target is reported
 
 **Status (owner item):** open. The shipped inventory has no row backed by an observed run, so the reported rate is 0 percent. Criterion 1 as amended is met; the 90 percent target is open (owner item), measured once the rehearsal node and the HA cluster run real operations, and Story 7.5 records it open, not met. Fixture evidence is never relabelled as actual.
 
-**Plan correction (owner decision 2026-12-14):** release 0.2.0 ships the reporter and the honest inventory. No cluster exists yet, so every row is fixture or simulated evidence and the reporter prints 0 of 40, which is 0.0 percent.
+**Plan correction (owner decision 2026-12-14):** release 0.2.0 ships the reporter and the honest inventory. No cluster exists yet, so none of the 40 rows is observed: 38 cite fixture evidence, one is `simulated` and one is `blocked` with no evidence, and the reporter prints 0 of 40, which is 0.0 percent.
 The target of at least 90 percent over observed rows becomes an owner item, measured once the rehearsal node and the HA cluster run real operations (CI runs, merged pull requests, recorded real operations). The release gate (Story 7.5) records the target as open, not met. Fixture evidence is never relabelled as actual.
 
 **Depends on:** 6.1

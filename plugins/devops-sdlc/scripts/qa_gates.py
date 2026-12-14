@@ -78,24 +78,24 @@ printed as JSON. Exit codes: 0 every gate passed, 1 a gate failed or did not run
 (the report separates ``FAILED`` from ``ESCALATED``), 2 usage, unreadable input or
 posting refused.
 
-``runtime [--run ID]`` runs R1, R2, RS, R3 and R4 in an ephemeral k3d cluster of the
-local context (Story 3.4, FR-20, FR-40, NFR-19). Every call is ``devops_k8s.py exec
---make-key KEY`` in a child process that gets the run variables ``QA_RUN`` (the run
-id), ``QA_LABEL`` (``vilna.io/qa-run=<run>``), ``QA_CLUSTER`` (the cluster of the call:
-``qa-<run>-a`` for R1, R2, RS and the boundary, ``qa-<run>-stack`` for R3) and, on the
-two ``make.k3d_down`` calls, ``QA_DOWN`` (``cluster`` deletes ``qa-<run>-a``,
-``sweep`` deletes everything that carries the label). The order is R1
+``runtime [--run ID] --allow-network`` runs R1, R2, RS, R3 and R4 in an ephemeral k3d
+cluster of the local context (Story 3.4, FR-20, FR-40, NFR-19). Every call is
+``devops_k8s.py exec --make-key KEY`` in a child process that gets the run variables
+``QA_RUN`` (the run id), ``QA_LABEL`` (``vilna.io/qa-run=<run>``), ``QA_CLUSTER`` (the
+cluster of the call: ``qa-<run>-a`` for R1, R2, RS and the boundary, ``qa-<run>-stack``
+for R3) and, on the two ``make.k3d_down`` calls, ``QA_DOWN`` (``cluster`` deletes
+``qa-<run>-a``, ``sweep`` deletes everything that carries the label). The order is R1
 (``k3d_up``, ``deploy_local``), R2 (``rollout_dryrun``), RS (``shadow_e2e``), the
 boundary (``k3d_down`` with ``QA_DOWN=cluster``, which runs also when RS is ``not
-applicable``, that is when no changed path is under ``scale.service_roots``, and
-when an earlier gate failed), R3 (``stack_test``, which owns and deletes its own
-cluster) and R4 (``k3d_down`` with ``QA_DOWN=sweep`` followed by a listing of the
-clusters, containers, networks and volumes of the run, which must be empty). When the
-boundary call fails, R3 is not started (``not run (upstream gate failed)``) so that
-only one run cluster exists at a time (NFR-19), and R4 sweeps the run. R4 runs
-on every path: a failed or crashed gate, SIGTERM or SIGINT (the signal stops the
-running call, ends the gate in progress as ``failed`` and later gates as ``not run
-(upstream gate failed)``, and a second signal during the cleanup is ignored).
+applicable``, that is when no changed path is under ``scale.service_roots``, and when an
+earlier gate failed), R3 (``stack_test``, which owns and deletes its own cluster) and R4
+(``k3d_down`` with ``QA_DOWN=sweep`` followed by a listing of the clusters, containers,
+networks and volumes of the run, which must be empty). When the boundary call fails, R3
+is not started (``not run (upstream gate failed)``) so that only one run cluster exists
+at a time (NFR-19), and R4 sweeps the run. R4 runs on every path: a failed or crashed
+gate, SIGTERM or SIGINT (the signal stops the running call, ends the gate in progress as
+``failed`` and later gates as ``not run (upstream gate failed)``, and a second signal
+during the cleanup is ignored).
 
 The make targets of the service repository (``k3d-up``, ``k3d-down``, ``stack-test``
 and the others) read these variables, documented in ``docs/platform-contract.md``.
@@ -111,6 +111,9 @@ second; a call over its
 budget is ended and the row is ``not run (timeout)``. The ledger is
 ``target/do-sdlc/qa/runtime.json``. Exit codes: 0 every gate passed (RS ``not
 applicable`` is accepted), 1 a gate failed or did not run, 2 usage or unreadable input.
+``runtime`` and ``conditional`` create clusters and pull images, so both refuse with
+exit 2 and start nothing unless ``--allow-network`` is given (NFR-13), as the ``static
+--post-status`` paragraph above does.
 The runtime proof scripts (``addon_proof.py``, ``datatier_proof.py``,
 ``pipeline_proof.py``) add exit 3 for a row that did not run (status ESCALATED); a
 caller that reads their exit code handles 0, 1, 2 and 3.
@@ -122,26 +125,26 @@ print a last line of JSON (Story 3.6, FR-20, NFR-18): a call that exits 0 is
 line makes the gate ``failed``. The recorded output is cut at 200000 bytes by
 ``devops_k8s.py exec``, so a target that prints more loses its last line and fails.
 
-``conditional --selection FILE [--static-ledger FILE] [--base-versions F --head-versions
-F | --diff A..B] [--mode suc|image] [--records DIR --cluster C --now T --phase P]`` runs
-the conditional rows (Story 8.20, FR-66, FR-67, NFR-27, NFR-28). FILE is the output of
-``component_catalog.py select``. The rows required are exactly those that a selected
-component lists in ``proof`` and that ``quality.conditional_gates`` names, in the order
-G7-host, R5, R5-cluster, R6, R7, DE. G7-host is read from the static ledger (a missing
-row is ``not run (upstream gate failed)``); R5 and R5-cluster run ``addon_proof.py``, R6
-``datatier_proof.py``, R7 ``pipeline_proof.py`` and DE ``drill_evidence.py check``, each
-in this process through the ``proof`` adapter and one after the other, so that one
-cluster exists at a time (NFR-19). A DE row without a drill record is ``not run (drill
-evidence missing)`` and its owner is the maintainer. The seconds of the proofs are
-summed and compared with ``quality.max_qa_minutes`` (150 by default): a row reached
-above the limit is ``not run (timeout)`` and is not started, and a sum above the
-limit adds the row ``budget`` as ``not run (timeout)``. Every required row is listed
-with its reason, none is dropped. A required row that did not run (any reason but the
-``not applicable`` that a proof reports itself, and the ``G7-host`` row ``not run (no
-hosting layer)``) ends the run ``ESCALATED``, a ``failed`` row ``FAILED``. The report
-judges the folded conditional rows by the same rule.
-The ledger is ``target/do-sdlc/qa/conditional.json``; the exit code is 0 PASS, 1 FAILED,
-3 ESCALATED, 2 usage or unreadable input.
+``conditional --allow-network --selection FILE [--static-ledger FILE] [--base-versions F
+--head-versions F | --diff A..B] [--mode suc|image] [--records DIR --cluster C --now T
+--phase P]`` runs the conditional rows (Story 8.20, FR-66, FR-67, NFR-27, NFR-28). FILE
+is the output of ``component_catalog.py select``. The rows required are exactly those
+that a selected component lists in ``proof`` and that ``quality.conditional_gates``
+names, in the order G7-host, R5, R5-cluster, R6, R7, DE. G7-host is read from the static
+ledger (a missing row is ``not run (upstream gate failed)``); R5 and R5-cluster run
+``addon_proof.py``, R6 ``datatier_proof.py``, R7 ``pipeline_proof.py`` and DE
+``drill_evidence.py check``, each in this process through the ``proof`` adapter and one
+after the other, so that one cluster exists at a time (NFR-19). A DE row without a drill
+record is ``not run (drill evidence missing)`` and its owner is the maintainer. The
+seconds of the proofs are summed and compared with ``quality.max_qa_minutes`` (150 by
+default): a row reached above the limit is ``not run (timeout)`` and is not started, and
+a sum above the limit adds the row ``budget`` as ``not run (timeout)``. Every required
+row is listed with its reason, none is dropped. A required row that did not run (any
+reason but the ``not applicable`` that a proof reports itself, and the ``G7-host`` row
+``not run (no hosting layer)``) ends the run ``ESCALATED``, a ``failed`` row ``FAILED``.
+The report judges the folded conditional rows by the same rule. The ledger is
+``target/do-sdlc/qa/conditional.json``; the exit code is 0 PASS, 1 FAILED, 3 ESCALATED,
+2 usage or unreadable input.
 
 ``report [--ledger FILE ...] [--selection FILE] [--epics FILE | --append FILE]`` folds
 the ledgers (default ``static-service.json`` and, when they exist, ``runtime.json`` and
@@ -173,7 +176,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import importlib
 import io
 import json
 import math
@@ -461,7 +463,26 @@ def run_proof(name: str, argv: list[str]) -> ExecResult:
     The proof modules import this module, so they are loaded on the first call and
     not at import time (Story 8.20).
     """
-    return _capture(importlib.import_module(name).main, argv)
+    return _capture(proof_main(name), argv)
+
+
+def proof_main(name: str) -> Callable[[list[str]], int]:
+    """The ``main`` of a runtime proof module, imported by a literal statement.
+
+    A computed module name is not used, so the hygiene test can read every import
+    from the syntax tree.
+    """
+    if name == "addon_proof":
+        import addon_proof as module
+    elif name == "datatier_proof":
+        import datatier_proof as module
+    elif name == "pipeline_proof":
+        import pipeline_proof as module
+    elif name == "drill_evidence":
+        import drill_evidence as module
+    else:
+        raise ValueError(f"unknown proof module: {name}")
+    return module.main
 
 
 class Adapters(NamedTuple):

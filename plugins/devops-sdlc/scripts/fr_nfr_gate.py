@@ -2,7 +2,8 @@
 """The mandatory BMAD FR/NFR review gate of a service pull request (FR-18, ADR-22).
 
 ``fr_nfr_gate.py --pr N --repo OWNER/NAME --bundle DIR [--model M] [--profile FILE]
-[--iteration I --max-iterations N] [--timeout S]`` reads the pull request, runs the
+[--iteration I --max-iterations N] [--timeout S] --allow-network`` (the flag is
+required, NFR-13) reads the pull request, runs the
 ``fr-nfr-reviewer`` in an isolated read-only session of ``agent_cli.py`` against the
 planning bundle ``DIR`` and posts the commit status ``BMAD FR/NFR Review Gate`` on the
 head SHA: ``success`` only at zero new findings, else ``failure``. A marker comment with
@@ -38,7 +39,8 @@ login ``<org_app>[bot]``, type ``Bot``) is outside the gate: the run prints
 Stdout ends with the best-practice line (FR-77) and then
 ``FR_NFR_NEW_FINDINGS: <n>``; the last line is printed only once the verdict is
 published, so a caller that does not find it treats the run as failed. Exit codes:
-0 zero new findings, 1 findings or any error, 2 usage error or a refused model.
+0 zero new findings, 1 findings or any error, 2 usage error, a refused model or a run
+without ``--allow-network``.
 Contributor text (pull request, bundle, diff) reaches the session redacted, bounded
 and fenced as untrusted data. Every process is started by ``gh_comments.default_runner``
 (``gh``) or ``agent_cli`` (the CLI session); both are injectable for tests.

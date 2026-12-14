@@ -605,7 +605,7 @@ The machine-readable form is `contract/platform-contract.yml` (FR-24). Values:
 >
 > Assumption A13 (full-stack gate scope): gate R3 and `make stack-test` bind the repositories this plugin governs; the php, rust and react sibling plugins adopt `make stack-test` as a required gate in org phase P3 or, at the latest, when the team lead plugin exists (see "Scope of the full-stack gate").
 >
-> Assumption: NFR values only tighten the existing bars (100% script coverage, 0 lint findings, at most 5 iterations per stage, 90% automation) or add new checks; no existing threshold is lowered.
+> Assumption: NFR values only tighten the existing bars (100% script coverage, 0 lint findings, at most 5 iterations per stage, 90% automation) or add new checks; no existing threshold is lowered, with one owner-approved amendment: on 2026-12-14 the owner changed the 90% automation target of NFR-12 into an open owner item. It is measured on the real cluster, and Story 7.5 records it open, not met, never as a pass, so the check reports the rate and the bar is not lowered silently.
 >
 > Assumption: "measurable" in NFRs means each Verification line names a command, a test, a gate, a file or a GitHub artifact whose result is pass or fail without judgement.
 

@@ -7,7 +7,6 @@ without an edit here (NFR-2, NFR-5, NFR-13).
 import ast
 import contextlib
 import io
-import re
 import sys
 import tempfile
 import unittest
@@ -55,6 +54,39 @@ NETWORK_ROUTED = {
     "qa_gates",
 }
 LAUNCHED_TOOLS = ("gh", "curl", "kubectl", "helm")
+# Libraries that carry the opt-in as a parameter because they have no command line;
+# their commands pass the parsed flag on.
+NETWORK_LIBRARIES = {"gh_comments"}
+# Scripts with a process call whose vector is not a literal and that reach no remote
+# service, audited by hand: the model command line (agent_cli.py run, documented in
+# docs/execution-policy.md), the git reads of a local checkout and the local launcher
+# that Story 7.1 removes.
+LOCAL_RUNNERS = {"agent_cli", "component_catalog", "devops"}
+PROCESS_CALLS = {
+    "subprocess.run",
+    "subprocess.Popen",
+    "subprocess.call",
+    "subprocess.check_call",
+    "subprocess.check_output",
+}
+PROCESS_CALL_PREFIXES = ("os.exec", "os.spawn", "os.posix_spawn")
+SHELL_CALLS = {
+    "os.system",
+    "os.popen",
+    "subprocess.getoutput",
+    "subprocess.getstatusoutput",
+    "pty.spawn",
+    "asyncio.create_subprocess_shell",
+}
+DYNAMIC_IMPORT_CALLS = {
+    "__import__",
+    "importlib.import_module",
+    "importlib.__import__",
+    "importlib.util.spec_from_file_location",
+    "importlib.util.spec_from_loader",
+    "runpy.run_module",
+    "runpy.run_path",
+}
 NETWORK_IMPORTS = (
     "urllib.request",
     "socket",
@@ -86,32 +118,133 @@ def imported_roots(tree: ast.AST) -> set[str]:
 
 
 def declares_network_flag(tree: ast.AST) -> bool:
-    """A parameter named allow_network or an argparse option --allow-network."""
+    """An argparse option ``--allow-network`` declared through ``add_argument``."""
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "add_argument"
+        and any(
+            isinstance(arg, ast.Constant) and arg.value == "--allow-network"
+            for arg in node.args
+        )
+        for node in ast.walk(tree)
+    )
+
+
+def declares_network_parameter(tree: ast.AST) -> bool:
+    """A parameter named allow_network: the opt-in of a library with no command line."""
+    return any(
+        isinstance(node, ast.arg) and node.arg == "allow_network"
+        for node in ast.walk(tree)
+    )
+
+
+def dotted_calls(tree: ast.AST) -> list[tuple[ast.Call, str]]:
+    """Every call with its name resolved through the imports of the module."""
+    aliases: dict[str, str] = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.arg) and node.arg == "allow_network":
-            return True
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "add_argument"
-            and any(
-                isinstance(arg, ast.Constant) and arg.value == "--allow-network"
-                for arg in node.args
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                aliases[(alias.asname or alias.name).split(".")[0]] = (
+                    alias.name if alias.asname else alias.name.split(".")[0]
+                )
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            for alias in node.names:
+                aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    calls = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        parts: list[str] = []
+        target = node.func
+        while isinstance(target, ast.Attribute):
+            parts.append(target.attr)
+            target = target.value
+        if isinstance(target, ast.Name):
+            parts.append(aliases.get(target.id, target.id))
+            calls.append((node, ".".join(reversed(parts))))
+    return calls
+
+
+def process_calls(tree: ast.AST) -> list[ast.Call]:
+    """Calls that start a process: the subprocess entry points and the os starters."""
+    return [
+        node
+        for node, name in dotted_calls(tree)
+        if name in PROCESS_CALLS or name.startswith(PROCESS_CALL_PREFIXES)
+    ]
+
+
+def shell_executions(tree: ast.AST) -> list[int]:
+    """Lines of a ``shell`` keyword (any value) or of a shell-running helper call."""
+    lines = []
+    for node, name in dotted_calls(tree):
+        if name in SHELL_CALLS:
+            lines.append(node.lineno)
+        elif any(
+            keyword.arg == "shell"
+            or (
+                keyword.arg is None
+                and isinstance(keyword.value, ast.Dict)
+                and any(
+                    isinstance(key, ast.Constant) and key.value == "shell"
+                    for key in keyword.value.keys
+                )
             )
+            for keyword in node.keywords
         ):
-            return True
-    return False
+            lines.append(node.lineno)
+    return lines
+
+
+def dynamic_imports(tree: ast.AST) -> list[int]:
+    """Lines of a call that imports a module by a computed name."""
+    return [
+        node.lineno for node, name in dotted_calls(tree) if name in DYNAMIC_IMPORT_CALLS
+    ]
+
+
+def vector_launches(vector: ast.AST) -> str | None:
+    """The tool a literal argument vector starts, or None when it is not a literal."""
+    if (
+        isinstance(vector, ast.List | ast.Tuple)
+        and vector.elts
+        and isinstance(vector.elts[0], ast.Constant)
+        and isinstance(vector.elts[0].value, str)
+    ):
+        return vector.elts[0].value
+    return None
 
 
 def launches_network_tool(tree: ast.AST) -> bool:
-    """An argument vector whose first element is gh, curl, kubectl or helm."""
+    """A literal vector starting gh, curl, kubectl or helm.
+
+    A list counts wherever it stands, assigned or passed. A tuple counts only as the
+    vector of a process call, because tuples of tool names also occur as data. A
+    vector held in a variable is covered by ``unproven_launch``.
+    """
+    lists = (node for node in ast.walk(tree) if isinstance(node, ast.List))
+    tuples = (call.args[0] for call in process_calls(tree) if call.args)
     return any(
-        isinstance(node, ast.List)
-        and node.elts
-        and isinstance(node.elts[0], ast.Constant)
-        and node.elts[0].value in LAUNCHED_TOOLS
-        for node in ast.walk(tree)
+        vector_launches(vector) in LAUNCHED_TOOLS for vector in (*lists, *tuples)
     )
+
+
+def unproven_launch(tree: ast.AST) -> bool:
+    """A process call whose argument vector is not a literal naming a local tool.
+
+    A vector held in a variable, a subscript or a vector that starts with a name
+    cannot be shown to avoid curl, gh, kubectl or helm, so the script must declare
+    the flag or be audited as local in ``LOCAL_RUNNERS``.
+    """
+    for call in process_calls(tree):
+        argv = call.args[0] if call.args else None
+        for keyword in call.keywords:
+            if keyword.arg == "args":
+                argv = keyword.value
+        if argv is None or vector_launches(argv) is None:
+            return True
+    return False
 
 
 def routes_through_cluster_script(tree: ast.AST) -> bool:
@@ -153,8 +286,22 @@ class ImportTests(unittest.TestCase):
     def test_dynamic_imports_are_not_used(self) -> None:
         for path in script_files():
             with self.subTest(script=path.name):
-                text = path.read_text(encoding="utf-8")
-                self.assertNotIn("__import__(", text)
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                self.assertEqual(dynamic_imports(tree), [])
+
+    def test_the_dynamic_import_detector_sees_every_shape(self) -> None:
+        shapes = (
+            '__import__("requests")',
+            'import importlib\nimportlib.import_module("requests")',
+            "import importlib as il\nil.import_module(name)",
+            "from importlib import import_module\nimport_module(name)",
+            "from importlib import import_module as load\nload(name)",
+            "import runpy\nrunpy.run_path(path)",
+        )
+        for source in shapes:
+            with self.subTest(source=source):
+                self.assertEqual(len(dynamic_imports(ast.parse(source))), 1)
+        self.assertEqual(dynamic_imports(ast.parse("import json\njson.loads(x)")), [])
 
 
 class NetworkTests(unittest.TestCase):
@@ -162,7 +309,11 @@ class NetworkTests(unittest.TestCase):
         found = set()
         for path in script_files():
             tree = ast.parse(path.read_text(encoding="utf-8"))
-            if uses_network(tree) or declares_network_flag(tree):
+            if (
+                uses_network(tree)
+                or declares_network_flag(tree)
+                or declares_network_parameter(tree)
+            ):
                 found.add(path.stem)
         self.assertEqual(found, NETWORK_MODULES)
 
@@ -170,7 +321,11 @@ class NetworkTests(unittest.TestCase):
         for name in NETWORK_MODULES:
             with self.subTest(script=name):
                 tree = ast.parse((SCRIPTS / f"{name}.py").read_text(encoding="utf-8"))
-                self.assertTrue(declares_network_flag(tree))
+                if name in NETWORK_LIBRARIES:
+                    self.assertTrue(declares_network_parameter(tree))
+                    self.assertFalse(declares_network_flag(tree))
+                else:
+                    self.assertTrue(declares_network_flag(tree))
 
     def test_launchers_of_network_tools_declare_the_flag(self) -> None:
         launchers = set()
@@ -179,9 +334,28 @@ class NetworkTests(unittest.TestCase):
             if launches_network_tool(tree) or routes_through_cluster_script(tree):
                 launchers.add(path.stem)
                 with self.subTest(script=path.stem):
-                    self.assertTrue(declares_network_flag(tree))
+                    self.assertTrue(
+                        declares_network_flag(tree) or path.stem in NETWORK_LIBRARIES
+                    )
         # the five scripts that once had an exemption are detected and now comply
         self.assertLessEqual(NETWORK_ROUTED, launchers)
+
+    def test_a_process_call_that_cannot_be_proven_local_declares_the_flag(self) -> None:
+        unproven = set()
+        for path in script_files():
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            if unproven_launch(tree):
+                unproven.add(path.stem)
+                with self.subTest(script=path.stem):
+                    self.assertTrue(
+                        declares_network_flag(tree)
+                        or path.stem in LOCAL_RUNNERS
+                        or path.stem in NETWORK_LIBRARIES
+                    )
+        # the audited local runners are still the ones that need the audit
+        self.assertLessEqual(LOCAL_RUNNERS, unproven)
+        for name in LOCAL_RUNNERS:
+            self.assertNotIn(name, NETWORK_MODULES)
 
     def test_no_script_is_exempt_from_the_flag(self) -> None:
         self.assertNotIn("FLAG_EXEMPT", globals())
@@ -197,6 +371,7 @@ class NetworkTests(unittest.TestCase):
             self.assertIn(needle, policy)
         tree = ast.parse((SCRIPTS / "agent_cli.py").read_text(encoding="utf-8"))
         self.assertFalse(declares_network_flag(tree))
+        self.assertFalse(declares_network_parameter(tree))
         self.assertNotIn("agent_cli", NETWORK_MODULES)
         static = {key for keys in qa_gates.MAKE_STEPS.values() for key in keys}
         self.assertIn("trivy_image", static)
@@ -207,6 +382,43 @@ class NetworkTests(unittest.TestCase):
         self.assertTrue(launches_network_tool(ast.parse('run(["curl", "-s", u])')))
         self.assertFalse(launches_network_tool(ast.parse('run(["make", "gh"])')))
         self.assertFalse(launches_network_tool(ast.parse("run([])")))
+        call = 'import subprocess\nsubprocess.run(("kubectl", "get"))'
+        self.assertTrue(launches_network_tool(ast.parse(call)))
+        self.assertTrue(launches_network_tool(ast.parse('vector = ["helm", "repo"]')))
+        self.assertFalse(launches_network_tool(ast.parse('names = ("gh", "git")')))
+        self.assertFalse(launches_network_tool(ast.parse('vector = ("gh", *rest)')))
+        self.assertFalse(launches_network_tool(ast.parse("run([tool, 'gh'])")))
+
+    def test_the_detector_flags_a_vector_it_cannot_prove_local(self) -> None:
+        for source in (
+            "import subprocess\nsubprocess.run(argv)",
+            "import subprocess\nsubprocess.Popen(plan['argv'])",
+            "import subprocess\nsubprocess.run([tool, 'x'])",
+            "import subprocess\nsubprocess.check_output(args=vector)",
+            "from subprocess import run\nrun(argv)",
+            "import subprocess as sp\nsp.call(argv)",
+            "import subprocess\nsubprocess.run()",
+            "import os\nos.execvp(name, args)",
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(unproven_launch(ast.parse(source)))
+        for source in (
+            "import subprocess\nsubprocess.run(['git', 'status'])",
+            "import subprocess\nsubprocess.run(('git', 'status'))",
+            "x = 1",
+        ):
+            with self.subTest(source=source):
+                self.assertFalse(unproven_launch(ast.parse(source)))
+
+    def test_the_flag_is_an_argparse_option_and_not_a_parameter(self) -> None:
+        option = 'parser.add_argument("--allow-network", action="store_true")'
+        self.assertTrue(declares_network_flag(ast.parse(option)))
+        self.assertFalse(declares_network_flag(ast.parse("def f(allow_network): pass")))
+        self.assertFalse(declares_network_flag(ast.parse('x = "--allow-network"')))
+        self.assertTrue(
+            declares_network_parameter(ast.parse("def f(allow_network): 1"))
+        )
+        self.assertFalse(declares_network_parameter(ast.parse(option)))
 
     def test_the_detector_sees_a_route_through_the_cluster_script(self) -> None:
         path = 'script = Path(__file__).parent / "devops_k8s.py"'
@@ -360,11 +572,35 @@ class NetworkTests(unittest.TestCase):
 
 class ShellTests(unittest.TestCase):
     def test_no_shell_execution_in_scripts(self) -> None:
-        pattern = re.compile(r"shell\s*=\s*True|os\.system")
         for path in script_files():
             with self.subTest(script=path.name):
-                text = path.read_text(encoding="utf-8")
-                self.assertIsNone(pattern.search(text))
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                self.assertEqual(shell_executions(tree), [])
+
+    def test_the_shell_detector_sees_every_shape(self) -> None:
+        shapes = (
+            "import subprocess\nsubprocess.run(cmd, shell=True)",
+            "import subprocess\nsubprocess.run(cmd, shell=flag)",
+            "import subprocess\nsubprocess.Popen(cmd, shell=1)",
+            "import subprocess\nsubprocess.run(cmd, **{'shell': True})",
+            "import subprocess\nsubprocess.check_output(cmd, shell=not False)",
+            "import os\nos.system(cmd)",
+            "import os\nos.popen(cmd)",
+            "from os import system\nsystem(cmd)",
+            "import subprocess\nsubprocess.getoutput(cmd)",
+            "from subprocess import getstatusoutput as g\ng(cmd)",
+            "import pty\npty.spawn(cmd)",
+            "import asyncio\nasyncio.create_subprocess_shell(cmd)",
+        )
+        for source in shapes:
+            with self.subTest(source=source):
+                self.assertEqual(len(shell_executions(ast.parse(source))), 1)
+        # even shell=False is rejected: the keyword has no place in these scripts
+        explicit = "import subprocess\nsubprocess.run(['git', 'status'], shell=False)"
+        self.assertEqual(len(shell_executions(ast.parse(explicit))), 1)
+        local = "import subprocess\nsubprocess.run(['git', 'status'], check=False)"
+        self.assertEqual(shell_executions(ast.parse(local)), [])
+        self.assertEqual(shell_executions(ast.parse("import os\nos.getcwd()")), [])
 
 
 if __name__ == "__main__":

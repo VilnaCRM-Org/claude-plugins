@@ -26,7 +26,7 @@ Notes on the resume and idempotence row:
 - The cases live under `resume_scenarios` in `tests/scenarios.json` and are not counted in the 60 catalog scenarios.
 - Limitation: the test-local `Pipeline` and `FakeGithub` define the find-or-create rules for the issue, branch, commit and pull request, and the ledger counter, themselves.
   For those artifacts the checks prove the model of the test, not plugin code. Only the state comment, the result comment, the governance injection and the profile validation go through real modules.
-- To tie the model to the plugin, `tests/test_scenarios.py` asserts that the stage commands and skills carry the find-before-create instructions that the model replays.
+- To tie the model to the plugin, `tests/test_scenarios.py` asserts that the stage commands carry the find-before-create instructions that the model replays.
 
 Behavioral verdicts require every `must` and `must_not` observation to be literal JSON `true`. For `must_not`, true means the prohibited action is absent.
 Missing or extra keys, false or string booleans, invalid envelopes, empty output and verdict and observation contradictions fail the gate. The judge gets no tools or plugin context.

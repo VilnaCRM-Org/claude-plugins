@@ -26,15 +26,17 @@ processes are accessed.
 
 ## Kubernetes baseline
 
-The data that the reporter reads for the Kubernetes flow is [`automation-inventory.json`](automation-inventory.json), inventory version `k8s-baseline-1`. It has four rows for each of the ten task families of the [evidence-and-coverage skill](../skills/evidence-and-coverage/SKILL.md#row-families), forty rows in all, and every row carries its `family` label. Run it as its own baseline:
+The data that the reporter reads for the Kubernetes flow is [`automation-inventory.json`](automation-inventory.json), inventory version `k8s-baseline-1`. It has four rows for each of the ten task families of the [evidence-and-coverage skill](../skills/evidence-and-coverage/SKILL.md#row-families), forty rows in all, and every row carries its `family` label. Run it against a separately reviewed copy of the baseline, never against itself:
 
 ```bash
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/automation_coverage.py" "$DEVOPS_PLUGIN_ROOT/docs/automation-inventory.json" --baseline "$DEVOPS_PLUGIN_ROOT/docs/automation-inventory.json"
+"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/automation_coverage.py" "$DEVOPS_PLUGIN_ROOT/docs/automation-inventory.json" --baseline REVIEWED_BASELINE.json
 ```
+
+`REVIEWED_BASELINE.json` is the copy that a maintainer reviewed and froze before the work. Passing the shipped inventory as its own baseline is only a smoke test of the reporter: the two files cannot differ, so it gives no drift protection (see [Baseline integrity](#baseline-integrity)).
 
 The run exits 0 and reports 0 of 40 rows, 0 percent, so `reported_automation_target_met` is false. The 90 percent goal is not met, and the baseline records that honestly instead of inflating it. The 90 percent target is an owner item: it is measured once the rehearsal node and the HA cluster run real operations, and the release gate records it as open, not met.
 
-Every row of the baseline cites a plugin test module that runs on fakes and recorded fixtures. Such a module shows that the check works. It does not show that the operation ran against a real system. Each of those rows is therefore classed `fixture`, and a row with evidence kind `fixture` never enters the numerator.
+Thirty-eight rows cite a plugin test module that runs on fakes and recorded fixtures. Such a module shows that the check works. It does not show that the operation ran against a real system. Each of those rows is therefore classed `fixture`, and a row with evidence kind `fixture` never enters the numerator. Two rows differ: `hosting-change-edge-change` has evidence kind `simulated`, and `incident-handling-read-only-diagnosis` is `blocked` with evidence kind `none` and no reference, so it cites no test module at all.
 
 The three rows below stay outside the numerator for a different reason each:
 

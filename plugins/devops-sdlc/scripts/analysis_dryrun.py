@@ -15,11 +15,13 @@ is polled until it ends. The expected phases are fixed:
   before the canary;
 * ``nodata`` (no traffic at all) ends ``Inconclusive``, never a success.
 
-``analysis_dryrun.py --context C --template-dir D --cases good,bad,nodata``
+``analysis_dryrun.py --context C --template-dir D --cases good,bad,nodata
+--allow-network``
 prints the last-line JSON ``{"command": "rollout-dryrun", "status": ...,
 "cases": {...}}``. Exit codes: 0 every case as expected, 1 a case differs, a
 cluster call failed or the profile is invalid, 2 the context is not local, the
-usage is wrong or kubectl is missing (status ``not run (tool missing)``).
+usage is wrong, ``--allow-network`` is missing (the run pulls the probe image and
+refuses without it, NFR-13) or kubectl is missing (status ``not run (tool missing)``).
 
 The cluster is reached only through the ``Cluster`` interface. ``KubectlCluster``
 is the real one: every ``kubectl`` vector is decided by ``allowlist.decide``

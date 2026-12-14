@@ -8,13 +8,14 @@ never all five (FR-64): C-29 (CloudNativePG cluster ``pg``) runs ``failover`` an
 (pgBackRest plugin to R2) runs ``pitr``; C-32 (Kafka) runs ``kafka``; C-33 (Valkey)
 runs ``valkey``.
 
-``run --selection FILE [--repo DIR] [--profile FILE] [--run ID] [--static-ledger
-FILE]`` creates one cluster ``qa-<run>-r6`` (three agents and an in-cluster SeaweedFS
-S3 store as the stand-in of R2), runs the selected proofs one after the other and
-deletes the cluster on every path (a failure, a timeout, SIGTERM, SIGINT), then sweeps
-what carries the run label and lists what is left, which must be none (the cleanup
-sweep R4). Every call is ``devops_k8s.py exec --make-key datatier_proof`` with the
-variables ``QA_RUN``, ``QA_LABEL``, ``QA_CLUSTER``, ``DATATIER_STEP`` (``create``,
+``run --selection FILE [--repo DIR] [--profile FILE] [--run ID] [--static-ledger FILE]
+--allow-network`` (the flag is required: ``run`` creates a cluster and pulls images, and
+exits 2 without it, NFR-13) creates one cluster ``qa-<run>-r6`` (three agents and an
+in-cluster SeaweedFS S3 store as the stand-in of R2), runs the selected proofs one after
+the other and deletes the cluster on every path (a failure, a timeout, SIGTERM, SIGINT),
+then sweeps what carries the run label and lists what is left, which must be none (the
+cleanup sweep R4). Every call is ``devops_k8s.py exec --make-key datatier_proof`` with
+the variables ``QA_RUN``, ``QA_LABEL``, ``QA_CLUSTER``, ``DATATIER_STEP`` (``create``,
 ``prove`` or ``delete``), ``DATATIER_PROOF`` and, on ``delete``, ``QA_DOWN``
 (``cluster`` or ``sweep``). The ``prove`` step prints one JSON record; this module
 judges it and names each finding:
@@ -50,8 +51,9 @@ R6 proves the specs and the procedures. It does not prove the Contabo disks or t
 real R2: the drill record (Story 8.13, row DE) is the proof for the hosted target
 (FR-66). The report and the last printed line before the JSON say so.
 
-Exit codes: 0 the row passed or is not applicable, 1 a proof failed, 2 usage or
-unreadable input, 3 not run (the first printed line names the reason).
+Exit codes: 0 the row passed or is not applicable, 1 a proof failed, 2 usage,
+unreadable input or ``run`` without ``--allow-network``, 3 not run (the first printed
+line names the reason).
 """
 
 from __future__ import annotations

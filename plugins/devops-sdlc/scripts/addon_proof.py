@@ -9,9 +9,10 @@ its ``addons`` list; the owner of the pin file (C-17) brings none by itself, so 
 change or a pin-file-only change selects no add-on (FR-45, FR-63).
 
 ``run --selection FILE (--base-versions FILE --head-versions FILE | --diff BASE..HEAD)
-[--repo DIR] [--profile FILE] [--run ID] [--static-ledger FILE]`` proves every selected
-add-on, one at a time, each in a cluster of its own named ``qa-<run>-r5`` (never beside
-another run cluster, NFR-19, NFR-27):
+[--repo DIR] [--profile FILE] [--run ID] [--static-ledger FILE] --allow-network``
+(required: ``run`` creates clusters and exits 2 without it, NFR-13) proves every
+selected add-on, one at a time, each in a cluster of its own named ``qa-<run>-r5``
+(never beside another run cluster, NFR-19, NFR-27):
 
 1. the previous pin is read from the base ``platform/versions.yaml``, the new pin from
    the head one. A key that is absent from a readable base file is a new add-on; an

@@ -379,6 +379,10 @@ Caller steps, in order:
    `command`, `agent`, `guides` and `skills`; `command` and `agent` are paths relative to the plugin root, `guides` are paths under `skills/`, `skills` are bare skill names, for example `{"command":"commands/do-sdlc-plan.md","agent":"agents/platform-planner.md","guides":["skills/AI-AGENT-GUIDE.md"],"skills":["python-pulumi"]}`) from the same handoff, assign its absolute
    path to `SELECTION_PATH` and record its path and SHA-256. A session without a
    selection is refused; only the judge snapshot reads the whole corpus.
+   The selection is the only source of plugin context, so its `skills` and `guides`
+   must cover every skill and guide that [Routing](SKILL-DECISION-GUIDE.md#routing)
+   lists as applicable to the scope; a shortfall is BLOCKED until the handoff
+   supplies the missing entries.
 4. Run the exact `detect --backend auto --prefer "$PREFERENCE"` check above,
    substituting an explicitly requested backend for `auto` when required.
 5. Invoke CLI `run`, not the Python function.

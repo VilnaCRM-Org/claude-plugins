@@ -63,7 +63,8 @@ on standard error, never 1, so the entry fails closed.
 Network (NFR-13): ``tool`` and ``preflight`` (which runs ``gh api``) refuse with exit
 code 2 and no process unless ``--allow-network`` is given, and so does ``exec`` for a
 make key of ``NETWORK_MAKE_KEYS`` (cluster life cycle, chart and image work, the three
-proofs, ``ci_list``). ``generate-profile`` and ``mcp-check`` never reach the network.
+proofs, ``drill_evidence``, ``ci_list``). ``generate-profile`` and ``mcp-check`` never
+reach the network.
 
 Exit codes: 0 done, 1 the profile is invalid, an existing profile would be replaced
 without ``--force``, a started process failed or preflight failed, 2 usage error,
