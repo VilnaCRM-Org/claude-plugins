@@ -39,7 +39,9 @@ Exit codes: 0 pass, 1 blocking finding or missing or unsafe artifact, 2 input or
 from __future__ import annotations
 
 import argparse
+import errno
 import json
+import os
 import re
 import subprocess  # nosec B404
 import sys
@@ -297,28 +299,115 @@ def find_artifact(artifacts: list[Any], key: str, sha: str) -> int | None:
     return max(ids) if ids else None
 
 
-def _target(out: Path, name: str) -> Path:
+def _member_parts(name: str) -> tuple[str, ...]:
     posix = PurePosixPath(name.replace("\\", "/"))
-    if posix.is_absolute() or ".." in posix.parts or _DRIVE.match(name):
+    if (
+        posix.is_absolute()
+        or ".." in posix.parts
+        or _DRIVE.match(name)
+        or not posix.parts
+    ):
         raise UnsafeZipError(f"unsafe zip entry {name!r}")
+    return posix.parts
+
+
+def _target(out: Path, name: str) -> Path:
     target = out
-    for part in posix.parts:
+    for part in _member_parts(name):
         target = target / part
         if target.is_symlink():
             raise UnsafeZipError(f"zip entry {name!r} goes through a symbolic link")
     return target
 
 
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_LINK_ERRORS = (errno.ELOOP, errno.ENOTDIR)
+
+
+def normalise_out(raw: str) -> Path:
+    """The ``--out`` path: ``~`` expanded, a NUL byte refused."""
+    if "\0" in raw:
+        raise ValueError("--out must not contain a NUL byte")
+    return Path(raw).expanduser()
+
+
+def _enter(name: str, parent: int) -> int:
+    """Open the directory ``name`` below ``parent`` with no link followed; make it."""
+    try:
+        return os.open(name, _DIR_FLAGS, dir_fd=parent)
+    except FileNotFoundError:
+        os.mkdir(name, 0o755, dir_fd=parent)
+        return os.open(name, _DIR_FLAGS, dir_fd=parent)
+
+
+def _open_out(out: Path) -> int:
+    """Open ``out`` as a descriptor, walking each part from ``/``, following no link."""
+    absolute = Path(os.path.abspath(out))
+    fd = os.open("/", _DIR_FLAGS)
+    walked = Path("/")
+    try:
+        for part in absolute.parts[1:]:
+            walked = walked / part
+            try:
+                nxt = _enter(part, fd)
+            except OSError as error:
+                if error.errno not in _LINK_ERRORS:
+                    raise
+                raise ValueError(
+                    f"--out goes through a symbolic link or a file at {str(walked)!r};"
+                    f" use the resolved path {os.path.realpath(out)!r}"
+                ) from error
+            os.close(fd)
+            fd = nxt
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _write_member(root: int, name: str, payload: bytes) -> None:
+    """Create one file below ``root`` through descriptors; a link is refused."""
+    *folders, leaf = _member_parts(name)
+    fd = os.dup(root)
+    try:
+        for part in folders:
+            try:
+                nxt = _enter(part, fd)
+            except OSError as error:
+                if error.errno not in _LINK_ERRORS:
+                    raise
+                raise UnsafeZipError(
+                    f"zip entry {name!r} goes through a symbolic link"
+                ) from error
+            os.close(fd)
+            fd = nxt
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        with os.fdopen(os.open(leaf, flags, 0o600, dir_fd=fd), "wb") as stream:
+            stream.write(payload)
+    finally:
+        os.close(fd)
+
+
 def unpack(data: bytes, out: Path) -> list[str]:
-    """Unpack a preview zip below ``out``; an unsafe entry writes nothing."""
+    """Unpack a preview zip below ``out``; an unsafe entry writes nothing.
+
+    The checks of the first pass (names, links, size) are a preflight. The writes
+    themselves go through directory descriptors opened with ``O_NOFOLLOW`` and files
+    created with ``O_EXCL``, so a link planted between the check and the write is
+    refused instead of followed.
+    """
     with zipfile.ZipFile(BytesIO(data)) as archive:
         members = [info for info in archive.infolist() if not info.is_dir()]
-        targets = [_target(out, info.filename) for info in members]
+        for info in members:
+            _target(out, info.filename)
         if sum(info.file_size for info in members) > MAX_UNPACKED_BYTES:
             raise UnsafeZipError("the zip unpacks to more than the size limit")
-        for info, target in zip(members, targets, strict=True):
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(archive.read(info))
+        root = _open_out(out)
+        try:
+            for info in members:
+                _write_member(root, info.filename, archive.read(info))
+        finally:
+            os.close(root)
     return [info.filename for info in members]
 
 
@@ -340,7 +429,10 @@ def _check_fetch_arguments(repo: str, sha: str, key: str, out: Path) -> None:
     if not _ARTIFACT.fullmatch(key) or ".." in key:
         raise ValueError("preview artifact name must be a bare name")
     if out.is_symlink():
-        raise ValueError(f"--out must not be a symbolic link, got {str(out)!r}")
+        raise ValueError(
+            f"--out must not be a symbolic link, got {str(out)!r};"
+            f" use the resolved path {os.path.realpath(out)!r}"
+        )
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
 
@@ -428,7 +520,7 @@ def _cmd_fetch(args: argparse.Namespace) -> int:
         return 2
     try:
         key = _artifact_key(args.profile)
-        names = fetch(args.repo, args.sha, key, Path(args.out))
+        names = fetch(args.repo, args.sha, key, normalise_out(args.out))
     except ArtifactMissingError:
         print(MISSING)
         return 1

@@ -460,6 +460,62 @@ class FetchTests(NoNetworkCase):
                     hosting_scope.unpack(archive, self.out)
                 self.assertEqual(list(outside.iterdir()), [])
 
+    def test_a_link_planted_after_the_preflight_is_refused_not_followed(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        self.out.mkdir()
+        (self.out / "nested").symlink_to(outside, target_is_directory=True)
+        (self.out / "leaf.json").symlink_to(outside / "leaf.json")
+        archive = make_zip({"nested/two.json": b"{}"})
+        with unittest.mock.patch.object(hosting_scope, "_target"):
+            with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "symbolic link"):
+                hosting_scope.unpack(archive, self.out)
+            with self.assertRaises(FileExistsError):
+                hosting_scope.unpack(make_zip({"leaf.json": b"{}"}), self.out)
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_a_file_where_a_folder_belongs_is_refused_and_other_errors_pass(self):
+        self.out.mkdir()
+        (self.out / "plain").write_bytes(b"x")
+        archive = make_zip({"plain/two.json": b"{}"})
+        with unittest.mock.patch.object(hosting_scope, "_target"):
+            with self.assertRaises(hosting_scope.UnsafeZipError):
+                hosting_scope.unpack(archive, self.out)
+            with unittest.mock.patch.object(
+                hosting_scope.os, "mkdir", side_effect=PermissionError("no")
+            ):
+                with self.assertRaises(PermissionError):
+                    hosting_scope.unpack(make_zip({"new/a.json": b"{}"}), self.out)
+
+    def test_an_empty_member_name_is_refused(self):
+        with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "unsafe zip entry"):
+            hosting_scope._member_parts("")
+
+    def test_the_out_path_expands_home_and_refuses_a_nul_byte(self):
+        with unittest.mock.patch.dict(
+            hosting_scope.os.environ, {"HOME": str(self.tmp)}
+        ):
+            self.assertEqual(hosting_scope.normalise_out("~/x"), self.tmp / "x")
+        with self.assertRaisesRegex(ValueError, "NUL"):
+            hosting_scope.normalise_out("a\0b")
+
+    def test_an_out_path_through_a_link_names_the_resolved_path(self):
+        real = self.tmp / "real"
+        real.mkdir()
+        link = self.tmp / "link"
+        link.symlink_to(real, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "resolved path") as caught:
+            hosting_scope.unpack(make_zip({"a.json": b"{}"}), link / "out")
+        self.assertIn(str(real), str(caught.exception))
+        (self.tmp / "afile").write_bytes(b"x")
+        with self.assertRaisesRegex(ValueError, "symbolic link or a file"):
+            hosting_scope.unpack(make_zip({"a.json": b"{}"}), self.tmp / "afile" / "o")
+        with unittest.mock.patch.object(
+            hosting_scope.os, "mkdir", side_effect=PermissionError("no")
+        ):
+            with self.assertRaises(PermissionError):
+                hosting_scope.unpack(make_zip({"a.json": b"{}"}), self.tmp / "n" / "o")
+
     def test_oversized_zip_is_refused(self):
         archive = make_zip({"big.json": b"{}"})
         with unittest.mock.patch.object(hosting_scope, "MAX_UNPACKED_BYTES", 1):

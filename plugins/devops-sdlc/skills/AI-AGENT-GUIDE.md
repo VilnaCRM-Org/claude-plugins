@@ -485,13 +485,14 @@ A NEW reservation is a `reserve` request when no active
 marker exists for that key. The transaction durably increments the count and
 records owner/token before returning RESERVED; a missing or uncertain response
 never refunds/resets that count and requires locked inspection. Evaluate in this
-order and use the first match, even when several coexist: saved count at five or
-more is FAILED; known `caller_stop` is BLOCKED; evidenced open/tripped Ralph
+order and use the first match, even when several coexist: a saved count at or above the
+maximum of its own counter (five for the stage counter, A and B; three for C, R and P; six for W)
+is FAILED; known `caller_stop` is BLOCKED; evidenced open/tripped Ralph
 breaker is FAILED; then missing/invalid required state or run evidence is BLOCKED.
 Escalation is an action, never a persisted status.
 The matching owner may start or observe the already-reserved fifth attempt,
-subject to current stop/state checks, without reserving again. In finish-pr the limit is the
-counter's own maximum (five for the stage counter, A and B; three for C, R and P; six for W). An active or
+subject to current stop/state checks, without reserving again. Outside finish-pr every stage has the
+one counter with the maximum five. An active or
 uncertain reservation blocks every competing session. Preserve counts,
 applicability, evidence and active ownership across sessions and backend changes.
 

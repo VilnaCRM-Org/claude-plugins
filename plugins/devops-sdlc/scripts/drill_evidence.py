@@ -272,7 +272,7 @@ def _check_fetch_args(repo: str, branch: str, out: Path) -> None:
     if linked is not None:
         raise ValueError(
             f"--out must not be or sit below a symbolic link, got {str(out)!r}"
-            f" ({str(linked)!r})"
+            f" ({str(linked)!r}); use the resolved path {os.path.realpath(out)!r}"
         )
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
@@ -425,7 +425,7 @@ def _cmd_fetch(args: argparse.Namespace) -> int:
         fetched, missing = fetch(
             args.repo,
             load_drills(Path(args.profile)),
-            Path(args.out),
+            hosting_scope.normalise_out(args.out),
             branch=args.branch,
         )
     except (hosting_scope.UnsafeZipError, zipfile.BadZipFile) as error:

@@ -385,6 +385,24 @@ class PlatformAndHandoff(unittest.TestCase):
         self.assertIn("gh pr ready PLATFORM_N --repo PLATFORM_OWNER/PLATFORM_REPO", raw)
         self.assertIn("diff BASE...HEAD > target/do-sdlc/platform.diff", raw)
 
+    def test_platform_checkout_is_verified_before_the_diff(self) -> None:
+        raw = _raw_step(9)
+        verify = "Verify the checkout before the diff reads it."
+        self.assertIn(verify, raw)
+        self.assertLess(
+            raw.index(verify),
+            raw.index("diff BASE...HEAD > target/do-sdlc/platform.diff"),
+        )
+        self.assertIn(
+            "git -C PLATFORM_CHECKOUT rev-parse HEAD` must print the head SHA", raw
+        )
+        self.assertIn("rev-parse --verify BASE^{commit}", raw)
+        self.assertIn("rev-parse --verify HEAD^{commit}", raw)
+        self.assertIn(
+            "ends `BLOCKED` and asks the maintainer to update the checkout",
+            " ".join(raw.split()),
+        )
+
     def test_success_is_reported_only_in_the_last_step(self) -> None:
         self.assertNotIn("ends `SUCCESS`", _step(9).split(" 10. Re-query")[0])
         step = _step(11)

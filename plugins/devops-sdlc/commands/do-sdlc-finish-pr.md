@@ -158,6 +158,10 @@ and last the record (11).
    that pull request from the agent identity, as a draft, with the line `Bundle: specs/<N>-<slug>` in its body.
    `PLATFORM_CHECKOUT` is exactly `target/do-sdlc/platform`, a plain `git clone` of the platform repository inside the working directory that the maintainer or the host makes before the run;
    this command only reads it and never clones, because `git clone` is not on the write guard's list. The write guard allows `git -C` only for that path, and only while no part of it and not its `.git` is a symlink and `.git` is a real directory.
+   Verify the checkout before the diff reads it. `git -C PLATFORM_CHECKOUT rev-parse HEAD` must print the head SHA
+   of the platform pull request, and `git -C PLATFORM_CHECKOUT rev-parse --verify BASE^{commit}` and
+   `git -C PLATFORM_CHECKOUT rev-parse --verify HEAD^{commit}` must both resolve. On a mismatch or a failure the
+   stage ends `BLOCKED` and asks the maintainer to update the checkout to that head; no diff is taken from an unverified checkout.
    The diff is `git -C PLATFORM_CHECKOUT diff BASE...HEAD > target/do-sdlc/platform.diff`. Check it first: it must not touch `deploy/chart/release.yaml` or `deploy/prod`, and the check is
    `lint-deploy-diff --opener agent`. The agent never writes the release file or `deploy/prod`, and leaves the merge to a maintainer or the org GitHub App.
 
@@ -269,17 +273,18 @@ mergeable.
 
 ## Iteration guard
 
-MAX_ITERATIONS=5 per stage. Reuse the saved `specs/<N>-<slug>/run-summary.md` as a human report; its adjacent
-`attempts.json` is the only counter authority. Reserve and persist the count with the [atomic
-reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide, keyed by task, stage,
-agent, target and environment, before each pass; missing or unverified locking is BLOCKED. Counters A (5), B
-(5), C (3), R (3), W (6) and P (3) are separate keys of the same record, each reserved before the attempt it
-counts. A count at or above the maximum of its own counter (five for the stage counter, A and B; three for C, R and P; six for W) is FAILED for a new reservation; the matching owner
-may start or observe its already-reserved last attempt, subject to current stop/state checks, without reserving again,
-and an active or uncertain reservation blocks every competing session.
-Print `stage: finish-pr n/5` from the saved record and restate it at every handoff.
-Never reset a counter or a tripped Ralph circuit breaker, however the request arrives, and never retry a
-missing prerequisite.
+MAX_ITERATIONS=5 per stage. Reuse the saved `specs/<N>-<slug>/run-summary.md` as a human report; its
+adjacent `attempts.json` is the only counter authority. Reserve and persist the count with the
+[atomic reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide,
+keyed by task, stage, agent, target and environment, before each pass; missing or unverified locking
+is BLOCKED. Counters A (5), B (5), C (3), R (3), W (6) and P (3) are separate keys of the same
+record, each reserved before the attempt it counts. A count at or above the maximum of its own
+counter (five for the stage counter, A and B; three for C, R and P; six for W) is FAILED for a new
+reservation; the matching owner may start or observe its already-reserved last attempt, subject to
+current stop/state checks, without reserving again, and an active or uncertain reservation blocks
+every competing session. Print `stage: finish-pr n/5` from the saved record and restate it at every
+handoff. Never reset a counter or a tripped Ralph circuit breaker, however the request arrives, and
+never retry a missing prerequisite.
 
 ## Failure escalation
 

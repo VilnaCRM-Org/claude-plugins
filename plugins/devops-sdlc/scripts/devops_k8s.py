@@ -373,19 +373,50 @@ GIT_REDIRECTS = frozenset(
 )
 
 
-def _git_environment(env: dict[str, str]) -> dict[str, str]:
+GIT_READ_VERBS = frozenset(
+    "status diff log show rev-parse cat-file blame describe merge-base ls-files".split()
+)
+GIT_NETWORK_VERBS = frozenset(("fetch", "pull", "push"))
+GIT_DIFF_VERBS = frozenset(("diff", "log", "show"))
+GIT_SAFE_KEYS = (
+    ("safe.bareRepository", "explicit"),
+    ("core.fsmonitor", "false"),
+    ("core.pager", "cat"),
+    ("diff.external", ""),
+)
+
+
+def _git_verb(argv: list[str] | None) -> str | None:
+    """The subcommand of a git argv, after an optional leading ``-C dir``."""
+    args = list(argv or [])
+    if args[1:2] == ["-C"]:
+        args = [args[0], *args[3:]]
+    return args[1] if len(args) > 1 else None
+
+
+def _git_environment(
+    env: dict[str, str], argv: list[str] | None = None
+) -> dict[str, str]:
     """The environment of a git vector: no redirect, one fixed configuration.
 
     A bare repository committed inside the service repository would run its own
-    ``diff.external`` as soon as git starts inside it. ``safe.bareRepository=explicit``
-    makes git refuse to find such a repository by itself. The caller's own
-    ``GIT_CONFIG_*`` entries (and the ``GIT_CONFIG_GLOBAL``, ``GIT_CONFIG_SYSTEM`` and
-    ``GIT_CONFIG_NOSYSTEM`` overrides) are replaced, and the variables that redirect
-    the repository, the work tree or the helper programs, that name a transport,
-    askpass, pager or editor program, or that switch on ``GIT_TRACE*`` output are
-    dropped. The user's global and system git configuration stay readable on purpose:
-    a push or fetch over https takes its credential helper from them, so they are not
-    nulled here. That is a known limit: a hostile global configuration is out of reach.
+    ``diff.external`` as soon as git starts inside it, so
+    ``safe.bareRepository=explicit`` is forced for every verb. The caller's own
+    ``GIT_CONFIG_*`` entries (and the
+    ``GIT_CONFIG_GLOBAL``, ``GIT_CONFIG_SYSTEM`` and ``GIT_CONFIG_NOSYSTEM`` overrides)
+    are replaced, and the variables that redirect the repository, the work tree or the
+    helper programs, that name a transport, askpass, pager or editor program, or that
+    switch on ``GIT_TRACE*`` output are dropped. Three classes follow the verb. A
+    read-only verb (``GIT_READ_VERBS``) reads no system and no global configuration
+    (``GIT_CONFIG_NOSYSTEM=1``, ``GIT_CONFIG_GLOBAL=/dev/null``) and also gets
+    ``core.hooksPath=/dev/null``, so no hook or program of the user's files runs.
+    A network verb (fetch, pull, push) keeps the global configuration, because a
+    credential helper lives there, but ``core.fsmonitor``, ``core.pager`` and
+    ``diff.external`` are forced off for it too. Any other verb keeps the global
+    configuration (a commit needs its identity) with the same forced keys and its
+    repository hooks. A hostile repository-local configuration that sets a textconv
+    or a filter driver is answered by ``--no-ext-diff --no-textconv`` on diff, log
+    and show (see ``_git_hardened``).
     """
     kept = {
         name: value
@@ -393,12 +424,26 @@ def _git_environment(env: dict[str, str]) -> dict[str, str]:
         if name not in GIT_REDIRECTS
         and not name.startswith(("GIT_CONFIG", "GIT_TRACE"))
     }
-    return {
-        **kept,
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": "safe.bareRepository",
-        "GIT_CONFIG_VALUE_0": "explicit",
-    }
+    verb = _git_verb(argv)
+    pairs = list(GIT_SAFE_KEYS)
+    extra: dict[str, str] = {}
+    if verb is None or verb in GIT_READ_VERBS:
+        pairs.append(("core.hooksPath", "/dev/null"))
+        extra = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+    config: dict[str, str] = {"GIT_CONFIG_COUNT": str(len(pairs))}
+    for index, (key, value) in enumerate(pairs):
+        config[f"GIT_CONFIG_KEY_{index}"] = key
+        config[f"GIT_CONFIG_VALUE_{index}"] = value
+    return {**kept, **extra, **config}
+
+
+def _git_hardened(argv: list[str]) -> list[str]:
+    """Add ``--no-ext-diff --no-textconv`` to diff, log and show, after the decision."""
+    verb = _git_verb(argv)
+    if verb not in GIT_DIFF_VERBS:
+        return argv
+    at = argv.index(verb)
+    return [*argv[: at + 1], "--no-ext-diff", "--no-textconv", *argv[at + 1 :]]
 
 
 class Route:
@@ -431,8 +476,11 @@ class Route:
         digest = devops.canonical_hash(intention)
         child = env or _plain_environment(self.profile)
         if bound[0] == "git":
-            child = _git_environment(child)
-        outcome = _launch(bound, self.root, child, self.timeout)
+            child = _git_environment(child, bound)
+            argv_run = _git_hardened(bound)
+        else:
+            argv_run = bound
+        outcome = _launch(argv_run, self.root, child, self.timeout)
         record = {
             "intention": intention,
             "intention_sha256": digest,

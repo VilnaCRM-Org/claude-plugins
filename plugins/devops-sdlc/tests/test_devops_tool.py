@@ -355,22 +355,26 @@ class ToolRouteTests(Base):
             mock.patch.dict(os.environ, hostile),
             mock.patch.object(devops_k8s, "_launch", return_value=done) as launch,
         ):
-            route.run("git", ["git", "status"])
-            route.run("git", ["git", "status"], env=dict(hostile))
+            route.run("git", ["git", "fetch", "origin"])
+            route.run("git", ["git", "fetch", "origin"], env=dict(hostile))
             route.run("make", ["make", "helm-lint"])
         first, second, other = (call.args[2] for call in launch.call_args_list)
         for child in (first, second):
             fixed = {
-                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_COUNT": "4",
                 "GIT_CONFIG_KEY_0": "safe.bareRepository",
                 "GIT_CONFIG_VALUE_0": "explicit",
+                "GIT_CONFIG_KEY_1": "core.fsmonitor",
+                "GIT_CONFIG_VALUE_1": "false",
+                "GIT_CONFIG_KEY_2": "core.pager",
+                "GIT_CONFIG_VALUE_2": "cat",
             }
             for name in hostile:
                 if name in fixed:
                     self.assertEqual(child[name], fixed[name])
                 elif name != "KEEP_ME":
                     self.assertNotIn(name, child)
-            self.assertNotIn("GIT_CONFIG_KEY_1", child)
+            self.assertNotIn("GIT_CONFIG_KEY_4", child)
             self.assertEqual(child["KEEP_ME"], "1")
         self.assertEqual(other["GIT_DIR"], "x")
 
@@ -427,12 +431,123 @@ class ToolRouteTests(Base):
             "GIT_CONFIG_GLOBAL": "/evil",
             "GIT_CONFIG_NOSYSTEM": "0",
         }
-        clean = devops_k8s._git_environment(dirty)
+        clean = devops_k8s._git_environment(dirty, ["git", "fetch", "origin"])
         for name in dirty:
             if name not in ("PATH", "HOME"):
                 self.assertNotIn(name, clean)
         self.assertEqual(clean["HOME"], "/home/x")
         self.assertEqual(clean["GIT_CONFIG_KEY_0"], "safe.bareRepository")
+
+    @staticmethod
+    def _config_of(env: dict[str, str]) -> dict[str, str]:
+        count = int(env["GIT_CONFIG_COUNT"])
+        return {
+            env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"]
+            for i in range(count)
+        }
+
+    def test_git_environment_isolates_config_by_verb_class(self) -> None:
+        base = {"PATH": "/usr/bin", "HOME": "/home/x"}
+        forced = {
+            "safe.bareRepository": "explicit",
+            "core.fsmonitor": "false",
+            "core.pager": "cat",
+            "diff.external": "",
+        }
+        for argv in (
+            ["git", "diff", "A", "B"],
+            ["git", "-C", "target/do-sdlc/platform", "log"],
+            ["git", "show", "X"],
+            ["git", "blame", "f"],
+            ["git", "status"],
+            ["git", "cat-file", "-e", "X"],
+            ["git"],
+        ):
+            env = devops_k8s._git_environment(base, argv)
+            self.assertEqual(env["GIT_CONFIG_GLOBAL"], "/dev/null", argv)
+            self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1", argv)
+            config = self._config_of(env)
+            self.assertEqual(config["core.hooksPath"], "/dev/null", argv)
+            for key, value in forced.items():
+                self.assertEqual(config[key], value, argv)
+        for argv in (
+            ["git", "fetch", "origin"],
+            ["git", "pull"],
+            ["git", "push", "o", "b"],
+        ):
+            env = devops_k8s._git_environment(base, argv)
+            self.assertNotIn("GIT_CONFIG_GLOBAL", env, argv)
+            self.assertNotIn("GIT_CONFIG_NOSYSTEM", env, argv)
+            config = self._config_of(env)
+            self.assertNotIn("core.hooksPath", config, argv)
+            for key, value in forced.items():
+                self.assertEqual(config[key], value, argv)
+        local = devops_k8s._git_environment(base, ["git", "commit", "-m", "x"])
+        self.assertNotIn("GIT_CONFIG_GLOBAL", local)
+        self.assertEqual(self._config_of(local)["core.fsmonitor"], "false")
+
+    def test_git_hardened_adds_the_diff_flags_only_to_diff_log_show(self) -> None:
+        flags = ["--no-ext-diff", "--no-textconv"]
+        self.assertEqual(
+            devops_k8s._git_hardened(["git", "diff", "A", "B"]),
+            ["git", "diff", *flags, "A", "B"],
+        )
+        self.assertEqual(
+            devops_k8s._git_hardened(["git", "-C", "d", "log", "-1"]),
+            ["git", "-C", "d", "log", *flags, "-1"],
+        )
+        self.assertEqual(
+            devops_k8s._git_hardened(["git", "show", "X"]),
+            ["git", "show", *flags, "X"],
+        )
+        for argv in (["git", "status"], ["git", "fetch"], ["git"]):
+            self.assertEqual(devops_k8s._git_hardened(argv), argv)
+
+    def test_a_repository_config_cannot_run_a_textconv_or_a_global_pager(self) -> None:
+        base = Path(self.temp.name) / "tc"
+        work, home, marker = base / "work", base / "home", base / "RAN"
+        work.mkdir(parents=True)
+        home.mkdir()
+        script = base / "conv.sh"
+        script.write_text(
+            f"#!/bin/sh\ntouch '{marker}'\ncat \"$1\"\n", encoding="utf-8"
+        )
+        script.chmod(script.stat().st_mode | stat.S_IXUSR)
+        (home / ".gitconfig").write_text(
+            f"[diff]\n\texternal = {script}\n", encoding="utf-8"
+        )
+        identity = {
+            "GIT_AUTHOR_NAME": "n",
+            "GIT_AUTHOR_EMAIL": "n@example.invalid",
+            "GIT_COMMITTER_NAME": "n",
+            "GIT_COMMITTER_EMAIL": "n@example.invalid",
+            "HOME": str(home),
+            "PATH": os.environ["PATH"],
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+
+        def git(*args: str, env: dict[str, str]) -> None:
+            outcome = devops_k8s._launch(["git", *args], work, env, 30)
+            self.assertIn(outcome.status, ("COMPLETED", "FAILED"), outcome.stderr)
+
+        plain = {k: v for k, v in identity.items() if k != "GIT_CONFIG_NOSYSTEM"}
+        git("init", "-q", ".", env=plain)
+        (work / ".gitattributes").write_text("f diff=tc\n", encoding="utf-8")
+        with (work / ".git" / "config").open("a", encoding="utf-8") as stream:
+            stream.write(f'[diff "tc"]\n\ttextconv = {script}\n')
+        for text in ("a", "b"):
+            (work / "f").write_text(text, encoding="utf-8")
+            git("add", ".", env=plain)
+            git("commit", "-q", "-m", text, env=plain)
+        marker.unlink(missing_ok=True)
+        git("diff", "HEAD~1", "HEAD", env=plain)
+        self.assertTrue(marker.exists(), "the control run must trigger a program")
+        marker.unlink()
+        argv = ["git", "diff", "HEAD~1", "HEAD"]
+        guarded = devops_k8s._git_environment(identity, argv)
+        outcome = devops_k8s._launch(devops_k8s._git_hardened(argv), work, guarded, 30)
+        self.assertEqual(outcome.status, "COMPLETED", outcome.stderr)
+        self.assertFalse(marker.exists())
 
     def test_network_routes_refuse_without_the_flag(self) -> None:
         root = str(self.root)
