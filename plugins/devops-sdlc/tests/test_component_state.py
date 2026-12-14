@@ -77,6 +77,8 @@ PLANNED_REWRITES = frozenset(
         "skills/observability/SKILL.md",
         "skills/python-pulumi/SKILL.md",
         "skills/security-iam/SKILL.md",
+        # Follows from the Story 6.3 helper change; Story 7.1 removes the skill.
+        "skills/terraform-terraspace/SKILL.md",
     }
 )
 
