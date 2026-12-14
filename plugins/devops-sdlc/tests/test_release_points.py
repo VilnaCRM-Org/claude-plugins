@@ -416,22 +416,103 @@ class EpicEightPointTests(unittest.TestCase):
             ["component of epic 5 on disk at epic 8: skills/later/SKILL.md"],
         )
 
-    def test_the_real_plugin_stays_at_0_1_0_through_the_additive_line(self):
-        later = [
-            entry
-            for entry in component_state.load_manifest()["additions"]
-            if entry["epic"] in (5, 6, 7) and (PLUGIN / entry["path"]).exists()
-        ]
-        if later:
-            found = sorted({entry["epic"] for entry in later})
-            self.skipTest(
-                f"a component of epic {found} is on disk; the plan sets no version "
-                "for it before Story 7.3, so the release owns the version"
-            )
+    def test_the_real_plugin_carries_the_release_version_and_the_marketplace_agrees(
+        self,
+    ):
+        # Story 7.3 owns the version change: manifest and marketplace entry say 0.2.0.
         data = json.loads(
             (PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(data["version"], "0.1.0")
+        self.assertEqual(data["version"], "0.2.0")
+        market = json.loads(
+            (PLUGIN.parents[1] / ".claude-plugin" / "marketplace.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        entry = next(p for p in market["plugins"] if p["name"] == data["name"])
+        self.assertEqual(entry["description"], data["description"])
+        self.assertEqual(entry["version"], data["version"])
+        keywords = {k.lower() for k in data["keywords"]}
+        for word in ("kubernetes", "helm", "argo-cd", "argo-rollouts"):
+            self.assertIn(word, keywords)
+        self.assertTrue({"go-feature-flag", "k3d", "tilt"} <= keywords)
+        self.assertFalse(
+            data["description"].startswith(
+                ("DevOps SDLC automation for Terraform", "Terraform")
+            )
+        )
+        self.assertNotIn("terraform", keywords)
+        self.assertFalse(data["description"].startswith("Pulumi"))
+        self.assertNotRegex(
+            data["description"], r"^DevOps SDLC automation for (the )?Pulumi"
+        )
+        # FR-72: the description and keywords name the infrastructure coverage.
+        for word in (
+            "k3s",
+            "contabo",
+            "cloudflare",
+            "cloudnative-pg",
+            "kafka",
+            "valkey",
+            "observability",
+            "backup",
+            "supply-chain",
+            "gitops",
+        ):
+            self.assertIn(word, keywords)
+        for phrase in (
+            "Contabo k3s",
+            "Cloudflare",
+            "CloudNativePG",
+            "Kafka and Valkey",
+            "VictoriaMetrics and VictoriaLogs",
+            "backup and recovery",
+            "supply chain",
+            "best-practice catalog",
+        ):
+            self.assertIn(phrase, data["description"])
+
+    def test_the_ci_workflow_keeps_full_history_and_the_pinned_gates(self):
+        text = (PLUGIN.parents[1] / ".github/workflows/devops-quality.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("fetch-depth: 0", text)
+        for pinned in (
+            "coverage@7.6.7",
+            "--fail-under=100",
+            "ruff@0.15.6",
+            "ty@0.0.21",
+            "bandit[toml]@1.8.6",
+            "--python 3.12",
+            "Agent model check",
+            "xenon@0.9.3",
+            "lint_all.py",
+            "unittest discover -s plugins/devops-sdlc/tests",
+        ):
+            self.assertIn(pinned, text)
+
+    def test_the_agent_model_check_reads_only_the_frontmatter(self):
+        text = (PLUGIN.parents[1] / ".github/workflows/devops-quality.yml").read_text(
+            encoding="utf-8"
+        )
+        step = text.split("Agent model check", 1)[1].split("- name:", 1)[0]
+        self.assertIn('NR>1 && $0=="---"{exit}', step)
+        self.assertNotIn("head -n 1", step)
+
+    def test_the_root_readme_row_matches_the_manifest(self):
+        readme = (PLUGIN.parents[1] / "README.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "devops-sdlc](plugins/devops-sdlc/README.md) version 0.2.0", readme
+        )
+        self.assertNotIn("Terraspace", readme)
+        data = json.loads(
+            (PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
+        )
+        self.assertIn(
+            f"| [devops-sdlc](plugins/devops-sdlc/) | {data['description']} |",
+            readme,
+        )
+        self.assertIn("claude plugin install devops-sdlc@vilnacrm-plugins", readme)
 
 
 class EnvironmentIsolationTests(unittest.TestCase):

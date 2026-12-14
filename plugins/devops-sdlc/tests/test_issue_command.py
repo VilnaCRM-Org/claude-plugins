@@ -305,6 +305,62 @@ class RescopeIdempotence(unittest.TestCase):
         )
 
 
+class RescopeStory74(unittest.TestCase):
+    """Story 7.4: the rendered bodies and the owner-acknowledgment gate of #26."""
+
+    STATEMENTS = (
+        "the bootstrap-infrastructure PR #311",
+        "Contabo k3s",
+        "Cloudflare Free",
+        "no cloud-managed Kubernetes",
+        "**Added in-cluster work.**",
+        "The platform repository (bootstrap-infrastructure) and the local stack, "
+        "k3d with Tilt",
+        "`make stack-test` is a required gate",
+        "org phases P0 to P5",
+        "depends on api-gateway-service#17",
+        "The php, rust and react sibling plugins adopt it as a required gate in org "
+        "phase P3 or, at the latest, when the team lead plugin exists",
+    )
+
+    def test_each_statement_is_in_both_bodies(self) -> None:
+        for name in (
+            "rescope-notification-service-26.md",
+            "rescope-bootstrap-infrastructure-307.md",
+        ):
+            body = " ".join(_body(DOCS / name).split())
+            for needle in self.STATEMENTS:
+                self.assertIn(needle, body, f"{name}: {needle}")
+
+    def test_only_307_states_new_hosting_is_pulumi(self) -> None:
+        pulumi = "New hosting definitions are Pulumi"
+        self.assertIn(pulumi, _body(DOCS / "rescope-bootstrap-infrastructure-307.md"))
+        self.assertNotIn(pulumi, _body(DOCS / "rescope-notification-service-26.md"))
+
+    def test_26_is_gated_on_the_owner_and_k12_needs_a_follow_up(self) -> None:
+        step = (
+            _section("Procedure")
+            .split("### Re-scope mode")[1]
+            .split("\n3. ")[1]
+            .split("\n4. ")[0]
+        )
+        for needle in (
+            "acknowledgment on the issue",
+            "#26 owner acknowledgment pending",
+            "post nothing",
+            "ESCALATED",
+            "K12",
+            "follow-up run",
+        ):
+            self.assertIn(needle, step, needle)
+        self.assertNotIn("is still posted in this run", step)
+        self.assertIn("A run handles one issue only", step)
+        head = (DOCS / "rescope-notification-service-26.md").read_text(encoding="utf-8")
+        self.assertIn("K12", head)
+        self.assertIn("follow-up run", head)
+        self.assertNotIn("K12", _body(DOCS / "rescope-notification-service-26.md"))
+
+
 CRITERIA = "<!-- do-sdlc-criteria -->"
 
 
