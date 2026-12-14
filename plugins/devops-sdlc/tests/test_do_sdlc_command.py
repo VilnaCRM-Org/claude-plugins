@@ -481,12 +481,32 @@ class Hygiene(unittest.TestCase):
             self.assertIsNone(FORBIDDEN.search(_read(path)), path.name)
 
     def test_commit_literals_match_the_convention(self) -> None:
-        pattern = re.compile(
-            r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)"
-            r"\(#(?:[0-9]+|N|<issue>)\): .*"
-        )
-        for literal in re.findall(r"`((?:\w+)\(#[^`]+)`", _read(COMMAND)):
-            self.assertRegex(literal, pattern)
+        sys.path.insert(0, str(PLUGIN / "tests"))
+        try:
+            from test_prompt_contracts import (
+                COMMIT_LITERAL,
+                COMMIT_PLACEHOLDER,
+                COMMIT_TEMPLATE,
+            )
+        finally:
+            sys.path.remove(str(PLUGIN / "tests"))
+        literals = re.findall(r"`((?:\w+)\(#[^`]+)`", _read(COMMAND))
+        self.assertTrue(literals)
+        for literal in literals:
+            with self.subTest(literal=literal):
+                self.assertTrue(
+                    literal == COMMIT_PLACEHOLDER
+                    or COMMIT_LITERAL.match(literal)
+                    or COMMIT_TEMPLATE.match(literal),
+                    literal,
+                )
+        for bad in ("feat(#N): real subject", "feat(#3): ", "feat(#<issue>): real"):
+            self.assertFalse(
+                bad == COMMIT_PLACEHOLDER
+                or COMMIT_LITERAL.match(bad)
+                or COMMIT_TEMPLATE.match(bad),
+                bad,
+            )
 
 
 if __name__ == "__main__":

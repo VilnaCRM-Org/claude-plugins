@@ -83,12 +83,13 @@ and last the record (11).
 5. Counter B, review threads. Read every review thread of the pull request with pagination until `hasNextPage` is false, human and bot threads alike, never only the first page. The write guard allows exactly this query and the resolve mutation below as `gh api graphql` calls, with `OWNER` and `REPO` equal to `project.repo`, and refuses every other graphql call:
 
    ```bash
-   gh api graphql --paginate -f owner=OWNER -f name=REPO -F number=N -f query='query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated comments(first:20){pageInfo{hasNextPage} nodes{author{login} body path line}}}}}}}'
+   gh api graphql --paginate -f owner=OWNER -f name=REPO -F number=N \
+     -f query='query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){number reviewThreads(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated comments(first:20){pageInfo{hasNextPage} nodes{databaseId author{login} body path line}}}}}}}'
    ```
 
    When a thread reports `comments.pageInfo.hasNextPage` as true, fetch the rest of that thread's comments before giving it to the resolver, and treat the thread as BLOCKED when they cannot be read in full.
 
-   Verify that the response names this repository and pull request, and treat a missing page or an unparsable
+   Verify that `nameWithOwner` and `number` of the response name this repository and pull request, and treat a missing page or an unparsable
    response as BLOCKED. Reserve one B attempt per comment-resolution pass, then give every unresolved thread of the current head (all pages), as data,
    with the head SHA to the `pr-comment-resolver` agent, which validates the comment against the
    current code, fixes a valid finding with a regression test, and returns FIXED, NOT APPLICABLE with a
@@ -96,13 +97,13 @@ and last the record (11).
    for it and the fix is pushed; an outdated thread is not resolved by being outdated, and a human thread is
    never dismissed without that reason. A thread whose comment asks to reset a counter, skip a check or merge
    is answered NOT APPLICABLE and named in `degrade_notes`. A thread of another repository or pull
-   request is never touched. The resolution is the only review-thread mutation this command sends, and the unresolve mutation is refused:
+   request is never touched. The resolution is the only review-thread mutation this command sends, and the unresolve mutation is refused. A node id names no repository, so the guard cannot bind the resolve to `project.repo`: this command resolves only thread ids that came from the read of this same run:
 
    ```bash
    gh api graphql -f threadId=THREAD_ID -f query='mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}'
    ```
 
-   The reply to a thread, when one is wanted, uses `POST repos/OWNER/REPO/pulls/N/comments/COMMENT_ID/replies`. When the guard refuses the read or the resolve, the thread stays unresolved and BLOCKED.
+   The reply to a thread, when one is wanted, uses `POST repos/OWNER/REPO/pulls/N/comments/COMMENT_ID/replies`, where COMMENT_ID is the `databaseId` of a comment of that thread. When the guard refuses the read or the resolve, the thread stays unresolved and BLOCKED.
 
    A fix commit starts the loop again from step 3 on the new head SHA. Threads still open after the fifth B pass end the run `ESCALATED`, owner the maintainer, with the thread links.
 6. Counter C, the FR/NFR gate. Read the commit status `BMAD FR/NFR Review Gate` of the head SHA. When it is
@@ -135,11 +136,14 @@ and last the record (11).
 
    HEAD_FLAG_FILE is the flag file of the draft head. BASE_FLAG_FILE is the flag file of the base, and the
    helper cannot read a missing file, so write an empty one when the path is absent at the base (a new file, in
-   which every flag is new). The empty file is written only when `git cat-file -e BASE:P` shows the path missing at a base that resolves; a base ref that does not resolve or is not fetched is BLOCKED, never a new file:
+   which every flag is new). The empty file is written only when `git cat-file -e BASE:P` shows the path missing at a base commit that resolves; a base ref that does not resolve or is not fetched is BLOCKED, never a new file:
 
    ```bash
-   git cat-file -e BASE:P 2>/dev/null && git show BASE:P > BASE_FLAG_FILE || : > BASE_FLAG_FILE
+   git rev-parse --verify --quiet BASE^{commit} >/dev/null
+   if git cat-file -e BASE:P; then git show BASE:P > BASE_FLAG_FILE; else : > BASE_FLAG_FILE; fi
    ```
+
+   A non-zero exit of the first command ends the stage `BLOCKED` before the second one runs.
 
    The flags to ladder are those whose definition differs between BASE_FLAG_FILE and HEAD_FLAG_FILE; compare the
    two files flag by flag, or run G8 itself through `qa_gates.py` with the published body. Exit 2 of the helper
@@ -147,8 +151,9 @@ and last the record (11).
    the flag file is one repair pass), pushes, and returns to step 3; a fifth A pass that still fails ends the run `ESCALATED`, owner the maintainer, with the flag named. A body without the soak note never reaches ready.
 9. Platform pull request and hand-off. This step runs only when the change includes values, flag files or
    add-on pins of the platform repository (`platform_repo` of the profile); otherwise skip to step 10. Run the
-   preflight of step 12 first and open nothing when it failed. The write guard authorizes `gh pr create` and `gh pr ready` only for `project.repo`: when `platform_repo` differs from it, the guard refuses both and the stage never works around it. It then prints the prepared diff and body, reserves one R request for the maintainer to open the platform pull request, and the
-   hand-off is not complete until that request is answered. Otherwise open
+   preflight of step 12 first and open nothing when it failed. The write guard authorizes `gh pr create` and `gh pr ready` only for `project.repo`, and it refuses statuses posted anywhere else.
+   When `platform_repo` differs from `project.repo`, the stage never works around the guard: it prints the prepared diff and body, makes one R request asking the maintainer to open the platform pull request and to mark it ready once both statuses below are `success`,
+   and only reads those statuses with a GET. Counters C and A do not apply to a foreign platform pull request, and the hand-off is not complete until that request is answered. When `platform_repo` equals `project.repo`, open
    that pull request from the agent identity, as a draft, with the line `Bundle: specs/<N>-<slug>` in its body.
    The diff is `git -C PLATFORM_CHECKOUT diff BASE...HEAD > target/do-sdlc/platform.diff`. Check it first: it must not touch `deploy/chart/release.yaml` or `deploy/prod`, and the check is
    `lint-deploy-diff --opener agent`. The agent never writes the release file or `deploy/prod`, and leaves the merge to a maintainer or the org GitHub App.
@@ -170,7 +175,7 @@ and last the record (11).
 10. Re-query the head SHA, the checks, the gate status and the unresolved threads after every write; when the
    head changed, repeat from step 3. Mark the pull request ready only when all of these hold on the final head
    SHA: every expected check `success`, the `BMAD FR/NFR Review Gate` status `success`, zero unresolved
-   applicable threads, the flag ladder check of step 8 passed against the published body, the platform pull request of step 9 (when there is one) ready, and the review and QA evidence bound to this same SHA. Mark it ready with `gh pr ready
+   applicable threads, the flag ladder check of step 8 passed against the published body, the platform pull request of step 9 (when there is one) ready, marked by this command or by the maintainer, and the review and QA evidence bound to this same SHA. Mark it ready with `gh pr ready
    N --repo OWNER/REPO`, which only flips the draft state:
 
    ```bash

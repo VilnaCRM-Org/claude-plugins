@@ -205,13 +205,33 @@ class Loops(unittest.TestCase):
         self.assertIn("finish-fr-nfr-I.log", text)
         self.assertNotIn("finish-fr-nfr.log", text)
 
+    def test_graphql_text_is_byte_identical_to_the_allowlist(self) -> None:
+        import sys
+
+        sys.path.insert(0, str(PLUGIN / "scripts"))
+        import allowlist
+
+        text = _text()
+        self.assertIn(f"-f query='{allowlist.GRAPHQL_READ}'", text)
+        self.assertIn(f"-f query='{allowlist.GRAPHQL_RESOLVE}'", text)
+
+    def test_reply_id_and_repository_checks_have_their_fields(self) -> None:
+        step = _step(5)
+        self.assertIn("nodes{databaseId author{login}", _raw_step(5))
+        self.assertIn("COMMENT_ID is the `databaseId`", step)
+        self.assertIn("`nameWithOwner` and `number` of the response", step)
+        self.assertIn(
+            "resolves only thread ids that came from the read of this same run", step
+        )
+
     def test_thread_comment_pagination_rule(self) -> None:
         text = _text()
         self.assertIn("comments(first:20){pageInfo{hasNextPage}", text)
         self.assertIn("comments.pageInfo.hasNextPage", text)
 
     def test_every_gh_call_is_on_the_allowlist(self) -> None:
-        blocks = re.findall(r"```\w*\n(.*?)```", _text(), flags=re.S)
+        text = re.sub(r"\\\n\s*", "", _text())
+        blocks = re.findall(r"```\w*\n(.*?)```", text, flags=re.S)
         calls = [
             line.strip()
             for block in blocks
@@ -316,9 +336,14 @@ class PlatformAndHandoff(unittest.TestCase):
     def test_empty_base_flag_file_when_absent_at_base(self) -> None:
         raw = _raw_step(8)
         self.assertIn(
-            "git cat-file -e BASE:P 2>/dev/null && git show BASE:P > BASE_FLAG_FILE"
-            " || : > BASE_FLAG_FILE",
+            "git rev-parse --verify --quiet BASE^{commit} >/dev/null\n"
+            "   if git cat-file -e BASE:P; then git show BASE:P > BASE_FLAG_FILE;"
+            " else : > BASE_FLAG_FILE; fi",
             raw,
+        )
+        self.assertNotIn("2>/dev/null &&", raw)
+        self.assertIn(
+            "non-zero exit of the first command ends the stage `BLOCKED`", _step(8)
         )
         step = _step(8)
         self.assertIn("write an empty one when the path is absent at the base", step)
@@ -327,6 +352,16 @@ class PlatformAndHandoff(unittest.TestCase):
         )
         self.assertIn("Exit 2 of the helper (unreadable input) is BLOCKED", step)
         self.assertIn("whose definition differs", step)
+
+    def test_foreign_platform_repo_is_a_maintainer_hand_off(self) -> None:
+        step = _step(9)
+        self.assertIn("When `platform_repo` differs from `project.repo`", step)
+        self.assertIn("makes one R request asking the maintainer to open", step)
+        self.assertIn("mark it ready once both statuses below are `success`", step)
+        self.assertIn("only reads those statuses with a GET", step)
+        self.assertIn("Counters C and A do not apply to a foreign platform", step)
+        self.assertIn("When `platform_repo` equals `project.repo`, open", step)
+        self.assertIn("marked by this command or by the maintainer", _step(10))
 
     def test_platform_ready_call_and_diff_source(self) -> None:
         raw = _raw_step(9)

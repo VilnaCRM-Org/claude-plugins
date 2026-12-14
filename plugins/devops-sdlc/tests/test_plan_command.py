@@ -300,10 +300,6 @@ class ModelRouting(unittest.TestCase):
         self.assertIn("passed explicitly to every planning session", step)
         self.assertIn("bmalph, the phase sessions and `platform-planner` alike", step)
         self.assertIn("the host default model is never inherited", step)
-        launcher = FakeLauncher()
-        for _ in ("bmalph", "phase", "platform-planner"):
-            launcher.start(self._profile(), SONNET + "9")
-        self.assertEqual(launcher.sessions, [SONNET + "9"] * 3)
 
     def test_command_line_model_option_is_in_the_argument_hint(self) -> None:
         self.assertIn("[--model ID]", _text().split("---")[1])

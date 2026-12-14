@@ -31,6 +31,11 @@ The rules follow the Safety Model:
   ``gh api`` write) must name exactly ``profile.project.repo``.
   A default branch is recognised by name (``main``, ``master``, ``trunk``,
   ``develop``) because the function holds no repository state.
+* ``gh api graphql`` permits exactly two forms: the review-thread read, bound to
+  ``profile.project.repo``, and the resolve of one well-formed thread id. A node
+  id names no repository, so the resolve is not bound to one: the command
+  resolves only thread ids that came from its own read. Every other graphql
+  call, the unresolve mutation and any absolute-URL endpoint included, is refused.
 
 * Check-only forms (Story 8.10, ADR-53): ``cloud-init schema --config-file``,
   ``nft -c -f``, ``shellcheck``, ``kubeconform``, ``yq`` reads of a readable
@@ -195,7 +200,7 @@ COSIGN_READ = frozenset(
     ("verify", "verify-attestation", "verify-blob", "tree", "triangulate", "version")
 )
 GIT_SUBCOMMANDS = frozenset(
-    "status diff log show rev-parse branch switch checkout add commit restore "
+    "status diff log show rev-parse cat-file branch switch checkout add commit restore "
     "fetch pull ls-files blame describe merge-base push".split()
 )
 DEFAULT_BRANCHES = frozenset(("main", "master", "trunk", "develop", "HEAD"))
@@ -1082,10 +1087,10 @@ def _api_request(args: list[str]) -> tuple[str, str] | str:
 
 GRAPHQL_READ = (
     "query($owner:String!,$name:String!,$number:Int!,$endCursor:String)"
-    "{repository(owner:$owner,name:$name){pullRequest(number:$number)"
-    "{reviewThreads(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} "
+    "{repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number)"
+    "{number reviewThreads(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} "
     "nodes{id isResolved isOutdated comments(first:20){pageInfo{hasNextPage} "
-    "nodes{author{login} body path line}}}}}}}"
+    "nodes{databaseId author{login} body path line}}}}}}}"
 )
 GRAPHQL_RESOLVE = (
     "mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId})"
@@ -1118,7 +1123,7 @@ def _graphql_read(fields: dict[str, str], repo: str) -> Decision | None:
         return None
     if f"{fields['owner']}/{fields['name']}".lower() != repo.lower():
         return _no("the review-thread read must name the approved repository")
-    if not fields["number"].isdecimal():
+    if not re.fullmatch(r"[0-9]{1,10}", fields["number"]):
         return None
     return _yes("gh api graphql reads the review threads of the approved repo")
 
@@ -1153,7 +1158,9 @@ def _gh_api(args: list[str], repo: str | None) -> Decision:
     path = endpoint.split("?", 1)[0].lstrip("/")
     if ".." in path.split("/") or "%" in path:
         return _no(f"gh api path {path} is not canonical")
-    if path == "graphql":
+    if "://" in path:
+        return _no("gh api takes a repository path, never an absolute URL")
+    if path.rstrip("/").lower().rsplit("/", 1)[-1] == "graphql":
         return _no("gh api graphql cannot be inspected and is refused")
     if method in ("GET", "HEAD"):
         return _yes(f"gh api {method} read")

@@ -710,6 +710,57 @@ class CliTests(Base):
         self.assertEqual(target.read_text(encoding="utf-8"), '{"concurrent": true}\n')
         self.assertEqual([p.name for p in target.parent.iterdir()], ["ledger.json"])
 
+    def seed_parsed(self) -> dict[str, object]:
+        return {
+            "stages": [],
+            "counters": sc.load_ledger(self.write_ledger())["counters"],
+            "scale": None,
+        }
+
+    def test_seed_falls_back_to_exclusive_create_without_hard_links(self) -> None:
+        target = self.root / "nolink" / "ledger.json"
+        with mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")):
+            self.assertTrue(sc.seed_ledger(self.seed_parsed(), 7, target))
+        self.assertEqual(sc.load_ledger(target)["issue"], 7)
+        self.assertEqual([p.name for p in target.parent.iterdir()], ["ledger.json"])
+
+    def test_seed_fallback_loses_the_race_quietly(self) -> None:
+        target = self.root / "nolink-race" / "ledger.json"
+        real = tempfile.mkstemp
+
+        def racing(*args: object, **kwargs: object) -> tuple[int, str]:
+            made = real(*args, **kwargs)
+            target.write_text('{"concurrent": true}\n', encoding="utf-8")
+            return made
+
+        with (
+            mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")),
+            mock.patch.object(sc.tempfile, "mkstemp", racing),
+        ):
+            self.assertFalse(sc.seed_ledger(self.seed_parsed(), 7, target))
+        self.assertEqual(target.read_text(encoding="utf-8"), '{"concurrent": true}\n')
+        self.assertEqual([p.name for p in target.parent.iterdir()], ["ledger.json"])
+
+    def test_seed_fallback_closes_the_descriptor_when_fdopen_fails(self) -> None:
+        target = self.root / "nolink-fd" / "ledger.json"
+        real_fdopen = os.fdopen
+        calls: list[int] = []
+
+        def failing(fd: int, *args: object, **kwargs: object) -> object:
+            calls.append(fd)
+            if len(calls) == 2:
+                raise OSError("fdopen failed")
+            return real_fdopen(fd, *args, **kwargs)  # type: ignore[call-overload]
+
+        with (
+            mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")),
+            mock.patch.object(sc.os, "fdopen", failing),
+            self.assertRaises(OSError),
+        ):
+            sc.seed_ledger(self.seed_parsed(), 7, target)
+        with self.assertRaises(OSError):
+            os.fstat(calls[1])
+
     def test_resume_reads_head_from_git(self) -> None:
         with mock.patch.object(sc, "git_head", return_value="d" * 40):
             code, out, _ = self.run_main(

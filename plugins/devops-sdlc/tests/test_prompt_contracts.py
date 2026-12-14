@@ -1492,11 +1492,11 @@ class CommitAndFlagLiteralTests(unittest.TestCase):
             "env HELM_DEBUG=1 helm upgrade x",
             "command kubectl apply -f a",
             "! kubectl get pods",
-            "$ sudo -n true",
+            "$ sudo kubectl get pods",
             "KUBECONFIG=k kubectl get pods",
         ):
-            if "sudo -n" not in line:
-                self.assertTrue(RAW_FENCE_LINE.match(line), line)
+            self.assertTrue(RAW_FENCE_LINE.match(line), line)
+        self.assertFalse(RAW_FENCE_LINE.match("$ sudo -n true"))
         self.assertFalse(RAW_FENCE_LINE.match("echo helm"))
         self.assertTrue(unguarded_span("Never merge. Then run `kubectl apply -f a`."))
         self.assertFalse(unguarded_span("Never run `kubectl apply -f a`. Then wait."))

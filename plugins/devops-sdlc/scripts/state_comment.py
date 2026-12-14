@@ -441,8 +441,8 @@ def _write_cache(cache: Path, issue: int, body: str) -> None:
 def seed_ledger(parsed: dict[str, Any], issue: int, path: Path) -> bool:
     """Create a ledger from a parsed comment; never replace an existing one.
 
-    The hard link is an exclusive create, so a ledger a concurrent stage made
-    after the first check is left untouched.
+    The create is exclusive, so a ledger a concurrent stage made after the
+    first check is left untouched.
     """
     if path.exists():
         return False
@@ -458,15 +458,43 @@ def seed_ledger(parsed: dict[str, Any], issue: int, path: Path) -> bool:
         "scale": parsed["scale"],
     }
     path.parent.mkdir(parents=True, exist_ok=True)
+    return _create_exclusive(path, json.dumps(ledger, indent=2) + "\n")
+
+
+def _create_exclusive(path: Path, text: str) -> bool:
+    """Write ``text`` to ``path`` only when no file exists there; report whether it did.
+
+    A hard link of a finished temp file is the exclusive create, so no reader
+    sees a half-written ledger. On a filesystem without hard links the link
+    fails with another error and an ``O_EXCL`` create takes its place.
+    """
     handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".ledger-")
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(json.dumps(ledger, indent=2) + "\n")
-        os.link(temp, path)
-    except FileExistsError:
-        return False
+            stream.write(text)
+        try:
+            os.link(temp, path)
+        except FileExistsError:
+            return False
+        except OSError:
+            return _create_without_link(path, text)
     finally:
         os.unlink(temp)
+    return True
+
+
+def _create_without_link(path: Path, text: str) -> bool:
+    try:
+        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return False
+    try:
+        stream = os.fdopen(descriptor, "w", encoding="utf-8")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    with stream:
+        stream.write(text)
     return True
 
 

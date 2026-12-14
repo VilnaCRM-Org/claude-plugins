@@ -708,7 +708,6 @@ class GhApiTests(unittest.TestCase):
         return self.api(*args, "-f", f"query={query}")
 
     def test_graphql_allows_exactly_the_thread_read_and_the_resolve(self):
-        read = ("owner=o", "name=r")
         self.assertTrue(
             self.api(
                 "graphql",
@@ -732,7 +731,10 @@ class GhApiTests(unittest.TestCase):
                 f"query={al.GRAPHQL_RESOLVE}",
             ).allowed
         )
-        self.assertEqual(read, ("owner=o", "name=r"))
+        self.assertTrue(
+            self.graphql(al.GRAPHQL_READ, "owner=O", "name=R", "number=7").allowed,
+            "the repository name is compared without case",
+        )
 
     def test_graphql_refuses_everything_else(self):
         unresolve = al.GRAPHQL_RESOLVE.replace(
@@ -749,6 +751,8 @@ class GhApiTests(unittest.TestCase):
             self.graphql(al.GRAPHQL_READ, "owner=o", "name=other", "number=7"),
             self.graphql(al.GRAPHQL_READ, "owner=x", "name=r", "number=7"),
             self.graphql(al.GRAPHQL_READ, "owner=o", "name=r", "number=7x"),
+            self.graphql(al.GRAPHQL_READ, "owner=o", "name=r", "number=" + "7" * 11),
+            self.graphql(al.GRAPHQL_READ, "owner=o", "name=r", "number=" + chr(0xFF17)),
             self.graphql(al.GRAPHQL_READ, "owner=o", "name=r"),
             self.graphql(al.GRAPHQL_READ, "owner=o", "name=r", "number=7", "extra=1"),
             self.graphql(al.GRAPHQL_RESOLVE, "threadId=T1", "extra=1"),
@@ -780,6 +784,81 @@ class GhApiTests(unittest.TestCase):
                 "-f",
                 f"query={al.GRAPHQL_RESOLVE}",
                 profile={},
+            ).allowed
+        )
+
+    def test_graphql_thread_read_selects_the_ids_the_command_uses(self):
+        for field in ("nameWithOwner", "number", "databaseId"):
+            self.assertIn(field, al.GRAPHQL_READ)
+
+    def test_graphql_through_an_absolute_url_or_a_path_is_refused(self):
+        query = f"query={al.GRAPHQL_READ}"
+        fields = ("-f", "owner=o", "-f", "name=r", "-F", "number=7")
+        for endpoint in (
+            "https://api.github.com/graphql",
+            "https://api.github.com/graphql/",
+            "http://example.com/x",
+            "api/graphql",
+            "/api/graphql",
+            "GraphQL",
+            "repos/o/r/graphql?x=1",
+        ):
+            for extra in ((), ("-X", "GET")):
+                with self.subTest(endpoint=endpoint, extra=extra):
+                    verdict = self.api(endpoint, *extra, *fields, "-f", query)
+                    self.assertFalse(verdict.allowed, verdict.reason)
+        self.assertIn(
+            "absolute URL", self.api("https://api.github.com/repos/o/r").reason
+        )
+        self.assertTrue(self.api("repos/o/r/pulls", "-f", "q=a://b").allowed)
+
+    def test_git_cat_file_reads_a_path_at_a_base(self):
+        self.assertTrue(
+            decide("git", "cat-file", "-e", "origin/main:flags.yml").allowed
+        )
+        self.assertTrue(decide("git", "show", "origin/main:flags.yml").allowed)
+        self.assertTrue(
+            decide(
+                "git", "rev-parse", "--verify", "--quiet", "origin/main^{commit}"
+            ).allowed
+        )
+
+    def test_platform_repo_other_than_the_project_repo_is_refused(self):
+        profile = {**PROFILE, "platform_repo": "o/platform"}
+        for words in (
+            (
+                "gh",
+                "pr",
+                "create",
+                "--draft",
+                "--repo",
+                "o/platform",
+                "--base",
+                "main",
+                "--head",
+                "b",
+                "--title",
+                "feat(#1): x",
+                "--body-file",
+                "target/do-sdlc/platform-body.md",
+            ),
+            ("gh", "pr", "ready", "4", "--repo", "o/platform"),
+            ("gh", "pr", "ready", "4", "--repo=o/platform"),
+        ):
+            with self.subTest(words=words):
+                verdict = al.decide(list(words), None, profile)
+                self.assertFalse(verdict.allowed, verdict.reason)
+        for words in (
+            ("gh", "pr", "ready", "4", "--repo", "o/r"),
+            ("gh", "api", "repos/o/platform/commits/abc/status"),
+        ):
+            with self.subTest(words=words):
+                self.assertTrue(al.decide(list(words), None, profile).allowed)
+        self.assertFalse(
+            al.decide(
+                ["gh", "api", "-X", "POST", "repos/o/platform/statuses/abc"],
+                None,
+                profile,
             ).allowed
         )
 
