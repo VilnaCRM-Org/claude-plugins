@@ -232,10 +232,11 @@ class NetworkTests(unittest.TestCase):
 
     def test_the_test_module_count_equals_the_pinned_count(self) -> None:
         # Exact pin (owner decision 2026-12-14): the stories split the tests by
-        # script, command, skill and gate, so the count is 77, not the 44 first
-        # planned. A deleted module fails here. Story 7.5 re-pins the final number.
+        # script, command, skill and gate, so the count is 78 (77 plus test_docs_set.py
+        # of Story 7.2), not the 44 first planned. A deleted module fails here.
+        # Story 7.5 re-pins the final number.
         modules = list(Path(__file__).resolve().parent.glob("test_*.py"))
-        self.assertEqual(len(modules), 77)
+        self.assertEqual(len(modules), 78)
 
     def refused(self, call) -> tuple[int, str]:
         errors = io.StringIO()

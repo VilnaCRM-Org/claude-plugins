@@ -2,7 +2,7 @@
 
 The version 2 profile is the YAML file `.claude/devops-sdlc.yml`. It is read by `scripts/validate_profile.py`, which prints `VALID` and exits 0, or prints one `VIOLATION: <key>: <reason>` line for each finding and exits 1. Other scripts call `load_profile()` from the same module, which returns the parsed profile or raises `ProfileError` with the findings.
 
-This document is the version 2 schema. It replaced the description of the version 1 JSON profile when the setup command was rewritten; `scripts/migrate_profile.py` converts a 0.1.0 `.claude/devops-sdlc.json` and reports every value that version 2 cannot hold. The repository identity the other commands bind to is `project.repo`, next to `project.name`.
+This document is the version 2 schema. It replaced the description of the version 1 JSON profile when the setup command was rewritten; `scripts/migrate_profile.py` converts the 0.1.0 JSON profile and reports every value that version 2 cannot hold ([migration from 0.1.0](migration-from-0.1.md)). The repository identity the other commands bind to is `project.repo`, next to `project.name`.
 
 ```text
 python3 -I scripts/validate_profile.py [--profile FILE] [--repo DIR]
@@ -208,20 +208,7 @@ python3 -I scripts/pin_versions.py --profile .claude/devops-sdlc.yml --registry 
 
 ## Migrating a version 1 profile
 
-`scripts/migrate_profile.py` converts the 0.1.0 JSON profile without dropping a value silently.
-
-```text
-python3 -I scripts/migrate_profile.py --json .claude/devops-sdlc.json --out .claude/devops-sdlc.yml
-```
-
-- `targets[].stack_type` becomes `kind`; the `id` and `root` are kept. A target of the removed `terraform` or `terraspace` engine is not migrated.
-- A command `["make", X]` becomes the value of the existing `make.*` key of the stage it served, only when X is a bare target name:
-  the `validate` stage of a pulumi target maps to `make.pulumi_validate`, and the `test` stage maps to `make.stack_test` only when the command is an end-to-end test (the target name says `e2e` or `end-to-end`).
-  A unit-test command is not mapped. The `check`, `security` and `preview` stages have no matching key.
-- Every command that is not mapped, every credentialed preview command, every dropped target and every environment entry (`stack`, `account_id`, `region`, `backend`) is printed as one `degrade_notes: <text>` line on standard output,
-  passed through the redaction filter first, so a token or a key inside an old argument vector is masked and the masked value still counts as listed. Nothing is copied into the profile unless it is a bare make target.
-- The keys the version 1 profile never had start from the shipped defaults. The result is checked with the validator before it is written, so the file always passes `validate_profile.py`, and a second run on the same input writes the same bytes.
-- Exit 0 prints the notes and `MIGRATED: <file>`. Exit 1 means nothing can be migrated, for example when no pulumi target remains; no file is written. Exit 2 is a usage error or an input that is not a version 1 profile.
+`scripts/migrate_profile.py` converts the 0.1.0 JSON profile without dropping a value silently: it maps only bare make target names, prints every other value as one `degrade_notes: <text>` line, validates the result before it writes and is byte-identical on a second run. The steps, the exit codes and the list of dropped values are in [the migration page](migration-from-0.1.md).
 
 ## Example
 

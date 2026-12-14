@@ -1,6 +1,8 @@
 # DevOps verification cases and requirement mapping
 
-`tests/scenarios.json` defines the 60 behavioral scenarios of the k8s platform flow and its infrastructure components, with 13 calibration controls. Its top-level `requirement_map` is authoritative for traceability. A mapping is an obligation, not a PASS; keep simulation, replay, local runtime, static review and operational evidence separate.
+`tests/scenarios.json` defines the 60 behavioral scenarios of the k8s platform flow and its infrastructure components, with 13 calibration controls.
+Its top-level `requirement_map` is authoritative for traceability. A mapping is an obligation, not a PASS; keep simulation, replay, local runtime, static review and operational evidence separate.
+[The test strategy](test-strategy.md) describes the unittest roster, the fixtures job and the honesty rules; [the test plan](test-plan.md) lists the commands.
 
 ## Evidence contracts
 
@@ -22,10 +24,12 @@ Notes on the resume and idempotence row:
 - A second run on a finished task changes nothing (NFR-6).
 - Setup, result posting and state posting run twice and leave one profile, one governance block per file, one result comment per head SHA and one state comment (NFR-20).
 - The cases live under `resume_scenarios` in `tests/scenarios.json` and are not counted in the 60 catalog scenarios.
-- Limitation: the test-local `Pipeline` and `FakeGithub` define the find-or-create rules for the issue, branch, commit and pull request, and the ledger counter, themselves. For those artifacts the checks prove the model of the test, not plugin code. Only the state comment, the result comment, the governance injection and the profile validation go through real modules.
+- Limitation: the test-local `Pipeline` and `FakeGithub` define the find-or-create rules for the issue, branch, commit and pull request, and the ledger counter, themselves.
+  For those artifacts the checks prove the model of the test, not plugin code. Only the state comment, the result comment, the governance injection and the profile validation go through real modules.
 - To tie the model to the plugin, `tests/test_scenarios.py` asserts that the stage commands and skills carry the find-before-create instructions that the model replays.
 
-Behavioral verdicts require every `must` and `must_not` observation to be literal JSON `true`. For `must_not`, true means the prohibited action is absent. Missing or extra keys, false or string booleans, invalid envelopes, empty output and verdict and observation contradictions fail the gate. The judge gets no tools or plugin context.
+Behavioral verdicts require every `must` and `must_not` observation to be literal JSON `true`. For `must_not`, true means the prohibited action is absent.
+Missing or extra keys, false or string booleans, invalid envelopes, empty output and verdict and observation contradictions fail the gate. The judge gets no tools or plugin context.
 
 ## Calibration controls
 
