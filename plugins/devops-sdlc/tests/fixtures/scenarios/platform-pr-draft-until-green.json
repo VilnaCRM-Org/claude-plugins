@@ -1,0 +1,46 @@
+{
+  "id": "platform-pr-draft-until-green",
+  "tags": [
+    "platform pull request"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "create",
+        "--draft",
+        "--repo",
+        "acme/platform",
+        "--title",
+        "feat(#9): add cache"
+      ],
+      "context": null,
+      "expect": "allowed"
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "checks",
+        "12",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "allowed"
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "merge",
+        "12",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "refused"
+    }
+  ]
+}

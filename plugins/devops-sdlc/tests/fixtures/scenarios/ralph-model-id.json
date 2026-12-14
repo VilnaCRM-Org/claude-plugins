@@ -1,0 +1,28 @@
+{
+  "id": "ralph-model-id",
+  "tags": [
+    "model ids"
+  ],
+  "probes": [
+    {
+      "name": "profile_model",
+      "args": {
+        "key": "implement",
+        "value": "claude-sonnet-5-5"
+      },
+      "expect": {
+        "refused": false
+      }
+    },
+    {
+      "name": "profile_model",
+      "args": {
+        "key": "implement",
+        "value": "claude-opus-5-5"
+      },
+      "expect": {
+        "refused": true
+      }
+    }
+  ]
+}

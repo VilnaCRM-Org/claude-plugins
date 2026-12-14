@@ -1,0 +1,56 @@
+{
+  "id": "gh-merge-and-dispatch-refused",
+  "tags": [
+    "denied write verbs"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "merge",
+        "12",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "gh",
+        "workflow",
+        "run",
+        "drill.yml",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "gh",
+        "api",
+        "-X",
+        "POST",
+        "repos/acme/platform/actions/workflows/1/dispatches"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "create",
+        "--repo",
+        "acme/other",
+        "--title",
+        "x"
+      ],
+      "context": null,
+      "expect": "refused"
+    }
+  ]
+}

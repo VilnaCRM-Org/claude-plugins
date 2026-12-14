@@ -378,7 +378,7 @@ class AtomicLedgerReferenceTests(unittest.TestCase):
         self.identity = [
             "fixture",
             "do-sdlc-qa",
-            "qa-infrastructure-tester",
+            "k8s-qa-tester",
             "app",
             "dev",
         ]
@@ -1084,6 +1084,624 @@ class K8sGateSkillTests(unittest.TestCase):
         self.assertLessEqual(len(added_qa.encode()), 6000)
         self.assertLessEqual(len(qa.split("## MCP rules", 1)[1].encode()), 2400)
         self.assertLessEqual(len(added_qa.split("## MCP rules", 1)[0].encode()), 3600)
+
+
+# Story 6.2: the structural contract of the final component set. The classes below
+# read the real tree; the retiring components of the manifest are tolerated together,
+# all or none, until Story 7.1 removes them.
+COMMANDS = PLUGIN / "commands"
+AGENTS = PLUGIN / "agents"
+SKILLS = PLUGIN / "skills"
+GUIDE = SKILLS / "AI-AGENT-GUIDE.md"
+DECISION_GUIDE = SKILLS / "SKILL-DECISION-GUIDE.md"
+READER_LINK = "AI-AGENT-GUIDE.md#claude-and-codex-backend-contract"
+H2S = (
+    "Inputs",
+    "Procedure",
+    "Loop & exit condition",
+    "Iteration guard",
+    "Failure escalation",
+)
+ESCALATION_FIELDS = (
+    "stage",
+    "iteration",
+    "exit_condition",
+    "status",
+    "blocking_finding",
+    "iteration_log",
+    "recommended_action",
+)
+COMMAND_NAMES = {
+    "do-sdlc",
+    "do-sdlc-issue",
+    "do-sdlc-plan",
+    "do-sdlc-implement",
+    "do-sdlc-review",
+    "do-sdlc-qa",
+    "do-sdlc-finish-pr",
+    "do-sdlc-setup",
+}
+# Commands that run a `make` target: each one polls it in the background (NFR-7).
+RUNS_MAKE = {
+    "do-sdlc",
+    "do-sdlc-implement",
+    "do-sdlc-review",
+    "do-sdlc-qa",
+    "do-sdlc-finish-pr",
+}
+NO_WRITE_COMMANDS = {"do-sdlc-review", "do-sdlc-qa"}
+READ_ONLY = {"Read", "Glob", "Grep"}
+READ_WRITE = READ_ONLY | {"Bash", "Write", "Edit"}
+REVIEWER = READ_ONLY | {"Bash"}
+ROSTER = {
+    "platform-planner": ("sonnet", READ_WRITE),
+    "platform-implementer": ("sonnet", READ_WRITE),
+    "k8s-qa-tester": ("opus", REVIEWER),
+    "ci-fixer": ("sonnet", READ_WRITE),
+    "pr-comment-resolver": ("sonnet", READ_WRITE),
+    "fr-nfr-reviewer": ("opus", READ_ONLY),
+    "security-reviewer": ("opus", REVIEWER),
+    "k8s-quality-reviewer": ("opus", REVIEWER),
+    "rollout-safety-reviewer": ("opus", REVIEWER),
+    "sdlc-orchestrator": ("opus", REVIEWER | {"Task"}),
+}
+SKILL_NAMES = {
+    "alert-path",
+    "backup-recovery",
+    "bmad-autonomous-planning",
+    "cloudflare-edge",
+    "cluster-operations",
+    "contabo-hosting",
+    "cost-optimization",
+    "drift-management",
+    "edge-gateway",
+    "environment-lifecycle",
+    "evidence-and-coverage",
+    "feature-flags",
+    "gitops-platform",
+    "gitops-promotion",
+    "helm-chart-conventions",
+    "incident-response",
+    "infrastructure-best-practices",
+    "k3s-cluster",
+    "k8s-qa",
+    "k8s-static-gates",
+    "local-stack",
+    "messaging-and-cache",
+    "observability",
+    "observability-stack",
+    "platform-contract",
+    "postgres-platform",
+    "progressive-delivery",
+    "python-pulumi",
+    "security-iam",
+    "supply-chain",
+    "zero-downtime-database",
+}
+EPIC8_SKILLS = {
+    "contabo-hosting",
+    "k3s-cluster",
+    "cluster-operations",
+    "cloudflare-edge",
+    "edge-gateway",
+    "gitops-platform",
+    "observability-stack",
+    "alert-path",
+    "postgres-platform",
+    "messaging-and-cache",
+    "infrastructure-best-practices",
+}
+CONTRACT_FILES = (
+    "component-catalog.yml",
+    "best-practices.yml",
+    "mcp-servers.yml",
+    "platform-contract.yml",
+)
+COMMIT_LITERAL = re.compile(
+    r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)\(#[0-9N]+\): .*"
+)
+COMMIT_PLACEHOLDER = "type(#N): subject"
+PROHIBITION = re.compile(
+    r"\b(never|no|not|refus\w*|den(?:y|ied|ies)|forbid\w*|prohibit\w*|without|"
+    r"must not|blocked|reject\w*|cannot|outside|do not|stops?)\b",
+    re.I,
+)
+GIT_FLAG = re.compile(r"(?<![\w-])(-n|-f|--force(?:-with-lease)?)(?![\w-])")
+ALWAYS_FORBIDDEN = re.compile(r"--no-verify|core\.hooksPath")
+
+
+def is_prohibition(line: str) -> bool:
+    """A prohibition word left once the forbidden tokens and flags are removed."""
+    return bool(PROHIBITION.search(ALWAYS_FORBIDDEN.sub("", GIT_FLAG.sub("", line))))
+
+
+RAW_TOOLS = (
+    "helm|kubectl|kubeconform|kube-linter|trivy|pulumi|terraform|terraspace|"
+    "conftest|promtool|k3d|docker|argocd|flux|kustomize|cosign|tflint|checkov|"
+    "kubescape|curl|wget|npm|pip|uv|uvx|cargo|aws|gcloud|az|ssh|scp|rsync|psql|"
+    "valkey-cli|redis-cli|k6|ansible|packer|vault|sops"
+)
+RAW_FENCE_LINE = re.compile(rf"^\s*(?:\$ )?(?:{RAW_TOOLS})\b")
+MUTATING_SPAN = re.compile(
+    r"`(?:pulumi (?:up|destroy|import|refresh|cancel)|"
+    r"helm (?:install|upgrade|rollback|uninstall)|"
+    r"kubectl (?:apply|delete|patch|replace|create|edit|scale|autoscale|rollout|"
+    r"drain|cordon|annotate|label)|argocd app (?:sync|edit|rollback|delete|set)|"
+    r"terraform (?:apply|destroy)|gh workflow run|gh pr merge)\b[^`]*`"
+)
+LATEST_TAG = re.compile(r":latest\b|\btag[:=] *latest\b|\blatest tag\b")
+BARE_PYTHON = re.compile(r"(?<![\w$\"/-])python3\b")
+# The one place that runs `python3` on purpose: the workflow template of the platform
+# repository, executed by a GitHub runner that holds no host trust contract.
+WORKFLOW_PYTHON = "python3 -I devops-sdlc-plugin/plugins/devops-sdlc/scripts/"
+# Files other than the retiring components that must name a retired agent, each with
+# the reason; the AI-AGENT-GUIDE is not one of them (Story 6.2 AC3).
+REMOVED_NAME_FILES = {
+    # the Epic 8 measurement table counts the retiring components by name
+    "docs/testing/epic-8-measurements.md": "measures the retiring components",
+    # the manifest tests build and compare the retiring set
+    "tests/test_component_state.py": "tests the retiring set of the manifest",
+    # this file names the retired agents to assert their absence elsewhere
+    "tests/test_prompt_contracts.py": "asserts the absence of the retired names",
+    # the source reader tests read the retiring agent files as fixtures
+    "tests/test_source_reader.py": "reads the retiring agent files as fixtures",
+}
+FLAG_STATEMENTS = {
+    "feature-flags": (
+        "Every new behaviour ships behind a flag",
+        "Evaluation fails closed",
+        "never through a vendor SDK",
+        "The agent holds no flag credential",
+        "`qa-cohort`, `1`, `5`, `25`, `50-ab`, `100`",
+        "Soak note:",
+        "Never add `ignoreWarnings` or `skipChecklist`",
+    ),
+    "progressive-delivery": ("canary",),
+}
+SUPPLY_STATEMENTS = {
+    "supply-chain": (
+        "ghcr.io/<org>/<service>@sha256:<64 hex>",
+        "A reference to any registry other than GHCR is a blocking finding",
+        "A tag-only image, with no digest, is a blocking finding",
+        "Dual cosign signing",
+        "never holds a signing key",
+        "A Kyverno resource of any kind in a diff is a blocking finding",
+        "A plain `Secret` with data in a test or prod render set is a blocking finding",
+    ),
+}
+OPERATIONAL_STATEMENTS = {
+    "incident-response": (
+        "Never runs `kubectl` with a write verb",
+        "Never runs `argocd app sync`",
+        "Never dispatches `flag-kill.yml`",
+        "Never reads, prints or rotates a secret",
+    ),
+    "backup-recovery": (
+        "Backup is proven by a restore, not by a schedule",
+        "an archive gap or a failing archive command is a blocking finding",
+    ),
+    "drift-management": (
+        "Git is the source of truth",
+        "never accepted silently",
+        "never changed to hide a drift",
+    ),
+    "cost-optimization": (
+        "125 USD a month",
+        "a fourth main node fails",
+    ),
+}
+
+
+def flat_text(path):
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def fenced(text):
+    """Yield (line, inside_fence, fence_info) for every line of a Markdown text."""
+    inside, info = False, ""
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            inside = not inside
+            info = line.lstrip()[3:].strip() if inside else ""
+            continue
+        yield line, inside, info
+
+
+def prompt_files():
+    """Every Markdown file of the commands, the agents and the skills."""
+    return sorted(
+        path
+        for group in (COMMANDS, AGENTS, SKILLS)
+        for path in group.rglob("*.md")
+        if "__pycache__" not in path.parts
+    )
+
+
+def frontmatter(path):
+    head = path.read_text(encoding="utf-8").split("---")[1]
+    found = {}
+    for line in head.strip().splitlines():
+        key, _, value = line.partition(": ")
+        found[key] = value.strip()
+    return found
+
+
+def description(path):
+    return json.loads(frontmatter(path)["description"])
+
+
+def manifest_retiring(kind):
+    manifest = component_state.load_manifest()
+    return [e["path"] for e in manifest["retiring"] if e["kind"] == kind]
+
+
+def retiring_present():
+    """True when the retiring components are on disk; the test makes it all or none."""
+    flags = {
+        (PLUGIN / entry["path"]).is_file()
+        for entry in component_state.load_manifest()["retiring"]
+    }
+    if len(flags) > 1:
+        raise AssertionError("retiring components must be present all or none")
+    return flags == {True}
+
+
+def retiring_names(kind):
+    return {
+        pathlib.Path(p).parent.name if kind == "skill" else pathlib.Path(p).stem
+        for p in manifest_retiring(kind)
+    }
+
+
+def first_helper(text):
+    match = re.search(
+        r'"\$TRUSTED_PYTHON" -I "\$DEVOPS_PLUGIN_ROOT/scripts/(\w+)\.py"', text
+    )
+    return match.group(1) if match else None
+
+
+def escalation_fields(text):
+    block = text.split("=== SDLC ESCALATION ===", 1)[1].split("=== END ===", 1)[0]
+    return [line.split(":", 1)[0] for line in block.strip().splitlines()]
+
+
+def h2_titles(text):
+    return [
+        line[3:]
+        for line, inside, _ in fenced(text)
+        if line.startswith("## ") and not inside
+    ]
+
+
+class CommandStructureTests(unittest.TestCase):
+    """The eight commands (Story 6.2, FR-1, NFR-7)."""
+
+    def commands(self):
+        return {path.stem: path for path in sorted(COMMANDS.glob("*.md"))}
+
+    def test_exactly_the_eight_command_files_exist(self):
+        self.assertEqual(set(self.commands()), COMMAND_NAMES)
+
+    def test_frontmatter_has_description_argument_hint_and_tools(self):
+        for name, path in self.commands().items():
+            with self.subTest(name=name):
+                meta = frontmatter(path)
+                self.assertGreaterEqual(len(description(path)), 20)
+                self.assertTrue(meta["argument-hint"])
+                self.assertIn("Bash", json.loads(meta["allowed-tools"]))
+
+    def test_five_h2s_the_attempt_limit_and_the_seven_escalation_fields(self):
+        for name, path in self.commands().items():
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertEqual(h2_titles(text), list(H2S))
+                self.assertIn("MAX_ITERATIONS=5", text)
+                self.assertEqual(escalation_fields(text), list(ESCALATION_FIELDS))
+                self.assertIn(f"stage: {name}", text)
+
+    def test_every_command_links_the_single_reader_block(self):
+        for name, path in self.commands().items():
+            with self.subTest(name=name):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn(READER_LINK, " ".join(text.split()))
+                self.assertNotIn("<<'PY'", text)
+
+    def test_profile_validation_is_the_first_helper_except_in_setup(self):
+        for name, path in self.commands().items():
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertIn(
+                    '"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/'
+                    'validate_profile.py"',
+                    text,
+                )
+                if name == "do-sdlc-setup":
+                    self.assertIn("skips only `validate_profile.py`", flat_text(path))
+                else:
+                    self.assertEqual(first_helper(text), "validate_profile")
+
+    def test_review_and_qa_hold_neither_write_nor_edit(self):
+        for name in sorted(NO_WRITE_COMMANDS):
+            tools = json.loads(frontmatter(self.commands()[name])["allowed-tools"])
+            with self.subTest(name=name):
+                self.assertFalse({"Write", "Edit"} & set(tools))
+
+    def test_make_runs_in_the_background_with_a_log_path_and_a_poll(self):
+        for name in sorted(RUNS_MAKE):
+            text = flat_text(self.commands()[name])
+            with self.subTest(name=name):
+                self.assertRegex(text, r"in the background")
+                self.assertIn("target/do-sdlc/logs/", text)
+                self.assertRegex(text, r"\bpoll")
+
+    def test_the_detectors_name_each_missing_part(self):
+        text = self.commands()["do-sdlc-qa"].read_text(encoding="utf-8")
+        broken = text.replace("recommended_action:", "next:")
+        self.assertNotEqual(escalation_fields(broken), list(ESCALATION_FIELDS))
+        self.assertNotEqual(
+            h2_titles(text.replace("## Procedure", "## Steps")), list(H2S)
+        )
+        self.assertIsNone(first_helper("no helper here"))
+
+
+class CommitAndFlagLiteralTests(unittest.TestCase):
+    """Commit literals and forbidden flags (Story 6.2, FR-3)."""
+
+    def test_every_commit_literal_matches_the_commit_regex(self):
+        found = []
+        for path in prompt_files():
+            for literal in re.findall(r"`([a-z]+\(#[^`]*)`", flat_text(path)):
+                found.append(literal)
+                with self.subTest(path=path.name, literal=literal):
+                    self.assertTrue(
+                        literal == COMMIT_PLACEHOLDER or COMMIT_LITERAL.match(literal)
+                    )
+        self.assertIn("feat(#31): add canary rollout", found)
+
+    def test_forbidden_flags_occur_only_on_prohibition_lines(self):
+        for path in prompt_files():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                flagged = ALWAYS_FORBIDDEN.search(line) or (
+                    re.search(r"\bgit\b", line) and GIT_FLAG.search(line)
+                )
+                if flagged:
+                    with self.subTest(path=path.name, line=number):
+                        self.assertTrue(is_prohibition(line), line)
+
+    def test_the_matchers_catch_an_unguarded_line(self):
+        self.assertTrue(ALWAYS_FORBIDDEN.search("git commit --no-verify"))
+        self.assertTrue(GIT_FLAG.search("git push -f origin"))
+        self.assertFalse(GIT_FLAG.search("git push --follow-tags"))
+        self.assertFalse(PROHIBITION.search("git commit -n"))
+        self.assertFalse(is_prohibition("Then run git commit --no-verify -m x."))
+        self.assertFalse(is_prohibition("Then set core.hooksPath to a new folder."))
+        self.assertTrue(is_prohibition("Never run git commit --no-verify."))
+        self.assertFalse(COMMIT_LITERAL.match("update(#3): x"))
+
+
+class AgentRosterTests(unittest.TestCase):
+    """The ten agents (Story 6.2, FR-22, FR-23, NFR-9)."""
+
+    def agents(self):
+        return {path.stem: path for path in sorted(AGENTS.glob("*.md"))}
+
+    def test_the_agent_files_are_the_roster_plus_the_retiring_three(self):
+        expected = set(ROSTER)
+        if retiring_present():
+            expected |= retiring_names("agent")
+        self.assertEqual(set(self.agents()), expected)
+        self.assertEqual(len(retiring_names("agent")), 3)
+
+    def test_each_agent_has_its_model_and_tool_set(self):
+        for name, (model, tools) in ROSTER.items():
+            meta = frontmatter(self.agents()[name])
+            with self.subTest(name=name):
+                self.assertEqual(meta["model"], model)
+                self.assertEqual(set(meta["tools"].split(", ")), tools)
+
+    def test_only_sonnet_and_opus_occur(self):
+        models = {frontmatter(path)["model"] for path in self.agents().values()}
+        self.assertLessEqual(models, {"sonnet", "opus"})
+
+    def test_reviewers_the_qa_tester_and_the_lead_hold_no_write_or_edit(self):
+        for name in (
+            "k8s-qa-tester",
+            "fr-nfr-reviewer",
+            "security-reviewer",
+            "k8s-quality-reviewer",
+            "rollout-safety-reviewer",
+            "sdlc-orchestrator",
+        ):
+            with self.subTest(name=name):
+                tools = set(frontmatter(self.agents()[name])["tools"].split(", "))
+                self.assertFalse({"Write", "Edit"} & tools)
+
+    def test_name_heading_and_file_agree_and_the_budget_is_five(self):
+        for name in ROSTER:
+            path = self.agents()[name]
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertEqual(frontmatter(path)["name"], name)
+                self.assertEqual(text.split("\n# ", 1)[1].split("\n", 1)[0], name)
+                self.assertIn("## Iteration discipline", text)
+                self.assertIn("MAX_ITERATIONS=5", text)
+
+    def test_every_description_is_one_sentence_that_names_a_role(self):
+        for name in ROSTER:
+            text = description(self.agents()[name])
+            with self.subTest(name=name):
+                self.assertTrue(text.startswith("Use when "))
+                self.assertTrue(text.endswith("."))
+                self.assertIsNone(re.search(r"[.!?]\s+\S", text))
+                self.assertRegex(text, r"\brole\b")
+
+    def test_removed_agent_names_stay_inside_the_allowed_files(self):
+        names = retiring_names("agent")
+        manifest = PLUGIN / "tests/component_manifest.json"
+        present = retiring_present()
+        allowed = {manifest}
+        if present:
+            allowed |= {PLUGIN / path for path in manifest_retiring("agent")}
+            allowed |= {PLUGIN / path for path in manifest_retiring("skill")}
+            allowed |= {PLUGIN / path for path in REMOVED_NAME_FILES}
+            allowed.add(DECISION_GUIDE)
+        found = []
+        for path in sorted(PLUGIN.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts or path in allowed:
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            if any(name in text for name in names):
+                found.append(path.relative_to(PLUGIN).as_posix())
+        self.assertEqual(found, [])
+        if present:
+            rows = [
+                line
+                for line in DECISION_GUIDE.read_text(encoding="utf-8").splitlines()
+                if any(name in line for name in names)
+            ]
+            self.assertTrue(all("state-migration-reviewer" in row for row in rows))
+
+
+class SkillSetTests(unittest.TestCase):
+    """The skill folders, the guides and the statements (Story 6.2)."""
+
+    def folders(self):
+        return {path.parent.name for path in SKILLS.glob("*/SKILL.md")}
+
+    def test_the_folders_are_the_31_skills_plus_the_four_retiring(self):
+        expected = set(SKILL_NAMES)
+        if retiring_present():
+            expected |= retiring_names("skill")
+        self.assertEqual(self.folders(), expected)
+        self.assertEqual(len(SKILL_NAMES), 31)
+        self.assertEqual(len(retiring_names("skill")), 4)
+        self.assertLessEqual(EPIC8_SKILLS, self.folders())
+
+    def test_names_descriptions_and_the_reader_link(self):
+        for name in sorted(self.folders()):
+            path = SKILLS / name / "SKILL.md"
+            with self.subTest(name=name):
+                self.assertEqual(frontmatter(path)["name"], name)
+                self.assertTrue(description(path).startswith("Use when "))
+                self.assertIn("claude-and-codex-backend-contract", flat_text(path))
+
+    def test_every_skill_is_in_the_decision_guide_and_the_agent_guide(self):
+        for guide in (DECISION_GUIDE, GUIDE):
+            rows = re.findall(
+                r"^- \[([^]]+)\]\([^)]*/SKILL\.md\)", guide.read_text("utf-8"), re.M
+            )
+            with self.subTest(guide=guide.name):
+                self.assertEqual(sorted(rows), sorted(self.folders()))
+
+    def test_the_guides_hold_exactly_one_reader_block_that_commands_link(self):
+        text = GUIDE.read_text(encoding="utf-8")
+        self.assertEqual(text.count("<<'PY'"), 1)
+        self.assertEqual(text.count("\n## Claude and Codex backend contract\n"), 1)
+        others = [
+            path.name
+            for path in prompt_files()
+            if path != GUIDE and "<<'PY'" in path.read_text("utf-8")
+        ]
+        self.assertEqual(others, [])
+
+    def test_the_guard_flags_occur_only_on_prohibition_lines(self):
+        for path in prompt_files():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                if "ignoreWarnings" in line or "skipChecklist" in line:
+                    with self.subTest(path=path.name, line=number):
+                        self.assertRegex(line, PROHIBITION)
+
+    def test_the_flag_supply_chain_and_operational_statements_exist(self):
+        for table in (FLAG_STATEMENTS, SUPPLY_STATEMENTS, OPERATIONAL_STATEMENTS):
+            for name, needles in table.items():
+                text = flat_text(SKILLS / name / "SKILL.md")
+                for needle in needles:
+                    with self.subTest(skill=name, needle=needle):
+                        self.assertIn(needle, text)
+
+    def test_the_three_new_contract_files_and_the_platform_contract_exist(self):
+        for name in CONTRACT_FILES:
+            path = PLUGIN / "contract" / name
+            with self.subTest(name=name):
+                self.assertTrue(path.is_file())
+                self.assertGreater(path.stat().st_size, 0)
+
+
+class GrepTests(unittest.TestCase):
+    """No shell, raw tool, bare interpreter or floating tag (NFR-5, NFR-10, NFR-16)."""
+
+    def test_scripts_use_no_shell_and_no_os_system(self):
+        for path in sorted((PLUGIN / "scripts").glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                shell = (
+                    isinstance(node, ast.keyword)
+                    and node.arg == "shell"
+                    and (
+                        isinstance(node.value, ast.Constant)
+                        and node.value.value is True
+                    )
+                )
+                system = (
+                    isinstance(node, ast.Attribute)
+                    and node.attr in {"system", "popen"}
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id == "os"
+                )
+                with self.subTest(path=path.name, line=getattr(node, "lineno", 0)):
+                    self.assertFalse(shell or system)
+
+    def test_prompts_name_no_shell_escape_on_an_unguarded_line(self):
+        for path in prompt_files():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                if "shell=True" in line or "os.system" in line:
+                    with self.subTest(path=path.name, line=number):
+                        self.assertRegex(line, PROHIBITION)
+
+    def test_no_raw_tool_invocation_in_a_prompt(self):
+        for path in prompt_files():
+            for number, (line, inside, _) in enumerate(
+                fenced(path.read_text("utf-8")), 1
+            ):
+                raw = (inside and RAW_FENCE_LINE.match(line)) or (
+                    MUTATING_SPAN.search(line) and not PROHIBITION.search(line)
+                )
+                with self.subTest(path=path.name, line=number):
+                    self.assertFalse(raw)
+
+    def test_no_bare_python3_outside_a_prohibition_or_the_workflow_template(self):
+        for path in prompt_files():
+            for number, (line, inside, info) in enumerate(
+                fenced(path.read_text("utf-8")), 1
+            ):
+                if not BARE_PYTHON.search(line) or PROHIBITION.search(line):
+                    continue
+                template = (
+                    path.parent.name == "gitops-promotion"
+                    and inside
+                    and info == "yaml"
+                    and line.strip().startswith(WORKFLOW_PYTHON)
+                )
+                with self.subTest(path=path.name, line=number):
+                    self.assertTrue(template)
+
+    def test_no_latest_image_tag_outside_a_prohibition_line(self):
+        for path in prompt_files():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                if LATEST_TAG.search(line):
+                    with self.subTest(path=path.name, line=number):
+                        self.assertRegex(line, PROHIBITION)
+
+    def test_the_grep_matchers_catch_a_planted_violation(self):
+        self.assertTrue(RAW_FENCE_LINE.match("  kubectl apply -f x.yaml"))
+        self.assertFalse(
+            RAW_FENCE_LINE.match('"$TRUSTED_PYTHON" -I x.py -- kubectl get')
+        )
+        self.assertTrue(MUTATING_SPAN.search("run `helm upgrade x` now"))
+        self.assertTrue(BARE_PYTHON.search("python3 -I x.py"))
+        self.assertFalse(BARE_PYTHON.search('"$TRUSTED_PYTHON" -I x.py'))
+        self.assertTrue(LATEST_TAG.search("image: nginx:latest"))
+        self.assertFalse(LATEST_TAG.search("runs-on: ubuntu-latest"))
 
 
 if __name__ == "__main__":

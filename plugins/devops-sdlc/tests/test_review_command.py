@@ -215,7 +215,6 @@ class Lenses(unittest.TestCase):
             "security-reviewer": "SEC-n",
             "rollout-safety-reviewer": "RS-n",
             "fr-nfr-reviewer": "FRN-n",
-            "state-migration-reviewer": None,
         }
         step = _step(4)
         for agent, ident in lenses.items():

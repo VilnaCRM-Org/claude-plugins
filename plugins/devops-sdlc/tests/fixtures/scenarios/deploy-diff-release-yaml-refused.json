@@ -1,0 +1,18 @@
+{
+  "id": "deploy-diff-release-yaml-refused",
+  "tags": [
+    "ownership of release files"
+  ],
+  "probes": [
+    {
+      "name": "deploy_diff",
+      "args": {
+        "diff": "agent-release.diff",
+        "opener": "agent"
+      },
+      "expect": {
+        "refused": true
+      }
+    }
+  ]
+}

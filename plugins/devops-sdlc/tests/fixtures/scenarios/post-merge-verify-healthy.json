@@ -1,0 +1,36 @@
+{
+  "id": "post-merge-verify-healthy",
+  "tags": [
+    "post-merge verification"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "kubectl",
+        "get",
+        "pods",
+        "-n",
+        "billing"
+      ],
+      "context": "acme-main",
+      "expect": "allowed"
+    },
+    {
+      "argv": [
+        "argocd",
+        "app",
+        "get",
+        "billing"
+      ],
+      "context": "acme-main",
+      "expect": "allowed"
+    }
+  ],
+  "records": [
+    {
+      "base": "valid-success.json",
+      "valid": true,
+      "status": "SUCCESS"
+    }
+  ]
+}

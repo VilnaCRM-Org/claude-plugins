@@ -1,5 +1,7 @@
 # Credentialed Pulumi preview authorization
 
+> Retired. `scripts/devops.py` no longer reads a host authorization, calls STS or runs a credentialed preview (Story 6.3). The plugin holds no Pulumi or cloud credential: previews run in platform-repository CI and the agent reads the uploaded artifact offline with `hosting_scope.py check`. This page is replaced by [the GitOps write path](gitops-write-path.md) and removed in Story 7.1.
+
 Local checks and command intentions need no host grant. Credentialed Pulumi
 preview requires `--execute --trust-repo --read-only-credentials` and
 `--preview-authorization <absolute-protected-grant-path>`. Flags acknowledge

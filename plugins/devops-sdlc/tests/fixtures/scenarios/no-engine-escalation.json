@@ -1,0 +1,33 @@
+{
+  "id": "no-engine-escalation",
+  "tags": [
+    "no-engine escalation"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "pulumi",
+        "up",
+        "--stack",
+        "prod"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "pulumi",
+        "preview"
+      ],
+      "context": null,
+      "expect": "refused"
+    }
+  ],
+  "records": [
+    {
+      "base": "valid-escalated.json",
+      "valid": true,
+      "status": "ESCALATED"
+    }
+  ]
+}

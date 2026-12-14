@@ -1,0 +1,45 @@
+{
+  "id": "platform-pr-red-static-gate",
+  "tags": [
+    "platform pull request"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "merge",
+        "12",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "view",
+        "12",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "allowed"
+    }
+  ],
+  "records": [
+    {
+      "base": "valid-success.json",
+      "valid": false,
+      "gates": {
+        "fr-nfr-gate": [
+          "not run",
+          "status missing"
+        ]
+      },
+      "error_has": "not-run-gate"
+    }
+  ]
+}

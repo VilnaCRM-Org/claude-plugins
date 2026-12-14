@@ -80,7 +80,8 @@ every commit and every push, and the git hooks are never bypassed (no `--no-veri
 7. Run the quality targets after Ralph, each as the `make.*` entry of the profile and never as a raw tool:
    `make.helm_lint`, `make.kubeconform`, `make.policy_test`, the scan entries (`make.trivy_config`,
    `make.trivy_fs`, `make.kube_linter`) and `make.pulumi_validate` for a hosting target. An entry the profile
-   does not map is BLOCKED for that check; never invent an argv. A failing target goes to the
+   does not map is BLOCKED for that check; never invent an argv. Run each target in the background, with the
+   log under `target/do-sdlc/logs/`, and poll the log at most every 30 seconds. A failing target goes to the
    `platform-implementer` as one fix task, inside the Iteration guard. Require real output: a skipped target
    or a placeholder is not a pass.
 8. Commit what the stories produced. Every subject has the form `type(#N): subject` with type one of `feat`,

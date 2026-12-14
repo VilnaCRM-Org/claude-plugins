@@ -1,0 +1,26 @@
+{
+  "id": "one-replica-chart",
+  "tags": [
+    "one-replica chart"
+  ],
+  "probes": [
+    {
+      "name": "replicas",
+      "args": {
+        "replicas": 1
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "replicas",
+      "args": {
+        "replicas": 2
+      },
+      "expect": {
+        "refused": false
+      }
+    }
+  ]
+}

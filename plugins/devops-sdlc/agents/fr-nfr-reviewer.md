@@ -44,7 +44,7 @@ Mark fixture, live, skipped and blocked evidence separately.
 
 Read implementation, specifications and existing sanitized QA artifacts only.
 This role has no Bash, Write or Edit capability in native Claude. Ask the caller
-for independent qa-infrastructure-tester observations when a runtime check is
+for independent k8s-qa-tester observations when a runtime check is
 missing; QA executes under the verified host policy and returns observations.
 Each observation must record the current source SHA, target/environment, exact
 invocation and sanitized inputs, working directory, exit code and outcome,

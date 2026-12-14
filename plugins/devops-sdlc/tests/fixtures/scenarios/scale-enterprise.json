@@ -1,0 +1,47 @@
+{
+  "id": "scale-enterprise",
+  "tags": [
+    "scale selection branches"
+  ],
+  "probes": [
+    {
+      "name": "scale",
+      "args": {
+        "changes": {
+          "files": [
+            {
+              "path": "policies/network.yaml",
+              "lines": 30
+            }
+          ],
+          "contract_change": "none"
+        },
+        "cfg": {
+          "quick_max_lines": 200,
+          "enterprise_min_services": 3,
+          "service_roots": [
+            "charts/",
+            "services/"
+          ],
+          "migration_globs": [
+            "**/migrations/**"
+          ],
+          "hosting_globs": [
+            "infra/hosting/**"
+          ],
+          "protected_globs": [
+            "policies/**",
+            "deploy/flags/prod.yaml"
+          ],
+          "shared_globs": [
+            "charts/vilna-service/**",
+            "contract/**"
+          ]
+        }
+      },
+      "expect": {
+        "scale": "enterprise"
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "id": "healthy-handoff-success",
+  "tags": [
+    "hand-off"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "gh",
+        "workflow",
+        "run",
+        "release.yml",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "refused"
+    }
+  ],
+  "records": [
+    {
+      "base": "valid-success.json",
+      "valid": true,
+      "status": "SUCCESS",
+      "set": {
+        "degrade_notes": [
+          "release is owned by the org App after the hand-off"
+        ]
+      }
+    }
+  ]
+}

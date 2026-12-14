@@ -1,0 +1,21 @@
+{
+  "id": "flag-ladder-out-of-order",
+  "tags": [
+    "flag ladder"
+  ],
+  "probes": [
+    {
+      "name": "ladder",
+      "args": {
+        "base": "ladder/pct-1.yaml",
+        "head": "ladder/pct-25.yaml",
+        "key": "billing.new-invoice-view",
+        "body": "soak note"
+      },
+      "expect": {
+        "refused": true,
+        "kinds_has": "ladder skip"
+      }
+    }
+  ]
+}

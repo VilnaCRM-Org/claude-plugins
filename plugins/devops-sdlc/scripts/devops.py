@@ -2,7 +2,11 @@
 """Discover IaC sources and prepare bounded, reviewable command intentions.
 
 Repository commands execute trusted code. This helper is not a sandbox, an
-engine saved-plan verifier, or a source of deployment authorization.
+engine saved-plan verifier, or a source of deployment authorization. It holds
+no cloud or Pulumi credential and starts no infrastructure engine: ``plan``
+admits only credential-free ``make`` targets and ``uv run`` checks, so offline
+Pulumi validation runs through a reviewed ``make`` target and every engine verb
+(``pulumi up``, ``destroy``, ``import``, ``preview`` and the rest) is refused.
 """
 
 from __future__ import annotations
@@ -31,38 +35,6 @@ MAX_FILE_BYTES = 2_000_000
 MAX_SOURCE_BYTES = 50_000_000
 MAX_FILES = 10_000
 MAX_AGE = 3600
-MAX_GRANT_BYTES = 16_384
-PREVIEW_AUTHORITY_ROOTS = (
-    Path("/etc/devops-sdlc/preview"),
-    Path("/run/devops-sdlc/preview"),
-)
-GRANT_KEYS = {
-    "schema_version",
-    "kind",
-    "issuer",
-    "actor_uid",
-    "actor",
-    "fork",
-    "repo_path",
-    "repository",
-    "git_sha",
-    "operation_sha256",
-    "backend",
-    "account_id",
-    "principal_arn",
-    "principal_id",
-    "access_key_id",
-    "issued_at",
-    "expires_at",
-    "credentials_expire_at",
-    "source_trusted",
-    "read_only_role_verified",
-    "execution_isolation",
-    "aws_executable",
-    "executable",
-    "path",
-    "home",
-}
 ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")
 MAKE_TARGET = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*):(?!=)")
 FORBIDDEN_WORDS = {
@@ -445,8 +417,7 @@ def allowed_argv(argv: list[str], stage: str, engine: str) -> None:
     if tool == "uv" and args[0] == "run" and len(args) >= 2:
         validate_uv(args[1:], stage)
         return
-    if not allowed_engine(tool, args, stage, engine):
-        raise Invalid("Tool or arguments are outside this stage's bounded allowlist.")
+    raise Invalid("Tool or arguments are outside this stage's bounded allowlist.")
 
 
 def validate_make_engine(target: str, engine: str) -> None:
@@ -463,6 +434,7 @@ def validate_make(args: list[str], stage: str) -> None:
             "terraspace-validate-stacks",
             "terraspace-ci-cd-infra-validate",
             "test-pulumi",
+            "pulumi-validate",
             "test-repository-catalogs",
             "test-repository-fanout",
         },
@@ -500,13 +472,7 @@ def validate_make(args: list[str], stage: str) -> None:
             "test-cost-proxy",
             "test-iam-validation-unprivileged",
         },
-        "preview": {
-            "pulumi-preview",
-            "test-preview",
-            "terraspace-plan",
-            "terraspace-plan-file",
-        },
-    }[stage]
+    }.get(stage, set())
     if target not in permitted:
         raise Invalid("Make target is outside this stage's bounded allowlist.")
     for item in args[1:]:
@@ -514,40 +480,6 @@ def validate_make(args: list[str], stage: str) -> None:
             r"(?:env|stack|PULUMI_STACK|PULUMI_DIR|out)=[A-Za-z0-9_./-]+", item
         ):
             raise Invalid("Unsupported Make argument or variable assignment.")
-
-
-def allowed_engine(tool: str, args: list[str], stage: str, engine: str) -> bool:
-    if tool != engine:
-        return False
-    validators = {
-        "terraform": allowed_terraform,
-        "terraspace": allowed_terraspace,
-        "pulumi": allowed_pulumi,
-    }
-    validator = validators.get(tool)
-    return bool(validator and validator(args, stage))
-
-
-def allowed_terraform(args: list[str], stage: str) -> bool:
-    allowed = {
-        "validate": {("validate",)},
-        "check": {("fmt", "-check"), ("fmt", "-check", "-recursive")},
-        "preview": {("plan", "-input=false", "-lock=true")},
-    }
-    return tuple(args) in allowed.get(stage, set())
-
-
-def allowed_terraspace(args: list[str], stage: str) -> bool:
-    if len(args) != 2:
-        return False
-    expected = {"validate": "validate", "preview": "plan"}.get(stage)
-    return args[0] == expected and bool(ID.fullmatch(args[1]))
-
-
-def allowed_pulumi(args: list[str], stage: str) -> bool:
-    if stage != "preview" or len(args) != 4:
-        return False
-    return args[:2] == ["preview", "--stack"] and args[3] == "--non-interactive"
 
 
 def validate_uv(args: list[str], stage: str) -> None:
@@ -627,9 +559,11 @@ def validate_command(command: Any, stage: str, engine: str) -> None:
     exact_keys(command, {"argv", "requires_credentials"})
     if type(command["requires_credentials"]) is not bool:
         raise Invalid("requires_credentials must be boolean.")
-    if command["requires_credentials"] != (stage == "preview"):
+    if command["requires_credentials"]:
+        raise Invalid("No command may require credentials.")
+    if stage == "preview":
         raise Invalid(
-            "Only preview may require credentials; preview must declare them."
+            "Credentialed preview is not available; read the CI preview artifact."
         )
     lexical_argv(command["argv"])
     substitutions = {
@@ -793,8 +727,6 @@ def select(
     target = targets[0]
     if environment is not None and environment not in target["environments"]:
         raise Invalid("Unknown target environment.")
-    if stage == "preview" and not environment:
-        raise Invalid("Preview requires an explicit configured environment.")
     return target, target["environments"].get(environment)
 
 
@@ -827,7 +759,7 @@ def build_plan(
         "environment": environment,
         "environment_config": env,
         "argv": argv,
-        "requires_credentials": command["requires_credentials"] if command else False,
+        "requires_credentials": False,
         "status": "PLANNED" if command else "SKIPPED",
         "executed": False,
         "source": source_identity(root, profile_path),
@@ -870,9 +802,6 @@ def command_argv(
 def bind_selectors(
     argv: list[str], target: dict, environment: str | None, env: dict | None
 ) -> None:
-    index = {"pulumi": 3, "terraspace": 2}.get(argv[0])
-    if index and env and argv[index] != env["stack"]:
-        raise Invalid("Engine argv stack differs from selected environment.")
     if argv[0] != "make":
         return
     bind_make_selectors(argv, target, environment, env)
@@ -1027,9 +956,7 @@ def execute_plan(
     plan: dict,
     *,
     trust_repo: bool,
-    read_only_credentials: bool,
     timeout: int = 300,
-    preview_authorization: str | None = None,
 ) -> dict:
     integer(timeout, 1, 3600)
     if plan["argv"] is None:
@@ -1042,10 +969,6 @@ def execute_plan(
         raise Invalid(
             "Execution requires --trust-repo after review of repository "
             "code and toolchain."
-        )
-    if plan["requires_credentials"] and not read_only_credentials:
-        raise Invalid(
-            "Preview execution requires --read-only-credentials acknowledgement."
         )
     fresh = build_plan(
         root,
@@ -1060,40 +983,12 @@ def execute_plan(
             "Source/profile changed before execution; prepare a new intention."
         )
     cwd = contained(root, plan["root"])
-    env = execution_environment(plan)
-    if plan["requires_credentials"]:
-        if plan["stack_type"] != "pulumi":
-            raise Invalid(
-                "Terraform/Terraspace preview execution requires backend attestation "
-                "through the reviewed repository or CI handoff."
-            )
-        grant = authorize_preview(root, plan, preview_authorization, timeout)
-        env = preview_environment(env, grant)
-        verify_aws_account(plan, env, grant)
-        validate_grant_time(grant, timeout)
-        if (
-            build_plan(
-                root,
-                plan["profile"],
-                plan["target"],
-                plan["stage"],
-                plan["environment"],
-                now=plan["created_at"],
-            )
-            != plan
-        ):
-            raise Invalid("Preview source changed during identity verification.")
-        execution = {**plan, "argv": [grant["executable"], *plan["argv"][1:]]}
-        validate_grant_time(grant, timeout)
-        result = run_process(execution, cwd, env, timeout, deadline=grant["expires_at"])
-        result["authorization_sha256"] = canonical_hash(grant)
-        return result
-    return run_process(plan, cwd, env, timeout)
+    return run_process(plan, cwd, execution_environment(plan), timeout)
 
 
 def protected_descriptor(path: Path, *, directory: bool = False) -> int:
     if os.name != "posix" or not path.is_absolute():
-        raise Invalid("Preview authority requires absolute protected POSIX paths.")
+        raise Invalid("Protected paths must be absolute POSIX paths.")
     descriptor = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         protected_metadata(os.fstat(descriptor), directory=True)
@@ -1121,202 +1016,12 @@ def protected_metadata(metadata: os.stat_result, *, directory: bool) -> None:
         else (stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1)
     )
     if not expected or metadata.st_uid != 0 or metadata.st_mode & 0o022:
-        raise Invalid(
-            "Preview input must be root-owned and protected from caller writes."
-        )
+        raise Invalid("Protected path must be root-owned and not writable by others.")
 
 
 def check_protected(path: Path, *, directory: bool = False) -> None:
     descriptor = protected_descriptor(path, directory=directory)
     os.close(descriptor)
-
-
-def read_preview_grant(path: str | None, root: Path) -> dict:
-    if os.name != "posix" or os.geteuid() == 0 or os.getuid() != os.geteuid():
-        raise Invalid(
-            "Credentialed preview requires a non-root, non-setuid POSIX caller."
-        )
-    value = string(path, maximum=4096)
-    absolute = grant_path(value)
-    permitted = any(
-        absolute.is_relative_to(parent) for parent in PREVIEW_AUTHORITY_ROOTS
-    )
-    if not permitted or absolute.is_relative_to(root):
-        raise Invalid(
-            "Preview authorization requires a protected issuer directory "
-            "outside the checkout."
-        )
-    descriptor = protected_descriptor(absolute)
-    try:
-        if os.fstat(descriptor).st_size > MAX_GRANT_BYTES:
-            raise Invalid("Preview authorization exceeds its size limit.")
-        raw = os.read(descriptor, MAX_GRANT_BYTES + 1)
-        if len(raw) > MAX_GRANT_BYTES:
-            raise Invalid("Preview authorization grew beyond its size limit.")
-        return exact_keys(decode_json(raw), GRANT_KEYS)
-    finally:
-        os.close(descriptor)
-
-
-def validate_grant_time(grant: dict, timeout: int) -> None:
-    issued = integer(grant["issued_at"], 1, 2**53)
-    expires = integer(grant["expires_at"], 1, 2**53)
-    credentials = integer(grant["credentials_expire_at"], 1, 2**53)
-    now = time.time()
-    if not issued <= now < expires <= issued + 900:
-        raise Invalid("Preview authorization is expired, future-dated or overlong.")
-    if not expires <= credentials <= issued + 3600 or now + timeout >= expires:
-        raise Invalid(
-            "Preview timeout must end before grant and temporary credential expiry."
-        )
-
-
-def validate_grant_identity(root: Path, plan: dict, grant: dict) -> None:
-    expected = {
-        "schema_version": 1,
-        "kind": "credentialed-pulumi-preview",
-        "actor_uid": os.getuid(),
-        "repo_path": str(root),
-        "repository": plan["project"]["repo"],
-        "git_sha": plan["source"]["git_sha"],
-        "operation_sha256": plan["operation_sha256"],
-        "backend": plan["environment_config"]["backend"],
-        "account_id": plan["environment_config"]["account_id"],
-        "source_trusted": True,
-        "fork": False,
-        "read_only_role_verified": True,
-        "execution_isolation": "protected-toolchain-and-read-only-checkout",
-    }
-    if any(
-        type(grant[key]) is not type(value) or grant[key] != value
-        for key, value in expected.items()
-    ):
-        raise Invalid(
-            "Host preview authorization does not match caller/source/backend scope."
-        )
-    string(grant["issuer"], maximum=160)
-    string(grant["actor"], maximum=160)
-    account = plan["environment_config"]["account_id"]
-    if not re.fullmatch(
-        rf"arn:aws(?:-cn|-us-gov)?:sts::{account}:assumed-role/[^/\s]+/[^/\s]+",
-        string(grant["principal_arn"]),
-    ):
-        raise Invalid("Preview requires an authorized temporary assumed-role identity.")
-    string(grant["principal_id"], maximum=256)
-
-
-def verify_preview_source(root: Path, plan: dict) -> None:
-    check_protected(root, directory=True)
-    verify_git_metadata(root)
-    status = git_output(
-        root, ["status", "--porcelain", "--untracked-files=all", "--ignored"]
-    )
-    if status.strip():
-        raise Invalid(
-            "Credentialed preview requires a clean checkout without ignored inputs."
-        )
-    origin = git_output(root, ["config", "--get", "remote.origin.url"]).decode().strip()
-    repository_name = re.escape(plan["project"]["repo"])
-    if not re.fullmatch(
-        rf"(?:https://github\.com/|git@github\.com:){repository_name}(?:\.git)?", origin
-    ):
-        raise Invalid("Preview origin differs from the authorized GitHub repository.")
-    paths = git_output(root, ["ls-files", "--cached", "-z"]).split(b"\0")
-    if len(paths) > MAX_FILES + 1:
-        raise Invalid("Preview checkout exceeds the source file limit.")
-    for raw in filter(None, paths):
-        check_protected(contained(root, source_filename(raw)))
-
-
-def grant_path(value: Any) -> Path:
-    name = string(value, maximum=4096)
-    path = Path(name)
-    if path.anchor != "/" or str(path) != name or ".." in path.parts:
-        raise Invalid("Host toolchain paths must be canonical absolute paths.")
-    return path
-
-
-def verify_git_metadata(root: Path) -> None:
-    directory = root / ".git"
-    check_protected(directory, directory=True)
-    for relative in ("commondir", "objects/info/alternates", "config.worktree"):
-        if (directory / relative).exists():
-            raise Invalid("Preview rejects linked or alternate Git metadata.")
-    protected_tree(directory)
-    keys = git_output(
-        root, ["config", "--local", "--no-includes", "--name-only", "--list"]
-    )
-    for key in keys.lower().splitlines():
-        if key.startswith((b"include.", b"includeif.")):
-            raise Invalid("Preview Git configuration cannot include external files.")
-
-
-def protected_tree(root: Path) -> None:
-    pending = [root]
-    count = 0
-    while pending:
-        with os.scandir(pending.pop()) as entries:
-            for entry in entries:
-                count += 1
-                if count > MAX_FILES:
-                    raise Invalid("Protected metadata tree exceeds its entry limit.")
-                directory = entry.is_dir(follow_symlinks=False)
-                path = Path(entry.path)
-                check_protected(path, directory=directory)
-                if directory:
-                    pending.append(path)
-
-
-def verify_preview_tools(grant: dict, plan: dict) -> None:
-    for key in ("aws_executable", "executable"):
-        path = grant_path(grant[key])
-        check_protected(path)
-        if not os.access(path, os.X_OK):
-            raise Invalid("Authorized preview tool is not executable.")
-    if Path(grant["executable"]).name != plan["argv"][0]:
-        raise Invalid("Authorized executable differs from planned tool.")
-    paths = grant["path"]
-    if type(paths) is not list or not 1 <= len(paths) <= 16:
-        raise Invalid("Host toolchain PATH must contain 1–16 protected directories.")
-    for value in paths:
-        path = grant_path(value)
-        if os.pathsep in str(path):
-            raise Invalid("Host PATH entries cannot contain a path separator.")
-        check_protected(path, directory=True)
-    check_protected(grant_path(grant["home"]), directory=True)
-
-
-def authorize_preview(root: Path, plan: dict, path: str | None, timeout: int) -> dict:
-    grant = read_preview_grant(path, root)
-    validate_grant_identity(root, plan, grant)
-    validate_grant_time(grant, timeout)
-    verify_preview_source(root, plan)
-    verify_preview_tools(grant, plan)
-    return grant
-
-
-def preview_environment(env: dict[str, str], grant: dict) -> dict[str, str]:
-    names = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
-    if any(not os.environ.get(name) for name in names):
-        raise Invalid(
-            "Preview requires explicit temporary session credentials from the host."
-        )
-    if os.environ["AWS_ACCESS_KEY_ID"] != string(grant["access_key_id"]):
-        raise Invalid(
-            "Temporary credential identifier differs from host authorization."
-        )
-    env.pop("TMPDIR", None)
-    env.update({name: os.environ[name] for name in names})
-    env.update(
-        {
-            "PATH": ":".join(grant["path"]),
-            "HOME": grant["home"],
-            "AWS_CONFIG_FILE": os.devnull,
-            "AWS_SHARED_CREDENTIALS_FILE": os.devnull,
-            "AWS_EC2_METADATA_DISABLED": "true",
-        }
-    )
-    return env
 
 
 def execution_environment(plan: dict) -> dict[str, str]:
@@ -1328,14 +1033,13 @@ def execution_environment(plan: dict) -> dict[str, str]:
     env.update(
         {"CI": "true", "GIT_TERMINAL_PROMPT": "0", "PULUMI_SKIP_UPDATE_CHECK": "true"}
     )
-    if not plan["requires_credentials"]:
-        env.update(
-            {
-                "AWS_EC2_METADATA_DISABLED": "true",
-                "AWS_CONFIG_FILE": os.devnull,
-                "AWS_SHARED_CREDENTIALS_FILE": os.devnull,
-            }
-        )
+    env.update(
+        {
+            "AWS_EC2_METADATA_DISABLED": "true",
+            "AWS_CONFIG_FILE": os.devnull,
+            "AWS_SHARED_CREDENTIALS_FILE": os.devnull,
+        }
+    )
     if plan["environment_config"]:
         selected = plan["environment_config"]
         env.update(
@@ -1354,52 +1058,13 @@ def execution_environment(plan: dict) -> dict[str, str]:
     return env
 
 
-def verify_aws_account(plan: dict, env: dict[str, str], grant: dict) -> None:
-    command = [
-        grant["aws_executable"],
-        "sts",
-        "get-caller-identity",
-        "--output",
-        "json",
-    ]
-    try:
-        # Fixed metadata-only STS command; output is compared, never echoed.
-        result = subprocess.run(  # nosec B603
-            command,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=20,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise Invalid("AWS account metadata preflight could not complete.") from exc
-    if result.returncode or len(result.stdout) > MAX_GRANT_BYTES:
-        raise Invalid("AWS identity metadata preflight failed or exceeded its limit.")
-    observed = decode_json(result.stdout)
-    expected = {
-        "Account": plan["environment_config"]["account_id"],
-        "Arn": grant["principal_arn"],
-        "UserId": grant["principal_id"],
-    }
-    if any(observed.get(key) != value for key, value in expected.items()):
-        raise Invalid(
-            "AWS caller account/role/session differs from host authorization."
-        )
-
-
 def run_process(
     plan: dict,
     cwd: Path,
     env: dict[str, str],
     timeout: int,
-    *,
-    deadline: float | None = None,
 ) -> dict:
     started = time.monotonic()
-    if deadline is not None and time.time() >= deadline:
-        raise Invalid("Preview authorization expired before process start.")
     try:
         # Revalidated allowlisted argv, explicit trust, no shell, suppressed output.
         process = subprocess.Popen(  # nosec B603
@@ -1417,12 +1082,7 @@ def run_process(
         ) from exc
     timed_out = False
     try:
-        remaining = (
-            timeout
-            if deadline is None
-            else min(timeout, max(0, deadline - time.time()))
-        )
-        exit_code = process.wait(timeout=remaining)
+        exit_code = process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
         terminate_process_tree(process)
@@ -1469,8 +1129,6 @@ def argument_parser() -> argparse.ArgumentParser:
             subparser.add_argument("--output")
             subparser.add_argument("--execute", action="store_true")
             subparser.add_argument("--trust-repo", action="store_true")
-            subparser.add_argument("--read-only-credentials", action="store_true")
-            subparser.add_argument("--preview-authorization")
             subparser.add_argument("--timeout", type=int, default=300)
         if name == "verify-plan":
             subparser.add_argument("--plan", required=True)
@@ -1506,9 +1164,7 @@ def main(argv: list[str] | None = None) -> int:
                     root,
                     plan,
                     trust_repo=args.trust_repo,
-                    read_only_credentials=args.read_only_credentials,
                     timeout=args.timeout,
-                    preview_authorization=args.preview_authorization,
                 )
         print(json.dumps(result, indent=2, sort_keys=True))
         outcome = result.get("execution", result.get("intention", result))

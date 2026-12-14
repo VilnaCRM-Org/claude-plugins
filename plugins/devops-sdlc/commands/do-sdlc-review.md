@@ -78,7 +78,6 @@ makes every fix, and this command never commits.
      workflows and hosting scope; findings `SEC-n`.
    - `rollout-safety-reviewer` for behaviour, schema, flag, rollout and migration changes; findings `RS-n`.
    - `fr-nfr-reviewer` always; findings `FRN-n`, with one verdict for each selected best-practice rule.
-   - `state-migration-reviewer` only for an import, a backend move, a state address or a destructive diff.
 
    For each lens that is not started, record the inspected diff and the reason. The lens rows live in
    `k8s-static-gates` and `k8s-qa`, and the rule of each best-practice row has one owner: a rule is never
@@ -100,7 +99,8 @@ makes every fix, and this command never commits.
    Repeat steps 4 to 6 until the last line of the output is `FR_NFR_NEW_FINDINGS: 0` and no blocking lens
    finding is open. A missing last line, a non-zero exit and a refused model are a failed gate, never a pass;
    a gate that still reports findings at the guard ends `ESCALATED`. Run the plugin lint and the live judges
-   with the `make.*` entries of the profile when the diff changes this plugin.
+   with the `make.*` entries of the profile when the diff changes this plugin. Run each target in the
+   background, with the log under `target/do-sdlc/logs/`, and poll the log at most every 30 seconds.
 7. Print the verdict, the triage table, the findings with their state and the gate result. Publish review
    comments only inside the publication scope the user authorized.
 

@@ -66,13 +66,13 @@ A flag key is `<service>.<feature>` and matches `^[a-z][a-z0-9-]*\.[a-z][a-z0-9-
 
 ## Using contract_check.py
 
-Run the helper with the trusted interpreter named by [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contract), from the plugin root:
+Run the helper with the trusted interpreter named by [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contract), as the plugin root `DEVOPS_PLUGIN_ROOT` resolves it:
 
 ```text
-python3 -I scripts/contract_check.py validate contract/platform-contract.yml
-python3 -I scripts/contract_check.py lint-manifests DIR --env local|test|prod [--profile FILE]
-python3 -I scripts/contract_check.py lint-manifests DIR --env test --compare LOCAL TEST PROD
-python3 -I scripts/contract_check.py lint-deploy-diff DIFF --opener agent|app --body FILE [--head DIR] [--catalog [FILE]]
+"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/contract_check.py" validate contract/platform-contract.yml
+"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/contract_check.py" lint-manifests DIR --env local|test|prod [--profile FILE]
+"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/contract_check.py" lint-manifests DIR --env test --compare LOCAL TEST PROD
+"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/contract_check.py" lint-deploy-diff DIFF --opener agent|app --body FILE [--head DIR] [--catalog [FILE]]
 ```
 
 - `validate` prints `VALID` and exits 0, or prints one `VIOLATION: <rule>: <detail>` line per finding and exits 1. Exit 2 means the file cannot be read.

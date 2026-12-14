@@ -317,6 +317,7 @@ def invoke(prompt, args, workspace, schema, plugin=None):
         prefer=args.prefer,
         model=args.judge_model if plugin is None else args.model,
         plugin_root=plugin,
+        judge_snapshot=plugin is not None,
         timeout=args.timeout,
     )
 

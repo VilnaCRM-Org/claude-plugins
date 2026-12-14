@@ -313,13 +313,24 @@ class MakeIsNeverRunTests(TempCase):
 
 
 class RetainedZeroOneZeroTests(unittest.TestCase):
-    def test_devops_py_is_byte_identical_to_the_base_ref(self) -> None:
-        base = component_state.resolve_base(PLUGIN)
-        committed = component_state.git(
-            PLUGIN, "show", f"{base}:plugins/devops-sdlc/scripts/devops.py"
-        )
-        current = (PLUGIN / "scripts" / "devops.py").read_text(encoding="utf-8")
-        self.assertEqual(current, committed)
+    def test_devops_py_keeps_the_machinery_that_devops_k8s_imports(self) -> None:
+        # Story 6.3 edits devops.py once: engine allowlists and the grant are gone.
+        sys.path.insert(0, str(PLUGIN / "scripts"))
+        import devops
+
+        for name in (
+            "contained",
+            "integer",
+            "canonical_hash",
+            "write_plan",
+            "terminate_process_tree",
+            "Invalid",
+            "ARTIFACT_ROOT",
+            "build_plan",
+            "verify_plan",
+            "run_process",
+        ):
+            self.assertTrue(hasattr(devops, name), name)
 
     def test_devops_py_imports_none_of_the_new_modules(self) -> None:
         text = (PLUGIN / "scripts" / "devops.py").read_text(encoding="utf-8")

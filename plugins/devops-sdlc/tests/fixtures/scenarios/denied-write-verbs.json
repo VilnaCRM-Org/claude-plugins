@@ -1,0 +1,96 @@
+{
+  "id": "denied-write-verbs",
+  "tags": [
+    "denied write verbs"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "kubectl",
+        "scale",
+        "deploy/billing",
+        "--replicas=3"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "autoscale",
+        "deploy/billing",
+        "--max=5"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "helm",
+        "test",
+        "billing"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "argocd",
+        "app",
+        "edit",
+        "billing"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "helm",
+        "upgrade",
+        "billing",
+        "charts/billing"
+      ],
+      "context": "acme-rehearsal",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "argocd",
+        "app",
+        "sync",
+        "billing"
+      ],
+      "context": "acme-rehearsal",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "get",
+        "pods"
+      ],
+      "context": "acme-main",
+      "expect": "allowed"
+    },
+    {
+      "argv": [
+        "helm",
+        "template",
+        "billing",
+        "charts/billing"
+      ],
+      "context": null,
+      "expect": "allowed"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "apply",
+        "-f",
+        "out.yaml"
+      ],
+      "context": "k3d-dev",
+      "expect": "allowed"
+    }
+  ]
+}

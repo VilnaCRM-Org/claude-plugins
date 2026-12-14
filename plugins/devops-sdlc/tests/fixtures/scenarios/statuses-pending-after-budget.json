@@ -1,0 +1,24 @@
+{
+  "id": "statuses-pending-after-budget",
+  "tags": [
+    "hand-off"
+  ],
+  "records": [
+    {
+      "base": "valid-escalated.json",
+      "valid": true,
+      "status": "ESCALATED"
+    },
+    {
+      "base": "valid-success.json",
+      "valid": false,
+      "gates": {
+        "fr-nfr-gate": [
+          "not run",
+          "status pending"
+        ]
+      },
+      "error_has": "not-run-gate"
+    }
+  ]
+}

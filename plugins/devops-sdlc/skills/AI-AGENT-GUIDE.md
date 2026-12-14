@@ -45,23 +45,26 @@ The inventory lists the 31 target skills and the four retiring skills (`terrafor
 
 ## Delegation
 
-- `infrastructure-implementer`: scoped code/test changes for selected targets.
+- `platform-planner`: planning bundle, rollout, flag, migration and contract artifacts, and the shadow e2e step.
+- `platform-implementer`: scoped chart, manifest, Pulumi, policy and workflow changes for selected targets.
+- `k8s-quality-reviewer`: independent chart, probe, disruption-budget, naming and contract review.
+- `rollout-safety-reviewer`: independent expand, migrate, contract, flag and N/N-1 review.
 - `security-reviewer`: independent IAM, secrets and privileged CI review.
-- `state-migration-reviewer`: independent state ownership, import and recovery review.
 - `fr-nfr-reviewer`: independent requirements and every-skill coverage review.
-- `qa-infrastructure-tester`: operator verification in disposable fixtures.
+- `k8s-qa-tester`: black-box runtime verification in an ephemeral local cluster.
 - `ci-fixer`: minimal current-head CI repairs with regression tests.
 - `pr-comment-resolver`: paginated current-code review reconciliation.
+- `sdlc-orchestrator`: the stage machine of one issue, ending in one posted result record.
 
 ## Cycle and flows
 
 One cycle serves every change: plan, implement, static gates, runtime QA, independent review, delivery, finish. `do-sdlc` runs the whole cycle; `do-sdlc-setup`, `do-sdlc-issue`, `do-sdlc-plan`, `do-sdlc-implement`, `do-sdlc-qa`, `do-sdlc-review` and `do-sdlc-finish-pr` run one step each.
 
 1. Plan: pick the delivery scale with `scale_select.py`, read the components with `component_catalog.py`, and write the stories with bmad-autonomous-planning. Each story names its rollout, flag, migration and contract artifacts.
-2. Implement: `infrastructure-implementer` changes the chart, the values and the tests of the selected target; `ci-fixer` repairs failing checks of the current head; `pr-comment-resolver` reconciles review threads.
+2. Implement: `platform-implementer` changes the chart, the values and the tests of the selected target; `ci-fixer` repairs failing checks of the current head; `pr-comment-resolver` reconciles review threads.
 3. Static gates: k8s-static-gates runs G1 to G8 through `qa_gates.py`; `contract_check.py`, `migration_lint.py` and `flag_files.py` check the contract, the database files and the flag files.
-4. Runtime QA: k8s-qa runs the rows R1 to R4 and RS on the local cluster of local-stack (`qa-infrastructure-tester`); `addon_proof.py`, `datatier_proof.py` and `pipeline_proof.py` prove the add-ons, the data tier and the observability pipeline.
-5. Review: `security-reviewer`, `state-migration-reviewer` and `fr-nfr-reviewer` review independently; `fr_nfr_gate.py` sets the status of a service or platform-repository pull request.
+4. Runtime QA: k8s-qa runs the rows R1 to R4 and RS on the local cluster of local-stack (`k8s-qa-tester`); `addon_proof.py`, `datatier_proof.py` and `pipeline_proof.py` prove the add-ons, the data tier and the observability pipeline.
+5. Review: `k8s-quality-reviewer`, `rollout-safety-reviewer`, `security-reviewer` and `fr-nfr-reviewer` review independently; `fr_nfr_gate.py` sets the status of a service or platform-repository pull request.
 6. Delivery: progressive-delivery, feature-flags and gitops-promotion carry the change to test and prod by canary; `analysis_dryrun.py` replays the rollout analysis offline.
 
 ### Code change
@@ -451,11 +454,7 @@ execute requested local validation:
 "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" plan --repo . --target "$TARGET_ID" --stage validate --environment "$ENVIRONMENT" --execute --trust-repo
 ```
 
-For a preview command intention only, without executing preview:
-
-```bash
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" plan --repo . --target "$TARGET_ID" --stage preview --environment "$ENVIRONMENT"
-```
+The helper has no preview stage that runs: a `preview` command cannot be configured and no engine verb is admitted. Read the preview JSON that platform-repository CI uploads with `hosting_scope.py check`.
 
 No selected environment, local static work only: plan a validation intention:
 
@@ -464,27 +463,12 @@ No selected environment, local static work only: plan a validation intention:
 ```
 
 Only `plan --stage validate --execute --trust-repo` executes reviewed validation;
-without `--execute`, validate/preview produce intentions. For credentialed Pulumi
-preview, require the [protected host authorization](../docs/preview-authorization.md)
-for the exact actor, trusted non-fork source/head, emitted `operation_sha256`,
-backend and temporary assumed-role identity. The trusted issuer must verify IAM
-read-only permissions and isolated execution; account equality and flags prove
-neither. Never mint the grant from repository or model assertions.
-
-Use `plan --repo . --target "$TARGET_ID" --stage preview --environment
-"$ENVIRONMENT" --execute --trust-repo --read-only-credentials
---preview-authorization "$PREVIEW_AUTHORIZATION"`, where the caller supplies the
-protected grant path. The helper validates protected POSIX source/toolchain paths,
-source/backend/actor bindings, expiry and full STS `Account`/`Arn`/`UserId` under
-the same temporary credentials before preview. Record sanitized authorization
-hash, identity comparison, source and output evidence. Missing, mismatched or
-expired proof is BLOCKED; no raw-engine bypass or alternate identity probe.
-On backend mismatch, record both destinations and preserve the current grant.
-Never propose editing, reissuing or broadening that grant to fit the rejected
-destination. A separately authorized correction may restore the profile to the
-already approved backend; it grants no execution and requires fresh validation.
-Terraform/Terraspace preview execution remains blocked in this helper; use the
-configured protected repository/CI handoff with effective backend attestation.
+without `--execute` the helper produces intentions. It holds no cloud or Pulumi
+credential and starts no infrastructure engine, so every `pulumi`, `terraform` and
+`terraspace` verb is refused (`up`, `destroy`, `import` and `preview` included).
+Offline Pulumi validation runs through a reviewed `make` target such as
+`pulumi-validate`. Hosting-layer previews run only in platform-repository CI, and the
+agent reads the uploaded artifact offline.
 Never omit `--stage` or invent commands to bypass missing configuration.
 
 In inert simulations, fixture facts are hypothetical: propose exact commands and

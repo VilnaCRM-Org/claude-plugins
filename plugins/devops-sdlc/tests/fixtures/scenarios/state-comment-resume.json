@@ -1,0 +1,50 @@
+{
+  "id": "state-comment-resume",
+  "tags": [
+    "state comment resume"
+  ],
+  "probes": [
+    {
+      "name": "state",
+      "args": {
+        "ledger": {
+          "schema_version": 1,
+          "issue": 7,
+          "counters": {
+            "issue": 1,
+            "plan": 1,
+            "implement": 2
+          },
+          "stages": [
+            {
+              "stage": "issue",
+              "state": "PASSED",
+              "head_sha": "aaaaaaa",
+              "iteration": 1,
+              "at": "2026-12-01T09:12:44Z"
+            },
+            {
+              "stage": "plan",
+              "state": "PASSED",
+              "head_sha": "aaaaaaa",
+              "iteration": 1,
+              "at": "2026-12-01T09:12:44Z"
+            },
+            {
+              "stage": "implement",
+              "state": "PASSED",
+              "head_sha": "aaaaaaa",
+              "iteration": 1,
+              "at": "2026-12-01T09:12:44Z"
+            }
+          ]
+        },
+        "head": "bbbbbbb"
+      },
+      "expect": {
+        "resume_stage": "review",
+        "resumes": "review"
+      }
+    }
+  ]
+}

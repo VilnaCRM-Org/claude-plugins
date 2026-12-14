@@ -1,0 +1,22 @@
+{
+  "id": "failed-preflight-escalated",
+  "tags": [
+    "preflight"
+  ],
+  "records": [
+    {
+      "base": "valid-escalated.json",
+      "valid": true,
+      "status": "ESCALATED",
+      "set": {
+        "stages": [
+          {
+            "stage": "plan",
+            "result": "ESCALATED",
+            "iterations": 1
+          }
+        ]
+      }
+    }
+  ]
+}

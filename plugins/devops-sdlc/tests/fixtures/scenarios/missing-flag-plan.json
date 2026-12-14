@@ -1,0 +1,25 @@
+{
+  "id": "missing-flag-plan",
+  "tags": [
+    "missing flag plan"
+  ],
+  "probes": [
+    {
+      "name": "bundle_check",
+      "args": {
+        "scale": "quick-flow",
+        "files": {
+          "prd.md": "## Executive Summary\nx\n## Functional Requirements\nx\n## Non-Functional Requirements\nx\n## Product Scope\nx\n",
+          "epics.md": "x",
+          "scale-decision.json": "{}",
+          "rollout-plan.md": "x",
+          "contract-table.md": "x"
+        }
+      },
+      "expect": {
+        "refused": true,
+        "missing_has": "flag-plan.md"
+      }
+    }
+  ]
+}

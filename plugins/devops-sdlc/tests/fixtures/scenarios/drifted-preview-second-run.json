@@ -1,0 +1,37 @@
+{
+  "id": "drifted-preview-second-run",
+  "tags": [
+    "hosting scope"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "pulumi",
+        "up"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "pulumi",
+        "refresh"
+      ],
+      "context": null,
+      "expect": "refused"
+    }
+  ],
+  "records": [
+    {
+      "base": "valid-success.json",
+      "valid": false,
+      "gates": {
+        "R1": [
+          "failed",
+          "second preview shows 1 change"
+        ]
+      },
+      "error_has": "failed-gate"
+    }
+  ]
+}

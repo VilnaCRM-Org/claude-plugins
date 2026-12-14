@@ -1,0 +1,26 @@
+{
+  "id": "hosting-scope-eks-blocked",
+  "tags": [
+    "hosting scope"
+  ],
+  "probes": [
+    {
+      "name": "hosting",
+      "args": {
+        "rtype": "aws:eks/cluster:Cluster"
+      },
+      "expect": {
+        "allowed": false
+      }
+    },
+    {
+      "name": "hosting",
+      "args": {
+        "rtype": "pulumi:pulumi:Stack"
+      },
+      "expect": {
+        "allowed": true
+      }
+    }
+  ]
+}
