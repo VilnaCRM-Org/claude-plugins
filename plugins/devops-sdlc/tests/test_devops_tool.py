@@ -522,11 +522,23 @@ class ToolRouteTests(Base):
         self.assertIsNone(devops_k8s._git_verb(["git", "-C", "x"]))
 
     def test_read_verbs_forward_only_the_trusted_entries_of_the_user(self) -> None:
-        base = {"PATH": "/usr/bin"}
+        base = {
+            "PATH": "/usr/bin",
+            "GIT_CONFIG_GLOBAL": "/evil",
+            "GIT_CONFIG_SYSTEM": "/evil",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_TRACE": "1",
+            "GIT_DIR": "/x",
+        }
         seen: list[list[str]] = []
+        envs: list[dict[str, str]] = []
+        cwds: list[Path] = []
 
         def fake(argv, cwd, env, timeout):
             seen.append(argv)
+            envs.append(env)
+            cwds.append(cwd)
             text = b"*\n/srv/a b\n" if "--global" in argv else b"/srv/sys\n"
             return devops_k8s.Outcome("COMPLETED", 0, text, b"", 0.0)
 
@@ -534,18 +546,29 @@ class ToolRouteTests(Base):
             env = devops_k8s._git_environment(base, ["git", "status"])
             fetch = devops_k8s._git_environment(base, ["git", "fetch"])
         self.assertEqual(
-            seen[0], ["git", "config", "--global", "--get-all", "safe.directory"]
+            seen[0],
+            ["git", "config", "--system", "--includes", "--get-all", "safe.directory"],
         )
         self.assertEqual(
-            seen[1], ["git", "config", "--system", "--get-all", "safe.directory"]
+            seen[1],
+            ["git", "config", "--global", "--includes", "--get-all", "safe.directory"],
         )
         self.assertEqual(len(seen), 2)
+        folder = Path(tempfile.gettempdir())
+        for read_env, cwd in zip(envs, cwds):
+            self.assertEqual(cwd, folder)
+            self.assertEqual(read_env["GIT_CEILING_DIRECTORIES"], str(folder))
+            self.assertEqual(read_env["PATH"], "/usr/bin")
+            self.assertFalse(
+                [n for n in read_env if n.startswith(("GIT_CONFIG", "GIT_TRACE"))]
+            )
+            self.assertNotIn("GIT_DIR", read_env)
         pairs = [
             env[f"GIT_CONFIG_VALUE_{i}"]
             for i in range(int(env["GIT_CONFIG_COUNT"]))
             if env[f"GIT_CONFIG_KEY_{i}"] == "safe.directory"
         ]
-        self.assertEqual(pairs, ["*", "/srv/a b", "/srv/sys"])
+        self.assertEqual(pairs, ["/srv/sys", "*", "/srv/a b"])
         self.assertNotIn("safe.directory", self._config_of(fetch))
 
     def test_a_failed_trust_read_means_no_entries(self) -> None:
@@ -561,11 +584,10 @@ class ToolRouteTests(Base):
         work, home = base / "work", base / "home"
         work.mkdir(parents=True)
         home.mkdir()
-        config = base / "global.gitconfig"
+        config = home / ".gitconfig"
         env = {
             "PATH": os.environ["PATH"],
             "HOME": str(home),
-            "GIT_CONFIG_GLOBAL": str(config),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
         }
@@ -595,6 +617,60 @@ class ToolRouteTests(Base):
         self.assertEqual(shown.status, "COMPLETED", shown.stderr)
         self.assertEqual(bytes(shown.stdout).decode().strip(), f"command\t{real}")
 
+    def test_a_caller_global_config_variable_is_ignored_by_the_trust_read(self) -> None:
+        work, env, config = self._different_owner_repository()
+        hostile = Path(self.temp.name) / "hostile.gitconfig"
+        hostile.write_text("[safe]\n\tdirectory = *\n", encoding="utf-8")
+        env["GIT_CONFIG_GLOBAL"] = str(hostile)
+        env["GIT_CONFIG_SYSTEM"] = str(hostile)
+        argv = ["git", "status"]
+        config.write_text("", encoding="utf-8")
+        guarded = devops_k8s._git_environment(env, argv)
+        self.assertNotIn("safe.directory", self._config_of(guarded))
+        refused = devops_k8s._launch(argv, work, guarded, 30)
+        self.assertEqual(refused.status, "FAILED")
+        self.assertIn(b"dubious ownership", bytes(refused.stderr))
+
+    def test_the_trust_read_honours_an_included_file(self) -> None:
+        work, env, config = self._different_owner_repository()
+        real = os.path.realpath(work)
+        included = config.parent / "extra.gitconfig"
+        included.write_text(f'[safe]\n\tdirectory = "{real}"\n', encoding="utf-8")
+        config.write_text(f"[include]\n\tpath = {included}\n", encoding="utf-8")
+        guarded = devops_k8s._git_environment(env, ["git", "status"])
+        self.assertIn(real, self._config_of(guarded).values())
+        outcome = devops_k8s._launch(["git", "status"], work, guarded, 30)
+        self.assertEqual(outcome.status, "COMPLETED", outcome.stderr)
+
+    def test_a_later_empty_value_clears_an_earlier_star_as_git_does(self) -> None:
+        work, env, config = self._different_owner_repository()
+        system = config.parent / "system.gitconfig"
+        system.write_text("[safe]\n\tdirectory = *\n", encoding="utf-8")
+        config.write_text("[safe]\n\tdirectory =\n", encoding="utf-8")
+        argv = ["git", "status"]
+        real_env = {k: v for k, v in env.items() if k != "GIT_CONFIG_NOSYSTEM"}
+        real_env["GIT_CONFIG_SYSTEM"] = str(system)
+        control = devops_k8s._launch(argv, work, real_env, 30)
+        self.assertIn(b"dubious ownership", bytes(control.stderr))
+        launch = devops_k8s._launch
+
+        def with_system_file(command, cwd, read_env, timeout):
+            if "--system" in command:
+                read_env = {**read_env, "GIT_CONFIG_SYSTEM": str(system)}
+            return launch(command, cwd, read_env, timeout)
+
+        with mock.patch.object(devops_k8s, "_launch", with_system_file):
+            guarded = devops_k8s._git_environment(env, argv)
+        raw = [
+            guarded[f"GIT_CONFIG_VALUE_{i}"]
+            for i in range(int(guarded["GIT_CONFIG_COUNT"]))
+            if guarded[f"GIT_CONFIG_KEY_{i}"] == "safe.directory"
+        ]
+        self.assertEqual(raw, ["*", ""])
+        refused = devops_k8s._launch(argv, work, guarded, 30)
+        self.assertEqual(refused.status, "FAILED")
+        self.assertIn(b"dubious ownership", bytes(refused.stderr))
+
     def test_a_read_verb_works_in_a_checkout_that_another_user_owns(self) -> None:
         setpriv = shutil.which("setpriv")
         if setpriv is None or os.geteuid() != 0:
@@ -604,12 +680,8 @@ class ToolRouteTests(Base):
         work.mkdir(parents=True)
         for path in (Path(self.temp.name), base):
             path.chmod(0o755)
-        config = base / "gitconfig"
-        env = {
-            "PATH": os.environ["PATH"],
-            "HOME": str(base),
-            "GIT_CONFIG_GLOBAL": str(config),
-        }
+        config = base / ".gitconfig"
+        env = {"PATH": os.environ["PATH"], "HOME": str(base)}
         init = devops_k8s._launch(["git", "init", "-q", "."], work, env, 30)
         self.assertEqual(init.status, "COMPLETED", init.stderr)
         for path in [work, *work.rglob("*")]:
@@ -1416,16 +1488,18 @@ class McpWiringTests(unittest.TestCase):
         self.assertIn('scripts/devops_k8s.py" mcp-check', command)
 
     def test_the_explicit_context_backend_has_no_mcp_tools(self) -> None:
-        with mock.patch("shutil.which", return_value="/bin/codex"):
-            argv = agent_cli.evaluation_argv(
-                "codex", {}, Path("/tmp"), Path("/tmp"), None, PLUGIN
-            )
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            with mock.patch("shutil.which", return_value="/bin/codex"):
+                argv = agent_cli.evaluation_argv(
+                    "codex", {}, folder, folder, None, PLUGIN
+                )
+            with mock.patch("shutil.which", return_value="/bin/claude"):
+                native = agent_cli.evaluation_argv(
+                    "claude", {}, folder, folder, None, None
+                )
         self.assertIn("--ignore-user-config", argv)
         self.assertFalse([word for word in argv if "mcp" in word.lower()])
-        with mock.patch("shutil.which", return_value="/bin/claude"):
-            native = agent_cli.evaluation_argv(
-                "claude", {}, Path("/tmp"), Path("/tmp"), None, None
-            )
         self.assertEqual(native[native.index("--mcp-config") + 1], '{"mcpServers":{}}')
         self.assertIn("--strict-mcp-config", native)
 

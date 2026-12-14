@@ -31,8 +31,8 @@ with ``gh api`` GET requests only and unpacks it with ``zipfile`` below ``DIR``.
 When no artifact of that SHA exists it prints
 ``not run (preview artifact missing)`` and exits 1. Without ``--allow-network`` it
 refuses with exit 2 before it starts ``gh`` (NFR-13). ``--out`` must not pass through
-a symbolic link (for example ``/tmp`` on macOS); the error names the resolved path
-to use instead.
+a symbolic link (for example a temp folder that is itself a symbolic link); the
+error names the resolved path to use instead.
 
 Exit codes: 0 pass, 1 blocking finding or missing or unsafe artifact, 2 input or
 ``gh`` error. No Pulumi command and no credential is used (NFR-4, NFR-13).
@@ -349,7 +349,7 @@ def _open_out(out: Path) -> int:
         hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
     ):
         raise ValueError(
-            "unpacking a preview needs a POSIX system (Linux or macOS) whose os "
+            "unpacking a preview needs a POSIX system whose os "
             "module has O_NOFOLLOW and O_DIRECTORY"
         )
     absolute = Path(os.path.abspath(out))
@@ -615,7 +615,8 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help=(
             "new or empty folder; no part of the path may be a symbolic link "
-            "(for example /tmp on macOS), and the error names the resolved path"
+            "(for example a temp folder that is itself a symbolic link), "
+            "and the error names the resolved path"
         ),
     )
     fetch_cmd.add_argument("--allow-network", action="store_true")

@@ -399,28 +399,34 @@ def _git_verb(argv: list[str] | None) -> str | None:
     return None if at is None else (argv or [])[at]
 
 
-GIT_TRUST_SCOPES = ("--global", "--system")
+GIT_TRUST_SCOPES = ("--system", "--global")
 
 
 def _git_trusted_directories(env: dict[str, str]) -> list[str]:
-    """The ``safe.directory`` values the user's own global and system config hold.
+    """The ``safe.directory`` values the default system and global config files hold.
 
-    Two fixed reads, ``git config --global --get-all safe.directory`` and the same
-    with ``--system``, run in the temporary folder with the caller's normal
-    environment (without the variables that redirect git), so the answer is what git
-    would honour with the normal configuration. A timeout, a failed start and an exit
-    status other than 0 (exit 1 is "no entry") count as no entries. The values are
-    returned unchanged, ``*`` and an empty reset included.
+    Two fixed reads, ``git config --system --includes --get-all safe.directory`` and
+    the same with ``--global``, in git's own order (system first, then global, so an
+    empty value in the later file clears the list built so far, as in git). They run in
+    the temporary folder, with ``GIT_CEILING_DIRECTORIES`` set to it so no parent
+    ``.git`` is found, and without any ``GIT_CONFIG*`` or ``GIT_TRACE*`` variable and
+    without ``GIT_REDIRECTS``, so a caller cannot point them at another file; the
+    default files are read. A timeout, a failed start and an exit status other than 0
+    (exit 1 is "no entry") count as no entries. The values are returned unchanged,
+    ``*`` and an empty reset included. ``GIT_CONFIG_NOSYSTEM`` of the caller is not
+    honoured, as for every other verb.
     """
+    folder = Path(tempfile.gettempdir())
     base = {
         n: v
         for n, v in env.items()
-        if n not in GIT_REDIRECTS and not n.startswith("GIT_TRACE")
+        if n not in GIT_REDIRECTS and not n.startswith(("GIT_CONFIG", "GIT_TRACE"))
     }
+    base["GIT_CEILING_DIRECTORIES"] = str(folder)
     found: list[str] = []
     for scope in GIT_TRUST_SCOPES:
-        argv = ["git", "config", scope, "--get-all", "safe.directory"]
-        outcome = _launch(argv, Path(tempfile.gettempdir()), base, 10)
+        argv = ["git", "config", scope, "--includes", "--get-all", "safe.directory"]
+        outcome = _launch(argv, folder, base, 10)
         if outcome.status == "COMPLETED":
             text = bytes(outcome.stdout).decode("utf-8", "replace")
             found.extend(text.splitlines())
