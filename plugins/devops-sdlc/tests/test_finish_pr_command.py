@@ -1,4 +1,4 @@
-"""Story 5.15: the do-sdlc-finish-pr command, loops A, B, C and R (FR-21, FR-3)."""
+"""Stories 5.15 and 5.16: the do-sdlc-finish-pr command (FR-21, FR-3, FR-26, FR-27)."""
 
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ class Counters(unittest.TestCase):
         procedure = _flat()
         for label, cap in (("A", 5), ("B", 5), ("C", 3), ("R", 3)):
             self.assertRegex(procedure, rf"\b{label} `\w+` \({cap}\)")
-        self.assertIn("A n/5 B n/5 C n/3 R n/3", _step(9))
+        self.assertIn("A n/5 B n/5 C n/3 R n/3", _step(11))
         self.assertIn("Never reset", _section("Iteration guard"))
         self.assertIn("however the request arrives", _section("Iteration guard"))
 
@@ -163,7 +163,7 @@ class Loops(unittest.TestCase):
         self.assertIn("Threads still open after the fifth B pass", step)
 
     def test_ready_only_when_everything_holds_and_no_merge(self) -> None:
-        step = _step(8)
+        step = _step(10)
         for phrase in (
             "every expected check `success`",
             "`BMAD FR/NFR Review Gate` status `success`",
@@ -189,7 +189,7 @@ class Loops(unittest.TestCase):
     def test_state_comment_sync_uses_trusted_form(self) -> None:
         self.assertIn("state_comment", set(HELPER.findall(_text())))
         self.assertRegex(
-            _step(9),
+            _step(11),
             r'"\$TRUSTED_PYTHON" -I "\$DEVOPS_PLUGIN_ROOT/scripts/state_comment\.py" '
             r"sync --ledger LEDGER --repo OWNER/REPO --allow-network",
         )
@@ -213,7 +213,7 @@ class Loops(unittest.TestCase):
             for line in block.splitlines()
             if line.strip().startswith("gh ")
         ]
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 9)
         allowed = (
             re.compile(
                 r'gh api --paginate "repos/OWNER/REPO/commits/HEAD_SHA/'
@@ -225,6 +225,14 @@ class Loops(unittest.TestCase):
                 r"mutation\(\$threadId:ID!\)\{resolveReviewThread\("
             ),
             re.compile(r"gh pr ready N --repo OWNER/REPO$"),
+            re.compile(r"gh pr ready PLATFORM_N --repo PLATFORM_OWNER/PLATFORM_REPO$"),
+            re.compile(r"gh pr create --draft --repo PLATFORM_OWNER/PLATFORM_REPO "),
+            re.compile(r'gh api "repos/OWNER/REPO/pulls/N" --jq \.body > '),
+            re.compile(r"gh pr create --draft --repo PLATFORM_OWNER/PLATFORM_REPO "),
+            re.compile(
+                r'gh api "repos/PLATFORM_OWNER/PLATFORM_REPO/commits/'
+                r'PLATFORM_HEAD_SHA/status"$'
+            ),
         )
         for call in calls:
             self.assertTrue(any(a.match(call) for a in allowed), call)
@@ -236,6 +244,94 @@ class Loops(unittest.TestCase):
         self.assertIn("check-runs", raw)
         self.assertIn("in the background", _step(3))
         self.assertIn("target/do-sdlc/logs/", _step(3))
+
+
+class PlatformAndHandoff(unittest.TestCase):
+    def test_ladder_reruns_on_the_published_body(self) -> None:
+        raw = _raw_step(8)
+        step = _step(8)
+        self.assertIn('gh api "repos/OWNER/REPO/pulls/N" --jq .body', raw)
+        self.assertIn("ladder --base BASE_FLAG_FILE --head HEAD_FLAG_FILE", raw)
+        self.assertIn("--flag K --rules .claude/devops-sdlc.yml", raw)
+        self.assertIn("--pr-body target/do-sdlc/published-body.md", raw)
+        self.assertIn("the same set that G8 checks", step)
+        self.assertIn("loops back like any QA failure", step)
+        self.assertIn("never reaches ready", step)
+        self.assertIn("Before marking the service pull request ready", step)
+
+    def test_ready_requires_the_ladder_and_platform_pr(self) -> None:
+        step = _step(10)
+        self.assertIn("flag ladder check of step 8", step)
+        self.assertIn("platform pull request of step 9", step)
+
+    def test_platform_pr_is_a_draft_with_bundle_and_no_release_write(self) -> None:
+        raw = _raw_step(9)
+        step = _step(9)
+        self.assertIn("gh pr create --draft", raw)
+        self.assertIn("`Bundle: specs/<N>-<slug>`", step)
+        self.assertIn("lint-deploy-diff --opener agent", step)
+        self.assertIn("contract_check.py", raw)
+        self.assertIn("--opener agent", raw)
+        self.assertIn("`deploy/chart/release.yaml`", step)
+        self.assertIn("`deploy/prod`", step)
+        self.assertIn("never writes the release file", step)
+        self.assertIn("leaves the merge to a maintainer or the org GitHub App", step)
+        self.assertIn("from the agent identity", step)
+
+    def test_both_statuses_gate_ready_and_loop_on_c_or_a(self) -> None:
+        step = _step(9)
+        self.assertIn("`BMAD FR/NFR Review Gate`", step)
+        self.assertIn("`devops-sdlc/static-gates`", step)
+        self.assertIn("only when both are `success`", step)
+        self.assertIn("never reported mergeable", step)
+        self.assertIn("counter C", step)
+        self.assertIn("counter A", step)
+        self.assertIn("Do not wait for the service pull request to merge", step)
+
+    def test_app_authored_pull_requests_are_read_only(self) -> None:
+        step = _step(9)
+        self.assertIn("only inspected", step)
+        self.assertIn("never edit, merge, dispatch or comment", step)
+
+    def test_handoff_is_success_with_the_degrade_note(self) -> None:
+        step = _step(11)
+        note = (
+            "handoff: service PR <link> ready; the release PR and the promotion "
+            "to prod are owned by the org GitHub App; not performed by this worker"
+        )
+        self.assertIn(f"`{note}`", step)
+        self.assertIn("contract_check", set(HELPER.findall(_text())))
+        self.assertIn("flag_files", set(HELPER.findall(_text())))
+
+    def test_empty_base_flag_file_when_absent_at_base(self) -> None:
+        raw = _raw_step(8)
+        self.assertIn("BASE_FLAG_FILE 2>/dev/null || : > BASE_FLAG_FILE", raw)
+        step = _step(8)
+        self.assertIn("write an empty one when the path is absent at the base", step)
+        self.assertIn("Exit 2 of the helper (unreadable input) is BLOCKED", step)
+        self.assertIn("whose definition differs", step)
+
+    def test_platform_ready_call_and_diff_source(self) -> None:
+        raw = _raw_step(9)
+        self.assertIn("gh pr ready PLATFORM_N --repo PLATFORM_OWNER/PLATFORM_REPO", raw)
+        self.assertIn("diff BASE...HEAD > target/do-sdlc/platform.diff", raw)
+
+    def test_success_is_reported_only_in_the_last_step(self) -> None:
+        self.assertNotIn("ends `SUCCESS`", _step(9).split(" 10. Re-query")[0])
+        step = _step(11)
+        self.assertIn("ends `SUCCESS` with the degrade note", step)
+        self.assertIn("never `ESCALATED`", step)
+        self.assertLess(step.index("ends `SUCCESS`"), step.index("state_comment"))
+
+    def test_result_record_carries_components_and_mcp(self) -> None:
+        raw = _raw_step(11)
+        self.assertRegex(
+            raw,
+            r'"\$TRUSTED_PYTHON" -I "\$DEVOPS_PLUGIN_ROOT/scripts/result_record\.py" '
+            r"render --components IDS --mcp-log target/do-sdlc/mcp-calls\.jsonl",
+        )
+        self.assertIn("extensions.devops-sdlc.components", _step(11))
+        self.assertIn("result_record", set(HELPER.findall(_text())))
 
 
 if __name__ == "__main__":

@@ -35,9 +35,9 @@ Every helper runs as `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>
 1 returned `VERIFIED`. Never call a bare `python3`, and never run a helper from a path inside the candidate
 checkout. The counters of this stage are A `ci_fix` (5), B `comment_resolution` (5), C `fr_nfr_gate` (3) and R
 `request` (3). Each is reserved with the atomic reservation of the Iteration guard before the pass it counts,
-and none is ever reset, by this command, by a resume or by a comment. The platform-repository pull request,
-the preflight, the wait counter and the post-merge verification extend this procedure with further steps and
-their own counters; this file owns the loops of A, B, C and R.
+and none is ever reset, by this command, by a resume or by a comment. This file owns the loops of A, B, C and
+R, and steps 8 and 9 (the flag ladder and the platform pull request) reuse counters A and C. The preflight, the
+wait counter and the post-merge verification extend this procedure with further steps and their own counters.
 
 1. Run the single hash-verified reader block of [the agent
    guide](../skills/AI-AGENT-GUIDE.md#claude-and-codex-backend-contract) first. Require exit 0 and JSON
@@ -118,10 +118,51 @@ their own counters; this file owns the loops of A, B, C and R.
    attempt and records the request in the run summary. Do not repeat a request that was already made for the
    same head SHA. A fourth request ends the run `ESCALATED`, owner the maintainer, with the open requests
    listed.
-8. Re-query the head SHA, the checks, the gate status and the unresolved threads after every write; when the
+8. Flag ladder on the published body. Before marking the service pull request ready, fetch the body GitHub
+   publishes for it, never the local file, and re-run the ladder for each flag whose definition differs between
+   the base of the pull request and the draft head, the same set that G8 checks. The body comes from a `gh api` GET of the pulls endpoint:
+
+   ```bash
+   gh api "repos/OWNER/REPO/pulls/N" --jq .body > target/do-sdlc/published-body.md
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/flag_files.py" ladder --base BASE_FLAG_FILE --head HEAD_FLAG_FILE --flag K --rules .claude/devops-sdlc.yml --pr-body target/do-sdlc/published-body.md
+   ```
+
+   HEAD_FLAG_FILE is the flag file of the draft head. BASE_FLAG_FILE is the flag file of the base, and the
+   helper cannot read a missing file, so write an empty one when the path is absent at the base (a new file, in
+   which every flag is new):
+
+   ```bash
+   git show BASE:P > BASE_FLAG_FILE 2>/dev/null || : > BASE_FLAG_FILE
+   ```
+
+   The flags to ladder are those whose definition differs between BASE_FLAG_FILE and HEAD_FLAG_FILE; compare the
+   two files flag by flag, or run G8 itself through `qa_gates.py` with the published body. Exit 2 of the helper
+   (unreadable input) is BLOCKED, never a ladder failure. A ladder failure loops back like any QA failure: fix
+   the body or the flag file, push, and return to step 3. A body without the soak note never reaches ready.
+9. Platform pull request and hand-off. This step runs only when the change includes values, flag files or
+   add-on pins of the platform repository (`platform_repo` of the profile); otherwise skip to step 10. Open
+   that pull request from the agent identity, as a draft, with the line `Bundle: specs/<N>-<slug>` in its body.
+   The diff is `git -C PLATFORM_CHECKOUT diff BASE...HEAD > target/do-sdlc/platform.diff`. Check it first: it must not touch `deploy/chart/release.yaml` or `deploy/prod`, and the check is
+   `lint-deploy-diff --opener agent`. The agent never writes the release file or `deploy/prod`, and leaves the merge to a maintainer or the org GitHub App.
+
+   ```bash
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/contract_check.py" lint-deploy-diff target/do-sdlc/platform.diff --opener agent --body target/do-sdlc/platform-body.md --head PLATFORM_CHECKOUT
+   gh pr create --draft --repo PLATFORM_OWNER/PLATFORM_REPO --base BASE --head BRANCH --title "type(#N): subject" --body-file target/do-sdlc/platform-body.md
+   gh api "repos/PLATFORM_OWNER/PLATFORM_REPO/commits/PLATFORM_HEAD_SHA/status"
+   gh pr ready PLATFORM_N --repo PLATFORM_OWNER/PLATFORM_REPO
+   ```
+
+   Read the commit statuses `BMAD FR/NFR Review Gate` and `devops-sdlc/static-gates` on the head SHA of the
+   platform pull request. Mark it ready with the last command above only when both are `success` on that SHA. A status
+   that is missing or not `success` means the pull request is never reported mergeable: loop on counter C
+   for the gate and on counter A for the static gates, and a `pending` status is a wait, not a failure. Do not
+   wait for the service pull request to merge. A release or kill pull request authored by the org GitHub App is
+   only inspected: read its status with a GET and never edit, merge, dispatch or comment on it. The
+   hand-off ends the run in step 11, after the service pull request is ready.
+10. Re-query the head SHA, the checks, the gate status and the unresolved threads after every write; when the
    head changed, repeat from step 3. Mark the pull request ready only when all of these hold on the final head
    SHA: every expected check `success`, the `BMAD FR/NFR Review Gate` status `success`, zero unresolved
-   applicable threads, and the review and QA evidence bound to this same SHA. Mark it ready with `gh pr ready
+   applicable threads, the flag ladder check of step 8 passed against the published body, the platform pull request of step 9 (when there is one) ready, and the review and QA evidence bound to this same SHA. Mark it ready with `gh pr ready
    N --repo OWNER/REPO`, which only flips the draft state:
 
    ```bash
@@ -129,10 +170,21 @@ their own counters; this file owns the loops of A, B, C and R.
    ```
 
    The command never calls a merge endpoint, never enables auto-merge, never dispatches a workflow and never edits a release pull request; the merge belongs to a maintainer or the org GitHub App.
-9. Print the verdict, the final head SHA, the check conclusions, the thread disposition, the counters as `A
+11. Print the verdict, the final head SHA, the check conclusions, the thread disposition, the counters as `A
    n/5 B n/5 C n/3 R n/3`, the gate evidence and any blocker. Keep separate rows for the local work and the
    overall gate, and record `Local work: none observed; evidence unavailable` when there is no evidence of
-   local completion. Sync the state comment from the ledger with `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/state_comment.py" sync --ledger LEDGER --repo OWNER/REPO --allow-network` (the network flag is explicit, never a default) only inside the
+   local completion. When the service pull request is ready and the platform pull request (if any) is
+   ready with both statuses `success`, the run ends `SUCCESS` with the degrade note `handoff: service PR <link>
+   ready; the release PR and the promotion to prod are owned by the org GitHub App; not performed by this
+   worker`. A healthy hand-off is never `ESCALATED`. Write the hand-off record with the helper below, where IDS
+   is the component selection recorded by the plan stage; the `SUCCESS` record carries
+   `extensions.devops-sdlc.components` and `mcp`:
+
+   ```bash
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/result_record.py" render --components IDS --mcp-log target/do-sdlc/mcp-calls.jsonl --task N facts.json
+   ```
+
+   Sync the state comment from the ledger with `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/state_comment.py" sync --ledger LEDGER --repo OWNER/REPO --allow-network` (the network flag is explicit, never a default) only inside the
    publication scope the user authorized. Only PASSED satisfies a required check; a local pass never satisfies
    a missing CI result, and missing CI is BLOCKED.
 
