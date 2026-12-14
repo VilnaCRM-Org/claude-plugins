@@ -77,6 +77,7 @@ import argparse
 import fnmatch
 import json
 import re
+import stat
 import sys
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -205,7 +206,7 @@ GIT_SUBCOMMANDS = frozenset(
     + ["symbolic-ref"]
 )
 GIT_DIRECTORY_SUBCOMMANDS = frozenset("diff log show status rev-parse cat-file".split())
-GIT_DIRECTORY = re.compile(r"[A-Za-z0-9._/-]+")
+PLATFORM_CHECKOUT = "target/do-sdlc/platform"
 DEFAULT_BRANCHES = frozenset(("main", "master", "trunk", "develop", "HEAD"))
 PUSH_FLAGS = frozenset(
     ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "-n", "--dry-run")
@@ -224,7 +225,8 @@ FILE_FLAG_NAMES = (
     "--ignore-revs-file",
     "--orderfile",
 )
-REMOTE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+BLAME_REV_FLAG = "--ignore-rev"
+PLUGIN_REMOTE = "origin"
 CONFIG_KEY = re.compile(r"remote\.[A-Za-z0-9][A-Za-z0-9_-]*\.(url|pushurl)")
 SYMREF_NAME = re.compile(r"(HEAD|refs/[A-Za-z0-9_][A-Za-z0-9._/-]*)")
 SYMREF_FLAGS = frozenset(("--short", "-q", "--quiet"))
@@ -1109,10 +1111,17 @@ def _short_cluster_has(token: str, letters: str, stop: str = "") -> bool:
     return False
 
 
+def _file_flag(sub: str, token: str) -> bool:
+    """True for a flag that reads a file; blame's exact ``--ignore-rev`` reads none."""
+    if sub == "blame" and token.split("=", 1)[0] == BLAME_REV_FLAG:
+        return False
+    return any(_long_prefix(token, full) for full in FILE_FLAG_NAMES)
+
+
 def _file_flag_refusal(sub: str, args: list[str]) -> str | None:
     """Why a flag that reads a file named by its value is refused."""
     for token in args:
-        if any(_long_prefix(token, full) for full in FILE_FLAG_NAMES):
+        if _file_flag(sub, token):
             return f"git {sub} flag {token} reads a file from a path and is refused"
         if sub == "commit" and _short_cluster_has(token, "Ft", COMMIT_VALUE_LETTERS):
             return "git commit -F/-t reads a file from a path and is refused"
@@ -1153,12 +1162,14 @@ def _git_fetch(sub: str, args: list[str]) -> Decision:
 def _git_remote(args: list[str]) -> Decision:
     if args[:1] == ["get-url"] and 2 <= len(args) <= 3:
         flags, name = args[1:-1], args[-1]
-        if flags in ([], ["--all"]) and REMOTE_NAME.fullmatch(name):
-            return _yes("git remote get-url reads one remote url")
+        if flags in ([], ["--all"]) and name == PLUGIN_REMOTE:
+            return _yes("git remote get-url reads the origin url")
     if len(args) == 3 and args[0] == "set-head" and args[2] in ("-a", "--auto"):
-        if REMOTE_NAME.fullmatch(args[1]):
-            return _yes("git remote set-head --auto resets the remote head symref")
-    return _no("only git remote get-url [--all] NAME and set-head NAME -a are allowed")
+        if args[1] == PLUGIN_REMOTE:
+            return _yes("git remote set-head --auto resets the origin head symref")
+    return _no(
+        "only git remote get-url [--all] origin and set-head origin -a are allowed"
+    )
 
 
 def _git_config(args: list[str]) -> Decision:
@@ -1187,18 +1198,31 @@ _GIT_NARROW = {
 def _git_sub_refusal(sub: str, args: list[str]) -> str | None:
     if sub == "commit" and _short_flag(args, "n"):
         return "git commit -n bypasses the hooks and is refused"
-    if sub == "branch" and any(_long_prefix(t, "--edit-description") for t in args):
+    if sub == "branch" and any(_long_prefix(t, "--edit-description", 3) for t in args):
         return "git branch --edit-description opens an editor and is refused"
     return None
 
 
 def _git_directory(path: str) -> str | None:
-    """Why the directory of ``git -C`` is refused, or ``None``."""
-    if not GIT_DIRECTORY.fullmatch(path) or path.startswith(("/", "~")):
-        return "git -C takes a plain relative directory"
-    if ".." in path.split("/") or "::" in path:
-        return "git -C takes a directory without .. segments"
-    return _credential_path(path)
+    """Why the directory of ``git -C`` is refused, or ``None``.
+
+    Only the one checkout the plugin makes is allowed, and only while it is a
+    plain clone: no component of the path and not ``.git`` may be a symlink,
+    and ``.git`` must be a real directory, so a committed look-alike is refused.
+    """
+    if path != PLATFORM_CHECKOUT:
+        return f"git -C takes only {PLATFORM_CHECKOUT}"
+    target = Path(path)
+    for step in (*_prefixes(target), target / ".git"):
+        if step.is_symlink():
+            return f"git -C {path} passes through the symlink {step}"
+    try:
+        mode = (target / ".git").lstat().st_mode
+    except OSError:
+        return f"git -C {path} has no .git directory"
+    if not stat.S_ISDIR(mode):
+        return f"git -C {path}/.git is not a real directory"
+    return None
 
 
 def _git_strip_directory(argv: list[str]) -> tuple[list[str], str | None]:

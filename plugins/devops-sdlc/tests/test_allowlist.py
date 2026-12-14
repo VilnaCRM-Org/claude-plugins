@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -561,6 +562,21 @@ class GitTests(unittest.TestCase):
         self.assertTrue(decide("git", "blame", "-L", "1,5", "f").allowed)
         self.assertTrue(decide("git", "log", "-S", "needle").allowed)
 
+    def test_blame_ignore_rev_reads_no_file_but_the_file_forms_stay_refused(self):
+        self.assertTrue(decide("git", "blame", "--ignore-rev", "abc123", "f").allowed)
+        self.assertTrue(decide("git", "blame", "--ignore-rev=abc123", "f").allowed)
+        for flag in (
+            "--ignore-revs-file=x",
+            "--ignore-revs-file",
+            "--ignore-revs=x",
+            "--ignore-re=x",
+            "--ignore=x",
+            "--ignor=x",
+        ):
+            with self.subTest(flag=flag):
+                self.assertFalse(decide("git", "blame", flag, "x", "f").allowed)
+        self.assertFalse(decide("git", "log", "--ignore-rev", "x").allowed)
+
     def test_git_remote_config_and_symbolic_ref_take_only_the_used_reads(self):
         allowed = (
             ("remote", "get-url", "origin"),
@@ -583,6 +599,9 @@ class GitTests(unittest.TestCase):
             ("remote", "get-url", "--push", "origin"),
             ("remote", "get-url", "--all", "--all", "origin"),
             ("remote", "get-url", "-x"),
+            ("remote", "get-url", "upstream"),
+            ("remote", "get-url", "--all", "up-stream"),
+            ("remote", "set-head", "upstream", "-a"),
             ("remote", "set-head", "origin", "main"),
             ("remote", "set-head", "origin", "-d"),
             ("remote", "set-head", "-a", "-a"),
@@ -620,12 +639,22 @@ class GitTests(unittest.TestCase):
                 self.assertFalse(decide("git", "push", "origin", target).allowed)
 
     def test_branch_edit_description_is_refused(self):
-        for flag in ("--edit-description", "--edit-desc", "--edit-description=x"):
+        for flag in (
+            "--edit-description",
+            "--edit-desc",
+            "--edit-description=x",
+            "--e",
+            "--ed",
+        ):
             with self.subTest(flag=flag):
                 self.assertFalse(decide("git", "branch", flag).allowed)
         self.assertTrue(decide("git", "branch", "--show-current").allowed)
 
     def test_every_git_form_of_the_plugin_texts_is_allowed(self):
+        with self._checkout("dir"):
+            self._check_plugin_git_forms()
+
+    def _check_plugin_git_forms(self):
         placeholder = re.compile(r"<[^>]*>|(?<!-)\b(?!HEAD\b)[A-Z][A-Z_]*\b")
         checked = []
         for group in ("commands", "skills", "agents"):
@@ -637,6 +666,7 @@ class GitTests(unittest.TestCase):
                 spans += re.findall(r"(?m)\bgit [a-z][^;&|>\n]*", "\n".join(blocks))
                 for span in spans:
                     form = re.split(r"\s(?:>|2>|;|&&|\|)", span)[0]
+                    form = form.replace("PLATFORM_CHECKOUT", al.PLATFORM_CHECKOUT)
                     words = shlex.split(placeholder.sub("x", form))
                     if len(words) < 3:
                         continue
@@ -647,45 +677,118 @@ class GitTests(unittest.TestCase):
         for pair in (("remote", "get-url"), ("config", "--get")):
             self.assertIn(pair, used)
         self.assertIn(("symbolic-ref", "--short"), used)
+        self.assertIn(("-C", al.PLATFORM_CHECKOUT), used)
 
-    def test_git_dash_c_allows_one_relative_directory_for_reads(self):
-        for sub in ("diff", "log", "show", "status", "rev-parse", "cat-file"):
-            with self.subTest(sub=sub):
-                self.assertTrue(decide("git", "-C", "platform", sub).allowed)
-        self.assertTrue(decide("git", "-C", "a/b.c-d_e", "diff", "main...HEAD").allowed)
+    @staticmethod
+    @contextlib.contextmanager
+    def _checkout(git_kind: str | None = "dir", linked: str | None = None):
+        """Work in a temp dir holding the platform checkout in the requested shape."""
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            clone = root / al.PLATFORM_CHECKOUT
+            if linked == "path":
+                (root / "elsewhere" / ".git").mkdir(parents=True)
+                clone.parent.mkdir(parents=True)
+                clone.symlink_to(root / "elsewhere")
+            elif linked == "parent":
+                (root / "elsewhere" / "platform" / ".git").mkdir(parents=True)
+                (root / "target").mkdir()
+                (root / "target" / "do-sdlc").symlink_to(root / "elsewhere")
+            else:
+                clone.mkdir(parents=True)
+                if git_kind == "dir":
+                    (clone / ".git").mkdir()
+                elif git_kind == "file":
+                    (clone / ".git").write_text("gitdir: ../x\n", "utf-8")
+                elif git_kind == "symlink":
+                    (root / "other").mkdir()
+                    (clone / ".git").symlink_to(root / "other")
+                elif git_kind == "bare":
+                    for name in ("refs", "objects"):
+                        (clone / name).mkdir()
+                    (clone / "HEAD").write_text("ref: refs/heads/x\n", "utf-8")
+                    (clone / "config").write_text("[core]\nfsmonitor = x\n", "utf-8")
+            cwd = Path.cwd()
+            try:
+                os.chdir(root)
+                yield root
+            finally:
+                os.chdir(cwd)
+
+    def test_git_dash_c_allows_only_the_real_platform_clone_for_reads(self):
+        self.assertEqual(al.PLATFORM_CHECKOUT, "target/do-sdlc/platform")
+        with self._checkout("dir"):
+            for sub in ("diff", "log", "show", "status", "rev-parse", "cat-file"):
+                with self.subTest(sub=sub):
+                    verdict = decide("git", "-C", al.PLATFORM_CHECKOUT, sub)
+                    self.assertTrue(verdict.allowed)
+            verdict = decide("git", "-C", al.PLATFORM_CHECKOUT, "diff", "main...HEAD")
+            self.assertTrue(verdict.allowed)
+
+    def test_git_dash_c_refuses_every_other_directory(self):
         refused_dirs = (
-            "/abs", "~/x", "../x", "a/../b", "..", "a b", "a::b", "x$y", "",
-            ".ssh", "a/.kube", ".env", "a/id_rsa", "a/%2e",
-        )  # fmt: skip
-        for path in refused_dirs:
-            with self.subTest(path=path):
-                self.assertFalse(decide("git", "-C", path, "diff").allowed)
+            *("platform", "a/b.c-d_e", "evil", "target/do-sdlc"),
+            *("target/do-sdlc/platform/", "target/do-sdlc/platform/x"),
+            *("./target/do-sdlc/platform", "/abs", "~/x", "../x", "a/../b", ".."),
+            *("a b", "a::b", "x$y", "", ".ssh", "a/.kube", ".env"),
+        )
+        with self._checkout("dir") as root:
+            (root / "evil" / ".git").mkdir(parents=True)
+            for path in refused_dirs:
+                with self.subTest(path=path):
+                    self.assertFalse(decide("git", "-C", path, "diff").allowed)
+
+    def test_git_dash_c_refuses_a_look_alike_or_linked_checkout(self):
+        shapes = (
+            ("bare", None, "no .git directory"),
+            (None, None, "no .git directory"),
+            ("file", None, "not a real directory"),
+            ("symlink", None, "symlink"),
+            (None, "path", "symlink"),
+            (None, "parent", "symlink"),
+        )
+        for git_kind, linked, why in shapes:
+            with self.subTest(git_kind=git_kind, linked=linked):
+                with self._checkout(git_kind, linked):
+                    verdict = decide("git", "-C", al.PLATFORM_CHECKOUT, "status")
+                    self.assertFalse(verdict.allowed)
+                    self.assertIn(why, verdict.reason)
 
     def test_git_dash_c_refuses_other_forms_and_writing_subcommands(self):
-        for sub in ("commit", "push", "fetch", "pull", "add", "restore", "checkout"):
-            with self.subTest(sub=sub):
-                self.assertFalse(decide("git", "-C", "platform", sub).allowed)
-        for sub in ("remote", "config", "branch", "symbolic-ref", "blame", "nope"):
-            with self.subTest(sub=sub):
-                self.assertFalse(decide("git", "-C", "platform", sub).allowed)
-        forms = (
-            ("-C",),
-            ("-C", "platform"),
-            ("-Cplatform", "diff"),
-            ("-C", "a", "-C", "b", "diff"),
-            ("-c", "x=y", "diff"),
-            ("-C", "a", "-c", "x=y", "diff"),
-            ("-c", "x=y", "-C", "a", "diff"),
-            ("--git-dir", "x", "diff"),
-            ("--work-tree", "x", "diff"),
-            ("--exec-path", "diff"),
-            ("-C", "a", "--git-dir=x", "diff"),
-            ("-C", "a", "diff", "--output=x"),
-            ("-C", "a", "diff", "--no-index", "x", "y"),
-        )
-        for form in forms:
-            with self.subTest(form=form):
-                self.assertFalse(decide("git", *form).allowed)
+        with self._checkout("dir"):
+            pinned = al.PLATFORM_CHECKOUT
+            for sub in (
+                "commit",
+                "push",
+                "fetch",
+                "pull",
+                "add",
+                "restore",
+                "checkout",
+            ):
+                with self.subTest(sub=sub):
+                    self.assertFalse(decide("git", "-C", pinned, sub).allowed)
+            for sub in ("remote", "config", "branch", "symbolic-ref", "blame", "nope"):
+                with self.subTest(sub=sub):
+                    self.assertFalse(decide("git", "-C", pinned, sub).allowed)
+            forms = (
+                ("-C",),
+                ("-C", pinned),
+                ("-C" + pinned, "diff"),
+                ("-C", pinned, "-C", pinned, "diff"),
+                ("-c", "x=y", "diff"),
+                ("-C", pinned, "-c", "x=y", "diff"),
+                ("-c", "x=y", "-C", pinned, "diff"),
+                ("--git-dir", "x", "diff"),
+                ("--work-tree", "x", "diff"),
+                ("--exec-path", "diff"),
+                ("-C", pinned, "--git-dir=x", "diff"),
+                ("-C", pinned, "diff", "--output=x"),
+                ("-C", pinned, "diff", "--no-index", "x", "y"),
+            )
+            for form in forms:
+                with self.subTest(form=form):
+                    self.assertFalse(decide("git", *form).allowed)
 
     def test_push_to_a_feature_branch_is_allowed(self):
         self.assertTrue(decide("git", "push", "origin", "feature/x").allowed)
