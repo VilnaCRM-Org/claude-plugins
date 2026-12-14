@@ -82,9 +82,10 @@ skill receives a verdict; no silent skips.
    report those missing selections as BLOCKED instead of inventing credentials.
    Keep local backend-free checks separate. Credentials alone do not authorize
    deployment or remove the helper's backend-attestation restriction below.
-   For helper validation use `plan --stage validate` with explicit `--target` and
-   `--environment` as shown in the agent guide. The helper admits no preview and
-   no Terraform or Terraspace verb: it cannot verify that the initialized engine
+   For helper validation use `plan --stage validate`; for a preview intention
+   use `plan --stage preview`, both with explicit `--target` and `--environment`
+   as shown in the agent guide. Helper Terraform/Terraspace preview execution
+   currently fails closed: the helper cannot verify that the initialized engine
    backend matches the selected profile backend. Propose the
    configured protected repository/CI plan handoff, and require recorded validate
    and plan outcomes before actual acceptance. Never claim an intention is a run.

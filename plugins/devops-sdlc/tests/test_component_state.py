@@ -53,7 +53,18 @@ def cutover_started():
 # Base components the 0.2.0 plan rewrites in place; any other rewrite is an accident.
 PLANNED_REWRITES = frozenset(
     {
+        "agents/ci-fixer.md",
         "agents/fr-nfr-reviewer.md",
+        "agents/pr-comment-resolver.md",
+        "agents/security-reviewer.md",
+        "commands/do-sdlc-finish-pr.md",
+        "commands/do-sdlc-implement.md",
+        "commands/do-sdlc-issue.md",
+        "commands/do-sdlc-plan.md",
+        "commands/do-sdlc-qa.md",
+        "commands/do-sdlc-review.md",
+        "commands/do-sdlc-setup.md",
+        "commands/do-sdlc.md",
         "skills/AI-AGENT-GUIDE.md",
         "skills/SKILL-DECISION-GUIDE.md",
         "skills/backup-recovery/SKILL.md",

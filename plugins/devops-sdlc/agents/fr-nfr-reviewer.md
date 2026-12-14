@@ -1,6 +1,6 @@
 ---
 name: fr-nfr-reviewer
-description: "Use when a completed change needs the independent FR/NFR reviewer role to trace requirements, shipped-skill coverage and best-practice verdicts, handing runtime E2E scenarios to qa-infrastructure-tester and security findings to security-reviewer."
+description: "Use when a completed change needs the independent FR/NFR reviewer role to trace requirements, shipped-skill coverage and best-practice verdicts, handing runtime E2E scenarios to k8s-qa-tester and security findings to security-reviewer."
 tools: Read, Glob, Grep
 model: opus
 ---
