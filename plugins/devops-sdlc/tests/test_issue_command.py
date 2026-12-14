@@ -70,9 +70,14 @@ REFUSED = [
     ["gh", "api", "--hostname", "github.com", f"repos/{REPO}"],
     ["gh", "issue", "create", "--repo", f"github.com/{REPO}", "--title", "t"],
 ]
+REFERENCE = {
+    "rescope-notification-service-26.md": (
+        "the pull request vilnacrm-org/bootstrap-infrastructure#311"
+    ),
+    "rescope-bootstrap-infrastructure-307.md": "the bootstrap-infrastructure PR #311",
+}
 COMMON = [
     "org platform plan",
-    "pull request vilnacrm-org/bootstrap-infrastructure#311",
     "Contabo k3s",
     "Cloudflare Free",
     "no cloud-managed Kubernetes",
@@ -183,6 +188,7 @@ class Templates(unittest.TestCase):
             self.assertEqual(body.count(MARKER), 1, name)
             for needle in COMMON:
                 self.assertIn(needle, body, f"{name}: {needle}")
+            self.assertIn(REFERENCE[name], body, name)
 
     def test_307_states_pulumi_and_26_waits_for_its_owner(self) -> None:
         self.assertIn(
@@ -318,7 +324,6 @@ class RescopeStory74(unittest.TestCase):
     """Story 7.4: the rendered bodies and the owner-acknowledgment gate of #26."""
 
     STATEMENTS = (
-        "the pull request vilnacrm-org/bootstrap-infrastructure#311",
         "Contabo k3s",
         "Cloudflare Free",
         "no cloud-managed Kubernetes",
@@ -338,7 +343,7 @@ class RescopeStory74(unittest.TestCase):
             "rescope-bootstrap-infrastructure-307.md",
         ):
             body = " ".join(_body(DOCS / name).split())
-            for needle in self.STATEMENTS:
+            for needle in (*self.STATEMENTS, REFERENCE[name]):
                 self.assertIn(needle, body, f"{name}: {needle}")
 
     def test_only_307_states_new_hosting_is_pulumi(self) -> None:
