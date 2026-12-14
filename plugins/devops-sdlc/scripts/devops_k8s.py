@@ -386,16 +386,29 @@ GIT_SAFE_KEYS = (
 )
 
 
+def _git_position(argv: list[str] | None) -> int | None:
+    """The index of the subcommand in a git argv, after an optional ``-C dir`` pair."""
+    args = list(argv or [])
+    at = 3 if args[1:2] == ["-C"] else 1
+    return at if len(args) > at else None
+
+
 def _git_verb(argv: list[str] | None) -> str | None:
     """The subcommand of a git argv, after an optional leading ``-C dir``."""
+    at = _git_position(argv)
+    return None if at is None else (argv or [])[at]
+
+
+def _git_repository(argv: list[str] | None, root: Path | None) -> str:
+    """The real path of the repository a git vector runs in (``-C`` is below root)."""
     args = list(argv or [])
-    if args[1:2] == ["-C"]:
-        args = [args[0], *args[3:]]
-    return args[1] if len(args) > 1 else None
+    base = Path.cwd() if root is None else root
+    target = base / args[2] if args[1:2] == ["-C"] and len(args) > 2 else base
+    return os.path.realpath(target)
 
 
 def _git_environment(
-    env: dict[str, str], argv: list[str] | None = None
+    env: dict[str, str], argv: list[str] | None = None, root: Path | None = None
 ) -> dict[str, str]:
     """The environment of a git vector: no redirect, one fixed configuration.
 
@@ -410,6 +423,12 @@ def _git_environment(
     read-only verb (``GIT_READ_VERBS``) reads no system and no global configuration
     (``GIT_CONFIG_NOSYSTEM=1``, ``GIT_CONFIG_GLOBAL=/dev/null``) and also gets
     ``core.hooksPath=/dev/null``, so no hook or program of the user's files runs.
+    Dropping the global file also drops its ``safe.directory`` entries, so the real
+    path of the repository the command runs in (``root``, or the ``-C`` directory
+    below it) is trusted through the command-line scope, which git honours for
+    ``safe.directory`` and which no file in the checkout can set. The global
+    ``core.excludesFile`` is not forwarded either, so ``status`` on a read verb does
+    not apply the user's global ignore patterns; the repository's own are applied.
     A network verb (fetch, pull, push) keeps the global configuration, because a
     credential helper lives there, but ``core.fsmonitor``, ``core.pager`` and
     ``diff.external`` are forced off for it too. Any other verb keeps the global
@@ -432,6 +451,7 @@ def _git_environment(
     extra: dict[str, str] = {}
     if verb is None or verb in GIT_READ_VERBS:
         pairs.append(("core.hooksPath", "/dev/null"))
+        pairs.append(("safe.directory", _git_repository(argv, root)))
         extra = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
     config: dict[str, str] = {"GIT_CONFIG_COUNT": str(len(pairs))}
     for index, (key, value) in enumerate(pairs):
@@ -442,10 +462,9 @@ def _git_environment(
 
 def _git_hardened(argv: list[str]) -> list[str]:
     """Add ``--no-ext-diff --no-textconv`` to diff, log, show and blame."""
-    verb = _git_verb(argv)
-    if verb not in GIT_DIFF_VERBS:
+    at = _git_position(argv)
+    if at is None or argv[at] not in GIT_DIFF_VERBS:
         return argv
-    at = argv.index(verb)
     return [*argv[: at + 1], "--no-ext-diff", "--no-textconv", *argv[at + 1 :]]
 
 
@@ -479,7 +498,7 @@ class Route:
         digest = devops.canonical_hash(intention)
         child = env or _plain_environment(self.profile)
         if bound[0] == "git":
-            child = _git_environment(child, bound)
+            child = _git_environment(child, bound, self.root)
             argv_run = _git_hardened(bound)
         else:
             argv_run = bound

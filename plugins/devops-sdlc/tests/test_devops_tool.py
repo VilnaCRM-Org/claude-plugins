@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -506,6 +507,62 @@ class ToolRouteTests(Base):
         )
         for argv in (["git", "status"], ["git", "fetch"], ["git"]):
             self.assertEqual(devops_k8s._git_hardened(argv), argv)
+
+    def test_git_hardened_finds_the_verb_by_position_not_by_value(self) -> None:
+        flags = ["--no-ext-diff", "--no-textconv"]
+        argv = ["git", "-C", "diff", "diff", "A"]
+        self.assertEqual(
+            devops_k8s._git_hardened(argv), ["git", "-C", "diff", "diff", *flags, "A"]
+        )
+        argv = ["git", "-C", "log", "status"]
+        self.assertEqual(devops_k8s._git_hardened(argv), argv)
+        self.assertEqual(
+            devops_k8s._git_hardened(["git", "-C", "diff"]), ["git", "-C", "diff"]
+        )
+        self.assertIsNone(devops_k8s._git_verb(["git", "-C", "x"]))
+
+    def test_read_verbs_trust_only_the_real_path_of_their_repository(self) -> None:
+        base = {"PATH": "/usr/bin"}
+        real = Path(self.temp.name).resolve() / "real"
+        (real / "platform").mkdir(parents=True)
+        link = Path(self.temp.name) / "link"
+        link.symlink_to(real, target_is_directory=True)
+        cases = (
+            (["git", "status"], link, str(real)),
+            (["git", "-C", "platform", "log"], link, str(real / "platform")),
+            (["git", "diff"], None, os.path.realpath(Path.cwd())),
+            (["git", "-C"], link, str(real)),
+        )
+        for argv, root, expected in cases:
+            with self.subTest(argv=argv):
+                config = self._config_of(devops_k8s._git_environment(base, argv, root))
+                self.assertEqual(config["safe.directory"], expected)
+        for argv in (["git", "fetch"], ["git", "commit", "-m", "x"]):
+            config = self._config_of(devops_k8s._git_environment(base, argv, link))
+            self.assertNotIn("safe.directory", config)
+
+    def test_a_read_verb_works_in_a_checkout_that_another_user_owns(self) -> None:
+        setpriv = shutil.which("setpriv")
+        if setpriv is None or os.geteuid() != 0:
+            self.skipTest("needs root and setpriv to run git as another user")
+        base = Path(self.temp.name) / "own"
+        work = base / "work"
+        work.mkdir(parents=True)
+        for path in (Path(self.temp.name), base):
+            path.chmod(0o755)
+        env = {"PATH": os.environ["PATH"], "HOME": str(base)}
+        init = devops_k8s._launch(["git", "init", "-q", "."], work, env, 30)
+        self.assertEqual(init.status, "COMPLETED", init.stderr)
+        for path in [work, *work.rglob("*")]:
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode | 0o055)
+        who = [setpriv, "--reuid=65534", "--regid=65534", "--clear-groups"]
+        control = devops_k8s._launch([*who, "git", "status"], work, env, 30)
+        self.assertIn(b"dubious ownership", bytes(control.stderr))
+        for argv in (["git", "status"], ["git", "-C", ".", "status"]):
+            guarded = devops_k8s._git_environment(env, argv, work)
+            outcome = devops_k8s._launch([*who, *argv], work, guarded, 30)
+            self.assertEqual(outcome.status, "COMPLETED", outcome.stderr)
 
     def test_a_repository_config_cannot_run_a_textconv_or_a_global_pager(self) -> None:
         base = Path(self.temp.name) / "tc"

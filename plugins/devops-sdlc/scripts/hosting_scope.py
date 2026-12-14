@@ -390,6 +390,23 @@ def _write_member(root: int, name: str, payload: bytes) -> None:
         os.close(fd)
 
 
+def _refuse_collisions(members: list[zipfile.ZipInfo]) -> None:
+    """Refuse a duplicate member and a file that is also a folder of another member."""
+    files: set[tuple[str, ...]] = set()
+    folders: set[tuple[str, ...]] = set()
+    for info in members:
+        parts = _member_parts(info.filename)
+        if parts in files:
+            raise UnsafeZipError(f"duplicate zip entry {info.filename!r}")
+        files.add(parts)
+        folders.update(parts[:depth] for depth in range(1, len(parts)))
+    clash = sorted(files & folders)
+    if clash:
+        raise UnsafeZipError(
+            f"zip entry {'/'.join(clash[0])!r} is both a file and a folder"
+        )
+
+
 def unpack(data: bytes, out: Path) -> list[str]:
     """Unpack a preview zip below ``out``; an unsafe entry writes nothing.
 
@@ -402,6 +419,7 @@ def unpack(data: bytes, out: Path) -> list[str]:
         members = [info for info in archive.infolist() if not info.is_dir()]
         for info in members:
             _target(out, info.filename)
+        _refuse_collisions(members)
         if sum(info.file_size for info in members) > MAX_UNPACKED_BYTES:
             raise UnsafeZipError("the zip unpacks to more than the size limit")
         root = _open_out(out)
@@ -423,6 +441,30 @@ def _find_paged(runner: Runner, repo: str, key: str, sha: str) -> int | None:
     return None
 
 
+def symlinked_part(out: Path) -> Path | None:
+    """The first symbolic link on the path of ``out``, itself or an existing parent.
+
+    The path is made absolute first and every part up to the root is checked, because
+    nothing vouches for the directories above the output. A ``..`` part is refused
+    earlier by ``refuse_linked_out``, since making the path absolute would collapse it
+    before the parts it passes through could be looked at.
+    """
+    path = Path(os.path.abspath(out))
+    return next((part for part in (path, *path.parents) if part.is_symlink()), None)
+
+
+def refuse_linked_out(out: Path) -> None:
+    """Raise ``ValueError`` for an ``--out`` with a ``..`` part or a link on it."""
+    if ".." in out.parts:
+        raise ValueError(f"--out must not contain a '..' part, got {str(out)!r}")
+    linked = symlinked_part(out)
+    if linked is not None:
+        raise ValueError(
+            f"--out must not be or sit below a symbolic link, got {str(out)!r}"
+            f" ({str(linked)!r}); use the resolved path {os.path.realpath(out)!r}"
+        )
+
+
 def _check_fetch_arguments(repo: str, sha: str, key: str, out: Path) -> None:
     if not _REPO.fullmatch(repo) or ".." in repo.split("/"):
         raise ValueError(f"repository must look like owner/name, got {repo!r}")
@@ -430,11 +472,7 @@ def _check_fetch_arguments(repo: str, sha: str, key: str, out: Path) -> None:
         raise ValueError("sha must be a full 40 or 64 character hexadecimal commit id")
     if not _ARTIFACT.fullmatch(key) or ".." in key:
         raise ValueError("preview artifact name must be a bare name")
-    if out.is_symlink():
-        raise ValueError(
-            f"--out must not be a symbolic link, got {str(out)!r};"
-            f" use the resolved path {os.path.realpath(out)!r}"
-        )
+    refuse_linked_out(out)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
 

@@ -177,7 +177,7 @@ def guide_mismatches(root, base=None):
     }
     found = []
     for name in ("AI-AGENT-GUIDE.md", "SKILL-DECISION-GUIDE.md"):
-        text = (root / "skills" / name).read_text()
+        text = re.sub(r"\n  (?=\S)", " ", (root / "skills" / name).read_text())
         pairs = re.findall(r"^- \[([^]]+)\]\([^)]*/SKILL\.md\) — (.+)$", text, re.M)
         if len({name for name, _ in pairs}) != len(pairs):
             found.append(name)

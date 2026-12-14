@@ -634,6 +634,51 @@ class FetchTests(NoNetworkCase):
         code, _, _ = self.run_fetch(gh)
         self.assertEqual(code, 0)
 
+    def test_a_dotdot_part_in_out_is_refused_before_any_request(self):
+        gh = FakeGh(listing(artifact(7)), self.good)
+        self.out = self.tmp / "a" / ".." / "out"
+        code, _, err = self.run_fetch(gh)
+        self.assertEqual(code, 2)
+        self.assertIn("'..' part", err)
+        self.assertEqual(gh.calls, [])
+        self.assertFalse((self.tmp / "out").exists())
+
+    def test_a_linked_parent_of_out_is_refused_before_any_request(self):
+        real = self.tmp / "real"
+        real.mkdir()
+        link = self.tmp / "link"
+        link.symlink_to(real, target_is_directory=True)
+        gh = FakeGh(listing(artifact(7)), self.good)
+        self.out = link / "deep" / "out"
+        code, _, err = self.run_fetch(gh)
+        self.assertEqual(code, 2)
+        self.assertIn("sit below a symbolic link", err)
+        self.assertIn(str(real), err)
+        self.assertEqual(gh.calls, [])
+        self.assertEqual(list(real.iterdir()), [])
+
+    def test_a_duplicate_member_is_refused_and_writes_nothing(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("one.json", b"{}")
+            with self.assertWarns(UserWarning):
+                archive.writestr("one.json", b"{}")
+        with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "duplicate zip"):
+            hosting_scope.unpack(buffer.getvalue(), self.out)
+        self.assertFalse(self.out.exists())
+
+    def test_a_file_that_is_also_a_folder_in_the_zip_is_refused_up_front(self):
+        for entries in (
+            {"ok.json": b"{}", "plain": b"x", "plain/two.json": b"{}"},
+            {"ok.json": b"{}", "plain/two.json": b"{}", "plain": b"x"},
+        ):
+            with self.subTest(order=list(entries)):
+                with self.assertRaisesRegex(
+                    hosting_scope.UnsafeZipError, "both a file and a folder"
+                ):
+                    hosting_scope.unpack(make_zip(entries), self.out)
+                self.assertFalse(self.out.exists())
+
 
 class RunnerTests(NoNetworkCase):
     def completed(self, code: int, out: bytes = b"", err: bytes = b"") -> object:

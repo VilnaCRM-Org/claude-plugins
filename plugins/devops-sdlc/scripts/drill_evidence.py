@@ -37,7 +37,6 @@ from __future__ import annotations
 import argparse
 import io
 import json
-import os
 import re
 import stat
 import sys
@@ -249,31 +248,12 @@ def _refuse_links(data: bytes) -> None:
                 )
 
 
-def _symlinked_part(out: Path) -> Path | None:
-    """The first symbolic link on the path of ``out``, itself or an existing parent.
-
-    The path is made absolute first and every part up to the root is checked, because
-    nothing vouches for the directories above the output. A ``..`` part is refused
-    earlier by the caller, since making the path absolute would collapse it before the
-    parts it passes through could be looked at.
-    """
-    path = Path(os.path.abspath(out))
-    return next((part for part in (path, *path.parents) if part.is_symlink()), None)
-
-
 def _check_fetch_args(repo: str, branch: str, out: Path) -> None:
     if not _REPO.fullmatch(repo) or ".." in repo.split("/"):
         raise ValueError(f"repository must look like owner/name, got {repo!r}")
     if not _BRANCH.fullmatch(branch) or ".." in branch:
         raise ValueError(f"--branch must be a plain branch name, got {branch!r}")
-    if ".." in out.parts:
-        raise ValueError(f"--out must not contain a '..' part, got {str(out)!r}")
-    linked = _symlinked_part(out)
-    if linked is not None:
-        raise ValueError(
-            f"--out must not be or sit below a symbolic link, got {str(out)!r}"
-            f" ({str(linked)!r}); use the resolved path {os.path.realpath(out)!r}"
-        )
+    hosting_scope.refuse_linked_out(out)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
 

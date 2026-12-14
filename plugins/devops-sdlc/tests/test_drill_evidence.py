@@ -20,6 +20,7 @@ sys.path.insert(0, str(PLUGIN / "scripts"))
 
 import allowlist  # noqa: E402
 import drill_evidence  # noqa: E402
+import hosting_scope  # noqa: E402
 from gh_comments import GhError  # noqa: E402
 
 SCRIPT = PLUGIN / "scripts" / "drill_evidence.py"
@@ -482,15 +483,15 @@ class FetchTests(Workspace):
         (real / "plain").mkdir()
         link = self.root / "link-work"
         link.symlink_to(real, target_is_directory=True)
-        self.assertEqual(drill_evidence._symlinked_part(link / "out"), link)
-        self.assertIsNone(drill_evidence._symlinked_part(real / "plain" / "out"))
+        self.assertEqual(hosting_scope.symlinked_part(link / "out"), link)
+        self.assertIsNone(hosting_scope.symlinked_part(real / "plain" / "out"))
         previous = os.getcwd()
         os.chdir(real)
         try:
-            self.assertIsNone(drill_evidence._symlinked_part(Path("plain") / "out"))
+            self.assertIsNone(hosting_scope.symlinked_part(Path("plain") / "out"))
             (real / "inner" / "ln").symlink_to(real, target_is_directory=True)
             self.assertEqual(
-                drill_evidence._symlinked_part(Path("inner") / "ln" / "out"),
+                hosting_scope.symlinked_part(Path("inner") / "ln" / "out"),
                 real / "inner" / "ln",
             )
         finally:
