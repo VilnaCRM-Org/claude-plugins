@@ -29,7 +29,6 @@ from typing import Any
 STAGES = {"validate", "test", "check", "security", "preview"}
 ENGINES = {"terraform", "terraspace", "pulumi"}
 VARIABLES = {"environment", "stack", "account_id", "region", "backend"}
-PROFILE = ".claude/devops-sdlc.json"
 ARTIFACT_ROOT = ".artifacts/devops-sdlc"
 MAX_FILE_BYTES = 2_000_000
 MAX_SOURCE_BYTES = 50_000_000
@@ -511,7 +510,7 @@ def ruff_argument(item: str) -> bool:
     )
 
 
-def validate_profile(root: Path, profile_path: str = PROFILE) -> dict:
+def validate_profile(root: Path, profile_path: str) -> dict:
     profile = load_json(contained(root, profile_path))
     exact_keys(profile, {"schema_version", "project", "targets"})
     if type(profile["schema_version"]) is not int or profile["schema_version"] != 1:
@@ -1121,7 +1120,7 @@ def argument_parser() -> argparse.ArgumentParser:
         subparser = subcommands.add_parser(name)
         subparser.add_argument("--repo", required=True)
         if name in {"validate-profile", "plan"}:
-            subparser.add_argument("--profile", default=PROFILE)
+            subparser.add_argument("--profile", required=True)
         if name == "plan":
             subparser.add_argument("--target", required=True)
             subparser.add_argument("--stage", required=True, choices=sorted(STAGES))

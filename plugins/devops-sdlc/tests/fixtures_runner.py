@@ -58,9 +58,18 @@ CHART_TOOLS = {
 }
 
 
+class ToolMissing(Exception):
+    """A pinned tool is not on the path, so the run is not run and never a pass."""
+
+
 def outcome(argv: list[str], cwd: Path | None = None) -> str:
     """Run one vector and return ``passed`` or ``failed`` by its exit code."""
-    done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+    try:
+        done = subprocess.run(
+            argv, cwd=cwd, capture_output=True, text=True, check=False
+        )
+    except FileNotFoundError as error:
+        raise ToolMissing(argv[0]) from error
     if done.returncode:
         sys.stdout.write(done.stdout + done.stderr)
     return "failed" if done.returncode else "passed"
@@ -312,16 +321,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="fixtures_runner.py")
     parser.add_argument("command", choices=["static", "admission"])
     args = parser.parse_args(argv)
-    if args.command == "admission":
-        checks = check_admission()
-    else:
-        checks = [
-            *check_charts(),
-            *check_promtool(),
-            *check_conftest(),
-            *check_policies(),
-            *check_crd(),
-        ]
+    try:
+        if args.command == "admission":
+            checks = check_admission()
+        else:
+            checks = [
+                *check_charts(),
+                *check_promtool(),
+                *check_conftest(),
+                *check_policies(),
+                *check_crd(),
+            ]
+    except ToolMissing as error:
+        sys.stdout.write(f"not run (tool missing): {error}\n")
+        return 2
     return 0 if all(checks) else 1
 
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 ENTRYPOINT = Path(__file__).resolve().parents[1] / "scripts" / "devops.py"
+PROFILE = ".claude/profile.json"
 SPEC = importlib.util.spec_from_file_location("devops_runtime", ENTRYPOINT)
 runtime = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runtime)
@@ -84,11 +85,11 @@ class RuntimeTests(unittest.TestCase):
         return path
 
     def save_profile(self):
-        self.put(runtime.PROFILE, json.dumps(self.profile))
+        self.put(PROFILE, json.dumps(self.profile))
 
     def plan(self, stage="validate", environment=None, now=1000):
         return runtime.build_plan(
-            self.root, runtime.PROFILE, "infra", stage, environment, now=now
+            self.root, PROFILE, "infra", stage, environment, now=now
         )
 
     def test_discovery_is_text_only_and_multi_engine(self):
@@ -157,7 +158,9 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(runtime.discover(self.root)["candidates"], [])
 
     def test_valid_profile_and_exact_stack_selector(self):
-        self.assertEqual(runtime.validate_profile(self.root)["schema_version"], 1)
+        self.assertEqual(
+            runtime.validate_profile(self.root, PROFILE)["schema_version"], 1
+        )
         self.profile["targets"][0]["commands"]["validate"]["argv"] = [
             "make",
             "pulumi-validate",
@@ -201,7 +204,7 @@ class RuntimeTests(unittest.TestCase):
                 mutation(self.profile)
                 self.save_profile()
                 with self.assertRaises(runtime.Invalid):
-                    runtime.validate_profile(self.root)
+                    runtime.validate_profile(self.root, PROFILE)
 
     def test_json_duplicate_nonfinite_and_malformed_are_rejected(self):
         for contents in (
@@ -209,20 +212,22 @@ class RuntimeTests(unittest.TestCase):
             '{"x":NaN}',
             "not json",
         ):
-            self.put(runtime.PROFILE, contents)
+            self.put(PROFILE, contents)
             with self.assertRaises(runtime.Invalid):
-                runtime.validate_profile(self.root)
+                runtime.validate_profile(self.root, PROFILE)
 
     def test_deep_profile_and_plan_json_return_bounded_cli_error(self):
         nested = "[" * 2000 + "0" + "]" * 2000
         for command, name in (
-            ("validate-profile", runtime.PROFILE),
+            ("validate-profile", PROFILE),
             ("verify-plan", ".artifacts/devops-sdlc/deep.json"),
         ):
             self.put(name, nested)
             argv = [sys.executable, str(ENTRYPOINT), command, "--repo", str(self.root)]
             if command == "verify-plan":
                 argv += ["--plan", name]
+            else:
+                argv += ["--profile", PROFILE]
             result = subprocess.run(argv, capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, "")
@@ -253,7 +258,7 @@ class RuntimeTests(unittest.TestCase):
             self.profile["targets"][0]["environments"]["test"]["stack"] = selector
             self.save_profile()
             with self.assertRaises(runtime.Invalid):
-                runtime.validate_profile(self.root)
+                runtime.validate_profile(self.root, PROFILE)
         self.profile["targets"][0]["environments"]["test"]["stack"] = "valid-stack"
         self.profile["targets"][0]["commands"]["validate"]["argv"] = [
             "make",
@@ -262,16 +267,16 @@ class RuntimeTests(unittest.TestCase):
         ]
         self.save_profile()
         with self.assertRaisesRegex(runtime.Invalid, "Unsupported Make argument"):
-            runtime.validate_profile(self.root)
+            runtime.validate_profile(self.root, PROFILE)
         self.profile["targets"][0]["commands"]["validate"]["argv"] = [
             "make",
             "terraspace-validate",
         ]
         self.save_profile()
         self.assertEqual(
-            runtime.validate_profile(self.root)["targets"][0]["environments"]["test"][
-                "stack"
-            ],
+            runtime.validate_profile(self.root, PROFILE)["targets"][0]["environments"][
+                "test"
+            ]["stack"],
             "valid-stack",
         )
 
@@ -297,13 +302,13 @@ class RuntimeTests(unittest.TestCase):
                 self.profile["targets"][0]["commands"]["validate"]["argv"] = vector
                 self.save_profile()
                 with self.assertRaises(runtime.Invalid):
-                    runtime.validate_profile(self.root)
+                    runtime.validate_profile(self.root, PROFILE)
 
     def test_missing_environment_unknown_target_and_null_command(self):
         with self.assertRaises(runtime.Invalid):
             self.plan("validate", "prod")
         with self.assertRaises(runtime.Invalid):
-            runtime.build_plan(self.root, runtime.PROFILE, "missing", "validate", None)
+            runtime.build_plan(self.root, PROFILE, "missing", "validate", None)
         result = self.plan("check")
         self.assertEqual(result["status"], "SKIPPED")
         self.assertIsNone(result["argv"])
@@ -319,7 +324,7 @@ class RuntimeTests(unittest.TestCase):
         self.profile["targets"][0]["root"] = "link"
         self.save_profile()
         with self.assertRaises(runtime.Invalid):
-            runtime.validate_profile(self.root)
+            runtime.validate_profile(self.root, PROFILE)
         self.profile["targets"][0]["root"] = "."
         self.save_profile()
         (self.root / "source-link").symlink_to(self.root / "README.md")
@@ -520,6 +525,8 @@ class RuntimeTests(unittest.TestCase):
                     "plan",
                     "--repo",
                     str(self.root),
+                    "--profile",
+                    PROFILE,
                     "--target",
                     "infra",
                     "--stage",
@@ -534,6 +541,8 @@ class RuntimeTests(unittest.TestCase):
                     "plan",
                     "--repo",
                     str(self.root),
+                    "--profile",
+                    PROFILE,
                     "--target",
                     "unknown",
                     "--stage",
@@ -661,11 +670,11 @@ class RuntimeEdgeTests(unittest.TestCase):
         }
 
     def save_profile(self):
-        self.put(runtime.PROFILE, json.dumps(self.profile))
+        self.put(PROFILE, json.dumps(self.profile))
 
     def plan(self, stage="validate", environment=None):
         return runtime.build_plan(
-            self.root, runtime.PROFILE, "target", stage, environment, now=1000
+            self.root, PROFILE, "target", stage, environment, now=1000
         )
 
     def test_strict_json_and_path_tables(self):
@@ -907,19 +916,19 @@ class RuntimeEdgeTests(unittest.TestCase):
 
     def test_snapshot_cli_and_termination_error_paths(self):
         responses = [
-            b"README.md\0.claude/devops-sdlc.json\0dist/a\0",
+            b"README.md\0.claude/profile.json\0dist/a\0",
             b".cache/x\0new.txt\0",
         ]
         with mock.patch.object(runtime, "git_output", side_effect=responses):
             self.assertEqual(
-                runtime.snapshot_paths(self.root, runtime.PROFILE),
+                runtime.snapshot_paths(self.root, PROFILE),
                 [b"README.md", b"dist/a", b"new.txt"],
             )
         with (
             mock.patch.object(runtime, "MAX_FILES", 0),
             self.assertRaises(runtime.Invalid),
         ):
-            runtime.snapshot_paths(self.root, runtime.PROFILE)
+            runtime.snapshot_paths(self.root, PROFILE)
         with (
             mock.patch.object(runtime.os, "name", "posix"),
             mock.patch.object(runtime.os, "killpg", side_effect=ProcessLookupError),
@@ -930,11 +939,12 @@ class RuntimeEdgeTests(unittest.TestCase):
             runtime.terminate_process_tree(process)
         process.kill.assert_called_once()
         for command in ("discover", "validate-profile"):
+            flags = ["--profile", PROFILE] if command == "validate-profile" else []
             with (
                 self.subTest(command=command),
                 contextlib.redirect_stdout(io.StringIO()) as output,
             ):
-                code = runtime.main([command, "--repo", str(self.root)])
+                code = runtime.main([command, "--repo", str(self.root), *flags])
             self.assertEqual(code, 0)
             self.assertTrue(json.loads(output.getvalue()))
 
@@ -961,9 +971,9 @@ class RuntimeEdgeTests(unittest.TestCase):
     def test_profile_snapshot_and_command_placeholder_boundaries(self):
         invalid = copy.deepcopy(self.profile)
         invalid["targets"] = []
-        self.put(runtime.PROFILE, json.dumps(invalid))
+        self.put(PROFILE, json.dumps(invalid))
         with self.assertRaises(runtime.Invalid):
-            runtime.validate_profile(self.root)
+            runtime.validate_profile(self.root, PROFILE)
         self.save_profile()
         target = self.profile["targets"][0]
         command = {
@@ -988,9 +998,9 @@ class RuntimeEdgeTests(unittest.TestCase):
             mock.patch.object(runtime, "MAX_FILES", 0),
         ):
             with self.assertRaises(runtime.Invalid):
-                runtime.snapshot_paths(self.root, runtime.PROFILE)
+                runtime.snapshot_paths(self.root, PROFILE)
         with self.assertRaises(runtime.Invalid):
-            runtime.build_plan(self.root, runtime.PROFILE, "target", "unknown", None)
+            runtime.build_plan(self.root, PROFILE, "target", "unknown", None)
 
     def test_verify_cli_output_and_ambient_credentials_are_dropped(self):
         plan = self.plan()
@@ -1014,13 +1024,13 @@ class RuntimeEdgeTests(unittest.TestCase):
         valid_sha = b"a" * 40 + b"\n"
         with mock.patch.object(runtime, "git_output", side_effect=[b"not-a-sha\n"]):
             with self.assertRaises(runtime.Invalid):
-                runtime.source_identity(self.root, runtime.PROFILE)
+                runtime.source_identity(self.root, PROFILE)
         (self.root / "submodule").mkdir()
         with mock.patch.object(
             runtime, "git_output", side_effect=[valid_sha, b"submodule\0", b""]
         ):
             with self.assertRaises(runtime.Invalid):
-                runtime.source_identity(self.root, runtime.PROFILE)
+                runtime.source_identity(self.root, PROFILE)
         with (
             mock.patch.object(
                 runtime, "git_output", side_effect=[valid_sha, b"README.md\0", b""]
@@ -1028,7 +1038,7 @@ class RuntimeEdgeTests(unittest.TestCase):
             mock.patch.object(runtime, "MAX_SOURCE_BYTES", 0),
             self.assertRaises(runtime.Invalid),
         ):
-            runtime.source_identity(self.root, runtime.PROFILE)
+            runtime.source_identity(self.root, PROFILE)
         target = self.profile["targets"][0]
         env = target["environments"]["dev"]
         for argv in (
@@ -1064,9 +1074,9 @@ class RuntimeEdgeTests(unittest.TestCase):
         ):
             invalid = copy.deepcopy(self.profile)
             invalid["project"] = project
-            self.put(runtime.PROFILE, json.dumps(invalid))
+            self.put(PROFILE, json.dumps(invalid))
             with self.subTest(project=project), self.assertRaises(runtime.Invalid):
-                runtime.validate_profile(self.root)
+                runtime.validate_profile(self.root, PROFILE)
         self.save_profile()
         skipped = self.plan("test")
         self.assertEqual(
@@ -1085,6 +1095,8 @@ class RuntimeEdgeTests(unittest.TestCase):
                     "plan",
                     "--repo",
                     str(self.root),
+                    "--profile",
+                    PROFILE,
                     "--target",
                     "target",
                     "--stage",
@@ -1109,6 +1121,8 @@ class RuntimeEdgeTests(unittest.TestCase):
                     "plan",
                     "--repo",
                     str(self.root),
+                    "--profile",
+                    PROFILE,
                     "--target",
                     "target",
                     "--stage",
@@ -1151,14 +1165,14 @@ class RuntimeEdgeTests(unittest.TestCase):
         self.assertFalse(runtime.allowed_ruff([]))
         invalid = copy.deepcopy(self.profile)
         invalid["targets"][0]["stack_type"] = "unknown"
-        self.put(runtime.PROFILE, json.dumps(invalid))
+        self.put(PROFILE, json.dumps(invalid))
         with self.assertRaises(runtime.Invalid):
-            runtime.validate_profile(self.root)
+            runtime.validate_profile(self.root, PROFILE)
         invalid = copy.deepcopy(self.profile)
         invalid["targets"][0]["root"] = "README.md"
-        self.put(runtime.PROFILE, json.dumps(invalid))
+        self.put(PROFILE, json.dumps(invalid))
         with self.assertRaises(runtime.Invalid):
-            runtime.validate_profile(self.root)
+            runtime.validate_profile(self.root, PROFILE)
         self.save_profile()
 
     def test_missing_source_and_confined_output_paths(self):
@@ -1166,7 +1180,7 @@ class RuntimeEdgeTests(unittest.TestCase):
         with mock.patch.object(
             runtime, "git_output", side_effect=[valid_sha, b"missing-source\0", b""]
         ):
-            source = runtime.source_identity(self.root, runtime.PROFILE)
+            source = runtime.source_identity(self.root, PROFILE)
         self.assertEqual(len(source["source_sha256"]), 64)
         result = mock.Mock(returncode=1, stdout=b"ignored-secret")
         with mock.patch.object(runtime.subprocess, "run", return_value=result):
@@ -1229,6 +1243,8 @@ class RuntimeEdgeTests(unittest.TestCase):
                             "plan",
                             "--repo",
                             str(self.root),
+                            "--profile",
+                            PROFILE,
                             "--target",
                             "target",
                             "--stage",
@@ -1244,7 +1260,7 @@ class RuntimeEdgeTests(unittest.TestCase):
                 self.assertEqual(record["status"], "BLOCKED")
                 self.assertFalse(record["executed"])
             with self.assertRaises(runtime.Invalid):
-                runtime.validate_profile(self.root)
+                runtime.validate_profile(self.root, PROFILE)
 
     def test_removed_credential_flags_are_not_accepted_by_the_cli(self):
         for flag in ("--read-only-credentials", "--preview-" + "authorization=x"):
@@ -1258,6 +1274,8 @@ class RuntimeEdgeTests(unittest.TestCase):
                         "plan",
                         "--repo",
                         ".",
+                        "--profile",
+                        PROFILE,
                         "--target",
                         "t",
                         "--stage",

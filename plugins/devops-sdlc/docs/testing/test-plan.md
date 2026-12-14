@@ -13,7 +13,7 @@ uvx coverage@7.6.7 report --rcfile=/dev/null --fail-under=100
 uvx ruff@0.15.6 check plugins/devops-sdlc
 uvx ruff@0.15.6 format --check plugins/devops-sdlc
 uvx ty@0.0.21 check plugins/devops-sdlc/scripts
-uvx 'bandit[toml]@1.8.6' -c pyproject.toml -r plugins/devops-sdlc/scripts
+uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r plugins/devops-sdlc/scripts
 uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A plugins/devops-sdlc/scripts
 uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py
 npx --yes markdownlint-cli2 'plugins/devops-sdlc/**/*.md'
@@ -62,4 +62,57 @@ Preserve failed diagnostics beside the final complete campaigns.
 Record the actual current pull request head, the CI results and the paginated review dispositions before delivery; an older green head or a skipped LLM job cannot substitute for current source verification.
 A blocked BMALPH child run remains BLOCKED even when the parent handoff validates.
 
-The release gate of 0.2.0 also needs the commit status `BMAD FR/NFR Review Gate` on the head and a valid release result record. Operational cluster outcomes and the 90% automation target stay outside achieved results, as [the strategy](test-strategy.md) states.
+## Release gate of 0.2.0
+
+The gate runs once on the head of the release pull request, after the deterministic gates, the fixtures and replay, and both judge gates above have passed on that same head. Each line below is a pass or fail check, and a check that cannot run is `not run`, never a pass.
+
+```bash
+export TRUSTED_PYTHON=python3
+"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7
+RELEASE_POINT=1 RELEASE_EPIC=7 "$TRUSTED_PYTHON" -I -m unittest discover \
+  -s plugins/devops-sdlc/tests -p test_release_points.py
+"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/scenario_replay.py
+"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/automation_coverage.py \
+  plugins/devops-sdlc/docs/automation-inventory.json --baseline REVIEWED_BASELINE.json
+"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/result_record.py validate \
+  --profile .claude/devops-sdlc.yml --base BASE_SHA --head HEAD_SHA \
+  target/do-sdlc/result/N-SLUG.json
+```
+
+`BASE_SHA` and `HEAD_SHA` are the base and head of the release pull request, and `N-SLUG` names the run record of its release issue. The record must be accepted, and the commit status `BMAD FR/NFR Review Gate` of `HEAD_SHA` must be `success`.
+
+| Check | Required result |
+| --- | --- |
+| Deterministic gates | every command exits 0, 0 lint findings, 100% statement and branch coverage of `scripts/` |
+| Fixtures workflow and replay | exit 0, zero failing scenarios and zero mis-judged controls, the recorder shows 0 mutating calls to a non-local context and 0 forbidden calls |
+| Component counts | 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules plus the retained `devops.py` helper, exactly 78 test modules, 5 contract files and `THIRD_PARTY_NOTICES.md` |
+| `check --epic 7` | prints `CORPUS` of at most 816,000 bytes and `SNAPSHOT` within `MAX_SNAPSHOT_BYTES = 6_500_000` bytes and `MAX_FILES = 810`, with no symlink |
+| Release point test | `test_release_points.py` passes with `RELEASE_POINT=1` and `RELEASE_EPIC=7` |
+| Automation rate | `automation_coverage.py` reports the rate as observed over the applicable rows; the 90 percent target is an open owner item and is never a pass condition here |
+| Release run record | `result_record.py validate` accepts the record of the release issue |
+| Review gate status | `BMAD FR/NFR Review Gate` is `success` on the head |
+| Live `behavior_judge` run | over the 60 scenarios and 13 controls: 0 failing scenarios, 0 mis-judged controls, and the report attached to the release pull request; `not run` here |
+| K12 | open and not met: the re-scope comment is posted on #307 and the one on #26 waits for its owner's acknowledgment; the #307 comment alone never counts as K12 met |
+| Retired JSON profile | the 0.1.0 profile name appears only in `docs/migration-from-0.1.md`, the migration step of `commands/do-sdlc-setup.md`, `tests/fixtures/` and the test that guards it; `scripts/devops.py` takes the profile path as a required argument and names no default |
+
+### Recorded run
+
+The checks that the plugin tree alone decides were run on the tree of Story 7.5:
+
+| Check | Observed |
+| --- | --- |
+| `check --epic 7` | `OK epic 7: 51 required components present`; `CORPUS: 621843 bytes over 51 components, ceiling 816000`; `SNAPSHOT: 5748817 bytes in 681 files, limits 6500000 and 810` |
+| Release point test | 33 tests, OK |
+| Scenario replay | 60 scenarios, 13 calibration controls, 171 recorded calls, 0 mutating non-local, 0 forbidden |
+| Repository lint, plugin validation | 0 findings; `claude plugin validate --strict` passed |
+| Automation rate | 0 of 40 applicable rows, 0 percent, `reported_automation_target_met` false, inventory `k8s-baseline-1`; the 90 percent target stays open and not met |
+| Counts | 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules plus the retained `devops.py` helper, 78 test modules, 5 contract files |
+
+The test module count is the exact pin of 78, re-pinned from Story 6.8 after the Epic 8 proofs and the per-skill test modules, and `test_the_test_module_count_equals_the_pinned_count` asserts it.
+The static fixtures run needs the pinned tools of the workflow on the path and prints `not run (tool missing)` with exit code 2 when one is absent; the live judge gates need an authenticated backend and are `not run` without one.
+A run that is `not run` is never a pass and the release is not cut.
+The release run record and the commit status exist only for a real release pull request, so they are checked at that pull request and not here.
+
+### Automation target
+
+The 90 percent automation rate is measured by the reporter against a reviewed baseline, and it is an owner item that depends on real cluster operations ([the strategy](test-strategy.md), [the inventory](../automation-inventory.md)). The gate records it as open and not met until the rehearsal node and the HA cluster run those operations; operational cluster outcomes stay outside achieved results.

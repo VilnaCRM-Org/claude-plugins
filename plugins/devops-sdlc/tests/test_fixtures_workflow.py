@@ -225,6 +225,14 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(subject.outcome(["x"]), "failed")
         self.assertEqual(out.getvalue(), "oe")
 
+    def test_a_missing_tool_is_not_run_and_exits_two(self):
+        with mock.patch.object(
+            subject.subprocess, "run", side_effect=FileNotFoundError("tool")
+        ):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(subject.main(["static"]), 2)
+        self.assertIn("not run (tool missing):", out.getvalue())
+
     def test_compare_reports_a_difference(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertTrue(subject.compare("a", "passed", "passed"))

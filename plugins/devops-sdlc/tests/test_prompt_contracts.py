@@ -1549,13 +1549,11 @@ class AgentRosterTests(unittest.TestCase):
 
     def test_the_retired_json_profile_stays_inside_the_migration_files(self):
         # NFR-17, narrowed by the W38 plan amendment: the 0.1.0 path is named only by
-        # the migration document, the setup command's migration step, the helper that
-        # still reads the retired profile, and the tests of these.
+        # the migration document, the setup command's migration step, tests/fixtures
+        # and the tests of these.
         allowed = {
             "docs/migration-from-0.1.md",
             "/".join(("commands", "do-sdlc-setup.md")),
-            "scripts/devops.py",
-            "tests/test_devops_runtime.py",
             "tests/test_prompt_contracts.py",
         }
         found = []
