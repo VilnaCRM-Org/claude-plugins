@@ -211,9 +211,21 @@ class Loops(unittest.TestCase):
         sys.path.insert(0, str(PLUGIN / "scripts"))
         import allowlist
 
-        text = _text()
-        self.assertIn(f"-f query='{allowlist.GRAPHQL_READ}'", text)
-        self.assertIn(f"-f query='{allowlist.GRAPHQL_RESOLVE}'", text)
+        text = re.sub(r"\\\n\s*", "", _text())
+        calls = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip().startswith("gh api graphql")
+        ]
+        self.assertEqual(
+            calls,
+            [
+                "gh api graphql --paginate -f owner=OWNER -f name=REPO -F number=N "
+                f"-f query='{allowlist.GRAPHQL_READ}'",
+                "gh api graphql -f threadId=THREAD_ID "
+                f"-f query='{allowlist.GRAPHQL_RESOLVE}'",
+            ],
+        )
 
     def test_reply_id_and_repository_checks_have_their_fields(self) -> None:
         step = _step(5)

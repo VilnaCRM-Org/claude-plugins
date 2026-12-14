@@ -312,6 +312,104 @@ class ToolRouteTests(Base):
             )
         self.assertEqual((code, json.loads(out)["status"]), (1, "TIMEOUT"))
 
+    def test_a_symlinked_platform_checkout_below_repo_is_refused_by_the_route(
+        self,
+    ) -> None:
+        (self.root / "elsewhere" / ".git").mkdir(parents=True)
+        (self.root / "target" / "do-sdlc").mkdir(parents=True)
+        (self.root / allowlist.PLATFORM_CHECKOUT).symlink_to(self.root / "elsewhere")
+        decoy = Path(self.temp.name) / "decoy"
+        (decoy / allowlist.PLATFORM_CHECKOUT / ".git").mkdir(parents=True)
+        cwd = Path.cwd()
+        try:
+            os.chdir(decoy)
+            code, out, err = self.tool(
+                "git", "-C", allowlist.PLATFORM_CHECKOUT, "diff", "main...HEAD"
+            )
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(out)["status"], "REFUSED")
+        self.assertIn("symlink", err)
+        self.assertEqual(self.launched(), [])
+
+    def test_git_vectors_run_with_one_fixed_safe_configuration(self) -> None:
+        route = devops_k8s.Route(self.root, {}, 5)
+        done = devops_k8s.Outcome("COMPLETED", 0, b"", b"", 0.0)
+        hostile = {
+            "GIT_DIR": "x",
+            "GIT_WORK_TREE": "x",
+            "GIT_EXEC_PATH": "x",
+            "GIT_EXTERNAL_DIFF": "x",
+            "GIT_CONFIG_GLOBAL": "x",
+            "GIT_CONFIG_SYSTEM": "x",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "diff.external",
+            "GIT_CONFIG_VALUE_0": "x",
+            "GIT_CONFIG_KEY_1": "core.pager",
+            "GIT_CONFIG_VALUE_1": "x",
+            "KEEP_ME": "1",
+        }
+        with (
+            mock.patch.dict(os.environ, hostile),
+            mock.patch.object(devops_k8s, "_launch", return_value=done) as launch,
+        ):
+            route.run("git", ["git", "status"])
+            route.run("git", ["git", "status"], env=dict(hostile))
+            route.run("make", ["make", "helm-lint"])
+        first, second, other = (call.args[2] for call in launch.call_args_list)
+        for child in (first, second):
+            fixed = {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "safe.bareRepository",
+                "GIT_CONFIG_VALUE_0": "explicit",
+            }
+            for name in hostile:
+                if name in fixed:
+                    self.assertEqual(child[name], fixed[name])
+                elif name != "KEEP_ME":
+                    self.assertNotIn(name, child)
+            self.assertNotIn("GIT_CONFIG_KEY_1", child)
+            self.assertEqual(child["KEEP_ME"], "1")
+        self.assertEqual(other["GIT_DIR"], "x")
+
+    def test_a_committed_bare_repository_cannot_run_its_external_diff(self) -> None:
+        base = Path(self.temp.name) / "probe"
+        work, bare, marker = base / "work", base / "inner.git", base / "RAN"
+        work.mkdir(parents=True)
+        script = base / "external.sh"
+        script.write_text(f"#!/bin/sh\ntouch '{marker}'\n", encoding="utf-8")
+        script.chmod(script.stat().st_mode | stat.S_IXUSR)
+        identity = {
+            "GIT_AUTHOR_NAME": "n",
+            "GIT_AUTHOR_EMAIL": "n@example.invalid",
+            "GIT_COMMITTER_NAME": "n",
+            "GIT_COMMITTER_EMAIL": "n@example.invalid",
+            "HOME": str(base),
+            "PATH": os.environ["PATH"],
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+
+        def git(cwd: Path, *args: str, env: dict[str, str] = identity) -> None:
+            outcome = devops_k8s._launch(["git", *args], cwd, env, 30)
+            self.assertIn(outcome.status, ("COMPLETED", "FAILED"), outcome.stderr)
+
+        git(work, "init", "-q", ".")
+        for text in ("a", "b"):
+            (work / "f").write_text(text, encoding="utf-8")
+            git(work, "add", "f")
+            git(work, "commit", "-q", "-m", text)
+        git(base, "clone", "-q", "--bare", str(work), str(bare))
+        with (bare / "config").open("a", encoding="utf-8") as stream:
+            stream.write(f"[diff]\n\texternal = {script}\n")
+        git(bare, "diff", "HEAD~1", "HEAD")
+        self.assertTrue(marker.exists(), "the control run must trigger the program")
+        marker.unlink()
+        guarded = devops_k8s._git_environment(identity)
+        git(bare, "diff", "HEAD~1", "HEAD", env=guarded)
+        self.assertFalse(marker.exists())
+
     def test_network_routes_refuse_without_the_flag(self) -> None:
         root = str(self.root)
         refused = [

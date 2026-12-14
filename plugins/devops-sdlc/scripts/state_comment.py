@@ -467,7 +467,7 @@ def _create_exclusive(path: Path, text: str) -> bool:
 
     A hard link of a finished temp file is the exclusive create, so no reader
     sees a half-written ledger. On a filesystem without hard links the link
-    fails with another error and an ``O_EXCL`` create takes its place.
+    fails with another error and a lock-guarded rename takes its place.
     """
     handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".ledger-")
     try:
@@ -485,27 +485,38 @@ def _create_exclusive(path: Path, text: str) -> bool:
 
 
 def _create_without_link(path: Path, text: str) -> bool:
-    """Create the ledger where hard links are refused.
+    """Create the ledger where hard links are refused, without a visible partial file.
 
-    This path is not atomic for concurrent readers. A failure after the exclusive
-    create removes the partial file so that a later run is not blocked.
+    An exclusive lock file beside the ledger serialises the creators; the text is
+    written to a private temp file and moved over the final name in one rename, so a
+    reader sees either no ledger or the whole one. Whatever fails removes the lock and
+    the temp file, so a later run is not blocked.
     """
+    lock = path.with_name(path.name + ".lock")
     try:
-        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     except FileExistsError:
         return False
-    wrapped = False
+    stage = None
     try:
-        stream = os.fdopen(descriptor, "w", encoding="utf-8")
-        wrapped = True
+        if path.exists():
+            return False
+        handle, stage = tempfile.mkstemp(dir=path.parent, prefix=".ledger-")
+        try:
+            stream = os.fdopen(handle, "w", encoding="utf-8")
+        except BaseException:
+            os.close(handle)
+            raise
         with stream:
             stream.write(text)
-    except BaseException:
-        if not wrapped:
-            os.close(descriptor)
+        os.replace(stage, path)
+        stage = None
+    finally:
+        if stage is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(stage)
         with contextlib.suppress(OSError):
-            os.unlink(path)
-        raise
+            os.unlink(lock)
     return True
 
 

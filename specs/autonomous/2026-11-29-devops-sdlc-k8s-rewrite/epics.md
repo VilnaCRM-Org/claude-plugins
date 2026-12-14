@@ -2064,7 +2064,7 @@ So that 0.2.0 ships only when every bar holds.
 **Acceptance Criteria:**
 
 - **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result/<N>-<slug>.json` accepts the release run record of its release issue (FR-18, NFR-14)
-- **Given** every command of the Constraints verification rule and the fixtures workflow, **When** they run, **Then** all exit 0 with 0 lint findings, 100% coverage, the scenario judge reporting zero failing scenarios and zero mis-judged controls (NFR-1, NFR-2, NFR-3)
+- **Given** every command of the Constraints verification rule and the fixtures workflow, **When** they run, **Then** all exit 0 with 0 lint findings, 100% coverage, the scenario judge reporting zero failing scenarios and zero mis-judged controls; a fixtures run whose pinned tool is absent prints `not run (tool missing)`, exits 2 and is never counted as a pass (NFR-1, NFR-2, NFR-3)
 - **Given** the live `behavior_judge.py` run over the 60 scenarios and 13 calibration controls of the scenario catalog (deferred from Story 8.54, which proved this offline), **When** it runs with an authenticated CLI, **Then** its report shows 0 failing scenarios and 0 mis-judged controls and is attached to the release pull request (NFR-1, NFR-2)
 - **Given** the allow-list of the W38 amendment of Story 7.1 (OI-14, recommended option), **When** the gate runs, **Then** the `PROFILE` default of `scripts/devops.py` no longer names the 0.1.0 JSON profile (it reads `.claude/devops-sdlc.yml` or is removed), the setup command names the old path only in its migration step, and the test allow-list shrinks to the migration document and its fixtures (NFR-17)
 - **Given** the command recorder over the catalog, **When** it is read, **Then** it shows zero mutating calls to non-local contexts, and the automation rate is reported as observed over applicable rows, with the 90 percent target recorded as an open owner item and not as met (NFR-8, NFR-12)
@@ -2077,7 +2077,7 @@ So that 0.2.0 ships only when every bar holds.
 **Integration note (delta bundle, IR-82):** the release gate runs the judges over 51 artifacts and the scenario catalog with the Epic 8 additions, and depends on Story 8.54.
 
 **Files:** `docs/testing/test-plan.md`, `commands/do-sdlc-setup.md`, `scripts/devops.py` (the `PROFILE` default removed, `--profile` required),
-`tests/fixtures_runner.py` (a missing tool exits 2), `tests/test_devops_runtime.py`, `tests/test_fixtures_workflow.py`, `tests/test_prompt_contracts.py` and `docs/migration-from-0.1.md` (the removed JSON profile default of the CLI); the added files record the changes of OI-14 and the not-run rule
+`tests/fixtures_runner.py` (a missing tool exits 2), `tests/test_devops_runtime.py`, `tests/test_fixtures_workflow.py`, `tests/test_prompt_contracts.py` and `docs/migration-from-0.1.md` (the removed JSON profile default of the CLI); criterion 2 covers the exit 2 of `tests/fixtures_runner.py` and the not-run rule of `docs/testing/test-plan.md`, criterion 4 covers the OI-14 changes
 
 **Traces:** FR-14, FR-18, FR-22, FR-33, NFR-1, NFR-2, NFR-3, NFR-8, NFR-12, NFR-14
 

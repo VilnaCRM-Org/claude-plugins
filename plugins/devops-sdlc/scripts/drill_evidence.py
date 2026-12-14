@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import stat
 import sys
@@ -248,13 +249,23 @@ def _refuse_links(data: bytes) -> None:
                 )
 
 
+def _symlinked_part(out: Path) -> Path | None:
+    """The first symbolic link on the path of ``out``, itself or an ancestor."""
+    path = Path(os.path.abspath(out))
+    return next((part for part in (path, *path.parents) if part.is_symlink()), None)
+
+
 def _check_fetch_args(repo: str, branch: str, out: Path) -> None:
     if not _REPO.fullmatch(repo) or ".." in repo.split("/"):
         raise ValueError(f"repository must look like owner/name, got {repo!r}")
     if not _BRANCH.fullmatch(branch) or ".." in branch:
         raise ValueError(f"--branch must be a plain branch name, got {branch!r}")
-    if out.is_symlink():
-        raise ValueError(f"--out must not be a symbolic link, got {str(out)!r}")
+    linked = _symlinked_part(out)
+    if linked is not None:
+        raise ValueError(
+            f"--out must not be or sit below a symbolic link, got {str(out)!r}"
+            f" ({str(linked)!r})"
+        )
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
 

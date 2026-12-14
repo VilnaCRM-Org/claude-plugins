@@ -459,10 +459,16 @@ class GitTests(unittest.TestCase):
                 ("--output=/tmp/x",),
                 ("--output", "/tmp/x"),
                 ("--outp=/tmp/x",),
-                ("--output-indicator-new=+",),
+                ("--output-indicator-ne=+",),
+                ("--output-other=/tmp/x",),
             ):
                 with self.subTest(sub=sub, flag=flag):
                     self.assertFalse(decide("git", sub, *flag).allowed)
+            for name in ("new", "old", "context"):
+                with self.subTest(sub=sub, indicator=name):
+                    self.assertTrue(
+                        decide("git", sub, f"--output-indicator-{name}=+").allowed
+                    )
         self.assertTrue(decide("git", "diff", "--stat").allowed)
 
     def test_program_flags_are_refused_in_any_form(self):
@@ -753,6 +759,51 @@ class GitTests(unittest.TestCase):
                     verdict = decide("git", "-C", al.PLATFORM_CHECKOUT, "status")
                     self.assertFalse(verdict.allowed)
                     self.assertIn(why, verdict.reason)
+
+    def test_git_dash_c_reads_the_checkout_below_the_run_root(self):
+        with tempfile.TemporaryDirectory() as raw:
+            real = Path(raw) / "real"
+            linked = Path(raw) / "linked"
+            for base in (real, linked):
+                (base / "target" / "do-sdlc").mkdir(parents=True)
+            (real / al.PLATFORM_CHECKOUT / ".git").mkdir(parents=True)
+            (linked / "elsewhere" / ".git").mkdir(parents=True)
+            (linked / al.PLATFORM_CHECKOUT).symlink_to(linked / "elsewhere")
+            argv = ["git", "-C", al.PLATFORM_CHECKOUT, "diff"]
+            cwd = Path.cwd()
+            try:
+                os.chdir(real)
+                self.assertTrue(al.decide(argv, None, PROFILE).allowed)
+                refused = al.decide(argv, None, PROFILE, root=linked)
+                self.assertFalse(refused.allowed)
+                self.assertIn("symlink", refused.reason)
+                os.chdir(linked)
+                self.assertTrue(al.decide(argv, None, PROFILE, root=real).allowed)
+                self.assertFalse(al.decide(argv, None, PROFILE).allowed)
+                missing = al.decide(argv, None, PROFILE, root=Path(raw) / "none")
+                self.assertIn("no .git directory", missing.reason)
+            finally:
+                os.chdir(cwd)
+
+    def test_the_check_command_reads_the_checkout_below_repo(self):
+        with tempfile.TemporaryDirectory() as raw:
+            repo = Path(raw)
+            (repo / "elsewhere" / ".git").mkdir(parents=True)
+            (repo / "target" / "do-sdlc").mkdir(parents=True)
+            (repo / al.PLATFORM_CHECKOUT).symlink_to(repo / "elsewhere")
+            seen = {}
+
+            def record(argv, context, profile, **kwargs):
+                seen.update(kwargs)
+                return al.Decision(True, "ok")
+
+            with (
+                mock.patch.object(al.validate_profile, "load_profile", return_value={}),
+                mock.patch.object(al, "decide", record),
+                redirect_stdout(io.StringIO()),
+            ):
+                al.main(["check", "--repo", str(repo), "--", "git", "status"])
+        self.assertEqual(seen, {"root": repo})
 
     def test_git_dash_c_refuses_other_forms_and_writing_subcommands(self):
         with self._checkout("dir"):

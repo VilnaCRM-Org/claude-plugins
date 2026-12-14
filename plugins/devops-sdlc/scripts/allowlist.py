@@ -1065,9 +1065,17 @@ def _git_push(args: list[str]) -> Decision:
     return _yes("git push to a feature branch")
 
 
+# The three diff-marker options only change the leading character of a diff line.
+OUTPUT_INDICATOR_FLAGS = frozenset(
+    ("--output-indicator-new", "--output-indicator-old", "--output-indicator-context")
+)
+
+
 def _output_flag(token: str) -> bool:
     """True for ``--output`` in any form, including an unambiguous abbreviation."""
     name = token.split("=", 1)[0]
+    if name in OUTPUT_INDICATOR_FLAGS:
+        return False
     return name.startswith("--output") or (
         len(name) >= 5 and "--output".startswith(name)
     )
@@ -1203,21 +1211,24 @@ def _git_sub_refusal(sub: str, args: list[str]) -> str | None:
     return None
 
 
-def _git_directory(path: str) -> str | None:
+def _git_directory(path: str, root: Path | None = None) -> str | None:
     """Why the directory of ``git -C`` is refused, or ``None``.
 
     Only the one checkout the plugin makes is allowed, and only while it is a
     plain clone: no component of the path and not ``.git`` may be a symlink,
     and ``.git`` must be a real directory, so a committed look-alike is refused.
+    The path is read below ``root``, the directory the command will run in; without
+    a root it is read below the current directory.
     """
     if path != PLATFORM_CHECKOUT:
         return f"git -C takes only {PLATFORM_CHECKOUT}"
+    base = root or Path()
     target = Path(path)
     for step in (*_prefixes(target), target / ".git"):
-        if step.is_symlink():
+        if (base / step).is_symlink():
             return f"git -C {path} passes through the symlink {step}"
     try:
-        mode = (target / ".git").lstat().st_mode
+        mode = (base / target / ".git").lstat().st_mode
     except OSError:
         return f"git -C {path} has no .git directory"
     if not stat.S_ISDIR(mode):
@@ -1225,7 +1236,9 @@ def _git_directory(path: str) -> str | None:
     return None
 
 
-def _git_strip_directory(argv: list[str]) -> tuple[list[str], str | None]:
+def _git_strip_directory(
+    argv: list[str], root: Path | None = None
+) -> tuple[list[str], str | None]:
     """Remove a leading ``-C dir`` from a git argv; return the argv and a refusal."""
     if len(argv) < 2 or argv[1] != "-C":
         return argv, None
@@ -1234,11 +1247,11 @@ def _git_strip_directory(argv: list[str]) -> tuple[list[str], str | None]:
             argv,
             "git -C is allowed only before a read-only subcommand",
         )
-    return [argv[0], *argv[3:]], _git_directory(argv[2])
+    return [argv[0], *argv[3:]], _git_directory(argv[2], root)
 
 
-def _git(argv: list[str], _context: str | None, _profile: Any) -> Decision:
-    argv, refused = _git_strip_directory(argv)
+def _git(argv: list[str], root: Path | None = None) -> Decision:
+    argv, refused = _git_strip_directory(argv, root)
     if refused:
         return _no(refused)
     if len(argv) < 2 or argv[1].startswith("-"):
@@ -1529,7 +1542,6 @@ _HANDLERS = {
     "k3d": _k3d,
     "make": _make,
     "cosign": _cosign,
-    "git": _git,
     "gh": _gh,
     "cloud-init": _cloud_init,
     "nft": _nft,
@@ -1540,9 +1552,17 @@ _HANDLERS = {
 
 
 def decide(
-    argv: list[str], context: str | None = None, profile: Any = None
+    argv: list[str],
+    context: str | None = None,
+    profile: Any = None,
+    *,
+    root: Path | None = None,
 ) -> Decision:
-    """Decide whether the argument vector may run against ``context``."""
+    """Decide whether the argument vector may run against ``context``.
+
+    ``root`` is the directory the vector will run in; a relative ``git -C`` path is
+    checked below it, so the check and the run read the same files.
+    """
     if not argv or not all(isinstance(token, str) for token in argv):
         return _no("the argument vector must be a non-empty list of strings")
     tool = argv[0]
@@ -1555,6 +1575,8 @@ def decide(
         return _no(DENIED_TOOLS[tool])
     if tool not in TOOLS:
         return _no(f"{tool} is not on the tool allowlist")
+    if tool == "git":
+        return _git(argv, root)
     return _HANDLERS.get(tool, _offline)(argv, context, profile)
 
 
@@ -1623,7 +1645,9 @@ def main(argv: list[str] | None = None) -> int:
         for key, reason in error.findings:
             print(f"VIOLATION: {key}: {reason}")
         return 1
-    decision = decide(args[split + 1 :], options.context, profile)
+    decision = decide(
+        args[split + 1 :], options.context, profile, root=Path(options.repo)
+    )
     print(json.dumps({"allowed": decision.allowed, "reason": decision.reason}))
     if decision.allowed:
         return 0

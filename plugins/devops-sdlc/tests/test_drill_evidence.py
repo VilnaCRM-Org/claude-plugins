@@ -451,6 +451,17 @@ class FetchTests(Workspace):
         with self.assertRaisesRegex(ValueError, "symbolic link"):
             drill_evidence.fetch("o/r", self.drills(), out, gh)
 
+    def test_a_symbolic_link_parent_of_out_is_refused_before_any_request(self):
+        outside = self.root / "outside-parent"
+        outside.mkdir()
+        parent = self.root / "linked"
+        parent.symlink_to(outside, target_is_directory=True)
+        gh = FakeGh([art(1, "pitr-manual")], {1: make_zip({"record.json": b"{}"})})
+        with self.assertRaisesRegex(ValueError, "below a symbolic link"):
+            drill_evidence.fetch("o/r", self.drills(), parent / "new" / "out", gh)
+        self.assertEqual(gh.calls, [])
+        self.assertEqual(list(outside.iterdir()), [])
+
     def test_missing_artifact_is_reported(self):
         gh = FakeGh([], {})
         fetched, missing = drill_evidence.fetch(

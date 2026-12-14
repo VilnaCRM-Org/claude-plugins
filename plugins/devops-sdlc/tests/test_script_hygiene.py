@@ -205,18 +205,48 @@ def call_vector(call: ast.Call, name: str) -> ast.AST | None:
     return positional[index] if len(positional) > index else None
 
 
+def call_executable(call: ast.Call, name: str) -> ast.AST | None:
+    """The executable path of an ``os`` starter that takes it apart from ``argv``.
+
+    ``os.execv*``, ``os.spawnv*`` and ``os.posix_spawn*`` run the path while ``argv[0]``
+    is only a label, so the path is judged on its own. The variadic starters carry the
+    path in the vector already.
+    """
+    if name.startswith("os.execv"):
+        index = 0
+    elif name.startswith("os.spawnv"):
+        index = 1
+    elif name in ("os.posix_spawn", "os.posix_spawnp"):
+        index = 0
+    else:
+        return None
+    return call.args[index] if len(call.args) > index else None
+
+
+def vectors_of(call: ast.Call, name: str) -> list[ast.AST | None]:
+    """The argument vector of a process call and, apart from it, its executable path."""
+    argv = call_vector(call, name)
+    path = call_executable(call, name)
+    if path is None:
+        return [argv]
+    literal = isinstance(argv, ast.List | ast.Tuple)
+    rest = list(argv.elts[1:]) if literal else []
+    return [argv, ast.List(elts=[path, *rest], ctx=ast.Load())]
+
+
 def process_vectors(tree: ast.AST) -> list[tuple[ast.Call, ast.AST | None]]:
-    """Every process call with its argument vector."""
+    """Every process call with each of its vectors."""
     return [
-        (node, call_vector(node, name))
+        (node, vector)
         for node, name in dotted_calls(tree)
         if is_process_call(name)
+        for vector in vectors_of(node, name)
     ]
 
 
 def process_calls(tree: ast.AST) -> list[ast.Call]:
     """Calls that start a process: the subprocess entry points and the os starters."""
-    return [call for call, _ in process_vectors(tree)]
+    return list(dict.fromkeys(call for call, _ in process_vectors(tree)))
 
 
 def runs_inline_code(vector: ast.AST | None) -> bool:
@@ -244,7 +274,9 @@ def shell_executions(tree: ast.AST) -> list[int]:
     for node, name in dotted_calls(tree):
         if name in SHELL_CALLS:
             lines.append(node.lineno)
-        elif is_process_call(name) and runs_inline_code(call_vector(node, name)):
+        elif is_process_call(name) and any(
+            runs_inline_code(vector) for vector in vectors_of(node, name)
+        ):
             lines.append(node.lineno)
         elif any(
             keyword.arg == "shell"
@@ -534,6 +566,9 @@ class NetworkTests(unittest.TestCase):
             "import os\nos.spawnv(os.P_WAIT, 'gh', ['gh', u])",
             "import os\nos.posix_spawn('curl', ['curl'], {})",
             "import subprocess\nsubprocess.run(args=['curl', u])",
+            "import os\nos.execv('/usr/bin/curl', ['x', u])",
+            "import os\nos.spawnv(os.P_WAIT, 'gh', ['x', u])",
+            "import os\nos.posix_spawn('curl', ['x'], {})",
         ):
             with self.subTest(source=source):
                 tree = ast.parse(source)
@@ -548,11 +583,19 @@ class NetworkTests(unittest.TestCase):
             "import os\nos.execlp('sh', 'sh', '-c', cmd)",
             "import os\nos.spawnl(os.P_WAIT, '/bin/sh', 'sh', '-c', cmd)",
             "import os\nos.execv('/bin/sh', ['sh', '-c', cmd])",
+            "import os\nos.execv('/bin/sh', ['x', '-c', cmd])",
+            "import os\nos.spawnv(os.P_WAIT, '/bin/sh', ['x', '-c', cmd])",
+            "import os\nos.posix_spawn('/bin/sh', ['x', '-c', cmd], {})",
         ):
             with self.subTest(source=source):
                 self.assertEqual(len(shell_executions(ast.parse(source))), 1)
         local = "import subprocess\nsubprocess.run(['python3', 'tool.py'])"
         self.assertEqual(shell_executions(ast.parse(local)), [])
+        labelled = "import os\nos.execv('/usr/bin/git', ['x', 'status'])"
+        self.assertEqual(shell_executions(ast.parse(labelled)), [])
+        self.assertFalse(launches_network_tool(ast.parse(labelled)))
+        self.assertEqual(len(process_calls(ast.parse(labelled))), 1)
+        self.assertTrue(unproven_launch(ast.parse("import os\nos.execv(p, ['x'])")))
         self.assertEqual(
             shell_executions(ast.parse("import subprocess\nsubprocess.run(v)")), []
         )

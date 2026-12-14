@@ -153,9 +153,11 @@ required check. The outward result is `SUCCESS` or `ESCALATED`.
 MAX_ITERATIONS=5 per run. An iteration is one pass through steps 4 and 5 after a profile
 `VIOLATION`; print `setup iteration <n>/5` at each pass. Reserve and persist the count with the
 [atomic reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide
-before the pass starts; missing or unverified locking is BLOCKED. A count of five or more is FAILED for a new reservation; the matching owner may start or observe its already-reserved fifth attempt without reserving again, and an active or uncertain reservation blocks every competing session.
-and ends the run `NOT MET`. Never reset a counter. A preflight failure, a protected file that needs
-an edit or a branch refusal is not retried: it escalates at once.
+before the pass starts; missing or unverified locking is BLOCKED. A count of five or more is FAILED for a new reservation and ends the run `NOT MET`. The matching owner
+may start or observe its already-reserved fifth attempt, subject to current stop/state checks, without
+reserving again, and an active or uncertain reservation blocks every competing session. Never reset a
+counter. A preflight failure, a protected file that needs an edit or a branch refusal is not retried: it
+escalates at once.
 
 ## Failure escalation
 

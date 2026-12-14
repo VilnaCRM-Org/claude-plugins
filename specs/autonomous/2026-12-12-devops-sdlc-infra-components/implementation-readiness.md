@@ -57,7 +57,7 @@ No blocker and no major finding is open.
   stories of one wave write disjoint files and every file shared by two Epic 8 stories is written along a dependency chain (all recomputed)
 - **Estimates**: 88.0 engineer-days in total and 24.0 days as the sum of the largest story per wave (both recomputed from the Estimates table and equal to `epics.md`)
 - **Merged plan**: 125 stories, 672 criteria (365 plus 307, both recounted), 41 waves; the merged wave tables of the two bundles are identical row by row (recomputed); the `check --epic` order is 1, 2, 3, 4, 8, 5, 6, 7
-- **Releasability**: every Epic 8 wave (W13 to W23) is releasable on the 0.1.x additive line, W37 removes the selectionless path only after the caller test of Story 6.5, and W38 uses `check --epic 6`
+- **Releasability**: every Epic 8 wave (W13 to W23) is releasable on the 0.1.x additive line, W37 removes the selectionless path only after the caller test of Story 6.5, and Story 8.54 in W39 uses `check --epic 7`
 - **Owner requests**: the four requests of the common brief (infrastructure parts, open plugins, best-practice reviewer, MCP servers) are each covered by requirements, stories and integration edits, including the stage-2 plan verdicts and a fail-closed MCP guard on the call path
 
 ## Document Inventory

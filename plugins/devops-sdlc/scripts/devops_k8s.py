@@ -350,6 +350,44 @@ def _plain_environment(profile: dict | None = None) -> dict[str, str]:
     return {**kept, "CI": "true", "GIT_TERMINAL_PROMPT": "0"}
 
 
+GIT_REDIRECTS = frozenset(
+    (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_NAMESPACE",
+        "GIT_EXEC_PATH",
+        "GIT_EXTERNAL_DIFF",
+    )
+)
+
+
+def _git_environment(env: dict[str, str]) -> dict[str, str]:
+    """The environment of a git vector: no redirect, one fixed configuration.
+
+    A bare repository committed inside the service repository would run its own
+    ``diff.external`` as soon as git starts inside it. ``safe.bareRepository=explicit``
+    makes git refuse to find such a repository by itself. The caller's own
+    ``GIT_CONFIG_*`` entries (and the ``GIT_CONFIG_GLOBAL``, ``GIT_CONFIG_SYSTEM`` and
+    ``GIT_CONFIG_NOSYSTEM`` overrides) are replaced, and the variables that redirect
+    the repository, the work tree or the helper programs are dropped.
+    """
+    kept = {
+        name: value
+        for name, value in env.items()
+        if name not in GIT_REDIRECTS and not name.startswith("GIT_CONFIG")
+    }
+    return {
+        **kept,
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "safe.bareRepository",
+        "GIT_CONFIG_VALUE_0": "explicit",
+    }
+
+
 class Route:
     """The one place where a process starts: decide, run, record the evidence."""
 
@@ -367,7 +405,7 @@ class Route:
         keep_output: bool = True,
     ) -> tuple[Outcome, dict]:
         bound = _bind_context(argv, context)
-        decision = allowlist.decide(bound, context, self.profile)
+        decision = allowlist.decide(bound, context, self.profile, root=self.root)
         if not decision.allowed:
             raise Refused(decision.reason)
         intention = {
@@ -378,9 +416,10 @@ class Route:
             "nonce": secrets.token_hex(4),
         }
         digest = devops.canonical_hash(intention)
-        outcome = _launch(
-            bound, self.root, env or _plain_environment(self.profile), self.timeout
-        )
+        child = env or _plain_environment(self.profile)
+        if bound[0] == "git":
+            child = _git_environment(child)
+        outcome = _launch(bound, self.root, child, self.timeout)
         record = {
             "intention": intention,
             "intention_sha256": digest,

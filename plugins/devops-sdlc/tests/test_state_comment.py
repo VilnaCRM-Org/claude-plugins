@@ -741,6 +741,34 @@ class CliTests(Base):
         self.assertEqual(target.read_text(encoding="utf-8"), '{"concurrent": true}\n')
         self.assertEqual([p.name for p in target.parent.iterdir()], ["ledger.json"])
 
+    def test_seed_fallback_never_shows_a_partial_ledger(self) -> None:
+        target = self.root / "nolink-atomic" / "ledger.json"
+        target.parent.mkdir()
+        seen: list[bool] = []
+        real_replace = os.replace
+
+        def replace(src: object, dst: object) -> None:
+            seen.append(Path(str(dst)).exists())
+            real_replace(src, dst)  # type: ignore[arg-type]
+
+        with (
+            mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")),
+            mock.patch.object(sc.os, "replace", replace),
+        ):
+            self.assertTrue(sc.seed_ledger(self.seed_parsed(), 7, target))
+        self.assertEqual(seen, [False])
+        self.assertEqual(sc.load_ledger(target)["issue"], 7)
+
+    def test_seed_fallback_yields_to_a_creator_holding_the_lock(self) -> None:
+        target = self.root / "nolink-lock" / "ledger.json"
+        target.parent.mkdir()
+        lock = target.with_name("ledger.json.lock")
+        lock.write_text("", encoding="utf-8")
+        with mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")):
+            self.assertFalse(sc.seed_ledger(self.seed_parsed(), 7, target))
+        self.assertFalse(target.exists())
+        self.assertTrue(lock.exists())
+
     def test_seed_fallback_closes_the_descriptor_when_fdopen_fails(self) -> None:
         target = self.root / "nolink-fd" / "ledger.json"
         real_fdopen = os.fdopen
