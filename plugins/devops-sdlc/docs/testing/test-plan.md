@@ -103,7 +103,7 @@ The checks that the plugin tree alone decides were run on the tree of Story 7.5:
 
 | Check | Observed |
 | --- | --- |
-| `check --epic 7` | `OK epic 7: 51 required components present`; `CORPUS: 621843 bytes over 51 components, ceiling 816000`; `SNAPSHOT: 5748817 bytes in 681 files, limits 6500000 and 810` on the Story 7.5 tree (the figure moves with every later commit, so it is read again at release) |
+| `check --epic 7` | `OK epic 7: 51 required components present`; `CORPUS: 621845 bytes over 51 components, ceiling 816000`; `SNAPSHOT: 4762537 bytes in 679 files, limits 6500000 and 810` on a clean checkout of commit ca1e6d8 (a working tree with untracked files reads more; the figure moves with every later commit, so it is read again at release) |
 | Release point test | 33 tests, OK |
 | Scenario replay | 60 scenarios, 13 calibration controls, 171 recorded calls, 0 mutating non-local, 0 forbidden |
 | Repository lint, plugin validation | 0 findings; `claude plugin validate --strict` passed |

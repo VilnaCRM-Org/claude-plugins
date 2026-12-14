@@ -274,7 +274,7 @@ MAX_ITERATIONS=5 per stage. Reuse the saved `specs/<N>-<slug>/run-summary.md` as
 reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide, keyed by task, stage,
 agent, target and environment, before each pass; missing or unverified locking is BLOCKED. Counters A (5), B
 (5), C (3), R (3), W (6) and P (3) are separate keys of the same record, each reserved before the attempt it
-counts. A count at the maximum of its own counter (five for the stage counter, A and B; three for C, R and P; six for W) is FAILED for a new reservation; the matching owner
+counts. A count at or above the maximum of its own counter (five for the stage counter, A and B; three for C, R and P; six for W) is FAILED for a new reservation; the matching owner
 may start or observe its already-reserved last attempt, subject to current stop/state checks, without reserving again,
 and an active or uncertain reservation blocks every competing session.
 Print `stage: finish-pr n/5` from the saved record and restate it at every handoff.

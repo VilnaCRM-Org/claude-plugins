@@ -192,7 +192,7 @@ MAX_ITERATIONS=5 per stage. Reuse the saved `specs/<N>-<slug>/run-summary.md` as
 `attempts.json` is the only counter authority. Reserve and persist the count with the [atomic
 reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide, keyed by task, stage, agent,
 target and environment, before each pass; missing or unverified locking is BLOCKED. Stage 6 keeps its own counters A
-(5), B (5), C (3), W (6), R (3) and P (3). A count at the maximum of its own counter (five for the stage counter, A and B; three for C, R and P; six for W) is FAILED for a new reservation; the matching owner
+(5), B (5), C (3), W (6), R (3) and P (3). A count at or above the maximum of its own counter (five for the stage counter, A and B; three for C, R and P; six for W) is FAILED for a new reservation; the matching owner
 may start or observe its already-reserved last attempt, subject to current stop/state checks, without reserving again,
 and an active or uncertain reservation blocks every competing session.
 Print `stage:

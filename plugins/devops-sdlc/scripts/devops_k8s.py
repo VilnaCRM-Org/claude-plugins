@@ -361,6 +361,12 @@ GIT_REDIRECTS = frozenset(
         "GIT_NAMESPACE",
         "GIT_EXEC_PATH",
         "GIT_EXTERNAL_DIFF",
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_ASKPASS",
+        "SSH_ASKPASS",
+        "GIT_PAGER",
+        "GIT_EDITOR",
     )
 )
 
@@ -373,12 +379,17 @@ def _git_environment(env: dict[str, str]) -> dict[str, str]:
     makes git refuse to find such a repository by itself. The caller's own
     ``GIT_CONFIG_*`` entries (and the ``GIT_CONFIG_GLOBAL``, ``GIT_CONFIG_SYSTEM`` and
     ``GIT_CONFIG_NOSYSTEM`` overrides) are replaced, and the variables that redirect
-    the repository, the work tree or the helper programs are dropped.
+    the repository, the work tree or the helper programs, that name a transport,
+    askpass, pager or editor program, or that switch on ``GIT_TRACE*`` output are
+    dropped. The user's global and system git configuration stay readable on purpose:
+    a push or fetch over https takes its credential helper from them, so they are not
+    nulled here. That is a known limit: a hostile global configuration is out of reach.
     """
     kept = {
         name: value
         for name, value in env.items()
-        if name not in GIT_REDIRECTS and not name.startswith("GIT_CONFIG")
+        if name not in GIT_REDIRECTS
+        and not name.startswith(("GIT_CONFIG", "GIT_TRACE"))
     }
     return {
         **kept,

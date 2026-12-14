@@ -443,7 +443,8 @@ def seed_ledger(parsed: dict[str, Any], issue: int, path: Path) -> bool:
     """Create a ledger from a parsed comment; never replace an existing one.
 
     The create is exclusive, so a ledger a concurrent stage made after the
-    first check is left untouched.
+    first check is left untouched; on the no-hard-link path it is exclusive only
+    against other seeders (the lock).
     """
     if path.exists():
         return False
@@ -490,13 +491,19 @@ def _create_without_link(path: Path, text: str) -> bool:
     An exclusive lock file beside the ledger serialises the creators; the text is
     written to a private temp file and moved over the final name in one rename, so a
     reader sees either no ledger or the whole one. Whatever fails removes the lock and
-    the temp file, so a later run is not blocked.
+    the temp file, so a later run is not blocked. A process killed while it holds the
+    lock leaves it behind: a later run then raises ``StateError`` until it is removed.
     """
     lock = path.with_name(path.name + ".lock")
     try:
         os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     except FileExistsError:
-        return False
+        if path.exists():
+            return False
+        raise StateError(
+            f"ledger lock {lock} is held or stale; "
+            "remove it once no other run is active"
+        ) from None
     stage = None
     try:
         if path.exists():

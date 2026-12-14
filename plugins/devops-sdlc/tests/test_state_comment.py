@@ -759,13 +759,26 @@ class CliTests(Base):
         self.assertEqual(seen, [False])
         self.assertEqual(sc.load_ledger(target)["issue"], 7)
 
-    def test_seed_fallback_yields_to_a_creator_holding_the_lock(self) -> None:
+    def test_seed_fallback_yields_when_the_ledger_already_exists(self) -> None:
         target = self.root / "nolink-lock" / "ledger.json"
         target.parent.mkdir()
         lock = target.with_name("ledger.json.lock")
         lock.write_text("", encoding="utf-8")
-        with mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")):
-            self.assertFalse(sc.seed_ledger(self.seed_parsed(), 7, target))
+        target.write_text("{}", encoding="utf-8")
+        self.assertFalse(sc._create_without_link(target, "x"))
+        self.assertEqual(target.read_text(encoding="utf-8"), "{}")
+        self.assertTrue(lock.exists())
+
+    def test_seed_fallback_names_a_held_or_stale_lock(self) -> None:
+        target = self.root / "nolink-stale" / "ledger.json"
+        target.parent.mkdir()
+        lock = target.with_name("ledger.json.lock")
+        lock.write_text("", encoding="utf-8")
+        with (
+            mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")),
+            self.assertRaisesRegex(sc.StateError, "is held or stale; remove it"),
+        ):
+            sc.seed_ledger(self.seed_parsed(), 7, target)
         self.assertFalse(target.exists())
         self.assertTrue(lock.exists())
 

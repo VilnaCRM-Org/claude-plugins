@@ -250,9 +250,20 @@ def _refuse_links(data: bytes) -> None:
 
 
 def _symlinked_part(out: Path) -> Path | None:
-    """The first symbolic link on the path of ``out``, itself or an ancestor."""
+    """The first symbolic link on the path of ``out``, itself or an ancestor.
+
+    When ``out`` sits inside the working directory only the parts below it are checked,
+    so a link above the checkout (a temporary directory that is a link on some systems)
+    does not refuse a safe path. When ``out`` is outside the working directory, every
+    part up to the root is checked, the safer choice because nothing vouches for the
+    directories above it.
+    """
     path = Path(os.path.abspath(out))
-    return next((part for part in (path, *path.parents) if part.is_symlink()), None)
+    cwd = Path(os.path.abspath(Path.cwd()))
+    parts = (path, *path.parents)
+    if path != cwd and cwd in path.parents:
+        parts = parts[: parts.index(cwd)]
+    return next((part for part in parts if part.is_symlink()), None)
 
 
 def _check_fetch_args(repo: str, branch: str, out: Path) -> None:

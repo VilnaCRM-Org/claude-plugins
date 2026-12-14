@@ -490,7 +490,8 @@ more is FAILED; known `caller_stop` is BLOCKED; evidenced open/tripped Ralph
 breaker is FAILED; then missing/invalid required state or run evidence is BLOCKED.
 Escalation is an action, never a persisted status.
 The matching owner may start or observe the already-reserved fifth attempt,
-subject to current stop/state checks, without reserving again. An active or
+subject to current stop/state checks, without reserving again. In finish-pr the limit is the
+counter's own maximum (five for the stage counter, A and B; three for C, R and P; six for W). An active or
 uncertain reservation blocks every competing session. Preserve counts,
 applicability, evidence and active ownership across sessions and backend changes.
 

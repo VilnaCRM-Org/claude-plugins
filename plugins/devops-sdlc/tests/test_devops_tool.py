@@ -410,6 +410,28 @@ class ToolRouteTests(Base):
         git(bare, "diff", "HEAD~1", "HEAD", env=guarded)
         self.assertFalse(marker.exists())
 
+    def test_git_environment_drops_program_and_trace_variables(self) -> None:
+        dirty = {
+            "PATH": "/usr/bin",
+            "HOME": "/home/x",
+            "GIT_SSH": "x",
+            "GIT_SSH_COMMAND": "x",
+            "GIT_ASKPASS": "x",
+            "SSH_ASKPASS": "x",
+            "GIT_PAGER": "x",
+            "GIT_EDITOR": "x",
+            "GIT_TRACE": "1",
+            "GIT_TRACE_CURL": "1",
+            "GIT_CONFIG_GLOBAL": "/evil",
+            "GIT_CONFIG_NOSYSTEM": "0",
+        }
+        clean = devops_k8s._git_environment(dirty)
+        for name in dirty:
+            if name not in ("PATH", "HOME"):
+                self.assertNotIn(name, clean)
+        self.assertEqual(clean["HOME"], "/home/x")
+        self.assertEqual(clean["GIT_CONFIG_KEY_0"], "safe.bareRepository")
+
     def test_network_routes_refuse_without_the_flag(self) -> None:
         root = str(self.root)
         refused = [

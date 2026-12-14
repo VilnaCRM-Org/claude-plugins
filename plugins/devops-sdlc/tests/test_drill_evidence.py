@@ -462,6 +462,21 @@ class FetchTests(Workspace):
         self.assertEqual(gh.calls, [])
         self.assertEqual(list(outside.iterdir()), [])
 
+    def test_a_symbolic_link_above_the_working_directory_does_not_refuse_out(self):
+        real = self.root / "real-top"
+        (real / "work").mkdir(parents=True)
+        link = self.root / "link-top"
+        link.symlink_to(real, target_is_directory=True)
+        work = link / "work"
+        with unittest.mock.patch.object(drill_evidence.Path, "cwd", return_value=work):
+            self.assertIsNone(drill_evidence._symlinked_part(work / "out"))
+            drill_evidence._check_fetch_args("o/r", "main", work / "out")
+            self.assertEqual(drill_evidence._symlinked_part(link / "elsewhere"), link)
+            (real / "work" / "inner").symlink_to(real, target_is_directory=True)
+            self.assertEqual(
+                drill_evidence._symlinked_part(work / "inner" / "out"), work / "inner"
+            )
+
     def test_missing_artifact_is_reported(self):
         gh = FakeGh([], {})
         fetched, missing = drill_evidence.fetch(
