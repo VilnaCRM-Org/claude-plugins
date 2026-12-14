@@ -484,17 +484,26 @@ def _create_exclusive(path: Path, text: str) -> bool:
 
 
 def _create_without_link(path: Path, text: str) -> bool:
+    """Create the ledger where hard links are refused.
+
+    This path is not atomic for concurrent readers. A failure after the exclusive
+    create removes the partial file so that a later run is not blocked.
+    """
     try:
         descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
         return False
+    wrapped = False
     try:
         stream = os.fdopen(descriptor, "w", encoding="utf-8")
+        wrapped = True
+        with stream:
+            stream.write(text)
     except BaseException:
-        os.close(descriptor)
+        if not wrapped:
+            os.close(descriptor)
+        os.unlink(path)
         raise
-    with stream:
-        stream.write(text)
     return True
 
 

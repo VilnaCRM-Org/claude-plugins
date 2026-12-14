@@ -1032,12 +1032,29 @@ def _git_push(args: list[str]) -> Decision:
     return _yes("git push to a feature branch")
 
 
+def _output_flag(token: str) -> bool:
+    """True for ``--output`` in any form, including an unambiguous abbreviation."""
+    name = token.split("=", 1)[0]
+    return name.startswith("--output") or (
+        len(name) >= 5 and "--output".startswith(name)
+    )
+
+
+def _git_flag_refusal(argv: list[str]) -> str | None:
+    if any(token.startswith("--no-verify") for token in argv):
+        return "git hook bypass (--no-verify) is refused"
+    if any(_output_flag(token) for token in argv[2:]):
+        return "git --output writes a file anywhere and is refused"
+    return None
+
+
 def _git(argv: list[str], _context: str | None, _profile: Any) -> Decision:
     if len(argv) < 2 or argv[1].startswith("-"):
         return _no("git global options are not allowed")
     sub, args = argv[1], argv[2:]
-    if any(token.startswith("--no-verify") for token in argv):
-        return _no("git hook bypass (--no-verify) is refused")
+    refused = _git_flag_refusal(argv)
+    if refused:
+        return _no(refused)
     if sub not in GIT_SUBCOMMANDS:
         return _no(f"git {sub} is not on the allowlist")
     if sub == "commit" and _short_flag(args, "n"):
@@ -1148,6 +1165,9 @@ def _graphql(args: list[str], repo: str | None) -> Decision:
     return found or _no("gh api graphql is refused outside the two review-thread forms")
 
 
+API_PATH_CHARS = re.compile(r"[A-Za-z0-9._~/{}-]*")
+
+
 def _gh_api(args: list[str], repo: str | None) -> Decision:
     if "graphql" in args:
         return _graphql(args, repo)
@@ -1155,12 +1175,14 @@ def _gh_api(args: list[str], repo: str | None) -> Decision:
     if isinstance(request, str):
         return _no(request)
     method, endpoint = request
-    path = endpoint.split("?", 1)[0].lstrip("/")
+    path = re.split(r"[?#]", endpoint, maxsplit=1)[0].lstrip("/")
     if ".." in path.split("/") or "%" in path:
         return _no(f"gh api path {path} is not canonical")
     if "://" in path:
         return _no("gh api takes a repository path, never an absolute URL")
-    if path.rstrip("/").lower().rsplit("/", 1)[-1] == "graphql":
+    if not API_PATH_CHARS.fullmatch(path):
+        return _no("gh api path holds characters outside the plain path set")
+    if any(re.sub(r"[^a-z]", "", s.lower()) == "graphql" for s in path.split("/")):
         return _no("gh api graphql cannot be inspected and is refused")
     if method in ("GET", "HEAD"):
         return _yes(f"gh api {method} read")

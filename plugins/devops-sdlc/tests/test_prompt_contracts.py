@@ -1234,7 +1234,9 @@ RAW_TOOLS = (
     "kubescape|curl|wget|npm|pip|uv|uvx|cargo|aws|gcloud|az|ssh|scp|rsync|psql|"
     "valkey-cli|redis-cli|k6|ansible|packer|vault|sops"
 )
-RAW_PREFIX = r"(?:(?:env|command|exec|sudo|nohup|time)\s+|[A-Z_][A-Z0-9_]*=\S*\s+)*"
+RAW_PREFIX = (
+    r"(?:(?:env|command|exec|sudo|nohup|time)\s+(?:-\S+\s+)*|[A-Z_][A-Z0-9_]*=\S*\s+)*"
+)
 RAW_FENCE_LINE = re.compile(rf"^\s*(?:\$ |! )?{RAW_PREFIX}(?:{RAW_TOOLS})\b")
 MUTATING_SPAN = re.compile(
     r"`(?:pulumi (?:up|destroy|import|refresh|cancel)|"
@@ -1493,6 +1495,9 @@ class CommitAndFlagLiteralTests(unittest.TestCase):
             "command kubectl apply -f a",
             "! kubectl get pods",
             "$ sudo kubectl get pods",
+            "sudo -n kubectl apply -f a",
+            "env -i helm upgrade x",
+            "time -p sudo -n kubectl get pods",
             "KUBECONFIG=k kubectl get pods",
         ):
             self.assertTrue(RAW_FENCE_LINE.match(line), line)

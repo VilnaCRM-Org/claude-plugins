@@ -450,6 +450,18 @@ class GitTests(unittest.TestCase):
         self.assertFalse(decide("git", "push", "--no-verify", "origin", "f").allowed)
         self.assertFalse(decide("git", "merge", "--no-verify=1").allowed)
 
+    def test_git_output_flag_is_refused_in_any_form(self):
+        for sub in ("diff", "show", "log"):
+            for flag in (
+                ("--output=/tmp/x",),
+                ("--output", "/tmp/x"),
+                ("--outp=/tmp/x",),
+                ("--output-indicator-new=+",),
+            ):
+                with self.subTest(sub=sub, flag=flag):
+                    self.assertFalse(decide("git", sub, *flag).allowed)
+        self.assertTrue(decide("git", "diff", "--stat").allowed)
+
     def test_push_to_a_feature_branch_is_allowed(self):
         self.assertTrue(decide("git", "push", "origin", "feature/x").allowed)
         self.assertTrue(decide("git", "push", "-u", "origin", "HEAD:feature/x").allowed)
@@ -802,8 +814,23 @@ class GhApiTests(unittest.TestCase):
             "/api/graphql",
             "GraphQL",
             "repos/o/r/graphql?x=1",
+            "graphql#",
+            "graphql#x",
+            "graphql ",
+            "graphql\t",
+            " graphql",
+            "graphql.",
+            "graphql;",
+            "graphql/.",
+            "graphql\\",
         ):
-            for extra in ((), ("-X", "GET")):
+            for extra in (
+                (),
+                ("-X", "GET"),
+                ("--method", "GET"),
+                ("-XGET",),
+                ("--method=GET",),
+            ):
                 with self.subTest(endpoint=endpoint, extra=extra):
                     verdict = self.api(endpoint, *extra, *fields, "-f", query)
                     self.assertFalse(verdict.allowed, verdict.reason)

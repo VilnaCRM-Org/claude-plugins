@@ -3,7 +3,7 @@
 This is the template that `/do-sdlc-issue --rescope vilnacrm-org/bootstrap-infrastructure#307` posts. The command appends it as one comment that starts with the marker `<!-- do-sdlc-rescope -->`, updates that same comment on a second run, and never edits the body of the issue.
 When the issue cannot be read, the run records `degrade_notes: "#307 body unreadable"`, posts no comment and never guesses the checklist; the run that executes the re-scope then ends `ESCALATED` with `owner` the maintainer who can grant access to the repository.
 
-The text between the two rules is the comment body; the posted comment is this body plus an added footer.
+The text between the two rules is the comment body; the comment posted on 2026-12-14 also carries a footer that this command does not write, and a re-run of the command replaces it.
 
 ---
 

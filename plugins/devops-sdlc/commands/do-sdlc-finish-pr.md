@@ -143,7 +143,7 @@ and last the record (11).
    if git cat-file -e BASE:P; then git show BASE:P > BASE_FLAG_FILE; else : > BASE_FLAG_FILE; fi
    ```
 
-   A non-zero exit of the first command ends the stage `BLOCKED` before the second one runs.
+   A non-zero exit of the first command ends the stage `BLOCKED` before the second one runs. A non-zero exit of `git show BASE:P > BASE_FLAG_FILE` also ends the stage `BLOCKED`, and the partial file is never read by the helper.
 
    The flags to ladder are those whose definition differs between BASE_FLAG_FILE and HEAD_FLAG_FILE; compare the
    two files flag by flag, or run G8 itself through `qa_gates.py` with the published body. Exit 2 of the helper

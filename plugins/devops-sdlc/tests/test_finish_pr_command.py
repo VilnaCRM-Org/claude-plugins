@@ -346,6 +346,11 @@ class PlatformAndHandoff(unittest.TestCase):
             "non-zero exit of the first command ends the stage `BLOCKED`", _step(8)
         )
         step = _step(8)
+        self.assertIn(
+            "non-zero exit of `git show BASE:P > BASE_FLAG_FILE` also ends the stage"
+            " `BLOCKED`",
+            step,
+        )
         self.assertIn("write an empty one when the path is absent at the base", step)
         self.assertIn(
             "a base ref that does not resolve or is not fetched is BLOCKED", step

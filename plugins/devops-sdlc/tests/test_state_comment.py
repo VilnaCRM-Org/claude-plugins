@@ -760,6 +760,38 @@ class CliTests(Base):
             sc.seed_ledger(self.seed_parsed(), 7, target)
         with self.assertRaises(OSError):
             os.fstat(calls[1])
+        self.assertFalse(target.exists())
+
+    def test_seed_fallback_removes_the_partial_file_when_the_write_fails(self) -> None:
+        target = self.root / "nolink-write" / "ledger.json"
+
+        class Broken:
+            def __enter__(self) -> "Broken":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def write(self, text: str) -> int:
+                raise OSError("disk full")
+
+        real_fdopen = os.fdopen
+        calls: list[int] = []
+
+        def fdopen(fd: int, *args: object, **kwargs: object) -> object:
+            calls.append(fd)
+            if len(calls) == 2:
+                os.close(fd)
+                return Broken()
+            return real_fdopen(fd, *args, **kwargs)  # type: ignore[call-overload]
+
+        with (
+            mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")),
+            mock.patch.object(sc.os, "fdopen", fdopen),
+            self.assertRaises(OSError),
+        ):
+            sc.seed_ledger(self.seed_parsed(), 7, target)
+        self.assertFalse(target.exists())
 
     def test_resume_reads_head_from_git(self) -> None:
         with mock.patch.object(sc, "git_head", return_value="d" * 40):
