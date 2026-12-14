@@ -479,6 +479,12 @@ def _merge_counters(
             mine[LIVE_STAGE][key] = old
 
 
+def _require_network(allow_network: bool, action: str) -> None:
+    """Refuse (exit 2) a GitHub round trip that was not opted into (NFR-13)."""
+    if not allow_network:
+        raise gh.NetworkRefusedError(f"{action} requires --allow-network")
+
+
 def sync(
     ledger: dict[str, Any],
     repo: str,
@@ -489,10 +495,7 @@ def sync(
     runner: gh.Runner,
 ) -> dict[str, Any]:
     """Mirror the ledger into the one state comment and refresh the cache copy."""
-    if not allow_network:
-        raise gh.NetworkRefusedError(
-            "syncing the state comment requires --allow-network"
-        )
+    _require_network(allow_network, "syncing the state comment")
     issue = ledger["issue"]
     existing = gh.find(repo, issue, MARKER, gh.current_login(runner), runner)
     notes: list[str] = []
@@ -578,6 +581,7 @@ def _parser() -> argparse.ArgumentParser:
     resume.add_argument("--issue", required=True, type=int)
     resume.add_argument("--head")
     resume.add_argument("--cache", type=Path)
+    resume.add_argument("--allow-network", action="store_true")
     resume.add_argument(
         "--seed-ledger",
         type=Path,
@@ -600,6 +604,7 @@ def _dispatch(
         )
         return parse(text)
     if args.command == "resume":
+        _require_network(args.allow_network, "reading the state comment")
         parsed, source, notes = read_state(args.repo, args.issue, runner, args.cache)
         verdict = validate(parsed, args.head or git_head(), ancestor)
         _notes(notes)

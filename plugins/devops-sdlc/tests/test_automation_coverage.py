@@ -732,19 +732,10 @@ class KubernetesBaselineTests(unittest.TestCase):
                 self.assertEqual(summary["reported_automation_numerator"], 0)
                 self.assertEqual(summary["applicable_denominator"], 40)
 
-    def test_no_actual_row_cites_only_a_unit_test_file(self):
-        for item in self.shipped()["rows"]:
-            reference = item["evidence"]["reference"] or ""
-            if item["evidence"]["kind"] == "actual":
-                self.assertFalse(
-                    reference.startswith("repo:plugins/devops-sdlc/tests/"),
-                    item["id"],
-                )
-
-    def test_a_unit_test_reference_labelled_actual_is_detected(self):
-        value = self.shipped()
-        value["rows"][0]["evidence"]["kind"] = "actual"
-        offenders = [
+    @staticmethod
+    def unit_test_actual_rows(value):
+        """Ids of the rows labelled actual whose reference is a unit test file."""
+        return [
             item["id"]
             for item in value["rows"]
             if item["evidence"]["kind"] == "actual"
@@ -752,7 +743,14 @@ class KubernetesBaselineTests(unittest.TestCase):
                 "repo:plugins/devops-sdlc/tests/"
             )
         ]
-        self.assertEqual(offenders, [value["rows"][0]["id"]])
+
+    def test_no_actual_row_cites_only_a_unit_test_file(self):
+        self.assertEqual(self.unit_test_actual_rows(self.shipped()), [])
+
+    def test_a_unit_test_reference_labelled_actual_is_detected(self):
+        value = self.shipped()
+        value["rows"][0]["evidence"]["kind"] = "actual"
+        self.assertEqual(self.unit_test_actual_rows(value), [value["rows"][0]["id"]])
 
     def test_all_simulated_rows_give_a_zero_rate(self):
         value = self.shipped()

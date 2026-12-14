@@ -311,6 +311,24 @@ class NetworkTests(unittest.TestCase):
                 runner=gh_comments.default_runner,
             )
 
+    def test_state_comment_resume_refuses_without_the_flag(self) -> None:
+        errors = io.StringIO()
+        runner = mock.MagicMock()
+        with contextlib.redirect_stderr(errors):
+            code = state_comment.main(
+                ["resume", "--repo", "o/r", "--issue", "1"], runner=runner
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("--allow-network", errors.getvalue())
+        runner.assert_not_called()
+
+    def test_every_state_comment_subcommand_with_a_repo_declares_the_flag(self) -> None:
+        subparsers = state_comment._parser()._subparsers._group_actions[0].choices
+        for name, sub in subparsers.items():
+            options = {opt for action in sub._actions for opt in action.option_strings}
+            if "--repo" in options:
+                self.assertIn("--allow-network", options, name)
+
     def test_result_record_post_refuses_without_the_flag(self) -> None:
         with (
             mock.patch.object(result_record, "validate", return_value=[]),

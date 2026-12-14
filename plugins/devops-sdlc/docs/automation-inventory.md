@@ -55,9 +55,9 @@ least one row (`component_catalog.py`, `host_check.py`, `cost_check.py`, `drill_
 and `mcp_guard.py`), and a test asserts it against the component manifest. The `command` field is
 inert data and does not change the denominator.
 
-Open owner item (owner decision needed): Story 6.4 acceptance criterion 1 and NFR-12 ask for a rate of at least 90 percent, and no row of this baseline is backed by an observed run yet. The owner replaces the
+Open owner item (decision of 2026-12-14): the 90 percent target of Story 6.4 acceptance criterion 1 and NFR-12 stays open. It is measured once the rehearsal node and the HA cluster run real operations, and Story 7.5 records it open, not met. No row of this baseline is backed by an observed run yet, so the reported rate stays at 0 percent. The owner replaces the
 `fixture` references with references to real runs, and flips a row to `actual` only together with that
-reference. Until then the reported rate stays at 0 percent, Story 6.4 stays open, and nobody asserts that the 90 percent goal is attained. The plan is not amended to waive the target; the owner either supplies observed runs for at least 36 rows or amends criterion 1 and NFR-12 together.
+reference. Fixture evidence is never relabelled as actual.
 
 The report sets `externally_verified: false`. An independent reviewer inspects each new reference before it is counted.
 

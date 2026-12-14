@@ -617,7 +617,16 @@ class CliTests(Base):
         self.assertEqual(code, 2)
         code, out, _ = self.run_main([*sync, "--allow-network"])
         self.assertEqual((code, json.loads(out)["created"]), (0, True))
-        resume = ["resume", "--repo", REPO, "--issue", "7", "--cache", cache]
+        resume = [
+            "resume",
+            "--allow-network",
+            "--repo",
+            REPO,
+            "--issue",
+            "7",
+            "--cache",
+            cache,
+        ]
         ancestor = lambda sha, head: True  # noqa: E731
         code, out, _ = self.run_main([*resume, "--head", "c" * 40], ancestor=ancestor)
         verdict = json.loads(out)
@@ -637,7 +646,16 @@ class CliTests(Base):
         self.assertEqual(self.run_main([*sync, "--allow-network"])[0], 0)
         _, original, _ = self.run_main(["render", "--ledger", str(path)])
         seeded = self.root / "fresh" / "ledger.json"
-        resume = ["resume", "--repo", REPO, "--issue", "7", "--head", "c" * 40]
+        resume = [
+            "resume",
+            "--allow-network",
+            "--repo",
+            REPO,
+            "--issue",
+            "7",
+            "--head",
+            "c" * 40,
+        ]
         ancestor = lambda sha, head: True  # noqa: E731
         args = [*resume, "--cache", cache, "--seed-ledger", str(seeded)]
         code, out, _ = self.run_main(args, ancestor=ancestor)
@@ -676,7 +694,7 @@ class CliTests(Base):
     def test_resume_reads_head_from_git(self) -> None:
         with mock.patch.object(sc, "git_head", return_value="d" * 40):
             code, out, _ = self.run_main(
-                ["resume", "--repo", REPO, "--issue", "7"],
+                ["resume", "--allow-network", "--repo", REPO, "--issue", "7"],
                 ancestor=lambda sha, head: True,
             )
         self.assertEqual(code, 0)

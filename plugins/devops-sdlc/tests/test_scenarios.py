@@ -2031,12 +2031,13 @@ class ResumeScenarioTests(unittest.TestCase):
             "branch": (
                 "do-sdlc-implement.md",
                 "Reuse the task branch and the commits it already holds when they "
-                "exist; never create a second branch or a second commit",
+                "exist; never re-create a branch, or a commit the branch "
+                "already holds,",
                 "self.github.branches.setdefault(BRANCH, [BASE_SHA])",
             ),
             "commit": (
                 "do-sdlc-implement.md",
-                "never create a second branch or a second commit",
+                "never re-create a branch, or a commit the branch already holds,",
                 "if IMPL_SHA not in commits:",
             ),
             "pull request": (

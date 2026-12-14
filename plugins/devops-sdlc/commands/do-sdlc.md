@@ -60,7 +60,7 @@ seconds, so that no foreground call exceeds 600 seconds.
    ```bash
    mkdir -p target/do-sdlc/state target/do-sdlc/ledger target/do-sdlc/result target/do-sdlc/logs
    test -f target/do-sdlc/started-N.txt || date -u +%Y-%m-%dT%H:%M:%SZ > target/do-sdlc/started-N.txt
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/state_comment.py" resume --repo OWNER/REPO --issue N --cache target/do-sdlc/state/N-SLUG.json --seed-ledger target/do-sdlc/ledger/N-SLUG.json
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/state_comment.py" resume --allow-network --repo OWNER/REPO --issue N --cache target/do-sdlc/state/N-SLUG.json --seed-ledger target/do-sdlc/ledger/N-SLUG.json
    ```
 
    On a checkout without a local ledger (a fresh container or worker session), `--seed-ledger` writes the ledger from
