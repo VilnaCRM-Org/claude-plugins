@@ -385,6 +385,13 @@ class FixturesWorkflowRuntimeJobTests(unittest.TestCase):
             self.assertIn(command, job, key)
         self.assertEqual(self.text.count("timeout-minutes:"), 2 + len(self.BUDGETS))
 
+    def test_the_pipeline_job_downloads_no_promtool(self):
+        # The rule unit tests belong to G6 in the static job; R7 never runs promtool.
+        job = self.jobs["r7-pipeline"]
+        self.assertNotIn("promtool", job)
+        self.assertNotIn("prometheus.tgz", job)
+        self.assertIn("promtool", self.jobs["static"])
+
     def test_the_proof_ends_inside_the_budget_and_never_reads_as_passed(self):
         for key, (row, minutes, _) in self.BUDGETS.items():
             job = self.jobs[key]

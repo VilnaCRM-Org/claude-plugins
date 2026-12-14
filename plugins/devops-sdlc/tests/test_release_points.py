@@ -502,6 +502,31 @@ class EpicEightPointTests(unittest.TestCase):
         self.assertNotIn("print; exit", step)
         self.assertIn("while IFS= read -r m", step)
 
+    def test_the_agent_model_check_accepts_crlf_frontmatter(self):
+        import shutil
+        import subprocess
+
+        text = (PLUGIN.parents[1] / ".github/workflows/devops-quality.yml").read_text(
+            encoding="utf-8"
+        )
+        step = text.split("Agent model check", 1)[1].split("- name:", 1)[0]
+        program = re.search(r"awk '([^']+)'", step)
+        self.assertIsNotNone(program)
+        self.assertTrue(program.group(1).startswith('{sub(/\\r$/, "")}'))
+        awk = shutil.which("awk")
+        if awk is None:
+            self.skipTest("awk is not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            agent = pathlib.Path(tmp) / "a.md"
+            agent.write_bytes(b"---\r\nname: a\r\nmodel: sonnet\r\n---\r\nbody\r\n")
+            out = subprocess.run(
+                [awk, program.group(1), str(agent)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        self.assertEqual(out.stdout, "sonnet\n")
+
     def test_the_root_readme_row_matches_the_manifest(self):
         readme = (PLUGIN.parents[1] / "README.md").read_text(encoding="utf-8")
         self.assertIn(

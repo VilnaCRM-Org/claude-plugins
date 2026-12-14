@@ -581,9 +581,6 @@ jobs:
           echo "$K3D_SHA256  $bin/k3d" | sha256sum -c -
           curl -fsSL -o "$bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
           echo "$KUBECTL_SHA256  $bin/kubectl" | sha256sum -c -
-          curl -fsSL -o "$dl/prometheus.tgz" "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"
-          echo "$PROMETHEUS_SHA256  $dl/prometheus.tgz" | sha256sum -c -
-          tar -xz -C "$bin" --strip-components=1 -f "$dl/prometheus.tgz" "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"
           chmod +x "$bin"/*
           echo "$bin" >> "$GITHUB_PATH"
       - name: Select the components of the change
