@@ -1503,6 +1503,8 @@ class CommitAndFlagLiteralTests(unittest.TestCase):
             "sudo -u root kubectl get pods",
             "env -u X helm upgrade x",
             "$ sudo -u root -n env -u X kubectl apply -f a",
+            "exec kubectl apply -f a",
+            "nohup helm upgrade x",
         ):
             self.assertTrue(RAW_FENCE_LINE.match(line), line)
         self.assertFalse(RAW_FENCE_LINE.match("$ sudo -n true"))

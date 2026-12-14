@@ -35,7 +35,7 @@ mode: autonomous (menus answered by the surrogate; every decision recorded inlin
 >
 > Assumption: this is the second run of the check (re-check round of 2026-12-13). The first run (2026-12-12) found IR-55 to IR-83 with 3 blockers; a fix round changed `prd.md`, `architecture.md` and `epics.md` of this bundle (ADR-60, AM-66, AM-67, 302 criteria) and an integration pass applied IR-82 to the 0.2.0 bundle.
 > Each finding below keeps its text and gains a re-check status with a one-line note; new findings start at IR-84. A third run (2026-12-13) verified the fixes of IR-84, IR-70 and IR-85 and added IR-86 and IR-87.
-> A final run verified the final-review fixes (the MCP rubric note of FR-84 and Stories 8.31 to 8.33, the companion-tree refusal of Story 8.28, FR-73 and the architecture, companion tier T0 only) and the fixes of IR-86 and IR-87, and added IR-88. The final run counted 304 criteria in this bundle, 360 in the 0.2.0 bundle and 664 merged; the figures below are the later recount (307, 365, 672).
+> A final run verified the final-review fixes (the MCP rubric note of FR-84 and Stories 8.31 to 8.33, the companion-tree refusal of Story 8.28, FR-73 and the architecture, companion tier T0 only) and the fixes of IR-86 and IR-87, and added IR-88. The final run counted 304 criteria in this bundle, 360 in the 0.2.0 bundle and 664 merged; the summary figures below are the later recount (307, 365, 672).
 >
 > Assumption: every count, path and constant below was recomputed from the files of the bundle, the real 0.1.0 tree `plugins/devops-sdlc/` at commit `0d7da73` (the plugin tree is unchanged since `41858fd`) and the repository workflows `.github/workflows/*.yml`. The authors' own Validation section of `epics.md` was not trusted; where it holds, it is confirmed below.
 
@@ -193,11 +193,11 @@ Owner requests of the common brief:
 
 | Epic                                                        | User value                                                                                                 | Independence                                   | Finding                                                                                                |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 8 Infrastructure skills, best practices, companions and MCP | 37 components owned by 16 skills, catalog and selection, five new proofs, best-practice rules, guarded MCP | needs Epics 1 to 4 (named story by story)      | additive; every wave keeps the retained suites green; the tail Story 8.54 runs `check --epic 6` in W38 |
+| 8 Infrastructure skills, best practices, companions and MCP | 37 components owned by 16 skills, catalog and selection, five new proofs, best-practice rules, guarded MCP | needs Epics 1 to 4 (named story by story)      | additive; every wave keeps the retained suites green; the tail Story 8.54 runs `check --epic 7` in W39 |
 | 1 to 7 (0.2.0)                                              | unchanged                                                                                                  | unchanged, plus the new edges to 8.53 and 8.54 | integration edits applied; the selectionless-path removal at Story 6.5 is guarded by a caller test     |
 
 Story-level checks run by script over `epics.md`: 54 stories, contiguous ids 8.1 to 8.54; every story has `As a`, `I want`, `So that`, at least three Given/When/Then criteria, each with FR or NFR ids, and one Files, Traces, Verification and Depends line; 0 criteria without an id; the coverage map equals the Traces lines for all 61 requirements; no criterion holds an unrendered placeholder;
-every Verification line names V1 to V9 (8.1 and 8.2 name V1 to V8; 8.54 names V1 to V8 and `check --epic 6`) and a unittest module or the `check` command.
+every Verification line names V1 to V9 (8.1 and 8.2 name V1 to V8; 8.54 names V1 to V9 with V9 the `check --epic 7` form) and a unittest module or the `check` command.
 A20 holds: no skill story exceeds 34,000 bytes and no story exceeds 9 criteria (Story 8.2 has 9, Story 8.28 has 8).
 
 ## Gaps, Findings and Risks

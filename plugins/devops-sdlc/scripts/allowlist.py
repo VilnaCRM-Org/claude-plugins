@@ -201,7 +201,8 @@ COSIGN_READ = frozenset(
 )
 GIT_SUBCOMMANDS = frozenset(
     "status diff log show rev-parse cat-file branch switch checkout add commit restore "
-    "fetch pull ls-files blame describe merge-base push".split()
+    "fetch pull ls-files blame describe merge-base push remote config".split()
+    + ["symbolic-ref"]
 )
 DEFAULT_BRANCHES = frozenset(("main", "master", "trunk", "develop", "HEAD"))
 PUSH_FLAGS = frozenset(
@@ -213,6 +214,19 @@ FETCH_FLAGS = frozenset(
     + ("--no-tags", "--dry-run", "--progress", "--ff-only")
 )
 EXEC_FLAG_NAMES = ("--upload-pack", "--receive-pack", "--exec")
+FILE_FLAG_NAMES = (
+    "--contents",
+    "--file",
+    "--template",
+    "--pathspec-from-file",
+    "--ignore-revs-file",
+    "--orderfile",
+)
+REMOTE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+CONFIG_KEY = re.compile(r"remote\.[A-Za-z0-9][A-Za-z0-9_-]*\.(url|pushurl)")
+SYMREF_NAME = re.compile(r"(HEAD|refs/[A-Za-z0-9_][A-Za-z0-9._/-]*)")
+SYMREF_FLAGS = frozenset(("--short", "-q", "--quiet"))
+COMMIT_VALUE_LETTERS = "mCcSu"
 GH_DENIED = (
     ("pr", "merge"),
     ("pr", "review"),
@@ -353,6 +367,7 @@ YQ_FILE_OPERATORS = re.compile(
 )
 BARE_TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 SHORT_FLAGS = re.compile(r"-[A-Za-z]+\Z")
+SHORT_CLUSTER = re.compile(r"-[^-]\S*\Z")
 
 
 class Decision(NamedTuple):
@@ -1019,12 +1034,21 @@ def _protected_ref(spec: str) -> bool:
     )
 
 
-def _git_push(args: list[str]) -> Decision:
+def _push_refusal(args: list[str]) -> str | None:
+    if any("::" in token for token in args):
+        return "git push takes a remote name or URL, not a transport helper"
     if _force_flag(args):
-        return _no("git push with a force flag or a forced refspec is refused")
+        return "git push with a force flag or a forced refspec is refused"
     for token in args:
         if token.startswith("-") and token not in PUSH_FLAGS:
-            return _no(f"git push flag {token} is not allowed")
+            return f"git push flag {token} is not allowed"
+    return None
+
+
+def _git_push(args: list[str]) -> Decision:
+    refused = _push_refusal(args)
+    if refused:
+        return _no(refused)
     positionals = [token for token in args if not token.startswith("-")]
     if len(positionals) < 2:
         return _no("git push needs an explicit remote and refspec")
@@ -1060,14 +1084,57 @@ def _no_index_flag(token: str) -> bool:
     return len(name) >= 6 and "--no-index".startswith(name)
 
 
+def _long_prefix(token: str, full: str, least: int = 4) -> bool:
+    """True when the option name of ``token`` is ``full`` or an abbreviation of it."""
+    name = token.split("=", 1)[0]
+    return name.startswith("--") and len(name) >= least and full.startswith(name)
+
+
+def _no_verify_flag(token: str) -> bool:
+    """True for ``--no-verify`` in any form git accepts (abbreviations included)."""
+    return _long_prefix(token, "--no-verify", 6) or token.startswith("--no-verify")
+
+
+def _short_cluster_has(token: str, letters: str, stop: str = "") -> bool:
+    """Whether a short-option cluster holds one of ``letters`` before a value letter."""
+    if not SHORT_CLUSTER.match(token):
+        return False
+    for char in token[1:]:
+        if char in letters:
+            return True
+        if char in stop:
+            return False
+    return False
+
+
+def _file_flag_refusal(sub: str, args: list[str]) -> str | None:
+    """Why a flag that reads a file named by its value is refused."""
+    for token in args:
+        if any(_long_prefix(token, full) for full in FILE_FLAG_NAMES):
+            return f"git {sub} flag {token} reads a file from a path and is refused"
+        if sub == "commit" and _short_cluster_has(token, "Ft", COMMIT_VALUE_LETTERS):
+            return "git commit -F/-t reads a file from a path and is refused"
+        if sub in ("diff", "log", "show", "blame") and _short_cluster_has(token, "O"):
+            return f"git {sub} -O reads an order file and is refused"
+        if sub == "blame" and _short_cluster_has(token, "S"):
+            return "git blame -S reads a revisions file and is refused"
+    return None
+
+
 def _git_flag_refusal(argv: list[str]) -> str | None:
-    if any(token.startswith("--no-verify") for token in argv):
+    if any(_no_verify_flag(token) for token in argv):
         return "git hook bypass (--no-verify) is refused"
-    if any(_output_flag(token) for token in argv[2:]):
+    return _file_flag_refusal(argv[1], argv[2:]) or _program_flag_refusal(
+        argv[1], argv[2:]
+    )
+
+
+def _program_flag_refusal(sub: str, args: list[str]) -> str | None:
+    if any(_output_flag(token) for token in args):
         return "git --output writes a file anywhere and is refused"
-    if any(_exec_flag(token) for token in argv[2:]):
+    if any(_exec_flag(token) for token in args):
         return "git flags that name a program to run are refused"
-    if argv[1] == "diff" and any(_no_index_flag(token) for token in argv[2:]):
+    if sub == "diff" and any(_no_index_flag(token) for token in args):
         return "git diff --no-index reads files outside the repository"
     return None
 
@@ -1081,6 +1148,48 @@ def _git_fetch(sub: str, args: list[str]) -> Decision:
     return _yes(f"git {sub}")
 
 
+def _git_remote(args: list[str]) -> Decision:
+    if args[:1] == ["get-url"] and 2 <= len(args) <= 3:
+        flags, name = args[1:-1], args[-1]
+        if flags in ([], ["--all"]) and REMOTE_NAME.fullmatch(name):
+            return _yes("git remote get-url reads one remote url")
+    if len(args) == 3 and args[0] == "set-head" and args[2] in ("-a", "--auto"):
+        if REMOTE_NAME.fullmatch(args[1]):
+            return _yes("git remote set-head --auto resets the remote head symref")
+    return _no("only git remote get-url [--all] NAME and set-head NAME -a are allowed")
+
+
+def _git_config(args: list[str]) -> Decision:
+    if len(args) == 2 and args[0] == "--get" and CONFIG_KEY.fullmatch(args[1]):
+        return _yes("git config --get reads one remote url")
+    return _no("only git config --get remote.NAME.url is allowed")
+
+
+def _git_symbolic_ref(args: list[str]) -> Decision:
+    flags = [token for token in args if token.startswith("-")]
+    names = [token for token in args if not token.startswith("-")]
+    if all(flag in SYMREF_FLAGS for flag in flags) and len(names) == 1:
+        if SYMREF_NAME.fullmatch(names[0]) and ".." not in names[0]:
+            return _yes("git symbolic-ref reads one symbolic ref")
+    return _no("git symbolic-ref is allowed only as a read of one ref")
+
+
+_GIT_NARROW = {
+    "remote": _git_remote,
+    "config": _git_config,
+    "symbolic-ref": _git_symbolic_ref,
+    "push": _git_push,
+}
+
+
+def _git_sub_refusal(sub: str, args: list[str]) -> str | None:
+    if sub == "commit" and _short_flag(args, "n"):
+        return "git commit -n bypasses the hooks and is refused"
+    if sub == "branch" and any(_long_prefix(t, "--edit-description") for t in args):
+        return "git branch --edit-description opens an editor and is refused"
+    return None
+
+
 def _git(argv: list[str], _context: str | None, _profile: Any) -> Decision:
     if len(argv) < 2 or argv[1].startswith("-"):
         return _no("git global options are not allowed")
@@ -1090,10 +1199,12 @@ def _git(argv: list[str], _context: str | None, _profile: Any) -> Decision:
         return _no(refused)
     if sub not in GIT_SUBCOMMANDS:
         return _no(f"git {sub} is not on the allowlist")
-    if sub == "commit" and _short_flag(args, "n"):
-        return _no("git commit -n bypasses the hooks and is refused")
-    if sub == "push":
-        return _git_push(args)
+    refused = _git_sub_refusal(sub, args)
+    if refused:
+        return _no(refused)
+    narrow = _GIT_NARROW.get(sub)
+    if narrow:
+        return narrow(args)
     if sub in ("fetch", "pull"):
         return _git_fetch(sub, args)
     return _yes(f"git {sub}")

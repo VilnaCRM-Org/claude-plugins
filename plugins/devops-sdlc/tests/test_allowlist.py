@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import runpy
+import shlex
 import sys
 import tempfile
 import unittest
@@ -506,6 +508,145 @@ class GitTests(unittest.TestCase):
         for command in commands:
             with self.subTest(command=command):
                 self.assertTrue(decide("git", *command).allowed)
+
+    def test_hook_bypass_abbreviations_are_refused(self):
+        for flag in ("--no-verify", "--no-verif", "--no-veri", "--no-ver", "--no-v"):
+            with self.subTest(flag=flag):
+                self.assertFalse(decide("git", "commit", flag, "-m", "x").allowed)
+                self.assertFalse(decide("git", "push", flag, "origin", "f").allowed)
+        for flags in (("-nm", "x"), ("-n",), ("-anm", "x"), ("-sn", "-m", "x")):
+            with self.subTest(flags=flags):
+                self.assertFalse(decide("git", "commit", *flags).allowed)
+        self.assertTrue(decide("git", "commit", "-am", "type(#1): subject").allowed)
+        self.assertTrue(decide("git", "commit", "--amend", "-m", "x").allowed)
+
+    def test_file_reading_flags_are_refused_in_every_form(self):
+        cases = {
+            "blame": (
+                ("--contents", "/etc/passwd", "f"),
+                ("--contents=/etc/passwd", "f"),
+                ("--conte=../x", "f"),
+                ("-S", "~/revs", "f"),
+                ("-S/etc/x", "f"),
+                ("--ignore-revs-file=/x", "f"),
+                ("--ignore-revs-file", "x", "f"),
+            ),
+            "commit": (
+                ("-F", "/etc/passwd"),
+                ("-F/etc/passwd",),
+                ("-aF", "x"),
+                ("--file=/x",),
+                ("--file", "../x"),
+                ("--fil=x",),
+                ("-t", "x"),
+                ("-tx",),
+                ("--template=~/t",),
+                ("--templ", "x"),
+                ("--pathspec-from-file=/x",),
+            ),
+            "add": (("--pathspec-from-file=/x",), ("--pathspec-from-file", "x")),
+            "restore": (("--pathspec-from-file=/x",), ("--pathspec-fr=x",)),
+            "checkout": (("--pathspec-from-file", "../x"),),
+            "diff": (("-O", "/x"), ("-O/x",), ("-pO", "x"), ("--orderfile=/x",)),
+            "log": (("-O/x",), ("--orderfile", "x")),
+            "show": (("--orderf=/x",),),
+        }
+        for sub, forms in cases.items():
+            for form in forms:
+                with self.subTest(sub=sub, form=form):
+                    verdict = decide("git", sub, *form)
+                    self.assertFalse(verdict.allowed)
+        self.assertTrue(decide("git", "commit", "-m", "tidy the file").allowed)
+        self.assertTrue(decide("git", "commit", "-mtext", "-a").allowed)
+        self.assertTrue(decide("git", "blame", "-L", "1,5", "f").allowed)
+        self.assertTrue(decide("git", "log", "-S", "needle").allowed)
+
+    def test_git_remote_config_and_symbolic_ref_take_only_the_used_reads(self):
+        allowed = (
+            ("remote", "get-url", "origin"),
+            ("remote", "get-url", "--all", "origin"),
+            ("remote", "set-head", "origin", "-a"),
+            ("remote", "set-head", "origin", "--auto"),
+            ("config", "--get", "remote.origin.url"),
+            ("config", "--get", "remote.up-stream.pushurl"),
+            ("symbolic-ref", "--short", "HEAD"),
+            ("symbolic-ref", "--short", "refs/remotes/origin/HEAD"),
+            ("symbolic-ref", "-q", "HEAD"),
+            ("symbolic-ref", "--quiet", "--short", "HEAD"),
+        )
+        refused = (
+            ("remote",),
+            ("remote", "add", "o", "https://x/y"),
+            ("remote", "set-url", "origin", "x"),
+            ("remote", "remove", "origin"),
+            ("remote", "get-url"),
+            ("remote", "get-url", "--push", "origin"),
+            ("remote", "get-url", "--all", "--all", "origin"),
+            ("remote", "get-url", "-x"),
+            ("remote", "set-head", "origin", "main"),
+            ("remote", "set-head", "origin", "-d"),
+            ("remote", "set-head", "-a", "-a"),
+            ("remote", "set-head", "ext::x", "-a"),
+            ("config",),
+            ("config", "--get", "credential.helper"),
+            ("config", "--get", "core.fsmonitor"),
+            ("config", "--get", "remote.origin.url", "x"),
+            ("config", "--get", "remote..url"),
+            ("config", "--global", "--get", "remote.origin.url"),
+            ("config", "--file", "/x", "--get", "remote.origin.url"),
+            ("config", "--get-all", "remote.origin.url"),
+            ("config", "remote.origin.url", "x"),
+            ("config", "--unset", "remote.origin.url"),
+            ("symbolic-ref",),
+            ("symbolic-ref", "HEAD", "refs/heads/main"),
+            ("symbolic-ref", "-d", "HEAD"),
+            ("symbolic-ref", "-m", "x", "HEAD"),
+            ("symbolic-ref", "--delete", "HEAD"),
+            ("symbolic-ref", "--short", "refs/../x"),
+            ("symbolic-ref", "--short", "-x"),
+            ("symbolic-ref", "--short", "x"),
+        )
+        for form in allowed:
+            with self.subTest(form=form):
+                self.assertTrue(decide("git", *form).allowed)
+        for form in refused:
+            with self.subTest(form=form):
+                self.assertFalse(decide("git", *form).allowed)
+
+    def test_push_refuses_a_transport_helper_positional(self):
+        for target in ("fd::7", "ext::sh -c x", "origin::x"):
+            with self.subTest(target=target):
+                self.assertFalse(decide("git", "push", target, "feat").allowed)
+                self.assertFalse(decide("git", "push", "origin", target).allowed)
+
+    def test_branch_edit_description_is_refused(self):
+        for flag in ("--edit-description", "--edit-desc", "--edit-description=x"):
+            with self.subTest(flag=flag):
+                self.assertFalse(decide("git", "branch", flag).allowed)
+        self.assertTrue(decide("git", "branch", "--show-current").allowed)
+
+    def test_every_git_form_of_the_plugin_texts_is_allowed(self):
+        placeholder = re.compile(r"<[^>]*>|(?<!-)\b(?!HEAD\b)[A-Z][A-Z_]*\b")
+        checked = []
+        for group in ("commands", "skills", "agents"):
+            for path in sorted((PLUGIN / group).rglob("*.md")):
+                raw = path.read_text("utf-8")
+                blocks = re.findall(r"```[^\n]*\n(.*?)```", raw, re.S)
+                text = " ".join(raw.split())
+                spans = re.findall(r"`(git [^`]+)`", text)
+                spans += re.findall(r"(?m)\bgit [a-z][^;&|>\n]*", "\n".join(blocks))
+                for span in spans:
+                    form = re.split(r"\s(?:>|2>|;|&&|\|)", span)[0]
+                    words = shlex.split(placeholder.sub("x", form))
+                    if len(words) < 3 or words[1] == "-C":
+                        continue
+                    checked.append((path.name, words))
+                    with self.subTest(path=path.name, form=form):
+                        self.assertTrue(decide(*words).allowed, form)
+        used = {tuple(words[1:3]) for _, words in checked}
+        for pair in (("remote", "get-url"), ("config", "--get")):
+            self.assertIn(pair, used)
+        self.assertIn(("symbolic-ref", "--short"), used)
 
     def test_push_to_a_feature_branch_is_allowed(self):
         self.assertTrue(decide("git", "push", "origin", "feature/x").allowed)

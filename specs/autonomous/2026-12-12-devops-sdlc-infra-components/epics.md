@@ -99,7 +99,7 @@ outside the table because it depends on Story 6.6.
 | E10  | 8.38, 8.50, 8.51                                                 |
 | E11  | 8.53                                                             |
 
-Merged with the 0.2.0 plan the order is W1 to W12 of 0.2.0 unchanged, then the 11 Epic 8 waves as W13 to W23, then the 0.2.0 waves W13 to W30 renumbered W24 to W41, with Story 8.54 added to the wave that follows 6.6. The merged plan has 41 waves.
+Merged with the 0.2.0 plan the order is W1 to W12 of 0.2.0 unchanged, then the 11 Epic 8 waves as W13 to W23, then the 0.2.0 waves W13 to W30 renumbered W24 to W41, with Story 8.54 added to W39, after Story 7.1 (W38). The merged plan has 41 waves.
 
 | Merged wave | Stories                                                          |
 | ----------- | ---------------------------------------------------------------- |
