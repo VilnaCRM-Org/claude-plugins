@@ -204,6 +204,8 @@ GIT_SUBCOMMANDS = frozenset(
     "fetch pull ls-files blame describe merge-base push remote config".split()
     + ["symbolic-ref"]
 )
+GIT_DIRECTORY_SUBCOMMANDS = frozenset("diff log show status rev-parse cat-file".split())
+GIT_DIRECTORY = re.compile(r"[A-Za-z0-9._/-]+")
 DEFAULT_BRANCHES = frozenset(("main", "master", "trunk", "develop", "HEAD"))
 PUSH_FLAGS = frozenset(
     ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "-n", "--dry-run")
@@ -1190,7 +1192,31 @@ def _git_sub_refusal(sub: str, args: list[str]) -> str | None:
     return None
 
 
+def _git_directory(path: str) -> str | None:
+    """Why the directory of ``git -C`` is refused, or ``None``."""
+    if not GIT_DIRECTORY.fullmatch(path) or path.startswith(("/", "~")):
+        return "git -C takes a plain relative directory"
+    if ".." in path.split("/") or "::" in path:
+        return "git -C takes a directory without .. segments"
+    return _credential_path(path)
+
+
+def _git_strip_directory(argv: list[str]) -> tuple[list[str], str | None]:
+    """Remove a leading ``-C dir`` from a git argv; return the argv and a refusal."""
+    if len(argv) < 2 or argv[1] != "-C":
+        return argv, None
+    if len(argv) < 4 or argv[3] not in GIT_DIRECTORY_SUBCOMMANDS:
+        return (
+            argv,
+            "git -C is allowed only before a read-only subcommand",
+        )
+    return [argv[0], *argv[3:]], _git_directory(argv[2])
+
+
 def _git(argv: list[str], _context: str | None, _profile: Any) -> Decision:
+    argv, refused = _git_strip_directory(argv)
+    if refused:
+        return _no(refused)
     if len(argv) < 2 or argv[1].startswith("-"):
         return _no("git global options are not allowed")
     sub, args = argv[1], argv[2:]

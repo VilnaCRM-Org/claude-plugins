@@ -638,7 +638,7 @@ class GitTests(unittest.TestCase):
                 for span in spans:
                     form = re.split(r"\s(?:>|2>|;|&&|\|)", span)[0]
                     words = shlex.split(placeholder.sub("x", form))
-                    if len(words) < 3 or words[1] == "-C":
+                    if len(words) < 3:
                         continue
                     checked.append((path.name, words))
                     with self.subTest(path=path.name, form=form):
@@ -647,6 +647,45 @@ class GitTests(unittest.TestCase):
         for pair in (("remote", "get-url"), ("config", "--get")):
             self.assertIn(pair, used)
         self.assertIn(("symbolic-ref", "--short"), used)
+
+    def test_git_dash_c_allows_one_relative_directory_for_reads(self):
+        for sub in ("diff", "log", "show", "status", "rev-parse", "cat-file"):
+            with self.subTest(sub=sub):
+                self.assertTrue(decide("git", "-C", "platform", sub).allowed)
+        self.assertTrue(decide("git", "-C", "a/b.c-d_e", "diff", "main...HEAD").allowed)
+        refused_dirs = (
+            "/abs", "~/x", "../x", "a/../b", "..", "a b", "a::b", "x$y", "",
+            ".ssh", "a/.kube", ".env", "a/id_rsa", "a/%2e",
+        )  # fmt: skip
+        for path in refused_dirs:
+            with self.subTest(path=path):
+                self.assertFalse(decide("git", "-C", path, "diff").allowed)
+
+    def test_git_dash_c_refuses_other_forms_and_writing_subcommands(self):
+        for sub in ("commit", "push", "fetch", "pull", "add", "restore", "checkout"):
+            with self.subTest(sub=sub):
+                self.assertFalse(decide("git", "-C", "platform", sub).allowed)
+        for sub in ("remote", "config", "branch", "symbolic-ref", "blame", "nope"):
+            with self.subTest(sub=sub):
+                self.assertFalse(decide("git", "-C", "platform", sub).allowed)
+        forms = (
+            ("-C",),
+            ("-C", "platform"),
+            ("-Cplatform", "diff"),
+            ("-C", "a", "-C", "b", "diff"),
+            ("-c", "x=y", "diff"),
+            ("-C", "a", "-c", "x=y", "diff"),
+            ("-c", "x=y", "-C", "a", "diff"),
+            ("--git-dir", "x", "diff"),
+            ("--work-tree", "x", "diff"),
+            ("--exec-path", "diff"),
+            ("-C", "a", "--git-dir=x", "diff"),
+            ("-C", "a", "diff", "--output=x"),
+            ("-C", "a", "diff", "--no-index", "x", "y"),
+        )
+        for form in forms:
+            with self.subTest(form=form):
+                self.assertFalse(decide("git", *form).allowed)
 
     def test_push_to_a_feature_branch_is_allowed(self):
         self.assertTrue(decide("git", "push", "origin", "feature/x").allowed)

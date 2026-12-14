@@ -155,6 +155,7 @@ and last the record (11).
    When `platform_repo` differs from `project.repo`, the stage never works around the guard: it prints the prepared diff and body, makes one R request asking the maintainer to open the platform pull request and to mark it ready once both statuses below are `success`,
    and only reads those statuses with a GET. Counters C and A do not apply to a foreign platform pull request, and the hand-off is not complete until that request is answered. When `platform_repo` equals `project.repo`, open
    that pull request from the agent identity, as a draft, with the line `Bundle: specs/<N>-<slug>` in its body.
+   `PLATFORM_CHECKOUT` is the checkout of the platform repository: a relative directory inside the working directory, for example `target/do-sdlc/platform`, never an absolute path and never one with a `..` segment.
    The diff is `git -C PLATFORM_CHECKOUT diff BASE...HEAD > target/do-sdlc/platform.diff`. Check it first: it must not touch `deploy/chart/release.yaml` or `deploy/prod`, and the check is
    `lint-deploy-diff --opener agent`. The agent never writes the release file or `deploy/prod`, and leaves the merge to a maintainer or the org GitHub App.
 
