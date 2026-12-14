@@ -490,7 +490,7 @@ maximum of its own counter (five for the stage counter, A and B; three for C, R 
 is FAILED; known `caller_stop` is BLOCKED; evidenced open/tripped Ralph
 breaker is FAILED; then missing/invalid required state or run evidence is BLOCKED.
 Escalation is an action, never a persisted status.
-The matching owner may start or observe the already-reserved fifth attempt,
+The matching owner may start or observe the already-reserved last attempt,
 subject to current stop/state checks, without reserving again. Outside finish-pr every stage has the
 one counter with the maximum five. An active or
 uncertain reservation blocks every competing session. Preserve counts,

@@ -377,7 +377,7 @@ GIT_READ_VERBS = frozenset(
     "status diff log show rev-parse cat-file blame describe merge-base ls-files".split()
 )
 GIT_NETWORK_VERBS = frozenset(("fetch", "pull", "push"))
-GIT_DIFF_VERBS = frozenset(("diff", "log", "show"))
+GIT_DIFF_VERBS = frozenset(("diff", "log", "show", "blame"))
 GIT_SAFE_KEYS = (
     ("safe.bareRepository", "explicit"),
     ("core.fsmonitor", "false"),
@@ -414,9 +414,12 @@ def _git_environment(
     credential helper lives there, but ``core.fsmonitor``, ``core.pager`` and
     ``diff.external`` are forced off for it too. Any other verb keeps the global
     configuration (a commit needs its identity) with the same forced keys and its
-    repository hooks. A hostile repository-local configuration that sets a textconv
-    or a filter driver is answered by ``--no-ext-diff --no-textconv`` on diff, log
-    and show (see ``_git_hardened``).
+    repository hooks. A repository-local external diff or textconv is answered by
+    ``--no-ext-diff --no-textconv`` on diff, log, show and blame (see
+    ``_git_hardened``); the allowlist refuses the flags that would turn them back on.
+    A known limit remains: a filter driver or a signature program that the
+    repository's own ``.git/config`` defines still runs on a read of the work tree,
+    so that file is trusted as much as the repository's hooks are.
     """
     kept = {
         name: value
@@ -438,7 +441,7 @@ def _git_environment(
 
 
 def _git_hardened(argv: list[str]) -> list[str]:
-    """Add ``--no-ext-diff --no-textconv`` to diff, log and show, after the decision."""
+    """Add ``--no-ext-diff --no-textconv`` to diff, log, show and blame."""
     verb = _git_verb(argv)
     if verb not in GIT_DIFF_VERBS:
         return argv

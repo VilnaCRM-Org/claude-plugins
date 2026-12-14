@@ -486,7 +486,7 @@ class ToolRouteTests(Base):
         self.assertNotIn("GIT_CONFIG_GLOBAL", local)
         self.assertEqual(self._config_of(local)["core.fsmonitor"], "false")
 
-    def test_git_hardened_adds_the_diff_flags_only_to_diff_log_show(self) -> None:
+    def test_git_hardened_adds_the_diff_flags_only_to_the_diff_verbs(self) -> None:
         flags = ["--no-ext-diff", "--no-textconv"]
         self.assertEqual(
             devops_k8s._git_hardened(["git", "diff", "A", "B"]),
@@ -499,6 +499,10 @@ class ToolRouteTests(Base):
         self.assertEqual(
             devops_k8s._git_hardened(["git", "show", "X"]),
             ["git", "show", *flags, "X"],
+        )
+        self.assertEqual(
+            devops_k8s._git_hardened(["git", "blame", "f"]),
+            ["git", "blame", *flags, "f"],
         )
         for argv in (["git", "status"], ["git", "fetch"], ["git"]):
             self.assertEqual(devops_k8s._git_hardened(argv), argv)

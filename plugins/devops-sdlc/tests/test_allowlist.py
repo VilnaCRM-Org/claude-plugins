@@ -656,6 +656,30 @@ class GitTests(unittest.TestCase):
                 self.assertFalse(decide("git", "branch", flag).allowed)
         self.assertTrue(decide("git", "branch", "--show-current").allowed)
 
+    def test_flags_that_run_a_configured_converter_are_refused(self):
+        for argv in (
+            ("diff", "--ext-diff"),
+            ("diff", "--ext"),
+            ("log", "-p", "--textconv"),
+            ("show", "--textc", "X"),
+            ("blame", "--textconv", "f"),
+            ("cat-file", "--textconv", "X:f"),
+            ("cat-file", "--te", "X:f"),
+            ("cat-file", "--filters", "X:f"),
+            ("cat-file", "--fi", "X:f"),
+        ):
+            with self.subTest(argv=argv):
+                self.assertFalse(decide("git", *argv).allowed)
+        for argv in (
+            ("diff", "--text"),
+            ("diff", "--exit-code"),
+            ("show", "--no-textconv", "X"),
+            ("cat-file", "-e", "X"),
+            ("status", "--textconv"),
+        ):
+            with self.subTest(argv=argv):
+                self.assertTrue(decide("git", *argv).allowed)
+
     def test_every_git_form_of_the_plugin_texts_is_allowed(self):
         with self._checkout("dir"):
             self._check_plugin_git_forms()

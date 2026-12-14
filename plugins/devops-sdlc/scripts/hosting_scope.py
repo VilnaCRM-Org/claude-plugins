@@ -320,7 +320,7 @@ def _target(out: Path, name: str) -> Path:
     return target
 
 
-_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
 _LINK_ERRORS = (errno.ELOOP, errno.ENOTDIR)
 
 
@@ -342,6 +342,8 @@ def _enter(name: str, parent: int) -> int:
 
 def _open_out(out: Path) -> int:
     """Open ``out`` as a descriptor, walking each part from ``/``, following no link."""
+    if os.name != "posix":
+        raise ValueError("unpacking a preview needs a POSIX system (Linux or macOS)")
     absolute = Path(os.path.abspath(out))
     fd = os.open("/", _DIR_FLAGS)
     walked = Path("/")

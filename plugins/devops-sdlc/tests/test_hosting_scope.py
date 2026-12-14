@@ -85,7 +85,7 @@ class NoNetworkCase(unittest.TestCase):
         self.addCleanup(guard.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.tmp = Path(tmp.name)
+        self.tmp = Path(tmp.name).resolve()
 
 
 class CheckFixtureTests(NoNetworkCase):
@@ -486,6 +486,13 @@ class FetchTests(NoNetworkCase):
             ):
                 with self.assertRaises(PermissionError):
                     hosting_scope.unpack(make_zip({"new/a.json": b"{}"}), self.out)
+
+    def test_unpacking_on_a_non_posix_system_is_refused_clearly(self):
+        archive = make_zip({"a.json": b"{}"})
+        with unittest.mock.patch.object(hosting_scope.os, "name", "nt"):
+            with self.assertRaisesRegex(ValueError, "POSIX"):
+                hosting_scope.unpack(archive, self.out)
+        self.assertFalse(self.out.exists())
 
     def test_an_empty_member_name_is_refused(self):
         with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "unsafe zip entry"):

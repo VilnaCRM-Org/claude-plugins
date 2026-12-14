@@ -159,7 +159,8 @@ and last the record (11).
    `PLATFORM_CHECKOUT` is exactly `target/do-sdlc/platform`, a plain `git clone` of the platform repository inside the working directory that the maintainer or the host makes before the run;
    this command only reads it and never clones, because `git clone` is not on the write guard's list. The write guard allows `git -C` only for that path, and only while no part of it and not its `.git` is a symlink and `.git` is a real directory.
    Verify the checkout before the diff reads it. `git -C PLATFORM_CHECKOUT rev-parse HEAD` must print the head SHA
-   of the platform pull request, and `git -C PLATFORM_CHECKOUT rev-parse --verify BASE^{commit}` and
+   of the platform pull request or, while that pull request is not open yet, the SHA that
+   `gh api "repos/PLATFORM_OWNER/PLATFORM_REPO/commits/BRANCH"` reads for its head branch, and `git -C PLATFORM_CHECKOUT rev-parse --verify BASE^{commit}` and
    `git -C PLATFORM_CHECKOUT rev-parse --verify HEAD^{commit}` must both resolve. On a mismatch or a failure the
    stage ends `BLOCKED` and asks the maintainer to update the checkout to that head; no diff is taken from an unverified checkout.
    The diff is `git -C PLATFORM_CHECKOUT diff BASE...HEAD > target/do-sdlc/platform.diff`. Check it first: it must not touch `deploy/chart/release.yaml` or `deploy/prod`, and the check is

@@ -1203,7 +1203,28 @@ _GIT_NARROW = {
 }
 
 
+CONVERTER_FLAGS = {
+    "diff": (("--ext-diff", 5), ("--textconv", 7)),
+    "log": (("--ext-diff", 5), ("--textconv", 7)),
+    "show": (("--ext-diff", 5), ("--textconv", 7)),
+    "blame": (("--textconv", 7),),
+    "cat-file": (("--textconv", 3), ("--filters", 4)),
+}
+
+
+def _converter_refusal(sub: str, args: list[str]) -> str | None:
+    """Why a flag that runs a configured diff, textconv or filter program is refused."""
+    for token in args:
+        for full, least in CONVERTER_FLAGS.get(sub, ()):
+            if _long_prefix(token, full, least):
+                return f"git {sub} {token} runs a configured program and is refused"
+    return None
+
+
 def _git_sub_refusal(sub: str, args: list[str]) -> str | None:
+    refused = _converter_refusal(sub, args)
+    if refused:
+        return refused
     if sub == "commit" and _short_flag(args, "n"):
         return "git commit -n bypasses the hooks and is refused"
     if sub == "branch" and any(_long_prefix(t, "--edit-description", 3) for t in args):
