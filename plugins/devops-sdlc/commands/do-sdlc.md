@@ -70,6 +70,8 @@ seconds, so that no foreground call exceeds 600 seconds.
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/state_comment.py" resume --allow-network --repo OWNER/REPO --issue N --cache target/do-sdlc/state/N-SLUG.json --seed-ledger target/do-sdlc/ledger/N-SLUG.json
    ```
 
+   A nonzero exit of `resume` is BLOCKED: report its message, start nothing and skip the empty-ledger step below; a held or stale `<ledger>.lock` is named in the message and is removed by the maintainer once no run is active.
+
    On a checkout without a local ledger (a fresh container or worker session), `--seed-ledger` writes the ledger from
    the state comment or its cache copy, so the stage records, the counters and the scale decision are kept and the next
    `sync` cannot overwrite them with empty values; an existing ledger is never touched. Create the empty ledger only when no comment exists, once, with a shell redirect:

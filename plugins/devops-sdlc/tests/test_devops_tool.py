@@ -420,6 +420,8 @@ class ToolRouteTests(Base):
             "SSH_ASKPASS": "x",
             "GIT_PAGER": "x",
             "GIT_EDITOR": "x",
+            "GIT_PROXY_COMMAND": "x",
+            "GIT_SEQUENCE_EDITOR": "x",
             "GIT_TRACE": "1",
             "GIT_TRACE_CURL": "1",
             "GIT_CONFIG_GLOBAL": "/evil",

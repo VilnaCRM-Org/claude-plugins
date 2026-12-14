@@ -776,7 +776,9 @@ class CliTests(Base):
         lock.write_text("", encoding="utf-8")
         with (
             mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")),
-            self.assertRaisesRegex(sc.StateError, "is held or stale; remove it"),
+            self.assertRaisesRegex(
+                sc.StateError, "ledger.json.lock is held or stale; remove it"
+            ),
         ):
             sc.seed_ledger(self.seed_parsed(), 7, target)
         self.assertFalse(target.exists())

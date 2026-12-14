@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import runpy
 import sys
 import tempfile
@@ -462,20 +463,38 @@ class FetchTests(Workspace):
         self.assertEqual(gh.calls, [])
         self.assertEqual(list(outside.iterdir()), [])
 
-    def test_a_symbolic_link_above_the_working_directory_does_not_refuse_out(self):
-        real = self.root / "real-top"
-        (real / "work").mkdir(parents=True)
-        link = self.root / "link-top"
+    def test_a_dotdot_part_after_a_link_is_refused_before_any_request(self):
+        outside = self.root / "outside-dotdot"
+        outside.mkdir()
+        evil = self.root / "evil"
+        evil.symlink_to(outside, target_is_directory=True)
+        gh = FakeGh([art(1, "pitr-manual")], {1: make_zip({"record.json": b"{}"})})
+        with self.assertRaisesRegex(ValueError, "'..' part"):
+            drill_evidence.fetch("o/r", self.drills(), evil / ".." / "x", gh)
+        with self.assertRaisesRegex(ValueError, "'..' part"):
+            drill_evidence.fetch("o/r", self.drills(), Path("evil/../x"), gh)
+        self.assertEqual(gh.calls, [])
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_a_link_below_the_working_directory_is_found_and_a_plain_path_is_not(self):
+        real = self.root / "real-work"
+        (real / "inner").mkdir(parents=True)
+        (real / "plain").mkdir()
+        link = self.root / "link-work"
         link.symlink_to(real, target_is_directory=True)
-        work = link / "work"
-        with unittest.mock.patch.object(drill_evidence.Path, "cwd", return_value=work):
-            self.assertIsNone(drill_evidence._symlinked_part(work / "out"))
-            drill_evidence._check_fetch_args("o/r", "main", work / "out")
-            self.assertEqual(drill_evidence._symlinked_part(link / "elsewhere"), link)
-            (real / "work" / "inner").symlink_to(real, target_is_directory=True)
+        self.assertEqual(drill_evidence._symlinked_part(link / "out"), link)
+        self.assertIsNone(drill_evidence._symlinked_part(real / "plain" / "out"))
+        previous = os.getcwd()
+        os.chdir(real)
+        try:
+            self.assertIsNone(drill_evidence._symlinked_part(Path("plain") / "out"))
+            (real / "inner" / "ln").symlink_to(real, target_is_directory=True)
             self.assertEqual(
-                drill_evidence._symlinked_part(work / "inner" / "out"), work / "inner"
+                drill_evidence._symlinked_part(Path("inner") / "ln" / "out"),
+                real / "inner" / "ln",
             )
+        finally:
+            os.chdir(previous)
 
     def test_missing_artifact_is_reported(self):
         gh = FakeGh([], {})

@@ -367,6 +367,8 @@ GIT_REDIRECTS = frozenset(
         "SSH_ASKPASS",
         "GIT_PAGER",
         "GIT_EDITOR",
+        "GIT_PROXY_COMMAND",
+        "GIT_SEQUENCE_EDITOR",
     )
 )
 

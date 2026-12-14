@@ -340,6 +340,13 @@ class Behavior(unittest.TestCase):
             flat,
         )
         self.assertIn("Create the empty ledger only when no comment exists", flat)
+        self.assertIn(
+            "A nonzero exit of `resume` is BLOCKED: report its message, "
+            "start nothing and skip the empty-ledger step below; "
+            "a held or stale `<ledger>.lock` is named in the message "
+            "and is removed by the maintainer once no run is active.",
+            flat,
+        )
         step6 = flat.split(" 6. Timeout.")[1].split(" 7. Print")[0]
         self.assertIn("passes `FINISH_COUNTERS` again", step6)
 
