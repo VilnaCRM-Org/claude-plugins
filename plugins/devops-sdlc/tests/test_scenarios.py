@@ -2094,24 +2094,12 @@ class ResumeScenarioTests(unittest.TestCase):
         counters = before["ledger"]["counters"]
         Pipeline(run.root, run.github).run()
         self.assertEqual(run.snapshot(), before)
-        # Same comments with the same ids and bodies. The rerun may PATCH a comment
-        # with its own body, and the update time shows that it did; it never creates
-        # or deletes one and never PATCHes a comment that the first run did not make.
+        # Same comments with the same ids, bodies and update times: the rerun writes
+        # nothing at all, because every comment already holds the body it would post.
         after = self.remote_comments(run.github)
         self.assertEqual(self.identities(after), self.identities(remote))
-        later = run.github.writes[len(writes) :]
-        known = {
-            f"repos/{REPO}/issues/comments/{row[0]}"
-            for r in remote.values()
-            for row in r
-        }
-        self.assertEqual({method for method, _route in later}, {"PATCH"})
-        self.assertLessEqual({route for _method, route in later}, known)
-        for number, rows in after.items():
-            for (_id, tick, _body), (_old, old_tick, _same) in zip(
-                rows, remote[number], strict=True
-            ):
-                self.assertGreaterEqual(tick, old_tick)
+        self.assertEqual(after, remote)
+        self.assertEqual(run.github.writes[len(writes) :], [])
         self.assertEqual(run.read_ledger()["counters"], counters)
         self.assertEqual(len(run.github.issues), 1)
         self.assertEqual(len(run.github.prs), 1)
@@ -2144,7 +2132,9 @@ class ResumeScenarioTests(unittest.TestCase):
         # commands/do-sdlc-setup.md: an existing profile is kept; setup creates only
         # an absent one. A different valid profile is seeded before the first setup.
         run = self.fresh()
-        seeded = PROFILE_TEXT + "# a choice of the maintainer\n"
+        seeded = PROFILE_TEXT.replace("name: acme-platform", "name: maintainer-chosen")
+        seeded += "# a choice of the maintainer\n"
+        self.assertIn("name: maintainer-chosen", seeded)
         self.assertNotEqual(seeded, PROFILE_TEXT)
         profile = run.root / validate_profile.PROFILE_PATH
         profile.parent.mkdir(parents=True, exist_ok=True)

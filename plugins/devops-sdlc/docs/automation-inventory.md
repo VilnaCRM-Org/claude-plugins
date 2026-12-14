@@ -36,7 +36,7 @@ The data that the reporter reads for the Kubernetes flow is [`automation-invento
 
 The run exits 0 and reports 0 of 40 rows, 0 percent, so `reported_automation_target_met` is false. The 90 percent goal is not met, and the baseline records that honestly instead of inflating it. The 90 percent target is an owner item: it is measured once the rehearsal node and the HA cluster run real operations, and the release gate records it as open, not met.
 
-Thirty-eight rows cite a plugin test module that runs on fakes and recorded fixtures. Such a module shows that the check works. It does not show that the operation ran against a real system. Each of those rows is therefore classed `fixture`, and a row with evidence kind `fixture` never enters the numerator. Two rows differ: `hosting-change-edge-change` has evidence kind `simulated`, and `incident-handling-read-only-diagnosis` is `blocked` with evidence kind `none` and no reference, so it cites no test module at all.
+Thirty-eight rows have evidence kind `fixture` and cite a plugin test module that runs on fakes and recorded fixtures. Such a module shows that the check works. It does not show that the operation ran against a real system. Each of those rows is therefore classed `fixture`, and a row with evidence kind `fixture` never enters the numerator. Two rows differ: `hosting-change-edge-change` has evidence kind `simulated`, and `incident-handling-read-only-diagnosis` is `blocked` with evidence kind `none` and no reference, so it cites no test module at all.
 
 The three rows below stay outside the numerator for a different reason each:
 

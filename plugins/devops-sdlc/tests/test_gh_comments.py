@@ -133,6 +133,34 @@ class FakeGhCase(unittest.TestCase):
         self.assertEqual(len(self.comments()), 1)
         self.assertEqual(self.comments()[0]["body"], f"{MARKER}\ntwo")
 
+    def test_an_unchanged_body_is_returned_without_a_write(self) -> None:
+        first = self.upsert(f"{MARKER}\none")
+        calls: list[list[str]] = []
+
+        def spy(args, stdin=None):
+            calls.append(args)
+            return gh.default_runner(args, stdin)
+
+        again = self.upsert(f"{MARKER}\none", runner=spy)
+        self.assertFalse(again["created"])
+        self.assertEqual(again["id"], first["id"])
+        self.assertEqual(again["updated_at"], first["updated_at"])
+        self.assertEqual(self.comments()[0]["body"], f"{MARKER}\none")
+        self.assertFalse([c for c in calls if "-X" in c])
+
+    def test_a_changed_body_is_patched(self) -> None:
+        self.upsert(f"{MARKER}\none")
+        calls: list[list[str]] = []
+
+        def spy(args, stdin=None):
+            calls.append(args)
+            return gh.default_runner(args, stdin)
+
+        again = self.upsert(f"{MARKER}\ntwo", runner=spy)
+        self.assertFalse(again["created"])
+        self.assertEqual([c[c.index("-X") + 1] for c in calls if "-X" in c], ["PATCH"])
+        self.assertEqual(self.comments()[0]["body"], f"{MARKER}\ntwo")
+
     def test_marker_is_prepended_when_missing(self) -> None:
         self.upsert("plain")
         self.assertEqual(self.comments()[0]["body"], f"{MARKER}\nplain")

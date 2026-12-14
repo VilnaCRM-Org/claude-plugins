@@ -146,7 +146,8 @@ def upsert(
 ) -> dict[str, Any]:
     """Create the marker comment or edit it, checking ``updated_at`` first.
 
-    Returns the stored comment plus ``created``. With ``expected_updated_at``
+    Returns the stored comment plus ``created``. A comment that already holds the
+    prepared body is returned as it is, with no write. With ``expected_updated_at``
     a comment edited by someone else, or deleted, raises ConflictError and
     nothing is written.
     """
@@ -170,6 +171,8 @@ def upsert(
                 f"comment {existing['id']} was edited at {existing['updated_at']}, "
                 f"expected {expected_updated_at}"
             )
+        if existing["body"] == text:
+            return {**existing, "created": False}
         route = ["-X", "PATCH", f"repos/{repo}/issues/comments/{existing['id']}"]
         created = False
     stored = _comment(_json(runner(["api", *route, "--input", "-"], payload)))

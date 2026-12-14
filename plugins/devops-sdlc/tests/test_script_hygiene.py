@@ -58,9 +58,8 @@ LAUNCHED_TOOLS = ("gh", "curl", "kubectl", "helm")
 # their commands pass the parsed flag on.
 NETWORK_LIBRARIES = {"gh_comments"}
 # Scripts with a process call whose vector is not a literal and that reach no remote
-# service, audited by hand: the model command line (agent_cli.py run, documented in
-# docs/execution-policy.md), the git reads of a local checkout and the local launcher
-# that Story 7.1 removes.
+# service: audited local runners; agent_cli is the documented model-CLI exception
+# (docs/execution-policy.md).
 LOCAL_RUNNERS = {"agent_cli", "component_catalog", "devops"}
 PROCESS_CALLS = {
     "subprocess.run",
@@ -68,6 +67,7 @@ PROCESS_CALLS = {
     "subprocess.call",
     "subprocess.check_call",
     "subprocess.check_output",
+    "asyncio.create_subprocess_exec",
 }
 PROCESS_CALL_PREFIXES = ("os.exec", "os.spawn", "os.posix_spawn")
 SHELL_CALLS = {
@@ -86,7 +86,15 @@ DYNAMIC_IMPORT_CALLS = {
     "importlib.util.spec_from_loader",
     "runpy.run_module",
     "runpy.run_path",
+    "exec",
+    "eval",
+    "compile",
 }
+# Launchers that run inline code or hide the tool they start; a vector that begins
+# with one of them cannot be proven local.
+SHELL_LAUNCHERS = {"sh", "bash", "dash", "zsh", "env", "perl", "ruby", "node"}
+INLINE_FLAGS = {"-c", "-e"}
+SHELL_NAMES = {"sh", "bash", "dash", "zsh"}
 NETWORK_IMPORTS = (
     "urllib.request",
     "socket",
@@ -175,11 +183,32 @@ def process_calls(tree: ast.AST) -> list[ast.Call]:
     ]
 
 
+def runs_inline_code(vector: ast.AST) -> bool:
+    """A literal vector of a shell, or of an interpreter with ``-c`` or ``-e``."""
+    if not (
+        isinstance(vector, ast.List | ast.Tuple)
+        and vector.elts
+        and isinstance(vector.elts[0], ast.Constant)
+        and isinstance(vector.elts[0].value, str)
+    ):
+        return False
+    tool = vector.elts[0].value.rsplit("/", 1)[-1]
+    return is_shell_launcher(tool) and (
+        tool in SHELL_NAMES
+        or any(
+            isinstance(item, ast.Constant) and item.value in INLINE_FLAGS
+            for item in vector.elts[1:]
+        )
+    )
+
+
 def shell_executions(tree: ast.AST) -> list[int]:
     """Lines of a ``shell`` keyword (any value) or of a shell-running helper call."""
     lines = []
     for node, name in dotted_calls(tree):
         if name in SHELL_CALLS:
+            lines.append(node.lineno)
+        elif name in PROCESS_CALLS and node.args and runs_inline_code(node.args[0]):
             lines.append(node.lineno)
         elif any(
             keyword.arg == "shell"
@@ -204,16 +233,32 @@ def dynamic_imports(tree: ast.AST) -> list[int]:
     ]
 
 
+def is_shell_launcher(tool: str) -> bool:
+    """A shell, ``env`` or an interpreter (python*, perl, ruby, node)."""
+    return tool in SHELL_LAUNCHERS or tool.startswith("python")
+
+
 def vector_launches(vector: ast.AST) -> str | None:
-    """The tool a literal argument vector starts, or None when it is not a literal."""
-    if (
+    """The tool a literal argument vector starts, or None when it cannot be proven.
+
+    The tool is the basename of the first element, so ``/usr/bin/curl`` is curl. A
+    shell or ``env``, or an interpreter given ``-c`` or ``-e``, is not proven.
+    """
+    if not (
         isinstance(vector, ast.List | ast.Tuple)
         and vector.elts
         and isinstance(vector.elts[0], ast.Constant)
         and isinstance(vector.elts[0].value, str)
     ):
-        return vector.elts[0].value
-    return None
+        return None
+    tool = vector.elts[0].value.rsplit("/", 1)[-1]
+    inline = any(
+        isinstance(item, ast.Constant) and item.value in INLINE_FLAGS
+        for item in vector.elts[1:]
+    )
+    if tool == "env" or (is_shell_launcher(tool) and (inline or tool in SHELL_NAMES)):
+        return None
+    return tool
 
 
 def launches_network_tool(tree: ast.AST) -> bool:
@@ -297,11 +342,15 @@ class ImportTests(unittest.TestCase):
             "from importlib import import_module\nimport_module(name)",
             "from importlib import import_module as load\nload(name)",
             "import runpy\nrunpy.run_path(path)",
+            "exec(code)",
+            "eval(text)",
+            "compile(text, 'f', 'exec')",
         )
         for source in shapes:
             with self.subTest(source=source):
                 self.assertEqual(len(dynamic_imports(ast.parse(source))), 1)
         self.assertEqual(dynamic_imports(ast.parse("import json\njson.loads(x)")), [])
+        self.assertEqual(dynamic_imports(ast.parse("import re\nre.compile(x)")), [])
 
 
 class NetworkTests(unittest.TestCase):
@@ -409,6 +458,58 @@ class NetworkTests(unittest.TestCase):
         ):
             with self.subTest(source=source):
                 self.assertFalse(unproven_launch(ast.parse(source)))
+
+    def test_the_detector_resolves_a_path_and_distrusts_launchers(self) -> None:
+        self.assertTrue(launches_network_tool(ast.parse('run(["/usr/bin/curl", u])')))
+        self.assertTrue(launches_network_tool(ast.parse('v = ["/opt/bin/gh", "x"]')))
+        self.assertFalse(launches_network_tool(ast.parse('run(["/usr/bin/git", "x"])')))
+        for source in (
+            "import subprocess\nsubprocess.run(['sh', '-c', cmd])",
+            "import subprocess\nsubprocess.run(['/bin/bash', 'x.sh'])",
+            "import subprocess\nsubprocess.run(['dash', '-c', cmd])",
+            "import subprocess\nsubprocess.run(['zsh', '-c', cmd])",
+            "import subprocess\nsubprocess.run(['env', 'curl', u])",
+            "import subprocess\nsubprocess.run(['/usr/bin/env', 'curl'])",
+            "import subprocess\nsubprocess.run(['python3', '-c', code])",
+            "import subprocess\nsubprocess.run(['python3.12', '-c', code])",
+            "import subprocess\nsubprocess.run(['perl', '-e', code])",
+            "import subprocess\nsubprocess.run(['ruby', '-e', code])",
+            "import subprocess\nsubprocess.run(['node', '-e', code])",
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(unproven_launch(ast.parse(source)))
+        for source in (
+            "import subprocess\nsubprocess.run(['python3', 'tool.py'])",
+            "import subprocess\nsubprocess.run(['node', 'tool.js'])",
+        ):
+            with self.subTest(source=source):
+                self.assertFalse(unproven_launch(ast.parse(source)))
+
+    def test_the_detector_sees_an_async_process_call_and_inline_code(self) -> None:
+        asynchronous = (
+            "import asyncio\nasyncio.create_subprocess_exec(*argv)",
+            "import asyncio\nasyncio.create_subprocess_exec('curl', u)",
+        )
+        for source in asynchronous:
+            with self.subTest(source=source):
+                self.assertTrue(unproven_launch(ast.parse(source)))
+        self.assertTrue(
+            launches_network_tool(
+                ast.parse("import asyncio\nasyncio.create_subprocess_exec(['curl'])")
+            )
+        )
+        for source in (
+            "import subprocess\nsubprocess.run(['bash', '-c', cmd])",
+            "import subprocess\nsubprocess.run(['/usr/bin/python3', '-c', code])",
+            "import subprocess\nsubprocess.run(('node', '-e', code))",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(len(shell_executions(ast.parse(source))), 1)
+        local = "import subprocess\nsubprocess.run(['python3', 'tool.py'])"
+        self.assertEqual(shell_executions(ast.parse(local)), [])
+        self.assertEqual(
+            shell_executions(ast.parse("import subprocess\nsubprocess.run(v)")), []
+        )
 
     def test_the_flag_is_an_argparse_option_and_not_a_parameter(self) -> None:
         option = 'parser.add_argument("--allow-network", action="store_true")'
