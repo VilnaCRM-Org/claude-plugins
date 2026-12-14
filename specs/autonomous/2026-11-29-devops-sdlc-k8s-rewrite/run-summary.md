@@ -78,8 +78,8 @@ The delta bundle `specs/autonomous/2026-12-12-devops-sdlc-infra-components/` ext
 
 - Edits: `epics.md` (dependency edges to Stories 8.53 and 8.54, the merged Wave Plan of 41 waves, the Epic List with Epic 8, A2, A6, A14 and A16, the pointer to A17 to A24, notes and count edits on Stories 1.14 to 1.17, 4.2, 5.4 to 5.18, 6.1 to 6.8 and 7.1 to 7.5, the Validation sentences); `prd.md` (Inventory, FR-33, FR-35, scope); `architecture.md` (counts, Plugin Layout,
   Skill Library, the scope sentence and the section 'Infrastructure component delta (2026-12-12)'); `implementation-readiness.md` (a dated note).
-- Counts of the merged plan: 84 FRs, 38 NFRs, 8 epics, 125 stories, 41 waves, 664 acceptance criteria, 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, 44 test modules, 5 contract files, `THIRD_PARTY_NOTICES.md`, 51 prompt-judge artifacts. The counts of the earlier sections of this file are the original plan, recorded as history.
-- No story id changed, no story was removed or split, and no existing criterion text was weakened; the integration notes on stories add requirements and are counted in no total; one criterion was added to Story 6.5 (IR-84), so the 0.2.0 total is 360.
+- Counts of the merged plan: 84 FRs, 38 NFRs, 8 epics, 125 stories, 41 waves, 672 acceptance criteria, 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, 44 test modules, 5 contract files, `THIRD_PARTY_NOTICES.md`, 51 prompt-judge artifacts. The counts of the earlier sections of this file are the original plan, recorded as history.
+- No story id changed, no story was removed or split, and no existing criterion text was weakened; the integration notes on stories add requirements and are counted in no total; six criteria were added to the baseline of 359 after it (one to Story 6.5 by IR-84, the rest to Stories 1.2, 4.4 and 7.5), so the 0.2.0 total is 365.
 
 ## Assumptions
 
