@@ -4,7 +4,7 @@ This is the template that `/do-sdlc-issue --rescope vilnacrm-org/notification-se
 The comment is posted only after the owner of this tracker has recorded an acknowledgment on the issue; until then the run records `degrade_notes: "#26 owner acknowledgment pending"`, posts nothing and ends `ESCALATED` with `owner` the maintainer who can obtain it.
 The product goal K12 needs both comments, so it is met by a follow-up run after the acknowledgment is on the issue; nothing is guessed meanwhile.
 
-The text between the two rules is the comment body; the comment posted on 2026-12-14 also carries a footer that this command does not write, and a re-run of the command replaces it.
+The text between the two rules is the comment body, byte for byte.
 
 ---
 

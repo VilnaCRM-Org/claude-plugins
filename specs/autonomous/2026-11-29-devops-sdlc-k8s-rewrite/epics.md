@@ -27,7 +27,8 @@ This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the imp
 `plugins/devops-sdlc/` unless prefixed `repo/` (the marketplace root). "Story N.M" and "V1 to V8" are defined in this file;
 "AM-n" and "ADR-n" are the architecture's.
 
-> Integration of the delta bundle (applied 2026-12-13, readiness finding IR-82): the delta bundle `specs/autonomous/2026-12-12-devops-sdlc-infra-components/` adds Epic 8 (Stories 8.1 to 8.54, 307 acceptance criteria, FR-41 to FR-84 and NFR-22 to NFR-38) and extends this plan. The merged plan has 8 epics, 125 stories, 41 waves and 672 acceptance criteria (307 of Epic 8 plus the 365 of this bundle: the 0.2.0 baseline of
+> Integration of the delta bundle (applied 2026-12-13, readiness finding IR-82): the delta bundle `specs/autonomous/2026-12-12-devops-sdlc-infra-components/` adds Epic 8 (Stories 8.1 to 8.54, 307 acceptance criteria, FR-41 to FR-84 and NFR-22 to NFR-38) and extends this plan.
+> The merged plan has 8 epics, 125 stories, 41 waves and 672 acceptance criteria (307 of Epic 8 plus the 365 of this bundle: the 0.2.0 baseline of
 > 359 plus six criteria added later, one to Story 6.5 by IR-84 and the rest to Stories 1.2, 4.4 and 7.5). No story id of this file
 > changes and no story is removed or split. The Epic 8 stories, their assumptions A17 to A24 and their wave names E1 to E11 are in the delta `epics.md`; this file carries the edges to them, the merged Wave Plan and the changed counts. Where a story below has an integration note, the note is a binding addition to the criteria of that story and is counted in no total. Wherever a
 > figure of the original plan is kept for history or for a retained 0.1.0 fact, the text says so.

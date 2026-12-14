@@ -462,6 +462,51 @@ class GitTests(unittest.TestCase):
                     self.assertFalse(decide("git", sub, *flag).allowed)
         self.assertTrue(decide("git", "diff", "--stat").allowed)
 
+    def test_program_flags_are_refused_in_any_form(self):
+        for sub in ("fetch", "pull", "diff", "log", "show"):
+            for flag in (
+                ("--upload-pack=x",),
+                ("--upload-pack", "x"),
+                ("--upl=x",),
+                ("--upload-pa=x",),
+                ("--receive-pack=x",),
+                ("--exec=x",),
+            ):
+                with self.subTest(sub=sub, flag=flag):
+                    self.assertFalse(decide("git", sub, *flag, ".").allowed)
+
+    def test_diff_no_index_is_refused(self):
+        for flag in ("--no-index", "--no-ind", "--no-i"):
+            with self.subTest(flag=flag):
+                self.assertFalse(decide("git", "diff", flag, "a", "b").allowed)
+        self.assertTrue(decide("git", "diff", "--no-color", "--stat").allowed)
+
+    def test_fetch_and_pull_take_only_the_listed_flags(self):
+        for sub in ("fetch", "pull"):
+            self.assertTrue(decide("git", sub, "--prune", "origin", "main").allowed)
+            self.assertTrue(decide("git", sub, "-q", "--no-tags", "origin").allowed)
+            self.assertFalse(decide("git", sub, "--depth=1", "origin").allowed)
+            self.assertFalse(decide("git", sub, "-c", "origin").allowed)
+            self.assertFalse(decide("git", sub, "ext::sh -c x").allowed)
+        self.assertTrue(decide("git", "pull", "--ff-only", "origin", "main").allowed)
+
+    def test_plugin_git_commands_stay_allowed(self):
+        commands = (
+            ("status", "--porcelain"),
+            ("rev-parse", "--verify", "--quiet", "HEAD"),
+            ("diff", "--name-only", "base...head"),
+            ("diff",),
+            ("cat-file", "-e", "HEAD:x"),
+            ("show", "HEAD:x"),
+            ("log", "--oneline"),
+            ("add", "-A"),
+            ("commit", "-m", "type(#1): subject"),
+            ("push", "-u", "origin", "feature/x"),
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertTrue(decide("git", *command).allowed)
+
     def test_push_to_a_feature_branch_is_allowed(self):
         self.assertTrue(decide("git", "push", "origin", "feature/x").allowed)
         self.assertTrue(decide("git", "push", "-u", "origin", "HEAD:feature/x").allowed)
@@ -645,6 +690,10 @@ class GhApiTests(unittest.TestCase):
         self.assertTrue(self.api("-H", "Accept: x", "--jq=.id", "user").allowed)
         self.assertTrue(self.api("-XGET", "user").allowed)
         self.assertTrue(self.api("-X", "HEAD", "user").allowed)
+
+    def test_api_refuses_an_empty_endpoint(self):
+        self.assertFalse(self.api("").allowed)
+        self.assertFalse(self.api("-X", "GET", "").allowed)
 
     def test_api_refuses_another_host(self):
         for args in (

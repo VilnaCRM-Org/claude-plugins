@@ -793,6 +793,38 @@ class CliTests(Base):
             sc.seed_ledger(self.seed_parsed(), 7, target)
         self.assertFalse(target.exists())
 
+    def test_seed_fallback_surfaces_the_original_error_when_unlink_fails(self) -> None:
+        target = self.root / "nolink-unlink" / "ledger.json"
+        real_unlink = os.unlink
+
+        class Broken:
+            def __enter__(self) -> "Broken":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def write(self, text: str) -> int:
+                raise OSError("disk full")
+
+        def fdopen(fd: int, *args: object, **kwargs: object) -> object:
+            os.close(fd)
+            return Broken()
+
+        def unlink(path: object) -> None:
+            if Path(str(path)) == target:
+                raise FileNotFoundError(2, "gone")
+            real_unlink(path)  # type: ignore[arg-type]
+
+        with (
+            mock.patch.object(sc.os, "link", side_effect=PermissionError(1, "EPERM")),
+            mock.patch.object(sc.os, "fdopen", fdopen),
+            mock.patch.object(sc.os, "unlink", unlink),
+            self.assertRaises(OSError) as raised,
+        ):
+            sc._create_without_link(target.parent.mkdir() or target, "x")
+        self.assertEqual(str(raised.exception), "disk full")
+
     def test_resume_reads_head_from_git(self) -> None:
         with mock.patch.object(sc, "git_head", return_value="d" * 40):
             code, out, _ = self.run_main(

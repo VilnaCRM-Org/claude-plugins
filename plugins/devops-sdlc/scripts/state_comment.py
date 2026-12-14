@@ -31,6 +31,7 @@ Exit codes: 0 success, 1 failure, 2 usage or posting refused, 3 conflict.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -502,7 +503,8 @@ def _create_without_link(path: Path, text: str) -> bool:
     except BaseException:
         if not wrapped:
             os.close(descriptor)
-        os.unlink(path)
+        with contextlib.suppress(OSError):
+            os.unlink(path)
         raise
     return True
 

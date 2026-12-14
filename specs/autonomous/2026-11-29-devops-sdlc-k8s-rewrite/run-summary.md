@@ -46,7 +46,7 @@ Reason: S6 holds and S3 is breaking, so the rule yields `enterprise` before the 
 - Epics (original plan; the merged plan is in the section on the delta bundle): 7 epics, 71 stories, 30 waves (after round-fix 3); every epic ends on a release point (Epics 1 to 4 are purely additive and end on 0.1.x release points; Epic 5 is the cutover epic, Stories 5.1 to 5.4 skill rewrites plus Stories 5.5 to 5.18 agents and commands, released once at its end; Epics 6 and 7
   complete the cutover); 359 acceptance criteria (history: 357, 354 and 350
   in earlier review rounds, 346 after
-  round-fix 3, 343 before round-fix 3).
+  round-fix 3, 343 before round-fix 3; six later additions bring it to 365).
 - Readiness: 40 of 40 FRs and 21 of 21 NFRs covered; `Verdict: ready`.
 
 ## Mechanical Checks Run
@@ -70,7 +70,7 @@ The owner aligned this plan with the org platform strategy (bootstrap-infrastruc
   `gitops-environments` renamed `gitops-promotion`); retiring components 6 to 7 (adds `terraform-terraspace`), Epic 7 corpus ceiling 540,000 to 530,000; PostgreSQL mode of the migration lint; the re-scope comments now point at the org plan and the one on notification-service #26 waits for that tracker owner's acknowledgment.
 - Review follow-ups folded into the bundle: human Gate 1 approval at every scale, gate RS (shadow e2e) with its `not applicable` exception, the hosting preview run with CI-held credentials, approved per run in `infra-preview`, with no agent-held credential, the make credential guard, `services_touched` in the result record so `validate` can accept RS `not applicable`,
   `validate` recomputing S1, the Gate 1 permission check, and the findings of the automated reviews (IR-45 to IR-54).
-- Counts after this revision (original plan, before the delta bundle): 40 FRs, 21 NFRs, 44 ADRs (ADR-1 to ADR-45 without ADR-35), 29 amendments (AM-1 to AM-29), 71 stories, 7 epics, 30 waves, 359 acceptance criteria, 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules, 2 contract files.
+- Counts after this revision (original plan, before the delta bundle): 40 FRs, 21 NFRs, 44 ADRs (ADR-1 to ADR-45 without ADR-35), 29 amendments (AM-1 to AM-29), 71 stories, 7 epics, 30 waves, 359 acceptance criteria (six later additions bring it to 365), 8 commands, 10 agents, 20 skills, 2 guides, 26 script modules, 30 test modules, 2 contract files.
 
 ## Integration of the delta bundle (2026-12-13)
 

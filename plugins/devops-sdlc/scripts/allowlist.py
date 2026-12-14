@@ -208,6 +208,11 @@ PUSH_FLAGS = frozenset(
     ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "-n", "--dry-run")
     + ("--atomic", "--progress")
 )
+FETCH_FLAGS = frozenset(
+    ("-q", "--quiet", "-v", "--verbose", "-p", "--prune", "-t", "--tags")
+    + ("--no-tags", "--dry-run", "--progress", "--ff-only")
+)
+EXEC_FLAG_NAMES = ("--upload-pack", "--receive-pack", "--exec")
 GH_DENIED = (
     ("pr", "merge"),
     ("pr", "review"),
@@ -1040,12 +1045,40 @@ def _output_flag(token: str) -> bool:
     )
 
 
+def _exec_flag(token: str) -> bool:
+    """True for a flag that names a program git would run, abbreviations included."""
+    name = token.split("=", 1)[0]
+    return any(
+        name == full or (len(name) >= 5 and full.startswith(name))
+        for full in EXEC_FLAG_NAMES
+    )
+
+
+def _no_index_flag(token: str) -> bool:
+    """True for ``--no-index`` or an abbreviation of it (reads outside the repo)."""
+    name = token.split("=", 1)[0]
+    return len(name) >= 6 and "--no-index".startswith(name)
+
+
 def _git_flag_refusal(argv: list[str]) -> str | None:
     if any(token.startswith("--no-verify") for token in argv):
         return "git hook bypass (--no-verify) is refused"
     if any(_output_flag(token) for token in argv[2:]):
         return "git --output writes a file anywhere and is refused"
+    if any(_exec_flag(token) for token in argv[2:]):
+        return "git flags that name a program to run are refused"
+    if argv[1] == "diff" and any(_no_index_flag(token) for token in argv[2:]):
+        return "git diff --no-index reads files outside the repository"
     return None
+
+
+def _git_fetch(sub: str, args: list[str]) -> Decision:
+    for token in args:
+        if token.startswith("-") and token not in FETCH_FLAGS:
+            return _no(f"git {sub} flag {token} is not allowed")
+        if "::" in token:
+            return _no(f"git {sub} takes a remote name or URL, not a transport helper")
+    return _yes(f"git {sub}")
 
 
 def _git(argv: list[str], _context: str | None, _profile: Any) -> Decision:
@@ -1061,6 +1094,8 @@ def _git(argv: list[str], _context: str | None, _profile: Any) -> Decision:
         return _no("git commit -n bypasses the hooks and is refused")
     if sub == "push":
         return _git_push(args)
+    if sub in ("fetch", "pull"):
+        return _git_fetch(sub, args)
     return _yes(f"git {sub}")
 
 
@@ -1097,7 +1132,7 @@ def _api_request(args: list[str]) -> tuple[str, str] | str:
         if name in API_METHOD:
             method = value.upper()
         body = body or name in API_BODY
-    if endpoint is None:
+    if not endpoint:
         return "gh api needs an endpoint"
     return (method or ("POST" if body else "GET")), endpoint
 

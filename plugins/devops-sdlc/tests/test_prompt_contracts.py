@@ -1235,7 +1235,8 @@ RAW_TOOLS = (
     "valkey-cli|redis-cli|k6|ansible|packer|vault|sops"
 )
 RAW_PREFIX = (
-    r"(?:(?:env|command|exec|sudo|nohup|time)\s+(?:-\S+\s+)*|[A-Z_][A-Z0-9_]*=\S*\s+)*"
+    r"(?:(?:env|command|exec|sudo|nohup|time)\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*"
+    r"|[A-Z_][A-Z0-9_]*=\S*\s+)*"
 )
 RAW_FENCE_LINE = re.compile(rf"^\s*(?:\$ |! )?{RAW_PREFIX}(?:{RAW_TOOLS})\b")
 MUTATING_SPAN = re.compile(
@@ -1499,9 +1500,13 @@ class CommitAndFlagLiteralTests(unittest.TestCase):
             "env -i helm upgrade x",
             "time -p sudo -n kubectl get pods",
             "KUBECONFIG=k kubectl get pods",
+            "sudo -u root kubectl get pods",
+            "env -u X helm upgrade x",
+            "$ sudo -u root -n env -u X kubectl apply -f a",
         ):
             self.assertTrue(RAW_FENCE_LINE.match(line), line)
         self.assertFalse(RAW_FENCE_LINE.match("$ sudo -n true"))
+        self.assertFalse(RAW_FENCE_LINE.match("sudo -u root true"))
         self.assertFalse(RAW_FENCE_LINE.match("echo helm"))
         self.assertTrue(unguarded_span("Never merge. Then run `kubectl apply -f a`."))
         self.assertFalse(unguarded_span("Never run `kubectl apply -f a`. Then wait."))
