@@ -15,7 +15,7 @@ uvx ruff@0.15.6 format --check plugins/devops-sdlc
 uvx ty@0.0.21 check plugins/devops-sdlc/scripts
 uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r plugins/devops-sdlc/scripts
 uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A plugins/devops-sdlc/scripts
-uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py
+uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py plugins/devops-sdlc
 npx --yes markdownlint-cli2 'plugins/devops-sdlc/**/*.md'
 claude plugin validate plugins/devops-sdlc --strict
 ```
@@ -30,7 +30,7 @@ python3 -I plugins/devops-sdlc/tests/fixtures_runner.py static
 "$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/scenario_replay.py
 ```
 
-The first command needs the pinned tools of the workflow `devops-k8s-fixtures.yml` on the path; a missing tool is `not run (tool missing)`, never a pass.
+The first command needs the pinned tools of the workflow `devops-k8s-fixtures.yml` on the path; a missing tool stops the command with an error, and the job fails; it is never a pass.
 The same workflow runs the k3d smoke job on every pull request and the runtime proofs on a manual dispatch only. The replay exits 0 and prints the number of scenarios and controls.
 
 ## Complete prompt-quality gate

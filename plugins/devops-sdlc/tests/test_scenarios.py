@@ -1406,6 +1406,21 @@ class ReplayTests(unittest.TestCase):
         }
         self.assertEqual(len(replay.run_probe(trusted)), 1)
 
+    def test_a_failed_selection_is_a_stale_fixture_not_an_empty_result(self):
+        probe = {
+            "name": "catalog_select",
+            "args": {"changes": ["local/Tiltfile"]},
+            "expect": {"ids": []},
+        }
+        for code, out in ((2, ""), (1, "{}")):
+            with self.subTest(code=code):
+                with mock.patch.object(replay, "_cli", return_value=(code, out, "x")):
+                    (line,) = replay.run_probe(probe)
+                self.assertIn("stale fixture", line)
+        unowned = json.dumps({"components": [], "unowned": ["a/b"]})
+        with mock.patch.object(replay, "_cli", return_value=(1, unowned, "")):
+            self.assertEqual(replay.run_probe(probe), [])
+
     def test_a_stale_probe_reports_a_fail_line_and_a_path_stays_inside_the_plugin(self):
         stale = {
             "name": "plan_verdicts",

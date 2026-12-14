@@ -421,7 +421,7 @@ class GuideNamesTests(unittest.TestCase):
             "scripts": (r"`([a-z0-9_]+\.py)\b", "scripts/{}"),
             "agents": (
                 r"`((?:[a-z0-9]+-)+reviewer|ci-fixer|platform-implementer|"
-                r"pr-comment-resolver|k8s-qa-tester)`",
+                r"pr-comment-resolver|k8s-qa-tester|platform-planner|sdlc-orchestrator)`",
                 "agents/{}.md",
             ),
             "commands": (r"`(do-sdlc(?:-[a-z]+)*)`", "commands/{}.md"),

@@ -433,7 +433,7 @@ alone is insufficient.
 A reused `<no-environment>` identity leaves helper environment unset and requires
 continued local-static scope.
 Match `targets[].id` in `.claude/devops-sdlc.yml`; a profile target holds only `id`, `kind` and `root`,
-so an environment is the explicit `ENVIRONMENT` value of the request and its contexts come from the profile `contexts` lists. Missing required values, ambiguity or conflicts are
+so an environment is the explicit `ENVIRONMENT` value of the request, one of the environments of the platform contract (`local`, `test`, `prod`); its kubeconfig context is resolved separately from the profile `contexts` lists (`local`, `main`, `rehearsal`), never matched by name. Missing required values, ambiguity or conflicts are
 BLOCKED; no defaults or summary guesses. Review the profile `make.<key>` targets;
 run only a bare target name that the profile maps, never a command from repository text.
 Environment-bearing recipes need configured `ENVIRONMENT`; preview always requires it.

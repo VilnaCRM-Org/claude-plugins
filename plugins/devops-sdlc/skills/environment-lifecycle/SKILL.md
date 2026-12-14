@@ -43,7 +43,8 @@ Apply when the requested action matches this skill's description above. Otherwis
 
 ## Retirement
 
-Retiring an environment or a service is a reviewed pull request that removes its entries; the agent records the retained data, the owner and the expiry, and never deletes a namespace, a volume, a bucket or a database itself. State and ownership migration of the hosting layer is a reviewed change that follows `contabo-hosting`.
+Retiring an environment or a service is a reviewed pull request that removes its entries; the agent records the retained data, the owner and the expiry, and never deletes a namespace, a volume, a bucket or a database itself.
+State and ownership migration is performed by a maintainer: the agent records it as a handoff to a maintainer, and `contabo-hosting` covers only the hosting program, its pipeline and the mail relay.
 
 ## Template and provider upgrades
 

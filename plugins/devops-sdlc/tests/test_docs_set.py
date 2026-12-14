@@ -109,10 +109,22 @@ def retired_names() -> set[str]:
     return names | {pathlib.Path(path).stem for path in MANIFEST["retired_documents"]}
 
 
+def _merged(items: list) -> object:
+    """The keys of a list of mappings as one mapping; a list of scalars has none."""
+    merged: dict = {}
+    for item in items:
+        if isinstance(item, dict):
+            for key, value in item.items():
+                merged.setdefault(key, value)
+    return merged
+
+
 def _walk_contract(node: object, parts: list[str]) -> bool:
     for part in parts:
-        if part == "*" or part.startswith("<") or isinstance(node, list):
+        if part == "*" or part.startswith("<"):
             return True
+        if isinstance(node, list):
+            node = _merged(node)
         if not isinstance(node, dict) or part not in node:
             return False
         node = node[part]
@@ -260,8 +272,9 @@ class TokenTests(unittest.TestCase):
             "Run `scripts/nonexistent_tool.py` and `tests/ghost_test.py`, "
             "then do-sdlc-bogus or /devops-sdlc:do-sdlc-phantom. "
             "Keys `contract.no_such_key`, `make.no_such_key`, `quality.nope`, "
-            "`stack.no_such_key`. The `ghost-reviewer` agent and skill "
-            "`ghost-skill` and skills/ghost-path/SKILL.md."
+            "`stack.no_such_key`, `contract.stack.commands.no_such_key`. "
+            "The `ghost-reviewer` agent and skill `ghost-skill` "
+            "and skills/ghost-path/SKILL.md."
         )
         contract = platform_contract()
         self.assertEqual(
@@ -275,6 +288,7 @@ class TokenTests(unittest.TestCase):
             unknown_keys(text, contract),
             [
                 "contract.no_such_key",
+                "contract.stack.commands.no_such_key",
                 "make.no_such_key",
                 "quality.nope",
                 "stack.no_such_key",
@@ -288,7 +302,8 @@ class TokenTests(unittest.TestCase):
         text = (
             "`scripts/validate_profile.py` `make.*` `make.stack_test` "
             "`make.<key>` `quality.required_gates` `stack.status` "
-            "`contract.stack.status` `observability.endpoints.<env>` "
+            "`contract.stack.status` `contract.stack.commands.name` "
+            "`observability.endpoints.<env>` "
             "`os.replace` `fr-nfr-reviewer` agent, skill `k3s-cluster`, "
             "`go-feature-flag` skill, do-sdlc and `/devops-sdlc:do-sdlc-qa`."
         )
@@ -403,7 +418,7 @@ class ContentTests(unittest.TestCase):
             "degrade_notes",
             "Terraform and Terraspace",
             "`stack`, `account_id`, `region` and `backend`",
-            "credentialed preview",
+            "credentialed command",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)

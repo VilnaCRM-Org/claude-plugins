@@ -30,7 +30,7 @@
     {
       "name": "devops-sdlc",
       "version": "0.2.0",
-      "description": "DevOps SDLC automation for the Kubernetes platform and GitOps delivery: Helm, Kustomize, Argo CD and Argo Rollouts, GO Feature Flag, k3d with Tilt, Contabo k3s and Cloudflare through Pulumi, CloudNativePG, Kafka and Valkey, VictoriaMetrics and VictoriaLogs, backup and recovery, supply chain, and a best-practice catalog, from BMAD planning to a draft PR.",
+      "description": "DevOps SDLC automation for the Kubernetes platform and GitOps delivery: Helm, Kustomize, Argo CD and Argo Rollouts, GO Feature Flag, k3d with Tilt, Contabo k3s and Cloudflare through Pulumi, CloudNativePG, Kafka and Valkey, VictoriaMetrics and VictoriaLogs, backup and recovery, supply chain, and a best-practice catalog, from BMAD planning to a ready PR.",
       "author": {
         "name": "VilnaCRM",
         "url": "https://github.com/VilnaCRM-Org"

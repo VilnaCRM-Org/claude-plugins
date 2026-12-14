@@ -48,7 +48,7 @@ codex "Read $DEVOPS_PLUGIN_ROOT/commands/do-sdlc-setup.md and follow it for this
 | `do-sdlc-implement` | BMALPH and Ralph implementation with the static gates |
 | `do-sdlc-review` | Requirements, security and rollout-safety review and the FR/NFR gate |
 | `do-sdlc-qa` | Static gates, then a runtime run on a throwaway k3d cluster |
-| `do-sdlc-finish-pr` | Draft pull request, current-head checks and every review thread reconciled |
+| `do-sdlc-finish-pr` | CI repair and review threads reconciled on the current head, then the pull request marked ready |
 
 The stages, the exit strings, the counters and the resume rules are in [the SDLC loop](docs/sdlc-loop.md).
 Each stage has five attempts, persisted across retries and sessions; a QA failure returns to implementation, and a tripped Ralph breaker stays terminal for the run.

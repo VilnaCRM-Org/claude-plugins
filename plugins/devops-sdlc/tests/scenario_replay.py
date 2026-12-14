@@ -349,8 +349,12 @@ def _catalog_select(args: dict[str, Any]) -> dict[str, Any]:
                 path = root / f"{side}.yaml"
                 path.write_text(f"{args['pin']}:\n  chart: {value}\n", encoding="utf-8")
                 argv += [f"--{side}-versions", str(path)]
-        _, out, _ = _cli(component_catalog.main, argv)
+        code, out, err = _cli(component_catalog.main, argv)
     result = json.loads(out) if out else {}
+    # Exit 1 is the documented answer for unowned paths; any other failure is a
+    # stale fixture, never an empty selection.
+    if code not in (0, 1) or (code == 1 and not result.get("unowned")):
+        raise ValueError(f"the selection failed with exit {code}: {err.strip()}")
     found = result.get("components", [])
     owners = {value for item in found for value in item["apply_owners"].values()}
     return {

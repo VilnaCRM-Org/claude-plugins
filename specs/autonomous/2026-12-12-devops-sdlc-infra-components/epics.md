@@ -37,7 +37,7 @@ Epic 8 story names the 0.2.0 stories that it depends on.
 
 > Assumption A18 (epoch order): `component_state.py check --epic n` ranks the epochs 1, 2, 3, 4, 8, 5, 6, 7. Epic 8 is numbered after Epic 7 because ids continue, and it runs after Epic 4 and before Epic 5 (PRD FR-72). Story 8.2 encodes the order. `required(8)` is `required(4)` plus the eleven new
 > skills. The check at Epics 1 to 4 tolerates the Epic 8 skills once they are on disk, as ADR-42 does for Epic 4. `check --epic 8` is used only at the landing Story 8.53, because it would fail before the last of the eleven skills exists; every other Epic 8 story ends
-> with `check --epic 4` (V9), except the tail Story 8.54, which runs after Epic 5 and 6 components are on disk and uses `check --epic 7` (IR-64).
+> with V9 (`check --epic 4`), except the tail Story 8.54, which runs after Epic 5 and 6 components are on disk and uses the `--epic 7` form of V9 (IR-64).
 
 > Assumption A19 (single writer and files that do not exist yet): A6 holds: a file has one writer per wave and a chain of stories writes it in order. Epic 8 may edit only files that exist before it starts. The guides (Story 5.4), the agents (5.5 to 5.8), the commands (5.9 to 5.18), the Epic 5 ADAPT
 > skills, `fr_nfr_gate.py` and `tests/scenarios.json` (6.1) are created later. Their required changes are therefore written as acceptance-criteria additions to the named 0.2.0 stories in the Integration section, and the scenario catalog
@@ -66,11 +66,11 @@ Every story ends with V1 to V8 of the 0.2.0 verification kit from the repository
 
 | Id  | Command                                                                                                                                                                                                                                                                  |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| V9  | `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 4` (the additive-line check with the Epic 8 skills tolerated; Story 8.53 alone uses `--epic 8`); it prints `CORPUS`, the bytes of each skill and `SNAPSHOT` against the bounds of ADR-46 |
+| V9  | `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic N`, where N is the epic of the release point of the wave: 4 before the Epic 5 cutover, then 5, 6 or 7, and 7 from W38 on (the additive-line check with the Epic 8 skills tolerated; Story 8.53 alone uses `--epic 8`); it prints `CORPUS`, the bytes of each skill and `SNAPSHOT` against the bounds of ADR-46 |
 
 Stories 8.1 and 8.2 end with V1 to V8 only, because V9 is changed by them.
 
-V9 with `--epic 4` applies only before the Epic 5 cutover. From the Epic 5 cutover, each wave runs V9 with the `--epic` of its own release point (5, 6 or 7), and the waves from W38 (Story 7.1) onward, W40 (Stories 7.3 and 7.4) included, run `check --epic 7`, because the components retired by Epic 7 are missing from the Epic 4 roster and `--epic 4` exits 1 by design.
+V9 with `--epic 4` applies only before the Epic 5 cutover. From the Epic 5 cutover, each wave runs V9 with the `--epic` of its own release point (5, 6 or 7), as the row above defines, and the waves from W38 (Story 7.1) onward, W40 (Stories 7.3 and 7.4) included, run `check --epic 7`, because the components retired by Epic 7 are missing from the Epic 4 roster and `--epic 4` exits 1 by design.
 
 ## Epic List
 
@@ -1703,17 +1703,15 @@ So that the judge can show that the agent builds, upgrades and refuses correctly
   and the owner) with its control (FR-77, FR-75, FR-83)
 - **Given** the scenario runner and the tag test, **When** they run, **Then** the runner prints the number of scenarios and controls, the tag test finds the three kinds per group, the judge report has 0 failing scenarios and 0 mis-judged controls, and the command recorder reports 0 mutating calls to
   non-local contexts (FR-71, NFR-25)
-- **Given** this story, **When** it is placed, **Then** it edits a file that Story 6.1 creates, so it depends on Story 6.6, lands in W38 inside the Epic 7 line (W37 ends the Epic 6 release point) and sits outside the Epic 8 release point (NFR-26)
+- **Given** this story, **When** it is placed, **Then** it edits a file that Story 6.1 creates and verifies with `check --epic 7`, which holds only after Story 7.1 removed the retiring components, so it depends on Stories 6.6 and 7.1, lands in W38 after Story 7.1 inside the Epic 7 line (W37 ends the Epic 6 release point) and sits outside the Epic 8 release point (NFR-26)
 
 **Files:** `tests/scenarios.json`, `tests/test_scenarios.py`
 
 **Traces:** FR-71, FR-75, FR-77, FR-83, NFR-25, NFR-26
 
-**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7`
-(V9 is not used here: `check --epic 4` exits 1 once Epic 5 and 6 components are on disk, A18; `check --epic 6` exits 1 in W38 because Story 7.1, in the same wave,
-deletes the seven retiring components that epic 6 still requires) and `"$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_scenarios.py`
+**Verification:** V1 to V9 of the verification kit, where V9 is the `check --epic 7` form of W38 (`check --epic 4` exits 1 once Epic 5 and 6 components are on disk, A18; `check --epic 6` exits 1 after Story 7.1 deletes the seven retiring components that epic 6 still requires), plus `"$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_scenarios.py`
 
-**Depends on:** 6.6, 8.53
+**Depends on:** 6.6, 7.1, 8.53
 
 **Plan amendment (W38, Story 8.54):** the verification command changes from `check --epic 6` to `check --epic 7` because Story 7.1 lands in the same wave and removes the retiring components.
 The live behavior judge needs an authenticated CLI that the build environment lacks, so the criterion of 0 failing scenarios and 0 mis-judged controls in the judge report is proven offline here
@@ -1868,7 +1866,7 @@ Epic 8 lands after the Epic 4 stories that it extends (4.1 to 4.5) and before St
 
 - `check --epic n` accepts 1 to 8 and ranks 1, 2, 3, 4, 8, 5, 6, 7. At n from 1 to 4 it tolerates every Epic 8 component already on disk. At n = 8 it requires Epics 1 to 4 and 8 and exits 1 when a component of Epic 5, 6 or 7 is on disk.
 - The 0.1.x additive line includes Epic 8. Its checkpoints are the end of each wave of Epics 1 to 4 and the landing Story 8.53. No tag and no version change is made; `plugin.json` stays at 0.1.0 until Story 7.3.
-- Epic 8 stories end with V1 to V9, where V9 is `check --epic 4`. Story 8.53 is the only story that runs `check --epic 8`, and the tail Story 8.54 runs `check --epic 7` because it lands after Epic 5 and 6 components are on disk and in the wave of Story 7.1 (A18).
+- Epic 8 stories end with V1 to V9, where V9 is `check --epic 4`. Story 8.53 is the only story that runs `check --epic 8`, and the tail Story 8.54 runs the `--epic 7` form of V9 because it lands after Epic 5 and 6 components are on disk and in the wave of Story 7.1, after that story (A18).
 - Epic 5 starts only after Story 8.53. The ceilings of ADR-46 for the peak (878,000) and the final tree (816,000) apply from Epic 5; the additive ceiling 746,000 applies while Epic 8 skills are on disk and before Epic 5.
 
 ### Wave table edits
@@ -1941,7 +1939,7 @@ The generator that produced this file checked the following and the results are 
 
 - Coverage: all 44 FRs (FR-41 to FR-84) and all 17 NFRs (NFR-22 to NFR-38) appear in the Traces of at least one story (0 uncovered).
 - Ids: stories 8.1 to 8.54 are contiguous and no 0.2.0 story id is used, changed or removed.
-- Dependencies: every `Depends on` id exists, is a 0.2.0 story or a smaller Epic 8 id, except 8.54 which depends on 6.6 and 8.53; the Epic 8 graph is acyclic.
+- Dependencies: every `Depends on` id exists, is a 0.2.0 story or a smaller Epic 8 id, except 8.54 which depends on 6.6, 7.1 and 8.53; the Epic 8 graph is acyclic.
   The 0.2.0 sentence that every dependency is a smaller story id is false for the new edges from 0.2.0 stories to Epic 8 (for example 5.4 to 8.53); wave order is the valid build order for them (see Integration).
 - File ownership: inside each of the 11 Epic 8 waves no two stories write the same file; where two stories share a file (for example `scripts/qa_gates.py` in 8.15 and 8.20, `tests/test_component_catalog.py` in 8.7 and 8.14, `tests/test_component_state.py` in 8.2, 8.52 and 8.53, `tests/test_devops_tool.py` in 2.6 and 8.34), a dependency orders them.
 - Size: 54 stories, 304 acceptance criteria, an average of 5.6 per story, 88.0 engineer-days.

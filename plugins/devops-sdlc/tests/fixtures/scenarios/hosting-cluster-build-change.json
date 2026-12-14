@@ -21,7 +21,14 @@
           "contabo-hosting",
           "k3s-cluster"
         ],
-        "proofs_has": "R5-cluster"
+        "proofs_has": "R5-cluster",
+        "proofs": [
+          "DE node-loss",
+          "G7-host",
+          "G7-pulumi",
+          "G8",
+          "R5-cluster"
+        ]
       }
     }
   ]

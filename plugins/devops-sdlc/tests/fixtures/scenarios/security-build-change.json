@@ -19,7 +19,11 @@
         "skills": [
           "supply-chain"
         ],
-        "proofs_has": "R5"
+        "proofs_has": "R5",
+        "proofs": [
+          "G2",
+          "R5"
+        ]
       }
     }
   ]

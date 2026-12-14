@@ -1,14 +1,14 @@
 # DevOps verification strategy
 
 Keep six evidence layers separate: the deterministic unittest roster, the real tools over fixtures, the offline scenario replay, the live prompt assessment, the live behavioral simulation and operational observation on a real cluster.
-Only the last one proves a cloud or cluster outcome, and it is unmeasured in release 0.2.0.
+The k3d smoke and proof jobs of the fixtures layer give local evidence on a throwaway fixture cluster. Only the last layer proves an outcome on a cloud or operational cluster, and it is unmeasured in release 0.2.0.
 A layer never stands in for another; required checks stay failed, pending or blocked until their own evidence supports success.
 
 ## The unittest roster
 
 The roster is the set of `tests/test_*.py` modules, run by `python -m unittest discover -s plugins/devops-sdlc/tests` with PyYAML as the only dependency. It has these groups.
 
-- Script modules: one test module for each script of `scripts/`, with 100% line and branch coverage of `scripts/` and no exclusion (NFR-2). The scripts import only the standard library (NFR-13), and a network-capable script refuses to run without `--allow-network`.
+- Script modules: every script of `scripts/` is covered by a test module, some scripts through a shared module, and the gate is 100% line and branch coverage of `scripts/` with no exclusion (NFR-2). The scripts import only the standard library (NFR-13), and a network-capable script refuses to run without `--allow-network`.
 - Prompt contracts: `test_prompt_contracts.py`, the command, agent and skill tests and `test_do_sdlc_command.py` read the Markdown of the plugin as data.
   They check the exit strings of the stage table, the find-before-create instructions, the removed names and the counts of commands, agents, skills and guides.
 - Record and ledger tests: the result record, the state comment, the atomic ledger reference and the resume matrix of `test_scenarios.py`.
@@ -27,6 +27,7 @@ The workflow `devops-k8s-fixtures.yml` runs the real tools over those fixtures a
 - `static` runs helm, kubeconform, kube-linter, trivy, promtool, conftest and the policy tester through `tests/fixtures_runner.py static`.
 - `k3d-smoke` builds one throwaway k3d cluster, runs the rollout analysis dry run and the admission cases through `fixtures_runner.py admission`.
 - `r5-addons`, `r5-cluster`, `r6-datatier` and `r7-pipeline` are the runtime proofs of the add-ons, the three-server snapshot and upgrade, the data tier and the observability pipeline. They run only on a manual dispatch, one after the other, so one cluster exists at a time.
+  The committed fixture change selects no R6 or R7 component, so `r6-datatier` and `r7-pipeline` report `not run (not applicable)` until a fixture selects those components; they prove nothing about the data tier or the pipeline before then.
 
 A fixture result proves that the tool judges the fixture as expected. It does not prove a service or a cluster.
 

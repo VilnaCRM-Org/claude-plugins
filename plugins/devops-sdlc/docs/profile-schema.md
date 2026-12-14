@@ -208,7 +208,8 @@ python3 -I scripts/pin_versions.py --profile .claude/devops-sdlc.yml --registry 
 
 ## Migrating a version 1 profile
 
-`scripts/migrate_profile.py` converts the 0.1.0 JSON profile without dropping a value silently: it maps only bare make target names, prints every other value as one `degrade_notes: <text>` line, validates the result before it writes and is byte-identical on a second run. The steps, the exit codes and the list of dropped values are in [the migration page](migration-from-0.1.md).
+`scripts/migrate_profile.py` converts the 0.1.0 JSON profile without dropping a value silently: it maps only bare make target names, fills the keys the 0.1.0 profile never had from the shipped defaults, prints every other value as one `degrade_notes: <text>` line, validates the result before it writes and is byte-identical on a second run.
+The steps, the exit codes and the list of dropped values are in [the migration page](migration-from-0.1.md).
 
 ## Example
 

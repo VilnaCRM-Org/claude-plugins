@@ -1958,14 +1958,15 @@ So that no removed name remains anywhere in the plugin.
 - **Given** the agents `infrastructure-implementer`, `qa-infrastructure-tester` and `state-migration-reviewer`, the skills `infrastructure-quality`, `delivery-and-rollback`, `state-migration` and `terraform-terraspace`, and `docs/preview-authorization.md`, **When** the story ends, **Then** none exists, the decision guide no longer lists the retiring rows and
   `docs/gitops-write-path.md` is the only write-path document (FR-22, FR-33, FR-26, FR-12)
 - **Given** a token search over the plugin, **When** it runs, **Then** none of the removed names appears in any file except `tests/component_manifest.json`, which records them as retired (FR-22, FR-33)
-- **Given** the 0.1.0 JSON profile references, **When** they are searched, **Then** they appear only in the migration document and the migration fixtures (NFR-17)
+- **Given** the 0.1.0 JSON profile references, **When** they are searched, **Then** they appear only in the migration document and the migration fixtures, plus the provisional allow-list of the W38 amendment below until the owner confirms OI-14 (NFR-17)
 
 - **Given** `tests/component_manifest.json`, **When** the story ends, **Then** all seven retiring components are absent together, the manifest keeps its `retiring` list as the record of what was retired, `component_state.required(7)` equals the tree (8 commands, 10 agents, 31 skills, 2 guides) and neither guide names a removed component (FR-22, FR-33)
 
 **Plan amendment (W38, Story 7.1):** the search for the 0.1.0 JSON profile path (`devops-sdlc.json`) allows, besides the migration document and its fixtures,
 the setup command's migration step (`commands/do-sdlc-setup.md`), the helper `scripts/devops.py` that still reads the retired profile for a repository that has not migrated (its path constant) and the tests of these.
 `docs/profile-schema.md` stands in for the migration document until Story 7.2 creates `docs/migration-from-0.1.md` and removes that allow-list entry.
-`tests/test_prompt_contracts.py` sweeps the plugin against this allow-list. Retiring the helper's JSON path is owned by Story 7.5 (criterion added there). The narrowing of NFR-17 is a recommended default that waits for the owner: open item OI-14 of the infra-components readiness report, recommended option: keep the narrowing until Story 7.5 removes the path.
+`tests/test_prompt_contracts.py` sweeps the plugin against this allow-list. Retiring the helper's JSON path is owned by Story 7.5 (criterion added there).
+The narrowing of NFR-17 is a provisional deviation from the criterion above, a recommended default that waits for the owner: open item OI-14 of the infra-components readiness report, recommended option: keep the narrowing until Story 7.5 removes the path.
 
 **Integration note (delta bundle, IR-82):** the counts follow the delta table of counts (31 skills at the end, 35 folders before this story).
 

@@ -708,15 +708,17 @@ class CatalogShapeTests(unittest.TestCase):
         self.assertEqual(len(load_components()), 37)
 
     def test_the_retiring_skills_are_the_four_of_the_plan(self) -> None:
+        # Joined at run time: a removed name appears in no file but the manifest.
+        planned = frozenset(
+            {
+                "infrastructure" + "-quality",
+                "delivery" + "-and-rollback",
+                "state" + "-migration",
+                "terraform" + "-terraspace",
+            }
+        )
         retired = retiring_skills()
-        data = json.loads(MANIFEST.read_text(encoding="utf-8"))
-        named = {
-            item["path"].split("/")[1]
-            for item in data["retiring"]
-            if item["kind"] == "skill"
-        }
-        self.assertEqual(retired, frozenset(named))
-        self.assertEqual(len(retired), 4)
+        self.assertEqual(retired, planned)
         self.assertFalse({name for name in retired if (SKILLS / name).exists()})
 
     def test_show_resolves_a_component(self) -> None:

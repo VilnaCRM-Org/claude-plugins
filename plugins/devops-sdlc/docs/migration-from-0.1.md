@@ -26,7 +26,7 @@ This page lists the migration steps and every value that version 2 cannot hold.
    ```
 
 4. Read the printed `degrade_notes:` lines. Each one names a value that was not carried over and says why. Map the capability by hand only through a reviewed `make` target, never through a raw command.
-5. Validate the result with `scripts/validate_profile.py`; it must print `VALID`. Fill the keys the old profile never had (platform contract path, contexts, models, versions) from the shipped defaults, and resolve versions with `scripts/pin_versions.py`.
+5. Validate the result with `scripts/validate_profile.py`; it must print `VALID`. The converter already filled the keys the old profile never had (platform contract path, contexts, models, versions) from the shipped defaults; review them, set the values of your platform, and resolve versions with `scripts/pin_versions.py`.
 6. Commit the YAML profile and the governance block that setup writes into `CLAUDE.md` and `AGENTS.md`. The old JSON file stays where it is and is never read again, as the setup command states.
 7. Add the required check `BMAD FR/NFR Review Gate` to every governed repository, next to `devops-sdlc/static-gates`, as described in [the GitOps write path](gitops-write-path.md). The setup preflight verifies the rulesets.
 8. Run `/devops-sdlc:do-sdlc` on an issue of the repository. A finished run posts one result record.
@@ -34,8 +34,9 @@ This page lists the migration steps and every value that version 2 cannot hold.
 ## Rules of the conversion
 
 - `targets[].stack_type` becomes `kind`; `id` and `root` are kept.
-- A command `["make", X]` becomes the value of the matching `make.*` key only when X is a bare target name. The validate stage of a Pulumi target maps to `make.pulumi_validate`. The test stage maps to `make.stack_test` only when the make target name of the command says `e2e` or `end-to-end`.
-- The result always validates, and a second run on the same input writes the same bytes. Exit 1 means nothing can be migrated, for example because no Pulumi target remains; no file is written. Exit 2 is a usage error or an input that is not a 0.1.0 profile.
+- A command `["make", X]` becomes the value of the matching `make.*` key only when X is a bare target name. The validate stage of a Pulumi target maps to `make.pulumi_validate`, unless the command needs credentials (see the dropped values). The test stage maps to `make.stack_test` only when the make target name of the command says `e2e` or `end-to-end`.
+- The result always validates, and a second run on the same input writes the same bytes. Exit 1 means nothing can be migrated because the result does not validate, for example because only Terraform or Terraspace targets were present and no target remains; no file is written.
+  A profile that keeps a Helm target alone migrates with exit 0. Exit 2 is a usage error or an input that is not a 0.1.0 profile.
 
 ## Dropped values
 
@@ -47,7 +48,7 @@ Nothing is dropped silently: each of these is printed as one `degrade_notes:` li
 | Every command that is not a bare `make` target | Version 2 holds only target names, so no raw command reaches a shell |
 | The `check`, `security` and `preview` commands | No matching key exists; the static gates and the hosting scope check replace them |
 | A unit-test command of the test stage | Only an end-to-end target maps to `make.stack_test` |
-| Every credentialed preview command | The plugin holds no cloud or Pulumi credential and starts no engine; previews are read offline from the CI artifact |
+| Every credentialed command, at every stage, validate included | The plugin holds no cloud or Pulumi credential and starts no engine; previews are read offline from the CI artifact |
 | Every environment entry: `stack`, `account_id`, `region` and `backend` | Cluster contexts and the hosting scope replace them; unknown values are recorded as unresolved, never guessed |
 
 ## Removed components

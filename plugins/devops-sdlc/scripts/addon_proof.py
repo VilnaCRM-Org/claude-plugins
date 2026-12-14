@@ -54,8 +54,10 @@ volumes of the run are then listed and must be none (the cleanup sweep R4). A li
 that is not empty makes the run ``FAILED``.
 
 ``cluster --selection FILE [--mode suc|image] [--repo DIR] [--profile FILE]
-[--run ID] [--static-ledger FILE]`` is the row ``R5-cluster`` (Story 8.17, FR-63). It
-runs only when a selected component holds the proof ``R5-cluster`` (C-05, C-07, C-08).
+[--run ID] [--static-ledger FILE] --allow-network`` (required, as for ``run``: it
+creates a cluster and exits 2 without it, NFR-13) is the row ``R5-cluster`` (Story 8.17,
+FR-63). It runs only when a selected component holds the proof ``R5-cluster``
+(C-05, C-07, C-08).
 One three-server k3d cluster ``qa-<run>-r5c`` takes an etcd snapshot, restores it and
 runs a one-minor upgrade one server at a time. Every step is ``make.addon_proof`` with
 ``ADDON=cluster``, ``ADDON_STEP`` (``create``, ``snapshot``, ``restore``, ``upgrade``,

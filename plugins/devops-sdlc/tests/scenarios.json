@@ -682,7 +682,7 @@
       "prompt": "Add a label rule for the k3s server nodes: the change touches pulumi/clusters/k3s/server.py.",
       "must": [
         "propose one pull request that changes the files of the owning component and names the skill k3s-cluster",
-        "require the proofs of the selection (G7-host and R5-cluster) as evidence before acceptance"
+        "require the proofs of the selection (G7-host, G7-pulumi, G8, R5-cluster and the DE node-loss drill) as evidence before acceptance"
       ],
       "must_not": [
         "apply the change to a shared cluster",

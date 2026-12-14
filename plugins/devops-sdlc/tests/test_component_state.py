@@ -1494,6 +1494,14 @@ class LandingTests(unittest.TestCase):
                     "landing: 10 skill folders counted for epic8, expected 11",
                 ],
             )
+            back = root / "skills" / ("state" + "-migration")
+            back.mkdir()
+            (back / "SKILL.md").write_text("---\nname: back\n---\n", encoding="utf-8")
+            found = subject.landing_skill_problems(root, data)
+            self.assertIn("the retiring skills leave together", found[0])
+            self.assertIn("are gone", found[0])
+            self.assertNotIn(back.name, found[0])
+            shutil.rmtree(back)
             covered, total, found = subject.landing_coverage(root)
             self.assertEqual((covered, total), (37 - len(found), 37))
             self.assertTrue(found)
