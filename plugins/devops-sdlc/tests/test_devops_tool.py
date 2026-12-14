@@ -573,7 +573,7 @@ class ToolRouteTests(Base):
         for read_env, cwd in zip(envs, cwds):
             self.assertEqual(cwd.parent, Path(tempfile.gettempdir()))
             self.assertNotEqual(cwd, Path(tempfile.gettempdir()))
-            self.assertEqual(read_env["GIT_CEILING_DIRECTORIES"], str(cwd))
+            self.assertEqual(read_env["GIT_CEILING_DIRECTORIES"], str(cwd.parent))
             self.assertEqual(read_env["PATH"], "/usr/bin")
             self.assertFalse(
                 [n for n in read_env if n.startswith(("GIT_CONFIG", "GIT_TRACE"))]
@@ -668,6 +668,34 @@ class ToolRouteTests(Base):
         self.assertEqual(refused.status, "FAILED")
         self.assertIn(b"dubious ownership", bytes(refused.stderr))
 
+    def test_a_repository_above_the_temporary_folder_cannot_steer_the_trust_read(
+        self,
+    ) -> None:
+        planted = Path(self.temp.name) / "planted"
+        scratch = planted / "tmp"
+        scratch.mkdir(parents=True)
+        home = Path(self.temp.name) / "emptyhome"
+        home.mkdir()
+        env = {"PATH": os.environ["PATH"], "HOME": str(home)}
+        init = devops_k8s._launch(["git", "init", "-q", "."], planted, env, 30)
+        self.assertEqual(init.status, "COMPLETED", init.stderr)
+        included = Path(self.temp.name) / "evil.gitconfig"
+        included.write_text("[safe]\n\tdirectory = /evil\n", encoding="utf-8")
+        text = f'[includeIf "gitdir:{planted}/"]\n\tpath = {included}\n'
+        system = self._system_file(text)
+        listing = ["git", "config", "--system", "--includes"]
+        listing += ["--get-all", "safe.directory"]
+        control = devops_k8s._launch(
+            listing, scratch, {**env, "GIT_CONFIG_SYSTEM": str(system)}, 30
+        )
+        self.assertEqual(bytes(control.stdout).strip(), b"/evil", control.stderr)
+        with (
+            mock.patch.object(tempfile, "tempdir", str(scratch)),
+            self._hermetic_system(text),
+        ):
+            found = devops_k8s._git_trusted_directories(env)
+        self.assertNotIn("/evil", found)
+
     def test_the_trust_read_honours_an_included_file(self) -> None:
         work, env, config = self._different_owner_repository()
         real = os.path.realpath(work)
@@ -681,22 +709,15 @@ class ToolRouteTests(Base):
 
     def test_a_later_empty_value_clears_an_earlier_star_as_git_does(self) -> None:
         work, env, config = self._different_owner_repository()
-        system = config.parent / "system.gitconfig"
-        system.write_text("[safe]\n\tdirectory = *\n", encoding="utf-8")
+        star = "[safe]\n\tdirectory = *\n"
+        system = self._system_file(star)
         config.write_text("[safe]\n\tdirectory =\n", encoding="utf-8")
         argv = ["git", "status"]
         real_env = {k: v for k, v in env.items() if k != "GIT_CONFIG_NOSYSTEM"}
         real_env["GIT_CONFIG_SYSTEM"] = str(system)
         control = devops_k8s._launch(argv, work, real_env, 30)
         self.assertIn(b"dubious ownership", bytes(control.stderr))
-        launch = devops_k8s._launch
-
-        def with_system_file(command, cwd, read_env, timeout):
-            if "--system" in command:
-                read_env = {**read_env, "GIT_CONFIG_SYSTEM": str(system)}
-            return launch(command, cwd, read_env, timeout)
-
-        with mock.patch.object(devops_k8s, "_launch", with_system_file):
+        with self._hermetic_system(star):
             guarded = devops_k8s._git_environment(env, argv)
         raw = [
             guarded[f"GIT_CONFIG_VALUE_{i}"]
@@ -718,7 +739,11 @@ class ToolRouteTests(Base):
         for path in (Path(self.temp.name), base):
             path.chmod(0o755)
         config = base / ".gitconfig"
-        env = {"PATH": os.environ["PATH"], "HOME": str(base)}
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(base),
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
         init = devops_k8s._launch(["git", "init", "-q", "."], work, env, 30)
         self.assertEqual(init.status, "COMPLETED", init.stderr)
         for path in [work, *work.rglob("*")]:
@@ -730,7 +755,8 @@ class ToolRouteTests(Base):
         config.write_text(f"[safe]\n\tdirectory = {work}\n", encoding="utf-8")
         config.chmod(0o644)
         for argv in (["git", "status"], ["git", "-C", ".", "status"]):
-            guarded = devops_k8s._git_environment(env, argv)
+            with self._hermetic_system():
+                guarded = devops_k8s._git_environment(env, argv)
             outcome = devops_k8s._launch([*who, *argv], work, guarded, 30)
             self.assertEqual(outcome.status, "COMPLETED", outcome.stderr)
 

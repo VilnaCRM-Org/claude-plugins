@@ -408,14 +408,15 @@ def _git_trusted_directories(env: dict[str, str]) -> list[str]:
     Two fixed reads, ``git config --system --includes --get-all safe.directory`` and
     the same with ``--global``, in git's own order (system first, then global, so an
     empty value in the later file clears the list built so far, as in git). They run in
-    a new empty folder made for the read, with ``GIT_CEILING_DIRECTORIES`` set to it,
-    so no repository is found in it or above it, with ``-z`` so a value that holds
-    a newline stays one value, and without any ``GIT_CONFIG*`` or ``GIT_TRACE*``
-    variable and without ``GIT_REDIRECTS``, so a caller cannot point them at another
-    file; the default files are read. A timeout, a failed start and an exit status
-    other than 0 (exit 1 is "no entry") count as no entries. The values are returned
-    unchanged, ``*`` and an empty reset included. ``GIT_CONFIG_NOSYSTEM`` of the
-    caller is not honoured, as for every other verb.
+    a new empty folder made for the read, with ``GIT_CEILING_DIRECTORIES`` set to the
+    parent of that folder (git honours only a ceiling that is a proper prefix of the
+    working directory), so no repository is found in it or above it, with ``-z`` so a
+    value that holds a newline stays one value, and without any ``GIT_CONFIG*`` or
+    ``GIT_TRACE*`` variable and without ``GIT_REDIRECTS``, so a caller cannot point
+    them at another file; the default files are read. A timeout, a failed start and
+    an exit status other than 0 (exit 1 is "no entry") count as no entries. The
+    values are returned unchanged, ``*`` and an empty reset included.
+    ``GIT_CONFIG_NOSYSTEM`` of the caller is not honoured, as for every other verb.
     """
     base = {
         n: v
@@ -425,7 +426,7 @@ def _git_trusted_directories(env: dict[str, str]) -> list[str]:
     found: list[str] = []
     with tempfile.TemporaryDirectory(prefix="devops-trust-") as name:
         folder = Path(name)
-        base["GIT_CEILING_DIRECTORIES"] = str(folder)
+        base["GIT_CEILING_DIRECTORIES"] = str(folder.parent)
         for scope in GIT_TRUST_SCOPES:
             argv = ["git", "config", "-z", scope, "--includes"]
             argv += ["--get-all", "safe.directory"]
