@@ -1,4 +1,4 @@
-"""Stories 5.15 and 5.16: the do-sdlc-finish-pr command (FR-21, FR-3, FR-26, FR-27)."""
+"""Stories 5.15 to 5.17: the do-sdlc-finish-pr command (FR-21, FR-3, FR-26, FR-27)."""
 
 from __future__ import annotations
 
@@ -332,6 +332,75 @@ class PlatformAndHandoff(unittest.TestCase):
         )
         self.assertIn("extensions.devops-sdlc.components", _step(11))
         self.assertIn("result_record", set(HELPER.findall(_text())))
+
+
+class PreflightAndPostMerge(unittest.TestCase):
+    def test_preflight_runs_first_and_escalates(self) -> None:
+        raw = _raw_step(12).split("\n13. ")[0]
+        step = re.sub(r"\s+", " ", raw)
+        for name in ('devops_k8s.py" preflight', 'companion_check.py" verify'):
+            self.assertIn(name, raw)
+        self.assertIn('mcp_guard.py" verify', raw)
+        self.assertLess(raw.index("preflight --repo"), raw.index("companion_check"))
+        self.assertIn("A failed preflight", step)
+        self.assertIn("ends the run `ESCALATED`", step)
+        self.assertIn("opens no platform pull request", step)
+        self.assertIn("reads nothing from the main cluster", step)
+        self.assertIn("Run the preflight of step 12 first", _step(9))
+        self.assertIn("`extensions.devops-sdlc.components` and `mcp`", step)
+
+    def test_counter_w_budget(self) -> None:
+        raw = _raw_step(13).split("\n14. ")[0]
+        step = re.sub(r"\s+", " ", raw)
+        self.assertIn("`wait.interval_seconds` of the profile (default 600)", step)
+        self.assertIn("at most `wait.polls` times (default 6)", step)
+        self.assertIn("60 minutes", step)
+        self.assertIn("in the background", step)
+        self.assertIn("never reset", step.replace("W is never reset", "never reset"))
+        self.assertIn(
+            "end the run `ESCALATED`, stage `finish-pr`, owner the maintainer", step
+        )
+
+    def test_post_merge_verification_is_read_only_under_counter_p(self) -> None:
+        raw = _raw_step(14).split("\n15. ")[0]
+        step = re.sub(r"\s+", " ", raw)
+        self.assertIn("`verification.post_merge: true`", step)
+        self.assertIn("`vilna.io/source-sha` equal to the merged commit", step)
+        for call in ("argocd app get", "kubectl get rollout", 'observe.py" query'):
+            self.assertIn(call, raw)
+        self.assertIn("one P attempt (3)", step)
+        self.assertIn("An unhealthy Rollout", step)
+        self.assertIn("ends the run `ESCALATED` with owner the maintainer", step)
+        self.assertNotRegex(raw, r"argocd app sync|kubectl (apply|patch|delete|edit)")
+        self.assertIn("10 minutes", step)
+        self.assertIn("`contexts.main`", step)
+        self.assertIn("get application SERVICE-ENV -n ARGOCD_NAMESPACE", raw)
+        for line in raw.splitlines():
+            if re.search(r"\b(kubectl|argocd)\b", line) and line.lstrip()[:1] in '"':
+                self.assertIn('devops_k8s.py" tool --repo .', line)
+                self.assertIn("--context CONTEXT --", line)
+
+    def test_preflight_covers_the_platform_checkout(self) -> None:
+        self.assertIn("preflight --repo . --checkout PLATFORM_CHECKOUT", _raw_step(12))
+        self.assertIn("Execution order", _section("Procedure"))
+
+    def test_degrade_note_keeps_success(self) -> None:
+        step = re.sub(r"\s+", " ", _raw_step(15))
+        note = (
+            "post-merge verification not run: pending release, owned by the team lead"
+        )
+        self.assertIn(f"`{note}`", step)
+        self.assertIn("`verification.post_merge` false", step)
+        self.assertIn("do not escalate", step)
+        self.assertIn("absent with no `contexts.main` entry", step)
+        self.assertIn("absent with a main context means true", step)
+        self.assertIn("keeps its `SUCCESS` result", step)
+
+    def test_guard_lists_w_and_p(self) -> None:
+        guard = re.sub(r"\s+", " ", _section("Iteration guard"))
+        self.assertIn("W (6) and P (3)", guard)
+        for helper in ("devops_k8s", "companion_check", "mcp_guard", "observe"):
+            self.assertIn(helper, set(HELPER.findall(_text())))
 
 
 if __name__ == "__main__":

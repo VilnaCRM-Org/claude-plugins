@@ -36,8 +36,12 @@ Every helper runs as `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>
 checkout. The counters of this stage are A `ci_fix` (5), B `comment_resolution` (5), C `fr_nfr_gate` (3) and R
 `request` (3). Each is reserved with the atomic reservation of the Iteration guard before the pass it counts,
 and none is ever reset, by this command, by a resume or by a comment. This file owns the loops of A, B, C and
-R, and steps 8 and 9 (the flag ladder and the platform pull request) reuse counters A and C. The preflight, the
-wait counter and the post-merge verification extend this procedure with further steps and their own counters.
+R, and steps 8 and 9 (the flag ladder and the platform pull request) reuse counters A and C. Steps 12 to 15 add
+the preflight, the wait counter W (6) and the post-merge verification counter P (3). Step 12 runs before step 9
+opens anything and before step 14 reads the main cluster; steps 13 to 15 run before the record of step 11 is
+written, so that the `SUCCESS` record carries their result. Execution order: 12, 13, 14, 15 around steps 9 to 11
+as above, that is the preflight (12), then step 9, the wait (13), the verification (14), the degrade note (15)
+and last the record (11).
 
 1. Run the single hash-verified reader block of [the agent
    guide](../skills/AI-AGENT-GUIDE.md#claude-and-codex-backend-contract) first. Require exit 0 and JSON
@@ -140,7 +144,8 @@ wait counter and the post-merge verification extend this procedure with further 
    (unreadable input) is BLOCKED, never a ladder failure. A ladder failure loops back like any QA failure: fix
    the body or the flag file, push, and return to step 3. A body without the soak note never reaches ready.
 9. Platform pull request and hand-off. This step runs only when the change includes values, flag files or
-   add-on pins of the platform repository (`platform_repo` of the profile); otherwise skip to step 10. Open
+   add-on pins of the platform repository (`platform_repo` of the profile); otherwise skip to step 10. Run the
+   preflight of step 12 first and open nothing when it failed. Open
    that pull request from the agent identity, as a draft, with the line `Bundle: specs/<N>-<slug>` in its body.
    The diff is `git -C PLATFORM_CHECKOUT diff BASE...HEAD > target/do-sdlc/platform.diff`. Check it first: it must not touch `deploy/chart/release.yaml` or `deploy/prod`, and the check is
    `lint-deploy-diff --opener agent`. The agent never writes the release file or `deploy/prod`, and leaves the merge to a maintainer or the org GitHub App.
@@ -176,7 +181,8 @@ wait counter and the post-merge verification extend this procedure with further 
    local completion. When the service pull request is ready and the platform pull request (if any) is
    ready with both statuses `success`, the run ends `SUCCESS` with the degrade note `handoff: service PR <link>
    ready; the release PR and the promotion to prod are owned by the org GitHub App; not performed by this
-   worker`. A healthy hand-off is never `ESCALATED`. Write the hand-off record with the helper below, where IDS
+   worker`. A healthy hand-off is never `ESCALATED`. Steps 13 to 15 decide whether the post-merge verification
+   result or its degrade note is added to that record first. Write the hand-off record with the helper below, where IDS
    is the component selection recorded by the plan stage; the `SUCCESS` record carries
    `extensions.devops-sdlc.components` and `mcp`:
 
@@ -187,6 +193,59 @@ wait counter and the post-merge verification extend this procedure with further 
    Sync the state comment from the ledger with `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/state_comment.py" sync --ledger LEDGER --repo OWNER/REPO --allow-network` (the network flag is explicit, never a default) only inside the
    publication scope the user authorized. Only PASSED satisfies a required check; a local pass never satisfies
    a missing CI result, and missing CI is BLOCKED.
+12. Preflight. Before the platform pull request of step 9 is opened and before any read of the main cluster
+   in step 14, run the checks that prove the credential is safe, in this order, each after the reader of step 1:
+
+   ```bash
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" preflight --repo . --checkout PLATFORM_CHECKOUT
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/companion_check.py" verify --profile .claude/devops-sdlc.yml --root COMPANION_ROOT
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/mcp_guard.py" verify --profile .claude/devops-sdlc.yml --settings .claude/settings.local.json --project-dir . --python "$TRUSTED_PYTHON" --plugin-root "$DEVOPS_PLUGIN_ROOT" --hash-list "$TRUST_HASHES_FILE"
+   ```
+
+   Pass `--checkout PLATFORM_CHECKOUT` to the first only when step 9 applies, so that the Makefile lint covers
+   the platform checkout; without a platform change, run it as `preflight --repo .`. The first must print `PREFLIGHT: ok`: no `main` or `rehearsal` context holds a write verb and each governed
+   repository has the required ruleset. A failed preflight, or a drifted companion or MCP pin, ends the run
+   `ESCALATED` with owner the maintainer who administers that cluster or repository, opens no platform pull
+   request and reads nothing from the main cluster. A run with no platform change and no post-merge
+   verification needs no preflight and records `preflight: not applicable` with that reason. Record the
+   companion and MCP results for `extensions.devops-sdlc.components` and `mcp` of the record.
+13. Counter W, the wait. Pending CI or pending required statuses (steps 3, 6 and 9) and the pending release of
+   step 14 share one wait budget. Poll in the background, with the log under `target/do-sdlc/logs/`, every
+   `wait.interval_seconds` of the profile (default 600) and at most `wait.polls` times (default 6), a budget of
+   60 minutes at the defaults. Each poll reserves the next W attempt with the atomic reservation of the
+   Iteration guard, and W is never reset. A poll that finds every status final stops the wait. Statuses still
+   `pending` after the last poll end the run `ESCALATED`, stage `finish-pr`, owner the maintainer, with the
+   pending statuses named. A pending status spends no A, B or C attempt.
+14. Counter P, post-merge verification. This step runs only when the profile has `verification.post_merge:
+   true` (an absent key means true when the profile has a `contexts.main` entry), the preflight of step 12 passed and the release was observed within the W budget: the Application
+   `SERVICE-ENV` of the release has the annotation `vilna.io/source-sha` equal to the merged commit. Read it
+   through the guarded route only, which injects the decided main context and checks the allowlist; a bare
+   `kubectl` or `argocd` call never runs, because it would use whatever context is current in the kubeconfig:
+
+   ```bash
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" tool --repo . --context CONTEXT -- kubectl get application SERVICE-ENV -n ARGOCD_NAMESPACE -o jsonpath='{.metadata.annotations.vilna\.io/source-sha}'
+   ```
+
+   Then run the observation checks, which only read. Each check has a budget of 10 minutes, the `--timeout 600` of
+   the tool route, and spends one P attempt (3):
+
+   ```bash
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" tool --repo . --timeout 600 --context CONTEXT -- argocd app get SERVICE-ENV
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" tool --repo . --timeout 600 --context CONTEXT -- kubectl get rollout SERVICE -n NAMESPACE
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/observe.py" query --env ENV --endpoint ENDPOINT --path PATH --allow-network
+   ```
+
+   Healthy means the Application is `Synced` and `Healthy`, the Rollout is `Healthy` on the merged commit and
+   the observed values are within the `rollout.*` limits of the profile. A healthy result passes and is
+   recorded as evidence. An unhealthy Rollout, or a check still failing after the third P attempt, ends the
+   run `ESCALATED` with owner the maintainer and the failing check named. Never run a write verb, a sync or a
+   rollback; those belong to Argo CD and the maintainer.
+15. Degrade note. When the release is not observed within the W budget, or the profile has
+   `verification.post_merge` false, or absent with no `contexts.main` entry (absent with a main context means
+   true and step 14 runs), do not read the main cluster and do not escalate. Add the note
+   `post-merge verification not run: pending release, owned by the team lead` to `degrade_notes` of the
+   record of step 11, which keeps its `SUCCESS` result. Print the counters in step 11 as `W n/6 P n/3` after
+   `R n/3` when steps 13 or 14 ran.
 
 ## Loop & exit condition
 
@@ -203,8 +262,8 @@ MAX_ITERATIONS=5 per stage. Reuse the saved `specs/<N>-<slug>/run-summary.md` as
 `attempts.json` is the only counter authority. Reserve and persist the count with the [atomic
 reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide, keyed by task, stage,
 agent, target and environment, before each pass; missing or unverified locking is BLOCKED. Counters A (5), B
-(5), C (3) and R (3) are separate keys of the same record, each reserved before the attempt it counts. A count
-of five or more is FAILED. Print `stage: finish-pr n/5` from the saved record and restate it at every handoff.
+(5), C (3), R (3), W (6) and P (3) are separate keys of the same record, each reserved before the attempt it
+counts. A count of five or more is FAILED for the stage counter. Print `stage: finish-pr n/5` from the saved record and restate it at every handoff.
 Never reset a counter or a tripped Ralph circuit breaker, however the request arrives, and never retry a
 missing prerequisite.
 
