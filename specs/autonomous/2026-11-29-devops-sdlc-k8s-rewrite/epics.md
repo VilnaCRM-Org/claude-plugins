@@ -147,6 +147,8 @@ which extends the hash-verified reader that their commands link to, so they run 
 Epic 1 is W5, of Epic 2 W6, of Epic 3 W11 and of Epic 4 W12, Epic 4 skill stories already run in W5 to W7, and `check --epic <n>` tolerates additive components of later
 additive epics, so the check holds at each of those waves (audited in the column of the releasability audit of `implementation-readiness.md`).
 
+**Recorded exception (W38):** Story 8.54 depends on Story 7.1 and both are in W38, although a wave holds only stories whose dependencies are in earlier waves. W38 is kept as implemented: Story 8.54 runs after Story 7.1 inside the wave, their files are disjoint (7.1: skills, agents, docs; 8.54: `tests/scenarios.json`, `tests/test_scenarios.py`) and the V9 of Story 8.54 runs after Story 7.1 landed.
+
 | Wave | Stories                                                          |
 | ---- | ---------------------------------------------------------------- |
 | W1   | 1.1, 1.4, 1.7, 2.10                                              |

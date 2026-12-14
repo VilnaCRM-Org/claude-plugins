@@ -371,7 +371,13 @@ def _plan_verdicts(args: dict[str, Any]) -> dict[str, Any]:
     """Select rules for planned components and check the planned verdict table."""
     with tempfile.TemporaryDirectory() as raw:
         root = pathlib.Path(raw)
-        _, text, _ = _cli(best_practice.main, ["select", "--components", args["ids"]])
+        code, text, err = _cli(
+            best_practice.main, ["select", "--components", args["ids"]]
+        )
+        if code != 0:
+            raise ValueError(
+                f"the rule selection failed with exit {code}: {err.strip()}"
+            )
         (root / "selection.txt").write_text(text, encoding="utf-8")
         rules = [line.split(" | ")[0] for line in text.splitlines()]
         planned = args.get("planned", [])

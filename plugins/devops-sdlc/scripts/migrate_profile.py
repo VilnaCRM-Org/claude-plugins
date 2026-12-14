@@ -5,7 +5,8 @@
 value of the existing ``make.*`` key of the stage it served, and only when the
 stage maps to such a key and X is a bare make target name:
 
-* the ``validate`` stage of a pulumi target maps to ``make.pulumi_validate``;
+* the ``validate`` stage of a pulumi target maps to ``make.pulumi_validate``, unless
+  its command needs credentials;
 * the ``test`` stage maps to ``make.stack_test`` only when the 0.1.0 command was
   an end-to-end test (its make target name says ``e2e``); a unit-test command
   is not mapped;
@@ -13,8 +14,9 @@ stage maps to such a key and X is a bare make target name:
 
 Whatever version 2 cannot hold is never dropped silently: every unmapped command,
 every target of the removed terraform and terraspace engines, every credentialed
-preview command and every environment entry (stack, account id, region,
-backend) is printed as one ``degrade_notes: <text>`` line on standard output.
+command at every stage (the validate stage included) and every environment entry
+(stack, account id, region, backend) is printed as one ``degrade_notes: <text>`` line
+on standard output.
 The output file starts from the shipped defaults for the keys the 0.1.0 profile
 did not have, is written with ``miniyaml.dumps`` and is checked with
 ``validate_profile.validate`` before it is written, so it always validates and a
@@ -23,8 +25,9 @@ second run on the same input is byte-identical.
 Usage: ``migrate_profile.py --json FILE --out FILE``
 
 Exit codes: 0 migrated, 1 nothing can be migrated (the result does not validate, for
-example because the input has no pulumi target; no file is written), 2 usage error or an
-input that is not a 0.1.0 profile.
+example because only terraform or terraspace targets were present; no file is written; a
+profile that keeps a helm target alone exits 0), 2 usage error or an input that is not a
+0.1.0 profile.
 """
 
 from __future__ import annotations

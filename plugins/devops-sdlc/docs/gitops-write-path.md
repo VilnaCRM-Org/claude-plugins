@@ -16,7 +16,7 @@ The skill [gitops-promotion](../skills/gitops-promotion/SKILL.md) applies it;
 2. The org App opens and merges the release pull request. Argo CD syncs test, and the Rollouts canary runs there with automatic rollback.
 3. After the soak in test and a green end-to-end run, only the org App fast-forwards `deploy/prod`. Promotion is the release pull request path; there is no second write path, because flag changes are pull requests on the flag files.
 
-The agent opens a pull request as a draft and marks it ready when the statuses `BMAD FR/NFR Review Gate` and `devops-sdlc/static-gates` are `success` on its head.
+The agent opens a pull request as a draft and marks it ready when the status `BMAD FR/NFR Review Gate` and, where the repository has a platform, `devops-sdlc/static-gates` are `success` on its head.
 It does not wait for the release pull request: a ready service pull request with the release pending ends the run `SUCCESS` with a hand-off note.
 
 ## Required checks

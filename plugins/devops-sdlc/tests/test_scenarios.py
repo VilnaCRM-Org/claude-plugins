@@ -1417,6 +1417,14 @@ class ReplayTests(unittest.TestCase):
                 with mock.patch.object(replay, "_cli", return_value=(code, out, "x")):
                     (line,) = replay.run_probe(probe)
                 self.assertIn("stale fixture", line)
+        plan = {
+            "name": "plan_verdicts",
+            "args": {"ids": "C-14", "planned": "all"},
+            "expect": {},
+        }
+        with mock.patch.object(replay, "_cli", return_value=(2, "", "boom")):
+            (line,) = replay.run_probe(plan)
+        self.assertIn("stale fixture", line)
         unowned = json.dumps({"components": [], "unowned": ["a/b"]})
         with mock.patch.object(replay, "_cli", return_value=(1, unowned, "")):
             self.assertEqual(replay.run_probe(probe), [])

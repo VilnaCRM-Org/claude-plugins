@@ -1942,6 +1942,7 @@ The generator that produced this file checked the following and the results are 
 - Dependencies: every `Depends on` id exists, is a 0.2.0 story or a smaller Epic 8 id, except 8.54 which depends on 6.6, 7.1 and 8.53; the Epic 8 graph is acyclic.
   The 0.2.0 sentence that every dependency is a smaller story id is false for the new edges from 0.2.0 stories to Epic 8 (for example 5.4 to 8.53); wave order is the valid build order for them (see Integration).
 - File ownership: inside each of the 11 Epic 8 waves no two stories write the same file; where two stories share a file (for example `scripts/qa_gates.py` in 8.15 and 8.20, `tests/test_component_catalog.py` in 8.7 and 8.14, `tests/test_component_state.py` in 8.2, 8.52 and 8.53, `tests/test_devops_tool.py` in 2.6 and 8.34), a dependency orders them.
+- Same-wave exception (W38): Story 8.54 depends on Story 7.1 and both are in W38; the wave is kept as implemented and the order inside it is 7.1 then 8.54. Their files are disjoint (7.1: skills, agents, docs; 8.54: `tests/scenarios.json`, `tests/test_scenarios.py`) and the V9 of Story 8.54 runs after Story 7.1 lands.
 - Size: 54 stories, 304 acceptance criteria, an average of 5.6 per story, 88.0 engineer-days.
 - Form: every story has the 0.2.0 sections (As a, I want, So that, Acceptance Criteria with Given, When and Then, Files, Traces, Verification, Depends on) and every acceptance criterion ends with the requirement ids that it proves.
 
