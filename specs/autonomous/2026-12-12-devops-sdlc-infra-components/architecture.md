@@ -15,7 +15,7 @@ and a guarded use of three MCP servers. The plugin authors and verifies infrastr
 | Target skills            | 20                           | 31 (10 new components, 1 best-practice skill; 6 Epic 4 skills extended)               |
 | Skill folders at 5.4     | 24 listed (14 + 10), 20 kept | 35 listed (14 + 10 + 11), 31 kept after 4 retire (AM-43)                              |
 | Scripts                  | 26                           | 36 (+10)                                                                              |
-| Test modules             | 30                           | 44 (+14)                                                                              |
+| Test modules             | 30                           | 77 (+47, exact pin; re-pinned at release)                                             |
 | Contract files           | 2                            | 5 (+3: component catalog, best practices, MCP servers)                                |
 | Plugin-root notices file | 0                            | 1 (`THIRD_PARTY_NOTICES.md`, only when adapted content exists; the pinned count is 1) |
 | Commands, agents, guides | 8, 10, 2                     | unchanged                                                                             |
@@ -756,7 +756,7 @@ that the first drafts named as new are not new modules: the `devops_k8s.py` test
 - Fault injection for each new runtime row: missing tool, crash, timeout, malformed artifact; each ends `ESCALATED` or a recorded `not run` that blocks `SUCCESS`.
 - Fixtures: all stored fixtures together at most 120 files and 600,000 bytes (NFR-29): at most 60 CRD schema files, one recorded-output file per runtime proof, three profile fixture folders, the registry fixtures, `org-plan-ids.txt`, `version-literals.allow`, a small SeaweedFS manifest, a fake webhook receiver script and drill artifact samples.
 
-Pinned counts that tests assert (AM-51): skills 31, scripts 36 (including `companion_check.py`, `best_practice.py` and `mcp_guard.py`), test modules 44,
+Pinned counts that tests assert (AM-51): skills 31, scripts 36 (including `companion_check.py`, `best_practice.py` and `mcp_guard.py`), test modules 77 (exact pin, owner decision 2026-12-14: the 44 first planned were a floor that the stories exceeded; the count is re-pinned at release in Story 7.5 to the final number),
 contract files 5 (the two 0.2.0 files plus `component-catalog.yml`, `best-practices.yml` and `mcp-servers.yml`), prompt-judge artifacts 51, commands 8, agents 10, guides 2,
 plugin-root notices file 1 (`THIRD_PARTY_NOTICES.md`).
 The script count is reached after the Story 7.1 cutover, because `devops.py` is still present until then and is not counted.

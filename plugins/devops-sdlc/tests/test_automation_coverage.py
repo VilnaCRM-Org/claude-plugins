@@ -684,6 +684,8 @@ class KubernetesBaselineTests(unittest.TestCase):
         )  # nosec B603
         self.assertEqual(result.returncode, 0, result.stderr)
         summary = json.loads(result.stdout)["summary"]
+        self.assertEqual(summary["reported_automation_numerator"], 0)
+        self.assertEqual(summary["applicable_denominator"], 40)
         self.assertEqual(summary["reported_automation_percentage"], 0)
         self.assertIs(summary["reported_automation_target_met"], False)
         self.assertIs(summary["externally_verified"], False)
@@ -797,6 +799,8 @@ class KubernetesBaselineTests(unittest.TestCase):
         self.assertIn("k8s-baseline-1", text)
         for identifier in self.NOT_OBSERVED:
             self.assertIn(identifier, text)
+        self.assertIn("owner item", text)
+        self.assertIn("open, not met", text)
 
 
 if __name__ == "__main__":

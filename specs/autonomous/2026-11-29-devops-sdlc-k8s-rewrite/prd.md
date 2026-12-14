@@ -484,8 +484,9 @@ Verification: `contract_check.py lint-manifests` compares chart reference and ch
 
 #### NFR-12 — Automation honesty
 
-The automation inventory is re-baselined on k8s task families; each row is `observed`, `simulated` or `blocked`; only observed rows count toward the rate; the observed rate is at least 90%.
-Verification: `automation_coverage.py` exits 0 and prints a rate of at least 90% with zero rows counted from a simulated source.
+The automation inventory is re-baselined on k8s task families; each row is `observed`, `simulated` or `blocked`; only observed rows count toward the rate; the observed rate is reported honestly. Plan correction (owner decision 2026-12-14): release 0.2.0 ships the reporter and the honest inventory (0 of 40 observed, 0.0%, since no cluster exists yet);
+the target of at least 90% becomes an owner item measured once the rehearsal node and the HA cluster run real operations, and the release gate records it as open, not met.
+Verification: `automation_coverage.py` exits 0 and prints the observed rate with zero rows counted from a simulated or fixture source, and reports the 90% target as not met while no observed rows exist.
 
 #### NFR-13 — Dependencies
 

@@ -1820,15 +1820,17 @@ So that the credentialed preview path no longer exists.
 
 **Depends on:** 2.6, 5.18
 
+**Plan correction (W36, Story 6.3):** the retired Terraform skill (`skills/terraform-terraspace/SKILL.md`) was edited for consistency with the helper change until Story 7.1 removes it.
+
 ### Story 6.4: Re-baselined automation inventory
 
 As a product owner,
 I want the 90 percent automation target measured over the k8s task families,
-So that the rate counts only observed rows.
+So that the rate counts only observed rows and the 90 percent target is reported honestly.
 
 **Acceptance Criteria:**
 
-- **Given** `docs/automation-inventory.md` and the data read by `automation_coverage.py`, **When** the script runs, **Then** it exits 0 and prints a rate of at least 90 percent over k8s task families with zero rows counted from a simulated source (NFR-12)
+- **Given** `docs/automation-inventory.md` and the data read by `automation_coverage.py`, **When** the script runs, **Then** it exits 0 and prints the observed rate over k8s task families as an observed count over the applicable rows, with zero rows counted from a simulated or fixture source, and reports the 90 percent target as not met and held by the owner until observed rows exist (NFR-12)
 - **Given** a row marked `simulated` or `blocked`, **When** the rate is computed, **Then** it does not count toward the numerator (NFR-12)
 - **Given** `scripts/automation_coverage.py`, **When** the diff against the 0.1.0 tag is read, **Then** only data and row-family lists changed (FR-35)
 
@@ -1842,6 +1844,9 @@ So that the rate counts only observed rows.
   changing its CLI, so the verification line names the inventory and the baseline)
 
 **Status (owner item):** open. The shipped inventory has no row backed by an observed run, so the reported rate is 0 percent and criterion 1 is not met. The owner supplies observed runs for at least 36 rows or amends criterion 1 and NFR-12 together; fixture evidence is never relabelled as actual.
+
+**Plan correction (owner decision 2026-12-14):** release 0.2.0 ships the reporter and the honest inventory. No cluster exists yet, so every row is fixture or simulated evidence and the reporter prints 0 of 40, which is 0.0 percent.
+The target of at least 90 percent over observed rows becomes an owner item, measured once the rehearsal node and the HA cluster run real operations (CI runs, merged pull requests, recorded real operations). The release gate (Story 7.5) records the target as open, not met. Fixture evidence is never relabelled as actual.
 
 **Depends on:** 6.1
 
@@ -1922,7 +1927,7 @@ So that coverage, style, types, security and complexity hold for the whole surfa
 - **Given** an import test and a network test, **When** they run, **Then** no non-stdlib import exists and every network-capable script refuses to run without `--allow-network` (NFR-13)
 - **Given** a grep test, **When** it runs, **Then** `shell=True` and `os.system` do not occur in `scripts/` (NFR-5)
 
-**Integration note (delta bundle, IR-82):** the surface is 36 script modules and the test modules are 44 (the delta table of counts); the criteria hold for every module.
+**Integration note (delta bundle, IR-82):** the surface is 36 script modules and the test modules are pinned at an exact count of 77 (the delta table of counts); the criteria hold for every module.
 
 **Files:** `tests/test_script_hygiene.py`
 
@@ -1930,7 +1935,7 @@ So that coverage, style, types, security and complexity hold for the whole surfa
 the invocations in `commands/do-sdlc-finish-pr.md`, `commands/do-sdlc-setup.md` and `commands/do-sdlc-qa.md`, and `.github/workflows/devops-k8s-fixtures.yml` (protected-config, flag only).
 
 **Further wiring files:** `commands/do-sdlc-implement.md` (branch and commit reuse sentence required by Story 6.6), `commands/do-sdlc-review.md`, seven skill `SKILL.md` files (the flag on the `fr_nfr_gate.py` and `hosting_scope.py` fetch calls), `tests/test_redaction.py` and `tests/test_companion_check.py` (Story 6.5).
-The test modules number more than the 44 of the plan because the stories split tests by script, command, skill and gate; the test pins 44 as a floor.
+**Plan correction (owner decision 2026-12-14):** the test modules number more than the 44 first planned because the stories split tests by script, command, skill and gate. The test pins the exact count of 77 (`test_the_test_module_count_equals_the_pinned_count`), so a deleted module is caught. The count is re-pinned at release (Story 7.5) to the final number.
 
 **Traces:** NFR-2, NFR-5, NFR-13
 
@@ -2044,8 +2049,9 @@ So that 0.2.0 ships only when every bar holds.
 
 - **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result/<N>-<slug>.json` accepts the release run record of its release issue (FR-18, NFR-14)
 - **Given** every command of the Constraints verification rule and the fixtures workflow, **When** they run, **Then** all exit 0 with 0 lint findings, 100% coverage, the scenario judge reporting zero failing scenarios and zero mis-judged controls (NFR-1, NFR-2, NFR-3)
-- **Given** the command recorder over the catalog, **When** it is read, **Then** it shows zero mutating calls to non-local contexts, and the automation rate is at least 90 percent (NFR-8, NFR-12)
-- **Given** the component counts, **When** they are checked, **Then** 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, 44 test modules, 5 contract files and `THIRD_PARTY_NOTICES.md` are present, `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7` prints a `CORPUS` of at most 816,000 bytes (ADR-38, ADR-46 of the delta) and a `SNAPSHOT`
+- **Given** the command recorder over the catalog, **When** it is read, **Then** it shows zero mutating calls to non-local contexts, and the automation rate is reported as observed over applicable rows, with the 90 percent target recorded as an open owner item and not as met (NFR-8, NFR-12)
+- **Given** the component counts, **When** they are checked, **Then** 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, the pinned test-module count of Story 6.8 (77 at W37, re-pinned here to the final number), 5 contract files and `THIRD_PARTY_NOTICES.md` are present,
+  `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7` prints a `CORPUS` of at most 816,000 bytes (ADR-38, ADR-46 of the delta) and a `SNAPSHOT`
   within `MAX_SNAPSHOT_BYTES = 6_500_000` bytes
   and `MAX_FILES = 810` with no symlink (ADR-40), and `RELEASE_POINT=1 RELEASE_EPIC=7 "$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_release_points.py` passes (FR-22, FR-33)
 

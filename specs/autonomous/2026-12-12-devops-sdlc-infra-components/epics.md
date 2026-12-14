@@ -1845,7 +1845,7 @@ Epic 8 lands after the Epic 4 stories that it extends (4.1 to 4.5) and before St
 | ------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
 | Target skills (final)    | 20 (Story 5.4 text says 21)                            | 31 (AM-43); 35 folders at Story 5.4                                                         |
 | Script modules (final)   | 26                                                     | 36                                                                                          |
-| Test modules (final)     | 30                                                     | 44                                                                                          |
+| Test modules (final)     | 30                                                     | 77 (exact pin; re-pinned at release in Story 7.5)                                           |
 | Contract files           | 2                                                      | 5 (`component-catalog.yml`, `best-practices.yml`, `mcp-servers.yml` added)                  |
 | Notices file             | 0                                                      | 1 (`THIRD_PARTY_NOTICES.md`)                                                                |
 | Prompt-judge artifacts   | 40 plus retiring                                       | 51 plus retiring (`expected_artifacts()`)                                                   |

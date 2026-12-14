@@ -230,12 +230,12 @@ class NetworkTests(unittest.TestCase):
         names = {path.stem for path in script_files()}
         self.assertEqual(len(names - {"devops"}), 36)
 
-    def test_the_test_module_count_reaches_the_plan_floor(self) -> None:
-        # The plan counts 44 test modules; the tree holds more because the stories
-        # split the tests by script, command, skill and gate. The plan number is the
-        # floor: a missing module is a regression, an extra one is not.
+    def test_the_test_module_count_equals_the_pinned_count(self) -> None:
+        # Exact pin (owner decision 2026-12-14): the stories split the tests by
+        # script, command, skill and gate, so the count is 77, not the 44 first
+        # planned. A deleted module fails here. Story 7.5 re-pins the final number.
         modules = list(Path(__file__).resolve().parent.glob("test_*.py"))
-        self.assertGreaterEqual(len(modules), 44)
+        self.assertEqual(len(modules), 77)
 
     def refused(self, call) -> tuple[int, str]:
         errors = io.StringIO()
