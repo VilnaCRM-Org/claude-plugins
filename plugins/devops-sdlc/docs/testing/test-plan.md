@@ -79,6 +79,7 @@ this finite corpus as all possible tests or claim every requirement fully proven
 ## Recorded deviations from the plan (wave W36, Stories 6.1 to 6.3)
 
 - The workflow template of the gitops-promotion skill runs `python3 -I` on a GitHub runner, which holds no host trust contract. The prompt-contract test lists that one template as the single exception to the bare-interpreter rule, next to git, gh, make, `"$TRUSTED_PYTHON" -I` and bmalph. This is an owner question; the default taken is to keep the exception.
-- Files outside the Files lines of the stories were edited for consistency: the testing documents (`test-plan.md`, `test-cases.md`), `README.md`, the execution-policy and preview-authorization documents, `skills/AI-AGENT-GUIDE.md`, the terraform-terraspace and platform-contract skills, `test_discovery.py`, `test_review_command.py` and three commands and agents. None is protected configuration. Stories 7.1 and 7.2 should expect these edits.
+- Files outside the Files lines of the stories were edited for consistency: the testing documents (`test-plan.md`, `test-cases.md`), `README.md`, the execution-policy and write-path documents, `skills/AI-AGENT-GUIDE.md`, the retired Terraform skill and the platform-contract skill, `test_discovery.py`, `test_review_command.py` and three commands and agents. None is protected configuration.
+  Stories 7.1 and 7.2 should expect these edits.
 - The scenario id `secret-redaction` was renamed `credential-masking`, so that a whole-text redaction scan of the catalog finds no match on the scenario id.
 - `behavior_judge.py` passes the judge-snapshot argument for every plugin session, as ADR-46 and AM-67 require, so that Story 6.5 finds the caller compliant.

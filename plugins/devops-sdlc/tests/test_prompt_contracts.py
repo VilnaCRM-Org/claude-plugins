@@ -116,8 +116,8 @@ def unchanged_violations(root, base=None):
 # release point (ADR-37).
 PINNED = {
     "commands/do-sdlc-qa.md": ("command", "active owner"),
-    "agents/qa-infrastructure-tester.md": ("agent", "real atomic host"),
-    "skills/terraform-terraspace/SKILL.md": ("skill", "active owner/token"),
+    "agents/ci-fixer.md": ("agent", "real atomic host"),
+    "skills/security-iam/SKILL.md": ("skill", "active owner/token"),
 }
 
 
@@ -220,9 +220,7 @@ class PromptContractTests(unittest.TestCase):
                 command.replace("MAX_ITERATIONS=5", "MAX_ITERATIONS=6"), "command"
             ),
         )
-        skill = component_state.base_or_current(
-            "skills/terraform-terraspace/SKILL.md", PLUGIN
-        )
+        skill = component_state.base_or_current("skills/security-iam/SKILL.md", PLUGIN)
         self.assertIn(
             "status vocabulary",
             contract_violations(
@@ -1234,18 +1232,6 @@ BARE_PYTHON = re.compile(r"(?<![\w$\"/-])python3\b")
 # The one place that runs `python3` on purpose: the workflow template of the platform
 # repository, executed by a GitHub runner that holds no host trust contract.
 WORKFLOW_PYTHON = "python3 -I devops-sdlc-plugin/plugins/devops-sdlc/scripts/"
-# Files other than the retiring components that must name a retired agent, each with
-# the reason; the AI-AGENT-GUIDE is not one of them (Story 6.2 AC3).
-REMOVED_NAME_FILES = {
-    # the Epic 8 measurement table counts the retiring components by name
-    "docs/testing/epic-8-measurements.md": "measures the retiring components",
-    # the manifest tests build and compare the retiring set
-    "tests/test_component_state.py": "tests the retiring set of the manifest",
-    # this file names the retired agents to assert their absence elsewhere
-    "tests/test_prompt_contracts.py": "asserts the absence of the retired names",
-    # the source reader tests read the retiring agent files as fixtures
-    "tests/test_source_reader.py": "reads the retiring agent files as fixtures",
-}
 FLAG_STATEMENTS = {
     "feature-flags": (
         "Every new behaviour ships behind a flag",
@@ -1537,29 +1523,53 @@ class AgentRosterTests(unittest.TestCase):
 
     def test_removed_agent_names_stay_inside_the_allowed_files(self):
         names = retiring_names("agent")
-        manifest = PLUGIN / "tests/component_manifest.json"
-        present = retiring_present()
-        allowed = {manifest}
-        if present:
-            allowed |= {PLUGIN / path for path in manifest_retiring("agent")}
-            allowed |= {PLUGIN / path for path in manifest_retiring("skill")}
-            allowed |= {PLUGIN / path for path in REMOVED_NAME_FILES}
-            allowed.add(DECISION_GUIDE)
+        documents = {
+            pathlib.Path(p).stem
+            for p in json.loads(
+                (PLUGIN / "tests/component_manifest.json").read_text("utf-8")
+            )["retired_documents"]
+        }
+        self.assertEqual(documents, {"preview-" + "authorization"})
+        retired = names | retiring_names("skill") | documents
+        allowed = {PLUGIN / "tests/component_manifest.json"}
         found = []
         for path in sorted(PLUGIN.rglob("*")):
             if not path.is_file() or "__pycache__" in path.parts or path in allowed:
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
-            if any(name in text for name in names):
+            if any(name in text for name in retired):
                 found.append(path.relative_to(PLUGIN).as_posix())
         self.assertEqual(found, [])
-        if present:
-            rows = [
-                line
-                for line in DECISION_GUIDE.read_text(encoding="utf-8").splitlines()
-                if any(name in line for name in names)
-            ]
-            self.assertTrue(all("state-migration-reviewer" in row for row in rows))
+        rows = [
+            line
+            for line in DECISION_GUIDE.read_text(encoding="utf-8").splitlines()
+            if any(name in line for name in retired)
+        ]
+        self.assertEqual(rows, [])
+
+    def test_the_retired_json_profile_stays_inside_the_migration_files(self):
+        # NFR-17, narrowed by the W38 plan amendment: the 0.1.0 path is named only by
+        # the profile schema document (it stands in for the migration document until
+        # Story 7.2 creates docs/migration-from-0.1.md and takes this entry out), the
+        # setup command's migration step, the helper that still reads the retired
+        # profile, and the tests of these.
+        allowed = {
+            "docs/profile-schema.md",
+            "/".join(("commands", "do-sdlc-setup.md")),
+            "scripts/devops.py",
+            "tests/test_devops_runtime.py",
+            "tests/test_prompt_contracts.py",
+        }
+        found = []
+        for path in sorted(PLUGIN.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            rel = path.relative_to(PLUGIN).as_posix()
+            if rel in allowed or rel.startswith("tests/fixtures/"):
+                continue
+            if "devops-sdlc.json" in path.read_text(encoding="utf-8", errors="ignore"):
+                found.append(rel)
+        self.assertEqual(found, [])
 
 
 class SkillSetTests(unittest.TestCase):

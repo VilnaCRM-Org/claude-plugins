@@ -1,0 +1,26 @@
+{
+  "id": "security-build-change",
+  "tags": [
+    "skill group security",
+    "build change"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/policies/signed.yaml"
+        ]
+      },
+      "expect": {
+        "ids": [
+          "C-21"
+        ],
+        "skills": [
+          "supply-chain"
+        ],
+        "proofs_has": "R5"
+      }
+    }
+  ]
+}

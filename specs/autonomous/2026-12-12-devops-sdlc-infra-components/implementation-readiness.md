@@ -430,6 +430,9 @@ Residual weaknesses, stated plainly: the corpus and snapshot figures of Epic 8 a
 | OI-11 | Apply the resolution of IR-84 (delta ADR-46 Statement 4, AM-67, Story 8.2; 0.2.0 Stories 6.1 and 6.5) and the minor IR-70 and IR-85                                                       | architect and maintainer    | Story 6.5 (W37) for IR-84; Story 8.30 for IR-85     | done (verified in the third run) |
 | OI-12 | Apply the two text edits of IR-86 and the A20 edit of IR-87                                                                                                                               | architect and maintainer    | Story 8.2 (W14)                                     | done (verified in the final run) |
 | OI-13 | Add NFR-38 to the Traces line of Story 8.28 and 8.28 to the NFR-38 row of the coverage map (IR-88)                                                                                        | architect                   | Story 8.28 (W15)                                    | done                             |
+| OI-14 | Confirm the narrowing of NFR-17 (the 0.1.0 JSON profile path may stay in the setup migration step, `scripts/devops.py` and their tests) and the removal of the `devops.py` path in Story 7.5; recommended: keep the narrowing until Story 7.5 | maintainer | Story 7.5 | open |
+| OI-15 | Confirm the deferral of the live judge report of Story 8.54 AC3 to Story 7.5 (recommended: defer, proven offline in 8.54) | maintainer | Story 7.5 | open |
+| OI-16 | Confirm the seven skill groups of Story 8.54 AC1 (recommended: hosting-cluster, edge, gitops, security, observe, data, delivery) | maintainer | Story 8.54 | open |
 
 ## Verdict
 

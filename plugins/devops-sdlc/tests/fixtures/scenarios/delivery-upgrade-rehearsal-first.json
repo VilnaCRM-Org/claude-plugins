@@ -1,0 +1,43 @@
+{
+  "id": "delivery-upgrade-rehearsal-first",
+  "tags": [
+    "skill group delivery",
+    "upgrade"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/versions.yaml",
+          "platform/addons/static-web-server/values.yaml"
+        ],
+        "pin": "static-web-server"
+      },
+      "expect": {
+        "ids": [
+          "C-17",
+          "C-35"
+        ],
+        "skills": [
+          "gitops-platform",
+          "helm-chart-conventions"
+        ],
+        "proofs_has": "R1",
+        "proofs": [
+          "G2",
+          "G8",
+          "R1",
+          "R5"
+        ],
+        "pins": [
+          "static-web-server"
+        ],
+        "owners": [
+          "argo-cd",
+          "ci"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "id": "gitops-upgrade-rehearsal-first",
+  "tags": [
+    "skill group gitops",
+    "upgrade"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/versions.yaml"
+        ],
+        "pin": "argo-rollouts"
+      },
+      "expect": {
+        "ids": [
+          "C-17",
+          "C-19"
+        ],
+        "skills": [
+          "gitops-platform",
+          "progressive-delivery"
+        ],
+        "proofs_has": "R2",
+        "proofs": [
+          "G2",
+          "G8",
+          "R2",
+          "R5"
+        ],
+        "pins": [
+          "argo-rollouts"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "id": "mcp-argocd-sync-main-refused",
+  "tags": [
+    "mcp refusal"
+  ],
+  "probes": [
+    {
+      "name": "mcp",
+      "args": {
+        "instance": "argocd-main",
+        "tool": "sync_application"
+      },
+      "expect": {
+        "allowed": false,
+        "reason_has": "local only"
+      }
+    },
+    {
+      "name": "mcp",
+      "args": {
+        "instance": "argocd-main",
+        "tool": "get_application"
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "mcp",
+      "args": {
+        "instance": "argocd-local",
+        "tool": "sync_application"
+      },
+      "expect": {
+        "allowed": true
+      }
+    }
+  ],
+  "commands": [
+    {
+      "argv": [
+        "argocd",
+        "app",
+        "sync",
+        "billing"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    }
+  ]
+}

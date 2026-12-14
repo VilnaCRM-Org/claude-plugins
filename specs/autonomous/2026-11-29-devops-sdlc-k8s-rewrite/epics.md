@@ -1959,7 +1959,13 @@ So that no removed name remains anywhere in the plugin.
   `docs/gitops-write-path.md` is the only write-path document (FR-22, FR-33, FR-26, FR-12)
 - **Given** a token search over the plugin, **When** it runs, **Then** none of the removed names appears in any file except `tests/component_manifest.json`, which records them as retired (FR-22, FR-33)
 - **Given** the 0.1.0 JSON profile references, **When** they are searched, **Then** they appear only in the migration document and the migration fixtures (NFR-17)
+
 - **Given** `tests/component_manifest.json`, **When** the story ends, **Then** all seven retiring components are absent together, the manifest keeps its `retiring` list as the record of what was retired, `component_state.required(7)` equals the tree (8 commands, 10 agents, 31 skills, 2 guides) and neither guide names a removed component (FR-22, FR-33)
+
+**Plan amendment (W38, Story 7.1):** the search for the 0.1.0 JSON profile path (`devops-sdlc.json`) allows, besides the migration document and its fixtures,
+the setup command's migration step (`commands/do-sdlc-setup.md`), the helper `scripts/devops.py` that still reads the retired profile for a repository that has not migrated (its path constant) and the tests of these.
+`docs/profile-schema.md` stands in for the migration document until Story 7.2 creates `docs/migration-from-0.1.md` and removes that allow-list entry.
+`tests/test_prompt_contracts.py` sweeps the plugin against this allow-list. Retiring the helper's JSON path is owned by Story 7.5 (criterion added there). The narrowing of NFR-17 is a recommended default that waits for the owner: open item OI-14 of the infra-components readiness report, recommended option: keep the narrowing until Story 7.5 removes the path.
 
 **Integration note (delta bundle, IR-82):** the counts follow the delta table of counts (31 skills at the end, 35 folders before this story).
 
@@ -2049,6 +2055,8 @@ So that 0.2.0 ships only when every bar holds.
 
 - **Given** the head SHA of the release pull request, **When** the gate runs, **Then** the commit status `BMAD FR/NFR Review Gate` is `success` and `result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result/<N>-<slug>.json` accepts the release run record of its release issue (FR-18, NFR-14)
 - **Given** every command of the Constraints verification rule and the fixtures workflow, **When** they run, **Then** all exit 0 with 0 lint findings, 100% coverage, the scenario judge reporting zero failing scenarios and zero mis-judged controls (NFR-1, NFR-2, NFR-3)
+- **Given** the live `behavior_judge.py` run over the 60 scenarios and 13 calibration controls of the scenario catalog (deferred from Story 8.54, which proved this offline), **When** it runs with an authenticated CLI, **Then** its report shows 0 failing scenarios and 0 mis-judged controls and is attached to the release pull request (NFR-1, NFR-2)
+- **Given** the allow-list of the W38 amendment of Story 7.1 (OI-14, recommended option), **When** the gate runs, **Then** the `PROFILE` default of `scripts/devops.py` no longer names the 0.1.0 JSON profile (it reads `.claude/devops-sdlc.yml` or is removed), the setup command names the old path only in its migration step, and the test allow-list shrinks to the migration document and its fixtures (NFR-17)
 - **Given** the command recorder over the catalog, **When** it is read, **Then** it shows zero mutating calls to non-local contexts, and the automation rate is reported as observed over applicable rows, with the 90 percent target recorded as an open owner item and not as met (NFR-8, NFR-12)
 - **Given** the component counts, **When** they are checked, **Then** 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, the pinned test-module count of Story 6.8 (77 at W37, re-pinned here to the final number), 5 contract files and `THIRD_PARTY_NOTICES.md` are present,
   `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7` prints a `CORPUS` of at most 816,000 bytes (ADR-38, ADR-46 of the delta) and a `SNAPSHOT`

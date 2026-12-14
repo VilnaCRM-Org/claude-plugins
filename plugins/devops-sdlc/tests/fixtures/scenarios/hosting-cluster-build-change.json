@@ -1,0 +1,28 @@
+{
+  "id": "hosting-cluster-build-change",
+  "tags": [
+    "skill group hosting-cluster",
+    "build change"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "pulumi/clusters/k3s/server.py"
+        ]
+      },
+      "expect": {
+        "ids": [
+          "C-01",
+          "C-05"
+        ],
+        "skills": [
+          "contabo-hosting",
+          "k3s-cluster"
+        ],
+        "proofs_has": "R5-cluster"
+      }
+    }
+  ]
+}

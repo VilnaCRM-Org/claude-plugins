@@ -1,0 +1,26 @@
+{
+  "id": "edge-build-change",
+  "tags": [
+    "skill group edge",
+    "build change"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/addons/cert-manager/clusterissuer.yaml"
+        ]
+      },
+      "expect": {
+        "ids": [
+          "C-15"
+        ],
+        "skills": [
+          "edge-gateway"
+        ],
+        "proofs_has": "R5"
+      }
+    }
+  ]
+}

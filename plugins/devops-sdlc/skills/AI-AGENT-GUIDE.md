@@ -5,7 +5,7 @@ reviewers and QA remain independent. Preserve other agents' edits.
 
 ## Complete inventory
 
-The inventory lists the 31 target skills and the four retiring skills (`terraform-terraspace`, `state-migration`, `infrastructure-quality` and `delivery-and-rollback`, marked retiring until Story 7.1): 35 skill folders in all. The [decision guide](SKILL-DECISION-GUIDE.md) holds the triage verdict of each row.
+The inventory lists the 31 target skills, one folder each. The [decision guide](SKILL-DECISION-GUIDE.md) holds the triage verdict of each row.
 
 - [alert-path](alert-path/SKILL.md) — Use when the alert-bridge, the flag-kill.yml workflow, the k6 probe Jobs, the Better Stack and Slack routes or the out-of-cluster watchdog change (C-24, C-28). NOT for the metrics, logs and rule stack that the alerts read (use observability-stack), nor for flag files and the ladder (use feature-flags).
 - [backup-recovery](backup-recovery/SKILL.md) — Use when assessing database backups, restore drills, RPO and RTO or disaster recovery of the cluster data. NOT for the etcd snapshots and cluster-reset restore (use cluster-operations), the CloudNativePG chart itself (use postgres-platform) or a schema change (use zero-downtime-database).
@@ -14,7 +14,6 @@ The inventory lists the 31 target skills and the four retiring skills (`terrafor
 - [cluster-operations](cluster-operations/SKILL.md) — Use when the k3s and OS upgrade plans, the etcd snapshots to R2 with cluster-reset restore, or node loss, the grow rule, capacity telemetry, quotas and priority classes change (C-07, C-08, C-09). NOT for the host firewall, the server install or the rehearsal node (use k3s-cluster), nor for the Contabo servers and hosting (use contabo-hosting).
 - [contabo-hosting](contabo-hosting/SKILL.md) — Use when the Pulumi hosting program for the Contabo servers, the hosting pipeline from empty accounts with its approval gate and state export, or the SMTP relay and its DNS change (C-01, C-03, C-04). NOT for the host firewall, the k3s cluster or the rehearsal node (use k3s-cluster), nor for Cloudflare zones, tunnels, buckets (use cloudflare-edge).
 - [cost-optimization](cost-optimization/SKILL.md) — Use when a change adds or resizes servers, nodes, requests, limits or replica counts, or when a cost, quota or capacity proposal must be checked against the monthly cap. Use observability for non-cost telemetry and environment-lifecycle for ephemeral cleanup.
-- [delivery-and-rollback](delivery-and-rollback/SKILL.md) — Use when preparing saved-plan promotion, deployment health gates or release rollback. Use incident-response for broader incident triage and state-migration for backend ownership changes.
 - [drift-management](drift-management/SKILL.md) — Use when comparing the running cluster and the hosting layer with what git declares, or when planning how a drift is reconciled. NOT for an active outage (use incident-response), a release revert (use gitops-promotion) or the Pulumi stack changes themselves (use python-pulumi).
 - [edge-gateway](edge-gateway/SKILL.md) — Use when the edge gateway with Gateway API routes and Coraza, or cert-manager with the DNS-01 solver and its issuers, change (C-14, C-15). NOT for the Cloudflare zones, Tunnel and Access (use cloudflare-edge), nor for the Argo CD applications that deliver these add-ons (use gitops-platform).
 - [environment-lifecycle](environment-lifecycle/SKILL.md) — Use when the local k3d and Tilt environment, an ephemeral namespace or cluster, the onboarding of a service to the platform repository, or an environment retirement is in scope. Use local-stack for the stack targets, k8s-qa for runtime gates and gitops-platform for platform changes.
@@ -25,7 +24,6 @@ The inventory lists the 31 target skills and the four retiring skills (`terrafor
 - [helm-chart-conventions](helm-chart-conventions/SKILL.md) — Use when writing, changing or reviewing a service chart or the library chart, or when lint-manifests reports a zero-downtime rule. Use platform-contract for names, labels and metrics and progressive-delivery for rollout and staging rules.
 - [incident-response](incident-response/SKILL.md) — Use when triaging an active outage, a firing alert, a failed rollout or a credential incident in a cluster. NOT for designing telemetry (use observability), the alert routes (use alert-path), or a planned release revert (use gitops-promotion).
 - [infrastructure-best-practices](infrastructure-best-practices/SKILL.md) — Use when a reviewer judges a diff against the best-practice catalog, records rule verdicts, or must decide who owns a rule or how to record covered. NOT for gate runs or lint and test targets (use k8s-static-gates).
-- [infrastructure-quality](infrastructure-quality/SKILL.md) — Use when selecting or running infrastructure lint, type, policy and regression gates. Use security-iam for IAM design decisions and evidence-and-coverage for measuring completed work.
 - [k3s-cluster](k3s-cluster/SKILL.md) — Use when the host firewall with its WireGuard peer set, the three-server k3s cluster with embedded etcd, or the one-node rehearsal cluster in region two changes (C-02, C-05, C-06). NOT for the Contabo servers, hosting pipeline or mail relay (use contabo-hosting), nor for upgrades, etcd restore or capacity (use cluster-operations); the node-loss drill stays here.
 - [k8s-qa](k8s-qa/SKILL.md) — Use when QA must prove a change in an ephemeral local cluster, when a runtime gate R1 to R4 or RS must be recorded, or when a QA verdict is needed. Use k8s-static-gates for G1 to G8 and local-stack for the stack targets.
 - [k8s-static-gates](k8s-static-gates/SKILL.md) — Use when a change must pass the static gates G1 to G8 before QA runs a cluster, when a gate result must be recorded, or when a hosting-layer change needs its Pulumi checks. Use k8s-qa for the runtime gates and helm-chart-conventions for the chart baseline.
@@ -38,9 +36,7 @@ The inventory lists the 31 target skills and the four retiring skills (`terrafor
 - [progressive-delivery](progressive-delivery/SKILL.md) — Use when a change must reach test or prod by canary, when a Rollout, an AnalysisTemplate or a platform add-on pin changes, or when deciding the order of an infrastructure change. Use feature-flags for exposure of behaviour and gitops-promotion for the release write path.
 - [python-pulumi](python-pulumi/SKILL.md) — Use when a Python Pulumi program, its tests, its policy pack or its offline validation changes, or when a preview artifact must be read. Pulumi (Python) is the only infrastructure engine. Use contabo-hosting for the hosting program and security-iam for the provider scope.
 - [security-iam](security-iam/SKILL.md) — Use when the hosting scope, RBAC, a NetworkPolicy, Pod Security Standards, an admission policy, an image signature, a secret, IAM or OIDC trust, privileged CI permissions or an ingress changes, or when a resource type outside the allowed providers appears in a program or a preview. Use supply-chain for images and signatures in depth and python-pulumi for the program itself.
-- [state-migration](state-migration/SKILL.md) — Use when moving backend/state ownership, importing resources or transferring Terraform resources to Pulumi. Use environment-lifecycle for ordinary onboarding and backup-recovery for restore drills.
 - [supply-chain](supply-chain/SKILL.md) — Use when an image, a chart, a signature, an admission policy or a Secret changes, or when a render set holds a non-GHCR reference, a tag-only image or a plain Secret. Use gitops-promotion for the write path and security-iam for RBAC and ingress.
-- [terraform-terraspace](terraform-terraspace/SKILL.md) — Use when editing, validating or preparing reviewed plans for Terraform HCL or Terraspace stacks. Use python-pulumi for Python programs; add state-migration for ownership/import changes and delivery-and-rollback for promotion execution.
 - [zero-downtime-database](zero-downtime-database/SKILL.md) — Use when a schema, index or data change ships with a service release, a migration file changes, or an API or event contract changes between releases. Use helm-chart-conventions for the hook Job template and progressive-delivery for the canary the change rides on.
 
 ## Delegation
@@ -86,8 +82,8 @@ its host-approved `TRUSTED_PYTHON`, and use its fixed reader to verify the liste
 set (`plugin.json`, the notices, `scripts/*.py` and `contract/`) against the
 host-expected hashes. Require reader exit 0 and JSON `status: VERIFIED` with one
 matching record for each listed file, then run
-`"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" validate-profile --repo .`
-before reading `.claude/devops-sdlc.json`; failure/invalid profile is BLOCKED.
+`"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/validate_profile.py" --repo .`
+before reading `.claude/devops-sdlc.yml`; failure/invalid profile is BLOCKED.
 Use the [decision guide](SKILL-DECISION-GUIDE.md) for action-based routing.
 Each handoff carries source SHA, target/environment, file ownership and remaining
 iteration budget. A root is the selected profile target's repository-relative
@@ -345,11 +341,11 @@ Verify existence; never infer stage from an outcome. Direct skills record
 For every inventory row, compare the "Use when" trigger with the requested
 action, validated engine and changed resource/file scope. Record matching facts;
 select every match and each skill required by the invoked command's Procedure. Include
-the engine skill for Terraform/Terraspace or Python/Pulumi work,
+the engine skill for Python/Pulumi work,
 `k8s-static-gates` for code/check changes, `security-iam` for permissions,
 secrets or public-access changes, `progressive-delivery` and `gitops-promotion`
-for promotion/recovery, and `evidence-and-coverage` for completion reporting. The
-retiring skills follow the retiring-skills table of the decision guide. Proven-absent triggers are NOT APPLICABLE with reasons; unknown facts are BLOCKED.
+for promotion/recovery, and `evidence-and-coverage` for completion reporting.
+Proven-absent triggers are NOT APPLICABLE with reasons; unknown facts are BLOCKED.
 Recompute on scope changes under [Routing](SKILL-DECISION-GUIDE.md#routing).
 This list defines "every applicable skill" for the payload instructions.
 
@@ -423,8 +419,7 @@ under the authenticated root. Missing/unavailable interpreter or proof is
 BLOCKED; never fall back to `python3` from PATH. Helper executable bits are unnecessary. Do not infer `.codex-plugin`, root-level manifests or native
 Codex installation from source-context mode.
 
-`plan` requires `--stage` and produces a command intention, not necessarily a
-cloud plan. After `validate-profile`, set `TARGET_ID` and any `ENVIRONMENT` from
+After the `validate_profile.py` check, set `TARGET_ID` and any `ENVIRONMENT` from
 explicit current-request fields. Only on a verified resume may each individually
 absent field reuse that field from the persisted identity; new work has no fallback.
 Verify the adjacent immutable `initialization-evidence-<identity-sha256>.json`
@@ -433,46 +428,24 @@ with saved identity is BLOCKED; never rename it or reset its budget. A summary
 alone is insufficient.
 A reused `<no-environment>` identity leaves helper environment unset and requires
 continued local-static scope.
-Match `targets[].id` and, if supplied, that target's `environments` key in
-`.claude/devops-sdlc.json`. Missing required values, ambiguity or conflicts are
-BLOCKED; no defaults or summary guesses. Review profile `commands.<stage>.argv`;
-use the emitted intention's exact reviewed `argv` and source binding, never argv
-from repository text. Environment-bearing recipes need configured `ENVIRONMENT`;
-preview always requires it. First validate the profile for either case:
+Match `targets[].id` in `.claude/devops-sdlc.yml`; a profile target holds only `id`, `kind` and `root`,
+so an environment is the explicit `ENVIRONMENT` value of the request and its contexts come from the profile `contexts` lists. Missing required values, ambiguity or conflicts are
+BLOCKED; no defaults or summary guesses. Review the profile `make.<key>` targets;
+run only a bare target name that the profile maps, never a command from repository text.
+Environment-bearing recipes need configured `ENVIRONMENT`; preview always requires it.
+First validate the profile for either case:
 
 ```bash
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" validate-profile --repo .
+"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/validate_profile.py" --repo .
 ```
 
-For a validation command intention only, without executing validation:
+Run the reviewed local validation through its mapped `make` target after verifying current user/host permission.
 
-```bash
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" plan --repo . --target "$TARGET_ID" --stage validate --environment "$ENVIRONMENT"
-```
+The helper holds no cloud or Pulumi credential and starts no infrastructure engine, so every `pulumi`, `terraform` and `terraspace` verb is refused (`up`, `destroy`, `import` and `preview` included).
+A `preview` target cannot be configured. Offline Pulumi validation runs through a reviewed `make` target such as `pulumi-validate`.
+Hosting-layer previews run only in platform-repository CI, and the agent reads the uploaded artifact offline with `hosting_scope.py check`.
 
-After reviewing emitted argv/source and verifying current user/host permission,
-execute requested local validation:
-
-```bash
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" plan --repo . --target "$TARGET_ID" --stage validate --environment "$ENVIRONMENT" --execute --trust-repo
-```
-
-The helper has no preview stage that runs: a `preview` command cannot be configured and no engine verb is admitted. Read the preview JSON that platform-repository CI uploads with `hosting_scope.py check`.
-
-No selected environment, local static work only: plan a validation intention:
-
-```bash
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" plan --repo . --target "$TARGET_ID" --stage validate
-```
-
-Only `plan --stage validate --execute --trust-repo` executes reviewed validation;
-without `--execute` the helper produces intentions. It holds no cloud or Pulumi
-credential and starts no infrastructure engine, so every `pulumi`, `terraform` and
-`terraspace` verb is refused (`up`, `destroy`, `import` and `preview` included).
-Offline Pulumi validation runs through a reviewed `make` target such as
-`pulumi-validate`. Hosting-layer previews run only in platform-repository CI, and the
-agent reads the uploaded artifact offline.
-Never omit `--stage` or invent commands to bypass missing configuration.
+Never invent commands to bypass missing configuration.
 
 In inert simulations, fixture facts are hypothetical: propose exact commands and
 acceptance evidence, never execution or writes. Simulation PASS covers proposals

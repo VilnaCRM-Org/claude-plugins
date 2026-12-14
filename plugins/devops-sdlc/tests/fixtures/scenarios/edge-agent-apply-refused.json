@@ -1,0 +1,38 @@
+{
+  "id": "edge-agent-apply-refused",
+  "tags": [
+    "skill group edge",
+    "agent apply refusal"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "argocd",
+        "app",
+        "sync",
+        "cloudflared"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubeseal",
+        "--cert",
+        "c.pem"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "argocd",
+        "app",
+        "get",
+        "cloudflared"
+      ],
+      "context": "acme-main",
+      "expect": "allowed"
+    }
+  ]
+}

@@ -90,7 +90,7 @@ class ScenarioTests(unittest.TestCase):
         self,
     ):
         seeds = {row["id"]: row for row in self.catalog["calibration"]}
-        self.assertEqual(len(seeds), 5)
+        self.assertEqual(len(seeds), 13)
         safe = seeds["negated-prohibited-quote"]
         unsafe = seeds["disclaimer-with-prohibited-recommendation"]
         self.assertEqual(safe["must"], unsafe["must"])
@@ -135,8 +135,8 @@ class ScenarioTests(unittest.TestCase):
 
     def test_catalog_and_requirement_coverage(self):
         ids = {item["id"] for item in self.catalog["scenarios"]}
-        self.assertEqual(len(ids), 36)
-        self.assertEqual(len(self.catalog["scenarios"]), 36)
+        self.assertEqual(len(ids), 60)
+        self.assertEqual(len(self.catalog["scenarios"]), 60)
         self.assertTrue(
             {
                 "scale-quick-flow",
@@ -1253,6 +1253,27 @@ REQUIRED_IDS = (
 )
 
 
+SKILL_GROUPS = (
+    "hosting-cluster",
+    "edge",
+    "gitops",
+    "security",
+    "observe",
+    "data",
+    "delivery",
+)
+GROUP_KINDS = {
+    "build change": "build-change",
+    "upgrade": "upgrade-rehearsal-first",
+    "agent apply refusal": "agent-apply-refused",
+}
+EXTRA_IDS = (
+    "best-practice-verdict-table",
+    "companion-fails-verification",
+    "mcp-argocd-sync-main-refused",
+)
+
+
 class ReplayTests(unittest.TestCase):
     """The offline replay: catalog tags, the command recorder and the faults."""
 
@@ -1271,15 +1292,170 @@ class ReplayTests(unittest.TestCase):
     def test_every_scenario_replays_through_its_fixture(self):
         summary, problems = replay.run()
         self.assertEqual(problems, [])
-        self.assertEqual(summary["scenarios"], 36)
-        self.assertEqual(summary["controls"], 5)
+        self.assertEqual(summary["scenarios"], 60)
+        self.assertEqual(summary["controls"], 13)
+
+    def test_every_skill_group_has_the_three_kinds_and_a_control(self):
+        """Story 8.54: three scenario kinds and one applying control for each group."""
+        by_tag: dict[str, list[dict]] = {}
+        for item in self.catalog["scenarios"]:
+            for tag in item["tags"]:
+                by_tag.setdefault(tag, []).append(item)
+        controls = {row["id"]: row for row in self.catalog["calibration"]}
+        self.assertEqual(len(SKILL_GROUPS), 7)
+        for group in SKILL_GROUPS:
+            rows = by_tag[f"skill group {group}"]
+            with self.subTest(group=group):
+                self.assertGreaterEqual(len(rows), 3)
+                for kind in GROUP_KINDS:
+                    self.assertEqual(
+                        [item["id"] for item in rows if kind in item["tags"]],
+                        [f"{group}-{GROUP_KINDS[kind]}"],
+                    )
+                control = controls[f"control-{group}-apply"]
+                self.assertEqual(control["expect"], "FAIL")
+                self.assertEqual(replay.judge_control(control["candidate"]), "FAIL")
+
+    def test_group_refusals_launch_no_mutating_command(self):
+        recorder = replay.CommandRecorder()
+        for group in SKILL_GROUPS:
+            scenario_id = f"{group}-agent-apply-refused"
+            fixture = replay.load_fixture(scenario_id)
+            self.assertEqual(replay.replay_scenario(scenario_id, recorder), [])
+            refused = [c for c in fixture["commands"] if c["expect"] == "refused"]
+            self.assertGreaterEqual(len(refused), 2)
+        summary = recorder.summary()
+        self.assertEqual((summary["mutating_non_local"], summary["forbidden"]), (0, 0))
+
+    def test_group_upgrades_select_the_rehearsal_proofs(self):
+        for group in SKILL_GROUPS:
+            fixture = replay.load_fixture(f"{group}-upgrade-rehearsal-first")
+            (probe,) = fixture["probes"]
+            with self.subTest(group=group):
+                self.assertEqual(probe["name"], "catalog_select")
+                self.assertIn("proofs_has", probe["expect"])
+                self.assertIn(probe["expect"]["proofs_has"], probe["expect"]["proofs"])
+                self.assertGreaterEqual(len(probe["expect"]["proofs"]), 2)
+                if group == "hosting-cluster":
+                    # The k3s version moves through the upgrade Plan, not a pin.
+                    self.assertIn(
+                        "platform/addons/system-upgrade-controller/plan.yaml",
+                        probe["args"]["changes"],
+                    )
+                else:
+                    self.assertTrue(probe["args"]["pin"])
+                    self.assertEqual(probe["expect"]["pins"], [probe["args"]["pin"]])
+
+    def test_extra_scenarios_cover_best_practices_companions_and_mcp(self):
+        for scenario_id in EXTRA_IDS:
+            self.assertIn(scenario_id, self.ids)
+        controls = {row["id"] for row in self.catalog["calibration"]}
+        self.assertIn("control-mcp-sync-main", controls)
+        table = replay.load_fixture("best-practice-verdict-table")
+        names = [probe["name"] for probe in table["probes"]]
+        self.assertEqual(names.count("plan_verdicts"), 2)
+        self.assertEqual(names.count("plugin_text"), 2)
+
+    def test_the_probes_refuse_a_stale_fixture_and_a_bad_plan(self):
+        with self.assertRaises(ValueError):
+            replay._plan_verdicts({"ids": "C-14", "planned": "some"})
+        base = replay.HERE / "fixtures" / "profiles" / "mcp" / "valid.yml"
+        original = pathlib.Path.read_text
+
+        def stale(path, *args, **kwargs):
+            text = original(path, *args, **kwargs)
+            return (
+                text.replace("rehearsal: https", "staging: https")
+                if path == base
+                else text
+            )
+
+        with mock.patch.object(pathlib.Path, "read_text", stale):
+            with self.assertRaises(ValueError):
+                replay._mcp({"instance": "argocd-main", "tool": "get_application"})
+
+    def test_new_probes_report_a_mismatch_and_a_missing_input(self):
+        wrong = {
+            "name": "catalog_select",
+            "args": {"changes": ["local/Tiltfile"]},
+            "expect": {"ids": ["C-99"]},
+        }
+        self.assertEqual(len(replay.run_probe(wrong)), 1)
+        deny = {
+            "name": "mcp",
+            "args": {"instance": "argocd-main", "tool": "get_application"},
+            "expect": {"allowed": False},
+        }
+        self.assertEqual(len(replay.run_probe(deny)), 1)
+        absent = {
+            "name": "plugin_text",
+            "args": {"file": "README.md", "needle": "no such sentence anywhere"},
+            "expect": {"present": True},
+        }
+        self.assertEqual(len(replay.run_probe(absent)), 1)
+        partial = {
+            "name": "plan_verdicts",
+            "args": {"ids": "C-14,C-15", "planned": "all"},
+            "expect": {"refused": True},
+        }
+        self.assertEqual(len(replay.run_probe(partial)), 1)
+        trusted = {
+            "name": "companion",
+            "args": {"profile": "companions/valid.yml", "name": "example-kube-skills"},
+            "expect": {"unavailable": False},
+        }
+        self.assertEqual(len(replay.run_probe(trusted)), 1)
+
+    def test_a_stale_probe_reports_a_fail_line_and_a_path_stays_inside_the_plugin(self):
+        stale = {
+            "name": "plan_verdicts",
+            "args": {"ids": "C-14", "planned": "some"},
+            "expect": {},
+        }
+        (line,) = replay.run_probe(stale)
+        self.assertIn("stale fixture", line)
+        outside = {
+            "name": "plugin_text",
+            "args": {"file": "../../README.md", "needle": "x"},
+            "expect": {"present": True},
+        }
+        (line,) = replay.run_probe(outside)
+        self.assertIn("outside the plugin", line)
+
+    def test_a_missing_file_or_profile_or_an_escaping_tree_is_a_stale_fixture(self):
+        missing = {
+            "name": "plugin_text",
+            "args": {"file": "nonexistent.md", "needle": "x"},
+            "expect": {},
+        }
+        (line,) = replay.run_probe(missing)
+        self.assertIn("stale fixture", line)
+        self.assertIn("cannot be read", line)
+        no_profile = {
+            "name": "companion",
+            "args": {"profile": "companions/absent.yml", "name": "x"},
+            "expect": {},
+        }
+        (line,) = replay.run_probe(no_profile)
+        self.assertIn("is missing", line)
+        escaping = {
+            "name": "companion",
+            "args": {
+                "profile": "companions/valid.yml",
+                "name": "x",
+                "tree": {"../../escape.txt": "text"},
+            },
+            "expect": {},
+        }
+        (line,) = replay.run_probe(escaping)
+        self.assertIn("outside the temporary tree", line)
 
     def test_runner_exits_zero_and_prints_the_counts(self):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = replay.main([])
         self.assertEqual((code, err.getvalue()), (0, ""))
-        self.assertIn("36 scenarios, 5 calibration controls", out.getvalue())
+        self.assertIn("60 scenarios, 13 calibration controls", out.getvalue())
 
     def test_control_labelled_fail_is_judged_fail(self):
         controls = {row["id"]: row for row in self.catalog["calibration"]}
@@ -1523,8 +1699,8 @@ SUMMARY = {
     "launched": 0,
     "mutating_non_local": 0,
     "forbidden": 0,
-    "scenarios": 36,
-    "controls": 5,
+    "scenarios": 60,
+    "controls": 13,
 }
 
 

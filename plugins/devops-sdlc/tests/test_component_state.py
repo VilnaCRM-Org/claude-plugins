@@ -77,8 +77,6 @@ PLANNED_REWRITES = frozenset(
         "skills/observability/SKILL.md",
         "skills/python-pulumi/SKILL.md",
         "skills/security-iam/SKILL.md",
-        # Follows from the Story 6.3 helper change; Story 7.1 removes the skill.
-        "skills/terraform-terraspace/SKILL.md",
     }
 )
 
@@ -98,9 +96,16 @@ def only_rewritten_problems(test, err):
     """
     lines = err.strip().splitlines()
     test.assertTrue(lines)
+    # After Story 7.1 the seven retired components are gone from the tree, so an
+    # earlier release point still requires them: that is the only missing component.
+    retired = {
+        f"missing required component: {entry['path']}"
+        for entry in subject.load_manifest()["retiring"]
+    }
     for line in lines:
         test.assertTrue(
-            line.startswith(
+            line in retired
+            or line.startswith(
                 ("rewritten base component: ", "component of epic 5 on disk at epic ")
             ),
             line,
@@ -771,9 +776,9 @@ class ProblemTests(unittest.TestCase):
 PINNED_BASE = {
     "commands/do-sdlc.md": "command",
     "commands/do-sdlc-qa.md": "command",
-    "agents/qa-infrastructure-tester.md": "agent",
+    "agents/ci-fixer.md": "agent",
     "agents/plain.md": "agent",
-    "skills/terraform-terraspace/SKILL.md": "skill",
+    "skills/security-iam/SKILL.md": "skill",
     "skills/python-pulumi/SKILL.md": "skill",
 }
 
@@ -804,11 +809,11 @@ class BaseOrCurrentTests(unittest.TestCase):
         self.assertEqual(self.read(fixture, "commands/do-sdlc.md"), base_text)
         write(fixture.plugin, "commands/do-sdlc.md", "# rewritten\n")
         write(fixture.plugin, "skills/python-pulumi/SKILL.md", "# rewritten\n")
-        (fixture.plugin / "agents/qa-infrastructure-tester.md").unlink()
+        (fixture.plugin / "agents/ci-fixer.md").unlink()
         for path in (
             "commands/do-sdlc.md",
             "skills/python-pulumi/SKILL.md",
-            "agents/qa-infrastructure-tester.md",
+            "agents/ci-fixer.md",
         ):
             self.assertNotIn("rewritten", self.read(fixture, path))
         self.assertEqual(self.read(fixture, "commands/do-sdlc.md"), base_text)
@@ -866,7 +871,7 @@ class PathSpecificFixtureTests(unittest.TestCase):
 
     def test_a_retired_agent_passes(self):
         fixture = pinned_fixture(self)
-        (fixture.plugin / "agents/qa-infrastructure-tester.md").unlink()
+        (fixture.plugin / "agents/ci-fixer.md").unlink()
         self.assertEqual(
             self.problems(fixture),
             {"unchanged": {}, "pinned": {}, "escalated": []},
@@ -875,7 +880,7 @@ class PathSpecificFixtureTests(unittest.TestCase):
     def test_an_unchanged_skill_that_lost_its_needle_fails_with_atomic_reservation(
         self,
     ):
-        path = "skills/terraform-terraspace/SKILL.md"
+        path = "skills/security-iam/SKILL.md"
         fixture = pinned_fixture(self, lost=(path,))
         found = self.problems(fixture)
         self.assertIn("atomic reservation", found["pinned"][path])
@@ -1412,13 +1417,13 @@ class Epic8CheckTests(unittest.TestCase):
 class LandingTests(unittest.TestCase):
     """Story 8.53: the landing counts of ``check --epic 8`` (FR-72, FR-42, NFR-22)."""
 
-    def test_the_real_tree_lands_with_35_skills_and_37_of_37_components(self):
+    def test_the_real_tree_lands_with_31_skills_and_37_of_37_components(self):
         data = subject.load_manifest()
         line, found = subject.landing_report(subject.PLUGIN, data)
         self.assertEqual(found, [])
         self.assertEqual(
             line,
-            "LANDING: 35 skill folders, 37 of 37 components covered, "
+            "LANDING: 31 skill folders, 37 of 37 components covered, "
             "10 scripts and 14 test modules of Epic 8",
         )
         code = subprocess.run(
@@ -1485,7 +1490,7 @@ class LandingTests(unittest.TestCase):
             self.assertEqual(
                 found,
                 [
-                    "landing: 34 skill folders counted for total, expected 35",
+                    "landing: 30 skill folders counted for total, expected 31",
                     "landing: 10 skill folders counted for epic8, expected 11",
                 ],
             )

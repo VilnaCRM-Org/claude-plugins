@@ -207,6 +207,9 @@
       "epic": 7
     }
   ],
+  "retired_documents": [
+    "docs/preview-authorization.md"
+  ],
   "bounds": {
     "skills/contabo-hosting/SKILL.md": 25000,
     "skills/k3s-cluster/SKILL.md": 17000,

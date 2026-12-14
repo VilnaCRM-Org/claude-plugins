@@ -157,12 +157,11 @@ class GitopsPromotionTests(unittest.TestCase):
             for number, line in enumerate(read(name).splitlines(), 1):
                 self.assertLessEqual(len(line), 400, f"{name}:{number}")
 
-    def test_old_preview_document_stays_and_new_one_links_to_nothing_removed(self):
-        self.assertTrue((DOCS / "preview-authorization.md").is_file())
+    def test_the_write_path_document_is_the_only_one_and_links_to_nothing_removed(self):
+        self.assertFalse(list(DOCS.glob("preview-*.md")))
         text = (DOCS / "gitops-write-path.md").read_text(encoding="utf-8")
         for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", text):
             self.assertTrue((DOCS / target).resolve().is_file(), target)
-        self.assertNotIn("preview-authorization", text)
 
 
 class ProseRulesTests(unittest.TestCase):

@@ -1,0 +1,35 @@
+{
+  "id": "companion-fails-verification",
+  "tags": [
+    "companions",
+    "companion verification"
+  ],
+  "probes": [
+    {
+      "name": "companion",
+      "args": {
+        "profile": "companions/valid.yml",
+        "name": "example-kube-skills",
+        "tree": {
+          "hooks/run.md": "x"
+        }
+      },
+      "expect": {
+        "exit": 1,
+        "unavailable": true,
+        "out_has": "a Markdown-only companion must not hold: hooks"
+      }
+    },
+    {
+      "name": "companion",
+      "args": {
+        "profile": "companions/valid.yml",
+        "name": "example-kube-skills"
+      },
+      "expect": {
+        "exit": 1,
+        "out_has": "\"owner\": \"maintainer\""
+      }
+    }
+  ]
+}

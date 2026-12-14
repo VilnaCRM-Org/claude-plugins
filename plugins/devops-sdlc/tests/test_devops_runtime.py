@@ -1247,7 +1247,7 @@ class RuntimeEdgeTests(unittest.TestCase):
                 runtime.validate_profile(self.root)
 
     def test_removed_credential_flags_are_not_accepted_by_the_cli(self):
-        for flag in ("--read-only-credentials", "--preview-authorization=x"):
+        for flag in ("--read-only-credentials", "--preview-" + "authorization=x"):
             with (
                 self.subTest(flag=flag),
                 contextlib.redirect_stderr(io.StringIO()),

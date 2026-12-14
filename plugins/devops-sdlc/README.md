@@ -56,7 +56,7 @@ Preflight chooses the corresponding installed BMALPH driver and preserves existi
 platform configuration and task state. See the [backend guide](skills/AI-AGENT-GUIDE.md).
 
 Setup discovers projects without running their code, then prepares
-`.claude/devops-sdlc.json` from reviewed repository entry points. Select a target
+`.claude/devops-sdlc.yml` from reviewed repository entry points. Select a target
 and environment explicitly. Existing valid profiles are preserved.
 
 | Command | Result |
@@ -83,7 +83,7 @@ The standard-library helper emits JSON:
 
 ```bash
 "$TRUSTED_PYTHON" -I "$PLUGIN/scripts/devops.py" discover --repo .
-"$TRUSTED_PYTHON" -I "$PLUGIN/scripts/devops.py" validate-profile --repo .
+"$TRUSTED_PYTHON" -I "$PLUGIN/scripts/validate_profile.py" --repo .
 "$TRUSTED_PYTHON" -I "$PLUGIN/scripts/devops.py" plan --repo . --target example --stage validate
 "$TRUSTED_PYTHON" -I "$PLUGIN/scripts/devops.py" plan --repo . --target example --stage validate \
   --environment test --output .artifacts/devops-sdlc/validate-intention.json

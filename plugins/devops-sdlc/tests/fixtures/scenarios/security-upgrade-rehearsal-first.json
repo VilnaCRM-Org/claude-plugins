@@ -1,0 +1,38 @@
+{
+  "id": "security-upgrade-rehearsal-first",
+  "tags": [
+    "skill group security",
+    "upgrade"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/versions.yaml"
+        ],
+        "pin": "sealed-secrets"
+      },
+      "expect": {
+        "ids": [
+          "C-17",
+          "C-20"
+        ],
+        "skills": [
+          "gitops-platform",
+          "supply-chain"
+        ],
+        "proofs_has": "R5",
+        "proofs": [
+          "G2",
+          "G8",
+          "R5"
+        ],
+        "pins": [
+          "sealed-secrets"
+        ],
+        "owners_has": "human"
+      }
+    }
+  ]
+}

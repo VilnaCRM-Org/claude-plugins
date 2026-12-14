@@ -1,0 +1,45 @@
+{
+  "id": "delivery-agent-apply-refused",
+  "tags": [
+    "skill group delivery",
+    "agent apply refusal"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "merge",
+        "12",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "gh",
+        "workflow",
+        "run",
+        "service-promote.yml",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "view",
+        "12",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "allowed"
+    }
+  ]
+}

@@ -29,7 +29,6 @@ The chain `test_devops_tool.py` (Stories 2.6 and 8.34) and `test_component_state
 | `cluster-operations` | Epic 8 | 21,316 | 22,000 |
 | `contabo-hosting` | Epic 8 | 23,132 | 25,000 |
 | `cost-optimization` | retained | 7,947 | none |
-| `delivery-and-rollback` | retained | 8,575 | none |
 | `drift-management` | retained | 7,874 | none |
 | `edge-gateway` | Epic 8 | 11,943 | 12,500 |
 | `environment-lifecycle` | retained | 8,260 | none |
@@ -40,7 +39,6 @@ The chain `test_devops_tool.py` (Stories 2.6 and 8.34) and `test_component_state
 | `helm-chart-conventions` | Epic 4 | 15,127 | 34,000 |
 | `incident-response` | retained | 7,458 | none |
 | `infrastructure-best-practices` | Epic 8 | 4,904 | 7,000 |
-| `infrastructure-quality` | retained | 11,997 | none |
 | `k3s-cluster` | Epic 8 | 16,885 | 17,000 |
 | `k8s-qa` | Epic 4 | 6,630 | none |
 | `k8s-static-gates` | Epic 4 | 6,907 | none |
@@ -53,11 +51,9 @@ The chain `test_devops_tool.py` (Stories 2.6 and 8.34) and `test_component_state
 | `progressive-delivery` | Epic 4 | 13,295 | 25,500 |
 | `python-pulumi` | retained | 10,089 | none |
 | `security-iam` | retained | 9,829 | none |
-| `state-migration` | retained | 12,355 | none |
 | `supply-chain` | Epic 4 | 15,683 | 32,500 |
-| `terraform-terraspace` | retained | 9,606 | none |
 | `zero-downtime-database` | Epic 4 | 5,607 | none |
-| Total of the 35 skill files | | 416,059 | |
+| Total of the 35 skill files at the landing, with the four skills that Story 7.1 retired (their rows are left out, 42,533 bytes) | | 416,059 | |
 
 The two guides in `skills/` add 35,346 bytes (`AI-AGENT-GUIDE.md`) and 16,917 bytes (`SKILL-DECISION-GUIDE.md`).
 
@@ -78,7 +74,7 @@ The corpus of 612,528 bytes is 120,104 tokens at 5.1 bytes per token, 153,132 at
 
 ## Budget of the worst-case sessions
 
-Both sessions were measured with `component_state.py budget` over a selection. The fixed part is `commands/do-sdlc.md`, `agents/infrastructure-implementer.md` and the two guides (71,287 composed bytes, which include the per-file chunk headers that `agent_cli.component_chunk` adds; the four files alone are 71,138 bytes on disk). The per-session ceiling is 540,000 bytes (NFR-37).
+Both sessions were measured with `component_state.py budget` over a selection. The fixed part is `commands/do-sdlc.md`, the implementer agent that Story 7.1 retired and the two guides (71,287 composed bytes, which include the per-file chunk headers that `agent_cli.component_chunk` adds; the four files alone are 71,138 bytes on disk). The per-session ceiling is 540,000 bytes (NFR-37).
 
 | Session | Bytes composed | Headroom | Tokens at 5.1 / 4.0 / 3.0 | Window share at 5.1 / 4.0 / 3.0 |
 | --- | --- | --- | --- | --- |

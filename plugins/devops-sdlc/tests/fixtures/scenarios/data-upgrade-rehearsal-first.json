@@ -1,0 +1,38 @@
+{
+  "id": "data-upgrade-rehearsal-first",
+  "tags": [
+    "skill group data",
+    "upgrade"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/versions.yaml"
+        ],
+        "pin": "kafka"
+      },
+      "expect": {
+        "ids": [
+          "C-17",
+          "C-32"
+        ],
+        "skills": [
+          "gitops-platform",
+          "messaging-and-cache"
+        ],
+        "proofs_has": "R6",
+        "proofs": [
+          "G8",
+          "R5",
+          "R6"
+        ],
+        "pins": [
+          "kafka"
+        ],
+        "owners_has": "human"
+      }
+    }
+  ]
+}

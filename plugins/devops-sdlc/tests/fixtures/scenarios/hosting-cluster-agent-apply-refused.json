@@ -1,0 +1,45 @@
+{
+  "id": "hosting-cluster-agent-apply-refused",
+  "tags": [
+    "skill group hosting-cluster",
+    "agent apply refusal"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "pulumi",
+        "up",
+        "--yes"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "drain",
+        "node-3"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "cordon",
+        "node-3"
+      ],
+      "context": "acme-rehearsal",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "get",
+        "nodes"
+      ],
+      "context": "acme-main",
+      "expect": "allowed"
+    }
+  ]
+}

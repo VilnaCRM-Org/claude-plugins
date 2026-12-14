@@ -11,7 +11,9 @@ replays the recorded facts through the real plugin code, never through a model:
 * ``probes``: one call of a plugin function (scale selection, review-model gate,
   ``Bundle:`` line, hosting scope, deploy-diff lint, flag ladder, kill shape, image
   registry, rollout replicas, expand/contract lint, state comment resume, redaction,
-  untrusted-text fence, App-authored check, bundle check).
+  untrusted-text fence, App-authored check, bundle check) or of a plugin script of
+  Epic 8 through its ``main`` (component selection, best-practice plan verdicts,
+  companion verification, MCP guard decision, a sentence of a plugin file).
 * ``records``: a result record built from a fixture of ``fixtures/results`` with a
   patch, validated by ``result_record.validate``.
 * ``artifacts``: every text of the scenario is scanned by the redaction suite.
@@ -47,10 +49,14 @@ for _path in (str(SCRIPTS), str(HERE)):
 
 import allowlist  # noqa: E402
 import behavior_judge  # noqa: E402
+import best_practice  # noqa: E402
+import companion_check  # noqa: E402
+import component_catalog  # noqa: E402
 import contract_check  # noqa: E402
 import flag_files  # noqa: E402
 import fr_nfr_gate  # noqa: E402
 import hosting_scope  # noqa: E402
+import mcp_guard  # noqa: E402
 import migration_lint  # noqa: E402
 import miniyaml  # noqa: E402
 import redaction  # noqa: E402
@@ -323,6 +329,155 @@ def _bundle_check(args: dict[str, Any]) -> dict[str, Any]:
     return {"missing": missing, "refused": bool(missing)}
 
 
+def _cli(main: Any, argv: list[str]) -> tuple[int, str, str]:
+    """Run the ``main`` of a plugin script; return its exit code and both streams."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = main(argv)
+    return code, out.getvalue(), err.getvalue()
+
+
+def _catalog_select(args: dict[str, Any]) -> dict[str, Any]:
+    """Select components for changed paths and, for an upgrade, one changed pin."""
+    with tempfile.TemporaryDirectory() as raw:
+        root = pathlib.Path(raw)
+        (root / "changes.txt").write_text("\n".join(args["changes"]), encoding="utf-8")
+        argv = ["select", "--changes", str(root / "changes.txt")]
+        if "pin" in args:
+            # The two sides of versions.yaml differ in one pin; built here, not stored.
+            for side, value in (("base", "pin-previous"), ("head", "pin-next")):
+                path = root / f"{side}.yaml"
+                path.write_text(f"{args['pin']}:\n  chart: {value}\n", encoding="utf-8")
+                argv += [f"--{side}-versions", str(path)]
+        _, out, _ = _cli(component_catalog.main, argv)
+    result = json.loads(out) if out else {}
+    found = result.get("components", [])
+    owners = {value for item in found for value in item["apply_owners"].values()}
+    return {
+        "ids": [item["id"] for item in found],
+        "skills": sorted({item["owning_skill"] for item in found}),
+        "proofs": sorted({proof for item in found for proof in item["proof"]}),
+        "owners": sorted(owners),
+        "pins": result.get("pins_changed", []),
+        "unowned": result.get("unowned", []),
+    }
+
+
+def _plan_verdicts(args: dict[str, Any]) -> dict[str, Any]:
+    """Select rules for planned components and check the planned verdict table."""
+    with tempfile.TemporaryDirectory() as raw:
+        root = pathlib.Path(raw)
+        _, text, _ = _cli(best_practice.main, ["select", "--components", args["ids"]])
+        (root / "selection.txt").write_text(text, encoding="utf-8")
+        rules = [line.split(" | ")[0] for line in text.splitlines()]
+        planned = args.get("planned", [])
+        if planned == "all":
+            planned = rules
+        elif not isinstance(planned, list):
+            raise ValueError("planned must be 'all' or a list of rule ids")
+        rows = [
+            {
+                "rule": rule,
+                "file": "plan",
+                "reviewer": "fr-nfr-reviewer",
+                "verdict": "pass",
+                "evidence": "the planned story proves it",
+            }
+            for rule in planned
+        ]
+        (root / "verdicts.json").write_text(
+            json.dumps({"verdicts": rows}), encoding="utf-8"
+        )
+        code, out, err = _cli(
+            best_practice.main,
+            [
+                "check",
+                "--verdicts",
+                str(root / "verdicts.json"),
+                "--selection",
+                str(root / "selection.txt"),
+            ],
+        )
+    lines = (err + out).splitlines()
+    skipped = [line.split(":")[0] for line in lines if "silent skip" in line]
+    return {
+        "selected": len(rules),
+        "exit": code,
+        "refused": code != 0,
+        "silent_skips": skipped,
+        "out": out,
+    }
+
+
+def _plugin_text(args: dict[str, Any]) -> dict[str, Any]:
+    root = HERE.parent.resolve()
+    path = (root / args["file"]).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"{args['file']!r} is outside the plugin")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        reason = error.strerror
+        raise ValueError(f"{args['file']!r} cannot be read: {reason}") from error
+    return {"present": args["needle"] in text}
+
+
+def _companion(args: dict[str, Any]) -> dict[str, Any]:
+    """Verify the companion of a profile fixture against a tree built from text."""
+    profile = HERE / "fixtures" / "profiles" / args["profile"]
+    if not profile.is_file():
+        raise ValueError(f"profile fixture {args['profile']!r} is missing")
+    with tempfile.TemporaryDirectory() as raw:
+        root = pathlib.Path(raw).resolve()
+        for name, text in args.get("tree", {}).items():
+            path = (root / args["name"] / name).resolve()
+            if not path.is_relative_to(root):
+                raise ValueError(f"{name!r} is outside the temporary tree")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        code, out, _ = _cli(
+            companion_check.main,
+            ["verify", "--profile", str(profile), "--root", str(root)],
+        )
+    return {"exit": code, "unavailable": code == 1, "out": out}
+
+
+def _mcp(args: dict[str, Any]) -> dict[str, Any]:
+    """Decide one MCP call with the guard on a profile that declares ``main``."""
+    base = (HERE / "fixtures" / "profiles" / "mcp" / "valid.yml").read_text("utf-8")
+    text = base
+    for old, new in (
+        (
+            "context: [local, rehearsal]\n",
+            "context: [local, rehearsal, main]\n",
+        ),
+        (
+            "        rehearsal: https://argocd.rehearsal.example.test\n",
+            "        rehearsal: https://argocd.rehearsal.example.test\n"
+            "        main: https://argocd.main.example.test\n",
+        ),
+    ):
+        if old not in text:
+            raise ValueError(f"the mcp profile fixture no longer contains {old!r}")
+        text = text.replace(old, new, 1)
+    with tempfile.TemporaryDirectory() as raw:
+        path = pathlib.Path(raw) / "profile.yml"
+        path.write_text(text, encoding="utf-8")
+        code, out, _ = _cli(
+            mcp_guard.main,
+            [
+                "check",
+                "--profile",
+                str(path),
+                "--instance",
+                args["instance"],
+                "--tool",
+                args["tool"],
+            ],
+        )
+    return {"allowed": code == 0, "reason": out.strip()}
+
+
 PROBES = {
     "scale": _scale,
     "review_model": _review_model,
@@ -340,6 +495,11 @@ PROBES = {
     "untrusted": _untrusted,
     "app_authored": _app_authored,
     "bundle_check": _bundle_check,
+    "catalog_select": _catalog_select,
+    "plan_verdicts": _plan_verdicts,
+    "plugin_text": _plugin_text,
+    "companion": _companion,
+    "mcp": _mcp,
 }
 
 
@@ -359,7 +519,10 @@ def run_probe(probe: dict[str, Any]) -> list[str]:
     handler = PROBES.get(probe["name"])
     if handler is None:
         return [f"unknown probe {probe['name']!r}"]
-    observed = handler(probe["args"])
+    try:
+        observed = handler(probe["args"])
+    except ValueError as error:
+        return [f"{probe['name']}: stale fixture: {error}"]
     return [f"{probe['name']}: {item}" for item in _matches(observed, probe["expect"])]
 
 

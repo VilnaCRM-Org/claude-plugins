@@ -341,13 +341,10 @@ class RetainedZeroOneZeroTests(unittest.TestCase):
         )
         self.assertNotRegex(text, rf"(?m)^\s*(import|from)\s+({modules})\b")
 
-    def test_unchanged_zero_one_zero_components_do_not_call_devops_k8s(self) -> None:
+    def test_no_zero_one_zero_component_is_still_unchanged(self) -> None:
+        # After Story 7.1 every 0.1.0 component is rewritten or deleted.
         states = component_state.classify(PLUGIN)
-        unchanged = [p for p, state in states.items() if state == "unchanged"]
-        self.assertTrue(unchanged)
-        for path in unchanged:
-            text = (PLUGIN / path).read_text(encoding="utf-8")
-            self.assertNotIn("devops_k8s", text, path)
+        self.assertEqual([p for p, s in states.items() if s == "unchanged"], [])
 
     def test_zero_one_zero_discover_route_still_reports_discovered(self) -> None:
         sys.path.insert(0, str(PLUGIN / "scripts"))

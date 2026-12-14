@@ -1,0 +1,38 @@
+{
+  "id": "observe-upgrade-rehearsal-first",
+  "tags": [
+    "skill group observe",
+    "upgrade"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/versions.yaml"
+        ],
+        "pin": "victoria-metrics-operator"
+      },
+      "expect": {
+        "ids": [
+          "C-17",
+          "C-25"
+        ],
+        "skills": [
+          "gitops-platform",
+          "observability-stack"
+        ],
+        "proofs_has": "R7",
+        "proofs": [
+          "G2",
+          "G8",
+          "R5",
+          "R7"
+        ],
+        "pins": [
+          "victoria-metrics-operator"
+        ]
+      }
+    }
+  ]
+}

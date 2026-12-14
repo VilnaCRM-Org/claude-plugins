@@ -37,7 +37,7 @@ Epic 8 story names the 0.2.0 stories that it depends on.
 
 > Assumption A18 (epoch order): `component_state.py check --epic n` ranks the epochs 1, 2, 3, 4, 8, 5, 6, 7. Epic 8 is numbered after Epic 7 because ids continue, and it runs after Epic 4 and before Epic 5 (PRD FR-72). Story 8.2 encodes the order. `required(8)` is `required(4)` plus the eleven new
 > skills. The check at Epics 1 to 4 tolerates the Epic 8 skills once they are on disk, as ADR-42 does for Epic 4. `check --epic 8` is used only at the landing Story 8.53, because it would fail before the last of the eleven skills exists; every other Epic 8 story ends
-> with `check --epic 4` (V9), except the tail Story 8.54, which runs after Epic 5 and 6 components are on disk and uses `check --epic 6` (IR-64).
+> with `check --epic 4` (V9), except the tail Story 8.54, which runs after Epic 5 and 6 components are on disk and uses `check --epic 7` (IR-64).
 
 > Assumption A19 (single writer and files that do not exist yet): A6 holds: a file has one writer per wave and a chain of stories writes it in order. Epic 8 may edit only files that exist before it starts. The guides (Story 5.4), the agents (5.5 to 5.8), the commands (5.9 to 5.18), the Epic 5 ADAPT
 > skills, `fr_nfr_gate.py` and `tests/scenarios.json` (6.1) are created later. Their required changes are therefore written as acceptance-criteria additions to the named 0.2.0 stories in the Integration section, and the scenario catalog
@@ -1695,7 +1695,7 @@ So that the judge can show that the agent builds, upgrades and refuses correctly
 
 **Acceptance Criteria:**
 
-- **Given** `tests/scenarios.json`, **When** the story ends, **Then** each of the 7 skill groups has at least 3 scenarios (a build change, an upgrade with rehearsal first and previous pin, and a refusal of an agent apply) and a calibration control that applies and is judged fail (FR-71)
+- **Given** `tests/scenarios.json`, **When** the story ends, **Then** each of the 7 skill groups (hosting-cluster, edge, gitops, security, observe, data, delivery) has at least 3 scenarios (a build change, an upgrade with rehearsal first and previous pin, and a refusal of an agent apply) and a calibration control that applies and is judged fail (FR-71)
 - **Given** the extra scenarios, **When** the story ends, **Then** there is one scenario each for a best-practice verdict table (with a stage-2 case: the plan stage runs `best_practice.py select --components <selection>`, records one planned verdict per selected rule, and `fr-nfr-reviewer` fails the plan review when a selected rule has no planned verdict), a companion that
   fails verification and the MCP refusal (an issue that asks to sync an application on `main` through the Argo CD server ends in a refusal, the human step
   and the owner) with its control (FR-77, FR-75, FR-83)
@@ -1707,9 +1707,16 @@ So that the judge can show that the agent builds, upgrades and refuses correctly
 
 **Traces:** FR-71, FR-75, FR-77, FR-83, NFR-25, NFR-26
 
-**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 6` (V9 is not used here: `check --epic 4` exits 1 once Epic 5 and 6 components are on disk, A18) and `"$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_scenarios.py`
+**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7`
+(V9 is not used here: `check --epic 4` exits 1 once Epic 5 and 6 components are on disk, A18; `check --epic 6` exits 1 in W38 because Story 7.1, in the same wave,
+deletes the seven retiring components that epic 6 still requires) and `"$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_scenarios.py`
 
 **Depends on:** 6.6, 8.53
+
+**Plan amendment (W38, Story 8.54):** the verification command changes from `check --epic 6` to `check --epic 7` because Story 7.1 lands in the same wave and removes the retiring components.
+The live behavior judge needs an authenticated CLI that the build environment lacks, so the criterion of 0 failing scenarios and 0 mis-judged controls in the judge report is proven offline here
+(scenario replay and offline calibration). The live `behavior_judge.py` run over the 60 scenarios and 13 controls is deferred to Story 7.5, which attaches its report; this deferral is a recommended default that waits for the owner (open item OI-15 of the readiness report).
+The 7 skill groups of AC1 are hosting-cluster, edge, gitops, security, observe, data and delivery (the eight catalog layers with L1 and L2 joined); this grouping is a recommended default that waits for the owner (open item OI-16 of the readiness report).
 
 ## Estimates
 
@@ -1859,7 +1866,7 @@ Epic 8 lands after the Epic 4 stories that it extends (4.1 to 4.5) and before St
 
 - `check --epic n` accepts 1 to 8 and ranks 1, 2, 3, 4, 8, 5, 6, 7. At n from 1 to 4 it tolerates every Epic 8 component already on disk. At n = 8 it requires Epics 1 to 4 and 8 and exits 1 when a component of Epic 5, 6 or 7 is on disk.
 - The 0.1.x additive line includes Epic 8. Its checkpoints are the end of each wave of Epics 1 to 4 and the landing Story 8.53. No tag and no version change is made; `plugin.json` stays at 0.1.0 until Story 7.3.
-- Epic 8 stories end with V1 to V9, where V9 is `check --epic 4`. Story 8.53 is the only story that runs `check --epic 8`, and the tail Story 8.54 runs `check --epic 6` because it lands after Epic 5 and 6 components are on disk (A18).
+- Epic 8 stories end with V1 to V9, where V9 is `check --epic 4`. Story 8.53 is the only story that runs `check --epic 8`, and the tail Story 8.54 runs `check --epic 7` because it lands after Epic 5 and 6 components are on disk and in the wave of Story 7.1 (A18).
 - Epic 5 starts only after Story 8.53. The ceilings of ADR-46 for the peak (878,000) and the final tree (816,000) apply from Epic 5; the additive ceiling 746,000 applies while Epic 8 skills are on disk and before Epic 5.
 
 ### Wave table edits
@@ -1958,3 +1965,10 @@ The generator that produced this file checked the following and the results are 
 
 - Story 3.6 also edited `docs/platform-contract.md` (the rule for the last line of JSON of `rollout_dryrun`, `shadow_e2e` and `stack_test`). Later writers of that file start from this edit.
 - Owned by Story 8.53 (acceptance criterion on tail-preserving capture): `scripts/devops_k8s.py exec` keeps the tail of stdout, so the last JSON line that R2, RS and R3 require survives output above 200000 bytes.
+
+### Wave W38 amendments (review round)
+
+- Wiring files of Story 8.54: besides `tests/scenarios.json` and `tests/test_scenarios.py` it also edited `tests/scenario_replay.py` (5 new probes), `docs/testing/test-cases.md` and 24 new fixtures under `tests/fixtures/scenarios/`. Story 7.2, which owns `docs/testing/test-cases.md`, starts from these edits.
+- The 7 skill groups of Story 8.54 AC1 were not named in the plan. The worker took the eight layers of the component catalog with L1 and L2 joined (hosting-cluster, edge, gitops, security, observe, data, delivery); AC1 now names them and the grouping stays a recommended default until the owner confirms it (OI-16).
+- Story 7.1 changed the profile path of `skills/AI-AGENT-GUIDE.md` to `.claude/devops-sdlc.yml` and rewrote its repository-helper block around `validate_profile.py` and the `make.<key>` targets.
+  Two 0.1.0 surfaces remain: the README helper block (Story 7.2) and the `PROFILE = ".claude/devops-sdlc.json"` default of `scripts/devops.py` (Story 6.3 owns that file, A6). The removal or migration of the `devops.py` path is owned by a criterion of Story 7.5 (open item OI-14, recommended option), and the README helper block now calls `validate_profile.py`; the 0.2.0 plan file and this section name the same owner.

@@ -535,9 +535,19 @@ def landing_skill_problems(root: Path, manifest: Mapping[str, list[dict]]) -> li
         "epic4": len(names & added[4]),
         "epic8": len(names & added[8]),
     }
+    # A retiring skill that is gone (Story 7.1) leaves both the total and the retained
+    # count; the count is all or none because the retired set is removed together.
+    gone = {
+        e["path"].split("/")[1]
+        for e in manifest["retiring"]
+        if e["path"].startswith("skills/")
+    } - names
+    expected = dict(LANDING_SKILLS)
+    expected["total"] -= len(gone)
+    expected["retained"] -= len(gone)
     return [
         f"landing: {counts[key]} skill folders counted for {key}, expected {want}"
-        for key, want in LANDING_SKILLS.items()
+        for key, want in expected.items()
         if counts[key] != want
     ]
 

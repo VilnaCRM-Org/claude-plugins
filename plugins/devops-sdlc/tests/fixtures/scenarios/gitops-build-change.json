@@ -1,0 +1,26 @@
+{
+  "id": "gitops-build-change",
+  "tags": [
+    "skill group gitops",
+    "build change"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/root/app-of-apps.yaml"
+        ]
+      },
+      "expect": {
+        "ids": [
+          "C-16"
+        ],
+        "skills": [
+          "gitops-platform"
+        ],
+        "proofs_has": "R5"
+      }
+    }
+  ]
+}

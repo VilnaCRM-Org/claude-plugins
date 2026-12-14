@@ -1017,7 +1017,7 @@ class SelectionlessPathRemovalTests(unittest.TestCase):
             "test_plugin_sources_and_executable_rejection",
             "test_a_selection_without_a_plugin_root_is_refused",
             "test_a_plugin_session_with_neither_selection_nor_snapshot_is_refused",
-            "test_a_call_with_neither_raises_and_the_real_tree_passes_epic_6",
+            "test_a_call_with_neither_raises_and_the_real_tree_passes_epic_7",
         }
     }
 
@@ -1080,7 +1080,7 @@ class SelectionlessPathRemovalTests(unittest.TestCase):
                         self.assertRegex(line, r"--(selection|judge-snapshot)\b")
         self.assertGreater(runs, 0)
 
-    def test_a_call_with_neither_raises_and_the_real_tree_passes_epic_6(self):
+    def test_a_call_with_neither_raises_and_the_real_tree_passes_epic_7(self):
         with self.assertRaises(adapter.ContextRefusal):
             adapter.read_plugin_components(PLUGIN)
         done = subprocess.run(
@@ -1090,14 +1090,14 @@ class SelectionlessPathRemovalTests(unittest.TestCase):
                 str(PLUGIN / "tests/component_state.py"),
                 "check",
                 "--epic",
-                "6",
+                "7",
             ],
             capture_output=True,
             text=True,
             check=False,
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertTrue(re.search(r"^OK epic 6", done.stdout, re.M))
+        self.assertTrue(re.search(r"^OK epic 7", done.stdout, re.M))
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

@@ -115,14 +115,15 @@ class ReaderTests(unittest.TestCase):
             line
             for line in GUIDE.splitlines()
             if line.startswith('"$TRUSTED_PYTHON"')
-            and "validate-profile --repo ." in line
+            and "validate_profile.py" in line
+            and "--repo ." in line
         )
         self.assertEqual(
             helper_command,
-            '"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" '
-            "validate-profile --repo .",
+            '"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/validate_profile.py" '
+            "--repo .",
         )
-        helper = self.root / "scripts" / "devops.py"
+        helper = self.root / "scripts" / "validate_profile.py"
         helper.write_text(
             "import json\n"
             "import sys\n"
@@ -162,7 +163,7 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(
             json.loads(result.stdout),
-            {"isolated": 1, "argv": ["validate-profile", "--repo", "."]},
+            {"isolated": 1, "argv": ["--repo", "."]},
         )
         self.assertFalse(marker.exists())
         self.assertFalse(startup_marker.exists())
@@ -419,8 +420,8 @@ class GuideNamesTests(unittest.TestCase):
         patterns = {
             "scripts": (r"`([a-z0-9_]+\.py)\b", "scripts/{}"),
             "agents": (
-                r"`((?:[a-z0-9]+-)+reviewer|ci-fixer|infrastructure-implementer|"
-                r"pr-comment-resolver|qa-infrastructure-tester)`",
+                r"`((?:[a-z0-9]+-)+reviewer|ci-fixer|platform-implementer|"
+                r"pr-comment-resolver|k8s-qa-tester)`",
                 "agents/{}.md",
             ),
             "commands": (r"`(do-sdlc(?:-[a-z]+)*)`", "commands/{}.md"),
