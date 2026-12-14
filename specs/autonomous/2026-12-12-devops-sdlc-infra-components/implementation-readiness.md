@@ -41,22 +41,22 @@ mode: autonomous (menus answered by the surrogate; every decision recorded inlin
 
 ## Summary
 
-The bundle is ready for the BMAD implementation phase. The delta PRD (44 FRs, FR-41 to FR-84; 17 NFRs, NFR-22 to NFR-38; amendments AM-30 to AM-41 and AM-59 to AM-67), the delta architecture (ADR-46 to ADR-60, AM-42 to AM-58, AM-66, AM-67) and Epic 8 (54 stories, 304 criteria, 11 waves) agree on ids, ceilings, snapshot bounds and counts,
+The bundle is ready for the BMAD implementation phase. The delta PRD (44 FRs, FR-41 to FR-84; 17 NFRs, NFR-22 to NFR-38; amendments AM-30 to AM-41 and AM-59 to AM-67), the delta architecture (ADR-46 to ADR-60, AM-42 to AM-58, AM-66, AM-67) and Epic 8 (54 stories, 307 criteria, 11 waves) agree on ids, ceilings, snapshot bounds and counts,
 and every requirement maps to at least one story with a test module and a verification line.
 The first run found 29 findings (IR-55 to IR-83: 3 blockers, 10 major, 16 minor). The second run verified 28 of them as resolved and IR-70 as partially resolved, and added IR-84 (major) and IR-85 (minor). The third run verified the fixes of IR-84, IR-70 and IR-85 against the files: all three are resolved.
 It added two minor findings, IR-86 (two stale criteria totals) and IR-87 (A20 against the 9 criteria of Story 8.2); the final run verified both as resolved and added IR-88 (minor): the new criterion of Story 8.28 cites NFR-38, which its Traces line and the coverage map do not list.
-A pull-request review then raised IR-89 to IR-100 (7 major, 5 minor), all resolved in the files without a new story and without a change of the criteria counts.
+A pull-request review then raised IR-89 to IR-100 (7 major, 5 minor), all resolved in the files without a new story. The later fixes added criteria to Story 8.51 (now 6) and Story 8.53 (now 7), so Epic 8 holds 307 criteria and the merged plan 667.
 No blocker and no major finding is open.
 
 - **FR coverage**: 44 of 44 FRs map to stories by their Traces lines and criteria (computed, 0 uncovered); every FR that the first run found only partly implemented (FR-46, FR-48, FR-51, FR-77, FR-80, FR-81, FR-83) now has the missing criteria
 - **NFR coverage**: 17 of 17 NFRs map to stories (computed, 0 uncovered); NFR-36 is now feasible (280-byte row cap, all-area test); NFR-26, NFR-34, NFR-37 and NFR-38 hold at every wave of the merged plan
-- **Story form**: 54 of 54 stories have the three description lines, a criteria block of Given/When/Then lines (304 criteria, at most 9 per story: Story 8.2, which A20 now allows), each criterion carries requirement ids, the Traces line equals the ids of the criteria except NFR-38 in Story 8.28 (IR-88;
+- **Story form**: 54 of 54 stories have the three description lines, a criteria block of Given/When/Then lines (307 criteria, at most 9 per story: Story 8.2, which A20 now allows), each criterion carries requirement ids, the Traces line equals the ids of the criteria except NFR-38 in Story 8.28 (IR-88;
   the 0.2.0 id FR-35 in 8.1 and 8.2 criteria without a Traces entry is allowed), exactly one Files,
   Verification and Depends line
 - **Dependencies**: every Epic 8 dependency names an existing story; inside Epic 8 every edge points to a smaller id; the only edge to a later 0.2.0 story is 8.54 to 6.6; the graph is acyclic; every story sits in the earliest wave its dependencies allow (8.53 with its widened Depends line still lands in E11);
   stories of one wave write disjoint files and every file shared by two Epic 8 stories is written along a dependency chain (all recomputed)
 - **Estimates**: 88.0 engineer-days in total and 24.0 days as the sum of the largest story per wave (both recomputed from the Estimates table and equal to `epics.md`)
-- **Merged plan**: 125 stories, 664 criteria (360 plus 304, both recounted), 41 waves; the merged wave tables of the two bundles are identical row by row (recomputed); the `check --epic` order is 1, 2, 3, 4, 8, 5, 6, 7
+- **Merged plan**: 125 stories, 667 criteria (360 plus 307, both recounted), 41 waves; the merged wave tables of the two bundles are identical row by row (recomputed); the `check --epic` order is 1, 2, 3, 4, 8, 5, 6, 7
 - **Releasability**: every Epic 8 wave (W13 to W23) is releasable on the 0.1.x additive line, W37 removes the selectionless path only after the caller test of Story 6.5, and W38 uses `check --epic 6`
 - **Owner requests**: the four requests of the common brief (infrastructure parts, open plugins, best-practice reviewer, MCP servers) are each covered by requirements, stories and integration edits, including the stage-2 plan verdicts and a fail-closed MCP guard on the call path
 
@@ -183,7 +183,7 @@ Owner requests of the common brief:
   Story 8.34 criterion 2 repeats the payloads end to end through `devops_k8s.py mcp-check`. This proves the decision on the real hook input; that the host honours it is assumed (R-34)
 - **Repository CI**: `.github/workflows/devops-quality.yml` runs `coverage run --branch --source=plugins/devops-sdlc/scripts -m unittest discover -s plugins/devops-sdlc/tests` with `--fail-under=100` inside a 15-minute job, then ruff, ty, bandit, xenon (`--max-absolute B --max-modules B --max-average A`) and `tools/plugin-quality/lint/lint_all.py`,
   whose L28 denylist rejects `user-service` and `vilnacrm` in `skills/` and `scripts/`; the 13 skill stories 8.36 to 8.48 now require 0 L28 findings (IR-77 resolved). `prompt-quality.yml` runs `claude plugin validate --strict` (best effort) and the artifact judge with a 30-minute timeout (R13). Every Epic 8 script story asserts 100 percent branch coverage of its module
-- **Wave plan**: the merged table has 41 waves (W1 to W12 of 0.2.0, W13 to W23 for Epic 8, W24 to W41 for 0.2.0 W13 to W30, Story 8.54 in W39); the merged tables in the two `epics.md` files are identical row by row; 125 stories, 664 criteria; the edges 5.1, 5.2, 5.3, 5.4 and 5.5 to 8.53 and 7.5 to 8.54 are now in the 0.2.0 Depends lines (IR-82 resolved)
+- **Wave plan**: the merged table has 41 waves (W1 to W12 of 0.2.0, W13 to W23 for Epic 8, W24 to W41 for 0.2.0 W13 to W30, Story 8.54 in W39); the merged tables in the two `epics.md` files are identical row by row; 125 stories, 667 criteria; the edges 5.1, 5.2, 5.3, 5.4 and 5.5 to 8.53 and 7.5 to 8.54 are now in the 0.2.0 Depends lines (IR-82 resolved)
 - **Org plan facts (spot check, 19 ids)**: verified in the export: S29.4 "Node-loss drill on real prod"; S39.4 "Spike: the state home of ADR-49"; S39.5 "Spike: mail relay choice and outbound port check"; S23.4 names SeaweedFS as the client backup store; S25.6, S28.5 and S31.5 are the spike or decision records of E25, E28 and E31; ADR-5 (edge order, amended by ADR-43);
   ADR-6 (one KRaft broker); ADR-7 (two Valkey instances); ADR-18 (arm64, superseded in part by ADR-46); ADR-43 (Tunnel the only ingress); ADR-45 (HA data tier: three brokers, RF 3, min ISR 2, Valkey replicas with Sentinel and scripted promotion); ADR-46 (x86-64); ADR-49 (IaC and state home); ADR-50 (SMTP relay); ADR-51 (website first); FR-20 (Tunnel only, 2 cloudflared replicas);
   FR-30 (Kafka three brokers in prod, one in test); FR-34 (two Valkey stores with a replica in prod). The epic titles behind the catalog columns (E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E25, E26, E27, E28, E29, E31, E36 to E39) match the components they are cited for. ADR-5 and ADR-18 are now recorded as already superseded (IR-83 resolved)
@@ -408,7 +408,8 @@ The corpus figures of Epic 8 waves are derived from the per-file bounds of the a
 - **W36 and W37**: Stories: 6.1 to 6.8; State and suites: as in the 0.2.0 audit, with `behavior_judge.py` rewired by Story 6.1; Story 6.5 removes the selectionless path of `agent_cli.py` after its caller test; `component_state.py check` already passes the judge-snapshot argument (Story 8.2); `check --epic <n>`: Epic 6 ends at W37: `check --epic 6` (equals 5) passes (reasoned);
   Result: end of Epic 6 releasable
 - **W38**: Stories: 7.1; State: retired components deleted (7.1, all or none); Retained suites: green; `check --epic <n>`: not an epic end; Result: green
-- **W39 to W41**: Stories: 7.2 and 8.54, 7.3 and 7.4, 7.5; State: scenario catalog additions (8.54, which runs `check --epic 7` after Story 7.1), documentation, manifest and the release gate with 51 artifacts and the Epic 8 scenarios (7.5 depends on 8.54, applied); `check --epic <n>`: Epic 7 ends at W41: `check --epic 7` passes with the exact set 8, 10, 31, 2, 36 script modules, 44 test modules and corpus at most 803,995 against 816,000 (reasoned);
+- **W39 to W41**: Stories: 7.2 and 8.54, 7.3 and 7.4, 7.5; State: scenario catalog additions (8.54, which runs `check --epic 7` after Story 7.1), documentation, manifest and the release gate with 51 artifacts and the Epic 8 scenarios (7.5 depends on 8.54, applied);
+  `check --epic <n>`: Epic 7 ends at W41: `check --epic 7` passes with the exact set 8, 10, 31, 2, 36 script modules, 44 test modules and corpus at most 803,995 against 816,000 (reasoned);
   Result: released (0.2.0)
 
 Residual weaknesses, stated plainly: the corpus and snapshot figures of Epic 8 are bound-based estimates, not measurements, until Story 8.53 runs; the results of `check --epic` are reasoned, because the module does not exist yet; the MCP guard is sound in design and proven on recorded hook payloads, while the host behaviour it relies on is assumed (R17).
@@ -440,5 +441,5 @@ Verdict: ready
 
 No blocker and no major finding is open. The three blockers of the first run (IR-55, IR-56, IR-57), all ten of its majors and the major IR-84 of the second run are resolved, and so are all the minors of the earlier runs (IR-68 to IR-83, IR-85, IR-86, IR-87).
 The final-review fixes hold against the files: FR-84 and Stories 8.31 to 8.33 replace rubric gates E and S for MCP servers by the guard conditions of ADR-59 and ADR-60; Story 8.28, FR-73 and the architecture refuse a companion tree with `hooks/`, `.mcp.json`, `.lsp.json`, `monitors`, `bin/` or a settings file; companions are T0 only.
-The plan has 304 criteria in Epic 8 and 664 in the merged plan (recounted).
+The plan has 307 criteria in Epic 8 and 667 in the merged plan (recounted).
 No finding is open: IR-88 (a missing NFR-38 entry in the Traces line of Story 8.28 and in the coverage map) is resolved (OI-13 done), and so are IR-89 to IR-100 of the pull-request review. Every wave of the merged 41-wave plan is releasable as reasoned in the audit above. Implementation waits for Gate 1 (OI-3).

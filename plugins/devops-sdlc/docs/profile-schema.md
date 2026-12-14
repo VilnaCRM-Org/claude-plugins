@@ -81,7 +81,7 @@ Every key of this section is optional. A missing `rollout` key takes the shipped
 | --- | --- |
 | `rollout.soak_seconds`, `rollout.min_requests` | Integers, at least `1800` and `5000`. A lower value is looser. |
 | `rollout.max_error_ratio`, `rollout.max_p95_seconds` | Non-negative numbers, at most `0.001` and `0.3`. A higher value is looser. |
-| `rollout.business_guardrails` | A list, empty by default. Each entry holds exactly `name` (non-empty, unique), `query` (a PromQL template with both `{service}` and `{env}`; only the placeholders are checked, not the syntax), `comparator` (`min` or `max`) and `threshold` (a number). Every defect is `VIOLATION: rollout.business_guardrails`. A protected-config entry that only a maintainer changes. |
+| `rollout.business_guardrails` | A list, empty by default. Each entry holds exactly `name` (non-empty, unique), `query` (a PromQL template with `{service}` and `{env}`; only the placeholders are checked), `comparator` (`min` or `max`) and `threshold` (a number). Every defect is `VIOLATION: rollout.business_guardrails`. A protected-config entry that only a maintainer changes. |
 | `wait.interval_seconds`, `wait.polls` | Integers from 60 to 600 and from 1 to 6. |
 | `platform_repo`, `org_app` | `platform_repo` is `owner/name` and needs `org_app`, a non-empty string. |
 | `flags.files` | `test` and `prod`, each a repository-relative path. `capabilities.flags: true` needs both. |
@@ -162,7 +162,7 @@ Notes on the table:
 
 ## Contexts and engines
 
-- Each of `contexts.local`, `contexts.main` and `contexts.rehearsal` is a list. An entry is a context name or a mapping `{name, writable}`.
+- Each of `contexts.local`, `contexts.main` and `contexts.rehearsal` is a list. An entry is a context name or a mapping `{name, writable}`, and a name may be a glob pattern matched with `fnmatch` (for example `k3d-*`).
 - A `main` or `rehearsal` entry marked writable is a violation, because test and prod are namespaces of the main cluster and agents never write to it.
 - A context name that appears in two lists is a violation.
 - Any other key under `contexts` is an unknown key.

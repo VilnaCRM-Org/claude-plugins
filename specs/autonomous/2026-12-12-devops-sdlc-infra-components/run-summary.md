@@ -60,7 +60,7 @@ All four requests are dated 2026-12-12 and are binding.
 | Non-functional requirements         | 17 (NFR-22 to NFR-38)                                                              | 38                                                    |
 | ADRs                                | 15 (ADR-46 to ADR-60)                                                              | 59 (ADR-1 to ADR-60 without ADR-35)                   |
 | Amendments                          | 38 (AM-30 to AM-67: PRD and architecture)                                          | AM-1 to AM-29 of 0.2.0 plus these                     |
-| Epics, stories, acceptance criteria | 1 epic, 54 stories, 304 criteria                                                   | 8 epics, 125 stories, 664 criteria                    |
+| Epics, stories, acceptance criteria | 1 epic, 54 stories, 307 criteria                                                   | 8 epics, 125 stories, 667 criteria                    |
 | Execution waves                     | 11 (E1 to E11)                                                                     | 41                                                    |
 | Estimate                            | 88.0 engineer-days                                                                 |                                                       |
 | Components and skills               | 37 components; 11 new skills; 6 extended Epic 4 skills                             | 31 target skills, 4 retiring, 35 folders at Story 5.4 |
