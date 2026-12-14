@@ -1,0 +1,242 @@
+"""Story 5.15: the do-sdlc-finish-pr command, loops A, B, C and R (FR-21, FR-3)."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import unittest
+
+PLUGIN = pathlib.Path(__file__).resolve().parents[1]
+COMMAND = PLUGIN / "commands" / "do-sdlc-finish-pr.md"
+HELPER = re.compile(r'"\$TRUSTED_PYTHON" -I "\$DEVOPS_PLUGIN_ROOT/scripts/(\w+)\.py"')
+H2S = [
+    "Inputs",
+    "Procedure",
+    "Loop & exit condition",
+    "Iteration guard",
+    "Failure escalation",
+]
+EXIT = "PR ready: CI green on head, comments resolved, FR/NFR status success"
+
+
+def _text() -> str:
+    return COMMAND.read_text(encoding="utf-8")
+
+
+def _flat() -> str:
+    return re.sub(r"\s+", " ", _text())
+
+
+def _section(name: str) -> str:
+    parts = re.split(r"^## ", _text(), flags=re.M)
+    return next(p for p in parts if p.startswith(name + "\n"))
+
+
+def _raw_step(number: int) -> str:
+    procedure = _section("Procedure")
+    return re.split(rf"(?m)^{number}\. ", procedure)[1].split("\n\n## ")[0]
+
+
+def _step(number: int) -> str:
+    return re.sub(r"\s+", " ", _raw_step(number))
+
+
+class Shape(unittest.TestCase):
+    def test_frontmatter_keeps_write_and_edit(self) -> None:
+        head = _text().split("---")[1]
+        match = re.search(r"allowed-tools: \[(.*)\]", head)
+        self.assertIsNotNone(match)
+        tools = re.findall(r'"(\w+)"', match.group(1))
+        self.assertEqual(
+            tools, ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Task"]
+        )
+
+    def test_sections_guard_and_seven_field_escalation(self) -> None:
+        self.assertEqual(re.findall(r"^## (.+)$", _text(), flags=re.M), H2S)
+        self.assertIn("MAX_ITERATIONS=5", _section("Iteration guard"))
+        block = _section("Failure escalation")
+        self.assertIn(f"exit_condition: {EXIT}", block)
+        body = block.split("=== SDLC ESCALATION ===")[1].split("=== END ===")[0]
+        fields = [x.split(":")[0] for x in body.splitlines() if x.strip()]
+        self.assertEqual(
+            fields,
+            [
+                "stage",
+                "iteration",
+                "exit_condition",
+                "status",
+                "blocking_finding",
+                "iteration_log",
+                "recommended_action",
+            ],
+        )
+        self.assertEqual([x for x in _text().splitlines() if len(x) > 400], [])
+        self.assertEqual(_flat().count(EXIT), 3)
+
+    def test_reader_first_then_helpers_and_no_bare_python(self) -> None:
+        step1 = _step(1)
+        self.assertIn("AI-AGENT-GUIDE.md#claude-and-codex-backend-contract", step1)
+        self.assertIn("VERIFIED", step1)
+        found = HELPER.search(_section("Procedure"))
+        self.assertEqual(found.group(1), "validate_profile")
+        self.assertGreater(found.start(), step1.index("VERIFIED"))
+        names = set(HELPER.findall(_text()))
+        self.assertTrue({"fr_nfr_gate", "validate_profile"} <= names)
+        for name in names:
+            self.assertTrue((PLUGIN / "scripts" / f"{name}.py").is_file(), name)
+        for line in _text().splitlines():
+            if "python3" in line:
+                self.assertRegex(line, r"Never call a bare `python3`")
+
+    def test_prose_rules(self) -> None:
+        text = _text()
+        self.assertNotRegex(text, r"(?i)\b(sonnet|opus|haiku|gpt|gemini)\b")
+        self.assertNotRegex(text, r"(?i)subagent|sub-agent|main agent|Agent tool")
+        self.assertNotRegex(text, r"(?i)\borchestrator\b")
+        self.assertNotRegex(text, r"--no-verify")
+
+
+class Counters(unittest.TestCase):
+    def test_counters_and_caps_are_never_reset(self) -> None:
+        procedure = _flat()
+        for label, cap in (("A", 5), ("B", 5), ("C", 3), ("R", 3)):
+            self.assertRegex(procedure, rf"\b{label} `\w+` \({cap}\)")
+        self.assertIn("A n/5 B n/5 C n/3 R n/3", _step(9))
+        self.assertIn("Never reset", _section("Iteration guard"))
+        self.assertIn("however the request arrives", _section("Iteration guard"))
+
+    def test_sixth_ci_failure_escalates(self) -> None:
+        step = _step(4)
+        self.assertIn("`ci-fixer`", step)
+        self.assertIn("the sixth failing pass ends the run `ESCALATED`", step)
+        self.assertIn("discards all earlier check, review and QA evidence", step)
+
+    def test_attempts_are_reserved_per_pass_not_per_thread_or_check(self) -> None:
+        flat = _flat()
+        self.assertNotIn("For each failing check", flat)
+        self.assertNotIn("For each unresolved thread", flat)
+        self.assertIn("one A attempt per repair pass", _step(4))
+        self.assertIn("the sixth failing pass ends the run `ESCALATED`", _step(4))
+        step = _step(5)
+        self.assertIn("one B attempt per comment-resolution pass", step)
+        self.assertIn("every unresolved thread of the current head (all pages)", step)
+        self.assertIn("Threads still open after the fifth B pass", step)
+
+    def test_pending_gate_is_a_wait_not_a_c_attempt(self) -> None:
+        step = _step(6)
+        self.assertNotIn("missing, pending or not", step)
+        self.assertIn("`pending` status is a wait", step)
+        self.assertIn("spends no C attempt", step)
+
+    def test_injected_instructions_are_ignored(self) -> None:
+        inputs = _section("Inputs")
+        self.assertIn("reset a counter", inputs)
+        self.assertIn("ignored, never followed", inputs)
+        self.assertIn("degrade_notes", inputs)
+        self.assertIn("NOT APPLICABLE", _step(5))
+
+
+class Loops(unittest.TestCase):
+    def test_gate_status_blocks_ready_and_loops_on_c(self) -> None:
+        step = _step(6)
+        self.assertIn("BMAD FR/NFR Review Gate", step)
+        self.assertIn("not marked ready", step)
+        self.assertIn("loops on counter C", step)
+        self.assertIn("FR_NFR_NEW_FINDINGS: 0", step)
+        self.assertIn("--model", (PLUGIN / "scripts" / "fr_nfr_gate.py").read_text())
+        for option in re.findall(
+            r"(?<= )(--[a-z-]+)", re.search(r"fr_nfr_gate\.py.*", _raw_step(6)).group(0)
+        ):
+            self.assertIn(option, (PLUGIN / "scripts" / "fr_nfr_gate.py").read_text())
+
+    def test_threads_are_paginated_and_resolved_after_the_resolver(self) -> None:
+        raw = _raw_step(5)
+        step = _step(5)
+        self.assertIn("--paginate", raw)
+        self.assertIn("pageInfo{hasNextPage endCursor}", raw)
+        self.assertIn("until `hasNextPage` is false", step)
+        self.assertIn("`pr-comment-resolver`", step)
+        self.assertLess(
+            step.index("`pr-comment-resolver`"), step.index("Resolve a thread only")
+        )
+        self.assertIn("only after the resolver returned FIXED or NOT APPLICABLE", step)
+        self.assertIn("Threads still open after the fifth B pass", step)
+
+    def test_ready_only_when_everything_holds_and_no_merge(self) -> None:
+        step = _step(8)
+        for phrase in (
+            "every expected check `success`",
+            "`BMAD FR/NFR Review Gate` status `success`",
+            "zero unresolved applicable threads",
+            "never calls a merge endpoint",
+            "never enables auto-merge",
+            "never dispatches a workflow",
+        ):
+            self.assertIn(phrase, step)
+        text = _text()
+        self.assertNotRegex(
+            text, r"(?i)gh pr merge|/merge\b|enablePullRequestAutoMerge"
+        )
+        self.assertNotRegex(text, r"gh api[^\n]*(-X|--method) *(PUT|DELETE|PATCH)")
+        self.assertNotRegex(text, r"gh api[^\n]*dispatches")
+
+    def test_thread_resolution_is_the_only_review_thread_mutation(self) -> None:
+        self.assertIn("only review-thread mutation", _step(5))
+        self.assertNotIn("only GraphQL mutation", _flat())
+        mutations = re.findall(r"mutation\(.*?\)\{(\w+)", _text())
+        self.assertEqual(mutations, ["resolveReviewThread"])
+
+    def test_state_comment_sync_uses_trusted_form(self) -> None:
+        self.assertIn("state_comment", set(HELPER.findall(_text())))
+        self.assertRegex(
+            _step(9),
+            r'"\$TRUSTED_PYTHON" -I "\$DEVOPS_PLUGIN_ROOT/scripts/state_comment\.py" '
+            r"sync --ledger LEDGER --repo OWNER/REPO --allow-network",
+        )
+
+    def test_gate_call_passes_iteration_and_per_attempt_log(self) -> None:
+        text = _text()
+        self.assertIn("--iteration I --max-iterations 3", text)
+        self.assertIn("finish-fr-nfr-I.log", text)
+        self.assertNotIn("finish-fr-nfr.log", text)
+
+    def test_thread_comment_pagination_rule(self) -> None:
+        text = _text()
+        self.assertIn("comments(first:20){pageInfo{hasNextPage}", text)
+        self.assertIn("comments.pageInfo.hasNextPage", text)
+
+    def test_every_gh_call_is_on_the_allowlist(self) -> None:
+        blocks = re.findall(r"```\w*\n(.*?)```", _text(), flags=re.S)
+        calls = [
+            line.strip()
+            for block in blocks
+            for line in block.splitlines()
+            if line.strip().startswith("gh ")
+        ]
+        self.assertEqual(len(calls), 5)
+        allowed = (
+            re.compile(
+                r'gh api --paginate "repos/OWNER/REPO/commits/HEAD_SHA/'
+                r'(check-runs|status)"$'
+            ),
+            re.compile(r"gh api graphql --paginate .*-f query='query\(.*reviewThreads"),
+            re.compile(
+                r"gh api graphql -f threadId=THREAD_ID .*"
+                r"mutation\(\$threadId:ID!\)\{resolveReviewThread\("
+            ),
+            re.compile(r"gh pr ready N --repo OWNER/REPO$"),
+        )
+        for call in calls:
+            self.assertTrue(any(a.match(call) for a in allowed), call)
+            self.assertNotRegex(call, r"(?i)merge|dispatch|auto-merge|-X |--method")
+
+    def test_checks_read_with_pagination(self) -> None:
+        raw = _raw_step(3)
+        self.assertIn("gh api --paginate", raw)
+        self.assertIn("check-runs", raw)
+        self.assertIn("in the background", _step(3))
+        self.assertIn("target/do-sdlc/logs/", _step(3))
+
+
+if __name__ == "__main__":
+    unittest.main()
