@@ -70,7 +70,7 @@ Every story ends with V1 to V8 of the 0.2.0 verification kit from the repository
 
 Stories 8.1 and 8.2 end with V1 to V8 only, because V9 is changed by them.
 
-V9 with `--epic 4` applies only before the Epic 5 cutover. From Epic 5 onward, and at the release point of W40 (Stories 7.3 and 7.4), run V9 as `check --epic 7`, because the components retired by Epic 7 are missing from the Epic 4 roster and `--epic 4` exits 1 by design.
+V9 with `--epic 4` applies only before the Epic 5 cutover. From the Epic 5 cutover, each wave runs V9 with the `--epic` of its own release point (5, 6 or 7), and the waves from W38 (Story 7.1) onward, W40 (Stories 7.3 and 7.4) included, run `check --epic 7`, because the components retired by Epic 7 are missing from the Epic 4 roster and `--epic 4` exits 1 by design.
 
 ## Epic List
 

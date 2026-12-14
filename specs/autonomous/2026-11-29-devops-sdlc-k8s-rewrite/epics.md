@@ -2015,7 +2015,7 @@ So that users install the new plugin and CI keeps the bars.
 
 **Integration note (delta bundle, IR-82):** the `plugin.json` description and keywords name the infrastructure coverage (FR-72); the version stays 0.2.0.
 
-**Files:** `.claude-plugin/plugin.json`, `repo/.claude-plugin/marketplace.json`, `repo/README.md`, `repo/.github/workflows/devops-quality.yml`
+**Files:** `.claude-plugin/plugin.json`, `repo/.claude-plugin/marketplace.json`, `repo/README.md`, `repo/.github/workflows/devops-quality.yml`, `tests/test_release_points.py` (recorded amendment of W40: this file was edited by this story and was missing from this line)
 
 **Traces:** FR-38, NFR-1, NFR-2, NFR-9
 
@@ -2037,7 +2037,13 @@ So that both trackers follow the org platform plan.
 - **Given** notification-service #26 is owned by another session, **When** the run reaches the comment for #26, **Then** no comment is posted until that owner's acknowledgment is recorded on the issue, `degrade_notes` records `#26 owner acknowledgment pending`, nothing is guessed, and the run ends `ESCALATED` with `owner` the maintainer who can obtain it, because K12 needs both
   comments; K12 is met by a follow-up run (FR-14, D4)
 
-**Files:** `docs/rescope-notification-service-26.md`, `docs/rescope-bootstrap-infrastructure-307.md`
+**Status:** On 2026-12-14 the owner approved posting on bootstrap-infrastructure #307 only. The re-scope comment was posted (issue comment 7699074625), and a second run updated the same comment in place.
+The marker occurs once among the issue's comments and the issue body is unchanged, so criterion 1 is met for #307.
+The #26 comment waits for its owner's acknowledgment (criterion 3). The plan's rule for the #26 run is: until the acknowledgment is on the issue, the run posts nothing, records `degrade_notes: "#26 owner acknowledgment pending"` and ends ESCALATED with `owner`. The #26 run has not been executed.
+K12 stays open, and Story 7.5 records it as an open owner item, not met.
+The posted body adds a two-line generated-by footer after the template text; the marker and every statement are unchanged.
+
+**Files:** `docs/rescope-notification-service-26.md`, `docs/rescope-bootstrap-infrastructure-307.md`, `commands/do-sdlc-issue.md`, `tests/test_issue_command.py` (recorded amendment of W40: the last two files were edited by this story and were missing from this line)
 
 **Traces:** FR-13, FR-14
 
@@ -2058,6 +2064,7 @@ So that 0.2.0 ships only when every bar holds.
 - **Given** the live `behavior_judge.py` run over the 60 scenarios and 13 calibration controls of the scenario catalog (deferred from Story 8.54, which proved this offline), **When** it runs with an authenticated CLI, **Then** its report shows 0 failing scenarios and 0 mis-judged controls and is attached to the release pull request (NFR-1, NFR-2)
 - **Given** the allow-list of the W38 amendment of Story 7.1 (OI-14, recommended option), **When** the gate runs, **Then** the `PROFILE` default of `scripts/devops.py` no longer names the 0.1.0 JSON profile (it reads `.claude/devops-sdlc.yml` or is removed), the setup command names the old path only in its migration step, and the test allow-list shrinks to the migration document and its fixtures (NFR-17)
 - **Given** the command recorder over the catalog, **When** it is read, **Then** it shows zero mutating calls to non-local contexts, and the automation rate is reported as observed over applicable rows, with the 90 percent target recorded as an open owner item and not as met (NFR-8, NFR-12)
+- **Given** the re-scope comments of Story 7.4, **When** the gate runs, **Then** it records K12 as open, not met (one of two comments posted: #307 posted, #26 waiting for its owner's acknowledgment), and it never counts the #307 comment alone as K12 met (FR-14, NFR-12); owner decision recorded on 2026-12-14
 - **Given** the component counts, **When** they are checked, **Then** 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, the pinned test-module count of Story 6.8 (77 at W37, re-pinned here to the final number), 5 contract files and `THIRD_PARTY_NOTICES.md` are present,
   `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7` prints a `CORPUS` of at most 816,000 bytes (ADR-38, ADR-46 of the delta) and a `SNAPSHOT`
   within `MAX_SNAPSHOT_BYTES = 6_500_000` bytes
@@ -2067,7 +2074,7 @@ So that 0.2.0 ships only when every bar holds.
 
 **Files:** `docs/testing/test-plan.md`
 
-**Traces:** FR-18, FR-22, FR-33, NFR-1, NFR-2, NFR-3, NFR-8, NFR-12, NFR-14
+**Traces:** FR-14, FR-18, FR-22, FR-33, NFR-1, NFR-2, NFR-3, NFR-8, NFR-12, NFR-14
 
 **Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/scripts/result_record.py validate --profile .claude/devops-sdlc.yml --base <release PR base SHA> --head <release PR head SHA> target/do-sdlc/result/<N>-<slug>.json`
 

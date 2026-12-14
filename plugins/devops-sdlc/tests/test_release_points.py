@@ -461,6 +461,7 @@ class EpicEightPointTests(unittest.TestCase):
         ):
             self.assertIn(word, keywords)
         for phrase in (
+            "Argo CD and Argo Rollouts",
             "Contabo k3s",
             "Cloudflare",
             "CloudNativePG",
@@ -498,6 +499,8 @@ class EpicEightPointTests(unittest.TestCase):
         step = text.split("Agent model check", 1)[1].split("- name:", 1)[0]
         self.assertIn('NR>1 && $0=="---"{exit}', step)
         self.assertNotIn("head -n 1", step)
+        self.assertNotIn("print; exit", step)
+        self.assertIn("while IFS= read -r m", step)
 
     def test_the_root_readme_row_matches_the_manifest(self):
         readme = (PLUGIN.parents[1] / "README.md").read_text(encoding="utf-8")
