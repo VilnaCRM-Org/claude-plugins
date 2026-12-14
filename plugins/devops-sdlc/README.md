@@ -40,7 +40,7 @@ belong in the target repository and are not bundled with this plugin.
 
 ```text
 /devops-sdlc:do-sdlc-setup
-/devops-sdlc:do-sdlc Add ownership tags to the selected test infrastructure
+/devops-sdlc:do-sdlc https://github.com/OWNER/REPO/issues/31
 ```
 
 For Codex, set the inspected plugin source path and follow the same command file:
@@ -50,7 +50,7 @@ export DEVOPS_PLUGIN_ROOT=/absolute/path/to/claude-plugins/plugins/devops-sdlc
 codex "Read $DEVOPS_PLUGIN_ROOT/commands/do-sdlc-setup.md and follow it for this repository."
 ```
 
-Read `commands/do-sdlc.md` with the requested task to run the full workflow.
+Read `commands/do-sdlc.md` with the issue URL or number to run the full workflow; task text is refused, so run `do-sdlc-issue` first to create the issue.
 Codex uses explicit files; the Claude slash aliases are not registered in Codex.
 Preflight chooses the corresponding installed BMALPH driver and preserves existing
 platform configuration and task state. See the [backend guide](skills/AI-AGENT-GUIDE.md).
@@ -61,7 +61,7 @@ and environment explicitly. Existing valid profiles are preserved.
 
 | Command | Result |
 | --- | --- |
-| `do-sdlc` | Resumable orchestration with independently verified stage exits |
+| `do-sdlc` | Takes an issue URL or number only; resumable run of stages 0 to 6 with a state comment and one result record |
 | `do-sdlc-setup` | Discovery, profile and prerequisites |
 | `do-sdlc-issue` | Existing issue or explicitly requested deduplicated issue |
 | `do-sdlc-plan` | BMAD research, brief, PRD, architecture, stories and readiness |

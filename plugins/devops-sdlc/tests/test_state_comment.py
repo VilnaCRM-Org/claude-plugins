@@ -630,6 +630,49 @@ class CliTests(Base):
         self.assertEqual(json.loads(out)["source"], "cache")
         self.assertIn("degrade: gh unreachable", err)
 
+    def test_resume_seeds_a_missing_ledger_from_the_comment(self) -> None:
+        path = self.write_ledger()
+        cache = str(self.root / "cache.json")
+        sync = ["sync", "--ledger", str(path), "--repo", REPO, "--cache", cache]
+        self.assertEqual(self.run_main([*sync, "--allow-network"])[0], 0)
+        _, original, _ = self.run_main(["render", "--ledger", str(path)])
+        seeded = self.root / "fresh" / "ledger.json"
+        resume = ["resume", "--repo", REPO, "--issue", "7", "--head", "c" * 40]
+        ancestor = lambda sha, head: True  # noqa: E731
+        args = [*resume, "--cache", cache, "--seed-ledger", str(seeded)]
+        code, out, _ = self.run_main(args, ancestor=ancestor)
+        self.assertEqual((code, json.loads(out)["ledger_seeded"]), (0, True))
+        _, again, _ = self.run_main(["render", "--ledger", str(seeded)])
+        self.assertEqual(again, original)
+        code, out, _ = self.run_main(args, ancestor=ancestor)
+        self.assertFalse(json.loads(out)["ledger_seeded"])
+        self.assertEqual(sc.load_ledger(seeded)["issue"], 7)
+
+    def test_seed_maps_every_outward_result_back(self) -> None:
+        rows = [
+            {
+                "stage": n,
+                "result": r,
+                "head_sha": "a" * 7,
+                "iteration": 1,
+                "at": "2026-01-01T00:00:00Z",
+            }
+            for n, r in (
+                ("issue", "PASS"),
+                ("plan", "ESCALATED"),
+                ("implement", "IN_PROGRESS"),
+            )
+        ]
+        parsed = {
+            "stages": rows,
+            "counters": sc.load_ledger(self.write_ledger())["counters"],
+            "scale": None,
+        }
+        target = self.root / "seed.json"
+        self.assertTrue(sc.seed_ledger(parsed, 7, target))
+        states = [r["state"] for r in sc.load_ledger(target)["stages"]]
+        self.assertEqual(states, ["PASSED", "FAILED", "IN_PROGRESS"])
+
     def test_resume_reads_head_from_git(self) -> None:
         with mock.patch.object(sc, "git_head", return_value="d" * 40):
             code, out, _ = self.run_main(

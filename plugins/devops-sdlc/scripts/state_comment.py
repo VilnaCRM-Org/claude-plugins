@@ -438,6 +438,29 @@ def _write_cache(cache: Path, issue: int, body: str) -> None:
     os.replace(temp, cache)
 
 
+def seed_ledger(parsed: dict[str, Any], issue: int, path: Path) -> bool:
+    """Write a ledger from a parsed comment unless ``path`` exists."""
+    if path.exists():
+        return False
+    back = {"PASS": "PASSED", "ESCALATED": "FAILED", "IN_PROGRESS": "IN_PROGRESS"}
+    stages = [{**row, "state": back[row["result"]]} for row in parsed["stages"]]
+    for row in stages:
+        del row["result"]
+    ledger = {
+        "schema_version": 1,
+        "issue": issue,
+        "stages": stages,
+        "counters": parsed["counters"],
+        "scale": parsed["scale"],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".ledger-")
+    with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        stream.write(json.dumps(ledger, indent=2) + "\n")
+    os.replace(temp, path)
+    return True
+
+
 def _merge_counters(
     ledger: dict[str, Any], posted: dict[str, Any] | None, notes: list[str]
 ) -> None:
@@ -555,6 +578,11 @@ def _parser() -> argparse.ArgumentParser:
     resume.add_argument("--issue", required=True, type=int)
     resume.add_argument("--head")
     resume.add_argument("--cache", type=Path)
+    resume.add_argument(
+        "--seed-ledger",
+        type=Path,
+        help="write the ledger from the state comment when this file is absent",
+    )
     return parser
 
 
@@ -575,7 +603,15 @@ def _dispatch(
         parsed, source, notes = read_state(args.repo, args.issue, runner, args.cache)
         verdict = validate(parsed, args.head or git_head(), ancestor)
         _notes(notes)
-        return {"source": source, **verdict, "degrade_notes": notes}
+        seeded = False
+        if parsed is not None and args.seed_ledger is not None:
+            seeded = seed_ledger(parsed, args.issue, args.seed_ledger)
+        return {
+            "source": source,
+            **verdict,
+            "ledger_seeded": seeded,
+            "degrade_notes": notes,
+        }
     ledger = load_ledger(args.ledger)
     if args.command == "render":
         body, notes = render(ledger, args.gate1)

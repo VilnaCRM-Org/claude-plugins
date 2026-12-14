@@ -37,6 +37,19 @@ checked only to be an object; its strings still pass the secret check.
 
 `render` fills them from `--components IDS` (comma separated, empty for none), `--mcp-log FILE` and `--best-practices LINE`.
 
+## Facts file of an escalated run
+
+`render` reads a facts file with every core key except `schema_version`, `pr`, `evidence`, `degrade_notes` and `extensions`, which default. The facts of an `ESCALATED` run that stops before a feature branch exists, such as the setup-failure path of `/do-sdlc`, use the checked-out branch and `git rev-parse HEAD`:
+
+```json
+{"status": "ESCALATED", "worker": "devops-sdlc", "plugin_version": "<plugin version>", "issue": 31,
+ "branch": "<current branch>", "head_sha": "<git rev-parse HEAD>", "stages": [], "gates": [],
+ "escalation": {"stage": "0", "exit_condition": "profile valid and governance block present",
+  "blocking_finding": "<what failed>", "recommended_action": "<fix>", "owner": "<maintainer>"}}
+```
+
+Write the file with a shell redirect, never an editor tool.
+
 ## Commands
 
 Run them with `python3 -I plugins/devops-sdlc/scripts/result_record.py`.
