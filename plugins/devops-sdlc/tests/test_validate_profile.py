@@ -1246,7 +1246,7 @@ class Epic8Tests(unittest.TestCase):
         self.assertEqual(epic8()["schema_version"], 2)
 
     def test_doc_names_every_new_key(self):
-        text = (PLUGIN / "docs" / "profile-schema-v2.md").read_text(encoding="utf-8")
+        text = (PLUGIN / "docs" / "profile-schema.md").read_text(encoding="utf-8")
         for key in validate_profile.EXTRA_MAKE_KEYS:
             self.assertIn(f"`{key}`", text)
         for name in (
@@ -1766,14 +1766,14 @@ class McpDeferredTests(unittest.TestCase):
 
 class ProfileSchemaDocTests(unittest.TestCase):
     def test_v2_schema_is_a_new_file_and_names_every_make_key(self):
-        text = (PLUGIN / "docs" / "profile-schema-v2.md").read_text(encoding="utf-8")
+        text = (PLUGIN / "docs" / "profile-schema.md").read_text(encoding="utf-8")
         for key in validate_profile.MAKE_KEYS:
             self.assertIn(f"`{key}`", text)
         for key in validate_profile.REQUIRED_KEYS | validate_profile.OPTIONAL_KEYS:
             self.assertIn(f"`{key}`", text)
 
     def test_doc_describes_the_companion_best_practice_and_mcp_blocks(self):
-        text = (PLUGIN / "docs" / "profile-schema-v2.md").read_text(encoding="utf-8")
+        text = (PLUGIN / "docs" / "profile-schema.md").read_text(encoding="utf-8")
         for name in (
             "companions",
             "best_practices.catalog",

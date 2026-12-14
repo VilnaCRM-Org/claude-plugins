@@ -48,10 +48,22 @@ def cutover_started():
 
 
 def only_rewritten_problems(test, err):
+    """Accept only the lines that the cutover legitimately produces mid-Epic 5.
+
+    Plan correction of Stories 5.7 (AC6) and 5.8 (AC5): besides every rewritten base
+    component, the additive-epic check reports the Epic 5 agents that these stories add
+    on disk (declared in the manifest) while an earlier epic is checked. The rules of
+    ``component_state.py`` stay unchanged.
+    """
     lines = err.strip().splitlines()
     test.assertTrue(lines)
     for line in lines:
-        test.assertTrue(line.startswith("rewritten base component: "), line)
+        test.assertTrue(
+            line.startswith(
+                ("rewritten base component: ", "component of epic 5 on disk at epic ")
+            ),
+            line,
+        )
 
 
 def run_git(cwd, *args):

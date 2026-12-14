@@ -1,6 +1,6 @@
 ---
 name: ci-fixer
-description: "Use when checks on the current PR head fail and need log-based diagnosis plus scoped regression fixes. Use infrastructure-implementer for new stories, pr-comment-resolver for review threads, and delivery-and-rollback for deployment handoff."
+description: "Use when checks on the current PR head fail and need the CI fixer role for log-based diagnosis, a scoped regression fix and rerun of the affected gates."
 tools: Read, Glob, Grep, Bash, Write, Edit
 model: sonnet
 ---
@@ -9,7 +9,7 @@ model: sonnet
 
 ## Profile keys consumed
 
-`project.repo`, `targets` (the selected target's engine, root, commands and environments).
+`project.repo`, `targets` (the selected target's kind, root and environments), `make.*` (the targets it reruns, never a raw command), `quality` (tighten-only gates), `platform_contract`, `models.implement`.
 
 ## Role
 

@@ -2,7 +2,7 @@
 
 A companion is another plugin that an interactive developer session may load beside this plugin. It adds checklists and examples, nothing else. This page explains how a companion is pinned, how it is refreshed, how often it is reviewed and what it can never do.
 
-The check itself is `scripts/companion_check.py`; the profile keys are validated by `scripts/validate_profile.py` (see [profile-schema-v2.md](profile-schema-v2.md)).
+The check itself is `scripts/companion_check.py`; the profile keys are validated by `scripts/validate_profile.py` (see [profile-schema.md](profile-schema.md)).
 
 ```text
 python3 -I scripts/companion_check.py verify --profile FILE --root DIR [--max-age-days N] [--now DATE] [--record FILE]
@@ -79,3 +79,5 @@ The run read a fresh clone made in an empty directory (network access was needed
 No pin is written until gate M passes. Open item for the refresh pull request: upstream keeps `SKILL.md` at the root of the repository, while the hash recipe of `companion_check.py` hashes only files under `skills/<skill>/`, so an ADOPT could not be pinned until that layout is decided.
 
 The profile fixtures under `tests/fixtures/profiles/companions/` keep the synthetic `example-kube-skills` entry, so that the check and the validator are tested without naming a real upstream. The pin of X-17 is written, with the commit and the tree hash taken from a clone as described above, by the pull request that re-runs the rubric after upstream shows a commit that makes gate M pass.
+
+Open item: the directory that `--root` names (one subdirectory per pinned companion) has no fixed location; `/do-sdlc-setup` asks the maintainer for it and does not invent one.

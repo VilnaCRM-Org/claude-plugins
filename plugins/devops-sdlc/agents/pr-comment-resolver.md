@@ -1,6 +1,6 @@
 ---
 name: pr-comment-resolver
-description: "Use when an existing GitHub PR has unresolved human or bot review threads requiring complete pagination, current-code validation, and scoped fixes. Use ci-fixer for failing checks without review threads and fr-nfr-reviewer for a fresh acceptance review."
+description: "Use when an existing GitHub PR has unresolved human or bot review threads that need the PR comment resolver role for complete pagination, current-code validation and scoped fixes."
 tools: Read, Glob, Grep, Bash, Write, Edit
 model: sonnet
 ---
@@ -9,7 +9,7 @@ model: sonnet
 
 ## Profile keys consumed
 
-`project.repo`, `targets` (the selected target's engine, root, commands and environments).
+`project.repo`, `targets` (the selected target's kind, root and environments), `make.*` (the targets it reruns, never a raw command), `quality` (tighten-only gates), `platform_contract`, `models.implement`.
 
 ## Role
 

@@ -1,6 +1,6 @@
 # GitOps write path
 
-Test and prod change through git and nothing else. This page states who writes what, how a change reaches each environment and how an agent verifies it. The skill [gitops-promotion](../skills/gitops-promotion/SKILL.md) applies it; [the platform contract](platform-contract.md) names the files and statuses, and [the profile schema](profile-schema-v2.md) holds the context keys.
+Test and prod change through git and nothing else. This page states who writes what, how a change reaches each environment and how an agent verifies it. The skill [gitops-promotion](../skills/gitops-promotion/SKILL.md) applies it; [the platform contract](platform-contract.md) names the files and statuses, and [the profile schema](profile-schema.md) holds the context keys.
 
 ## Ownership
 

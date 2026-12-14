@@ -1,230 +1,249 @@
-# DevOps SDLC repository profile
+# DevOps SDLC repository profile, version 2
 
-The runtime reads `.claude/devops-sdlc.json`. Discovery prints candidates and
-Make target names by reading source text; it never runs Make, installs tools,
-initializes a backend, or writes a profile. Review the candidates, then create
-the profile with the setup command. Preserve an existing profile unless the
-user has authorized its update.
+The version 2 profile is the YAML file `.claude/devops-sdlc.yml`. It is read by `scripts/validate_profile.py`, which prints `VALID` and exits 0, or prints one `VIOLATION: <key>: <reason>` line for each finding and exits 1. Other scripts call `load_profile()` from the same module, which returns the parsed profile or raises `ProfileError` with the findings.
 
-## Version 1
+This document is the version 2 schema. It replaced the description of the version 1 JSON profile when the setup command was rewritten; `scripts/migrate_profile.py` converts a 0.1.0 `.claude/devops-sdlc.json` and reports every value that version 2 cannot hold. The repository identity the other commands bind to is `project.repo`, next to `project.name`.
 
-| Field | Contract |
+```text
+python3 -I scripts/validate_profile.py [--profile FILE] [--repo DIR]
+```
+
+Without `--profile` the file is `<repo>/.claude/devops-sdlc.yml`. A file that is missing, unreadable or outside the YAML subset of `scripts/miniyaml.py` is reported as `VIOLATION: profile: cannot read: <reason>`.
+
+## Top-level keys
+
+Every key below is allowed, any other key is a violation named after the key. The required keys must be present.
+
+| Key | Required | Rule enforced by this version |
+| --- | --- | --- |
+| `schema_version` | yes | The integer `2`. |
+| `project` | yes | Exactly `project.name` (non-empty, at most 160 characters) and `project.repo` (`owner/name`). |
+| `targets` | yes | 1 to 100 mappings with `id`, `kind` and `root`. |
+| `make` | yes | Every make key listed below, each a bare target name or `null`. |
+| `quality` | yes | Tighten-only gate values. |
+| `scale` | yes | Tighten-only thresholds and glob lists. |
+| `platform_contract` | yes | A repository-relative path. |
+| `contexts` | yes | The lists `local`, `main` and `rehearsal`. |
+| `engines` | yes | A list that holds only `pulumi`. |
+| `models` | yes | The four model-routing keys. |
+| `versions` | yes | Exact versions with a resolution date; may be empty. |
+| `platform_repo`, `org_app`, `observability`, `flags`, `images`, `rollout`, `wait`, `hosting_scope`, `verification`, `bootstrap`, `capabilities`, `versions_unverified` | no | Known keys. The rules of each are in the section Rollout, bootstrap, hosting scope and wait below; `observability` and `verification` have no value rules. |
+| `components`, `drills`, `cost`, `runner` | no | Known keys of the infrastructure component work. The rules are in the section Components, drills, cost and runner below. |
+| `companions`, `best_practices`, `mcp` | no | Known keys of the outside-content policy. The rules are in the section Companions, best practices and MCP servers below. |
+
+## Targets
+
+| Field | Rule |
 | --- | --- |
-| `schema_version` | Integer `1`; booleans do not count as integers. |
-| `project` | Exactly `name` and `repo`; repo is non-empty `owner/name` for GitHub routing. |
-| `project.name` | Non-empty display name, at most 160 characters. |
-| `project.repo` | GitHub repository identity in `owner/name` form. Schema validation is not authorization; the issue command binds this destination to the authorized task repository and origin before GitHub access. |
-| `targets` | 1–100 objects with unique `id` values. |
-| `id` | 1–80 letters, digits, dots, underscores or hyphens; starts alphanumeric. |
-| `stack_type` | `terraform`, `terraspace` or `pulumi`. |
-| `root` | Existing repository-relative command working directory; `.` is allowed. No absolute paths, parent traversal or symlink components. |
-| `environments` | Object keyed by environment ID; may be empty for local-only targets; at most 50 entries. |
-| Environment entry | Exactly `stack`, 12-digit AWS `account_id`, `region`, and non-secret `backend`. |
-| Terraspace `stack` | Same 1–80 character identifier grammar as `id`; slash-containing or longer selectors fail profile validation before planning. |
-| `backend` | An `s3://`, absolute `file:///` or `https://` identifier; no credentials, query strings, fragments or parent traversal. |
-| `commands` | All five keys required: `validate`, `test`, `check`, `security`, `preview`. |
-| Command entry | `null`, or exactly `argv` and boolean `requires_credentials`. |
-| `argv` | 2–40 non-empty string tokens, up to 512 characters each, passing the stage/tool allowlist. No shell evaluation. |
-| `requires_credentials` | False for local stages; true for a configured preview command. |
+| `id` | 1 to 80 letters, digits, dots, underscores or hyphens, starting alphanumeric, unique in the list. A duplicate is `VIOLATION: targets[N].id`. |
+| `kind` | One of `helm`, `kustomize`, `tilt`, `k3d`, `platform`, `pulumi`, `policy`. |
+| `root` | A repository-relative path; `.` is allowed. No absolute path, `~` prefix, backslash or `..` component. |
 
-```json
-{
-  "schema_version": 1,
-  "project": {
-    "name": "Example infrastructure",
-    "repo": "example/infrastructure"
-  },
-  "targets": [
-    {
-      "id": "platform",
-      "stack_type": "pulumi",
-      "root": ".",
-      "environments": {
-        "test": {
-          "stack": "test",
-          "account_id": "123456789012",
-          "region": "eu-west-1",
-          "backend": "s3://example-test-state"
-        }
-      },
-      "commands": {
-        "validate": {
-          "argv": ["make", "test-pulumi"],
-          "requires_credentials": false
-        },
-        "test": {
-          "argv": ["make", "test-unit"],
-          "requires_credentials": false
-        },
-        "check": {
-          "argv": ["make", "doctor"],
-          "requires_credentials": false
-        },
-        "security": null,
-        "preview": {
-          "argv": ["make", "pulumi-preview"],
-          "requires_credentials": true
-        }
-      }
-    }
-  ]
-}
+## Make targets
+
+The `make` mapping holds exactly these keys: `helm_lint`, `helm_template`, `kubeconform`, `kube_linter`, `policy_test`, `trivy_config`, `trivy_image`, `trivy_fs`, `promtool`, `conftest`, `contract_lint`, `k3d_up`, `deploy_local`, `rollout_dryrun`, `shadow_e2e`, `stack_up`, `stack_test`, `stack_logs`, `stack_down`, `k3d_down`, `ci_list` and `pulumi_validate`.
+
+Five more keys are optional and follow the same value rule: `host_static`, `addon_proof`, `datatier_proof`, `pipeline_proof` and `drill_evidence`. A target name passes. A raw command (a space, a shell metacharacter or a path) exits 1 naming the key. The schema version stays 2.
+
+Two contracts of the QA make targets are fixed here. `make.kubeconform` receives the pinned schema directories of `quality.crd_families` in the variable `QA_SCHEMA_DIRS`, comma separated.
+
+`make.host_static` renders the host templates to `target/do-sdlc/host/`, one `k3s-config.yaml` and one or more `*.nft` files, which `host_check.py flags` and `host_check.py nft` then read.
+
+The `cost` row of the static run checks the cap with `cost_check.py money` whenever the profile has a `cost` block, and adds the capacity check when `--sizes` names a sizing file.
+
+- A value is a bare make target name: letters, digits, dots, underscores and hyphens, starting alphanumeric.
+- A value with a space, `;`, `&&`, `|` or `$` is a raw command and is refused.
+- A value with `/` or a backslash is refused as a path separator.
+- `null` is valid and means the capability is absent. It is never replaced by a raw command, and a gate that needs an absent capability is recorded as not run.
+
+## Quality and scale (tighten-only)
+
+A profile may equal or tighten these values and never loosen them.
+
+| Key | Rule |
+| --- | --- |
+| `quality.max_trivy_high_critical`, `quality.max_kube_linter_findings`, `quality.max_policy_failures` | Non-negative integers, at most `0`. |
+| `quality.required_gates` | A list that contains every default gate: `G1` to `G8`, `R1`, `R2`, `RS`, `R3`, `R4` and `fr-nfr-gate`. Extra entries are allowed. |
+| `quality.crd_families` | Optional list of `{name, group, kinds, schema_dir, date}`. It must list every default family, listed in the sentence below the table; a family may be added and never removed. `kinds` is a non-empty list, `schema_dir` a repository-relative path (no `..`, no absolute path) and `date` a `YYYY-MM-DD` resolution date. |
+| `quality.conditional_gates` | Optional list that contains `G7-host`, `R5`, `R5-cluster`, `R6`, `R7` and `DE`. A gate may be added and never removed. |
+| `quality.max_qa_minutes` | Optional positive integer, at most `150`. A higher value is looser. |
+| `scale.quick_max_lines` | A non-negative integer, at most `200`. |
+| `scale.enterprise_min_services` | A non-negative integer, at most `3`. |
+| `scale.service_roots`, `migration_globs`, `hosting_globs`, `protected_globs`, `shared_globs` | Optional lists of non-empty strings. |
+
+The twelve default CRD families are `rollouts`, `gateway-api`, `servicemonitor`, `prometheusrule`, `clusterimagepolicy`, `cloudnativepg`, `sealedsecret`, `argo-cd`, `cert-manager`, `system-upgrade-controller`, `victoria-metrics-operator` and `perses`.
+
+## Rollout, bootstrap, hosting scope and wait
+
+Every key of this section is optional. A missing `rollout` key takes the shipped default, and the values below are the loosest allowed.
+
+| Key | Rule |
+| --- | --- |
+| `rollout.soak_seconds`, `rollout.min_requests` | Integers, at least `1800` and `5000`. A lower value is looser. |
+| `rollout.max_error_ratio`, `rollout.max_p95_seconds` | Non-negative numbers, at most `0.001` and `0.3`. A higher value is looser. |
+| `rollout.business_guardrails` | A list, empty by default. Each entry holds exactly `name` (non-empty, unique), `query` (PromQL containing both `{service}` and `{env}`), `comparator` (`min` or `max`) and `threshold` (a number). Every defect is `VIOLATION: rollout.business_guardrails`. A protected-config entry that only a maintainer changes. |
+| `wait.interval_seconds`, `wait.polls` | Integers from 60 to 600 and from 1 to 6. |
+| `platform_repo`, `org_app` | `platform_repo` is `owner/name` and needs `org_app`, a non-empty string. |
+| `flags.files` | `test` and `prod`, each a repository-relative path. `capabilities.flags: true` needs both. |
+| `capabilities` | A mapping whose values are `true` or `false`. |
+| `versions_unverified` | A list of tool names the pin tool could not resolve, without repeats. Written by the pin tool. |
+| `images.local_registry_pattern` | Starts with `k3d-`, `localhost` or `*.localhost`, and its host is a local registry; any other registry, GHCR included, is refused. |
+| `hosting_scope.preview_artifact` | With `pulumi` in `engines`, a bare name matching `^[A-Za-z0-9._-]+$` without `..`. |
+| `hosting_scope.extra_allow` | A list of `{prefix, approved_by, approval_ref}`. The prefix is a resource-type prefix such as `digitalocean:` with no wildcard. A protected-config entry that only a maintainer adds. Only `hosting_scope.py check` honours it; the generated conftest policy covers the allowlist alone. |
+| `bootstrap` | `null`, or the R3 waiver of ADR-31 described below. |
+
+A `bootstrap` entry holds `waive`, `repositories`, `until`, `approved_by` and `approval_ref`, and optionally `contract_version_ceiling` (a positive integer).
+
+- It exits 0 only when `waive` is exactly `[R3]`, `repositories` lists the current repository (`project.repo`), `until` is a date that is today or later, both approval fields are non-empty, `make.stack_test` is `null` and the platform contract, when it can be read, does not say the stack is available.
+- It exits 1 when the contract says `stack.status: available`, or when the contract version is above `contract_version_ceiling`. A contract that is missing or unreadable under `--repo` is not a finding of this validator; the result-record validator reads its own `--contract`.
+- The contract is read under the `--repo` directory (default `.`). `validate(profile, repo, today)` takes the same two values for tests.
+- `bootstrap` is a protected-config entry that only a maintainer sets.
+
+## Components, drills, cost and runner
+
+Every key of this section is optional. A violation names the key.
+
+| Key | Rule |
+| --- | --- |
+| `components.phase` | One of `P0`, `P1`, `P2`, `P3`, `P4`. |
+| `components.decisions` | A list of repository-relative paths; a path with `..` or an absolute path is refused. A record counts for a spike only when its file name starts with the spike id (`E26-relay.md` for `E26`) and it holds a `Status: accepted` line. |
+| `components.org_ids_file` | A repository-relative path; a path outside the repository is refused. |
+| `components.non_component_globs` | A list of repository-relative globs that compile; an empty glob and an unbalanced bracket or opening brace are refused; a `]` right after `[` or `[!` is a literal, as in fnmatch. |
+| `drills.<name>` | `<name>` is `pitr-restore`, `node-loss`, `etcd-restore`, `state-export-restore`, `destroy-and-recreate` or `full-rebuild`. The entry holds `components` (a non-empty list of catalog ids `C-01` to `C-37`) and `records` (a non-empty list). A drill may hold several records, such as the manual `P1` and weekly `P3` records of `pitr-restore`. |
+| `drills.<name>.records[]` | Exactly `artifact` (a bare name matching `^[A-Za-z0-9._-]+$`), `max_age_days` (a positive integer that may only tighten the org plan floor; a `pitr-restore` record required from `P3` is at most 7) and `required_from` (a phase). |
+| `cost.cap_usd_incl_vat` | A positive number, at most `125`. |
+| `cost.vat_percent` | A number from 20 to 100; a value under 20 loosens the cap (ADR-55). |
+| `cost.scenario` | Exactly `worst`; a displayed-price scenario is refused. |
+| `cost.price_table` | Exactly `server_price_eur`, `second_region_fee_eur` and `usd_per_eur`, each a positive number or a non-empty list of positive numbers, except that `second_region_fee_eur` may be zero; the cost check prices at the highest. |
+| `runner.vcpu`, `runner.memory_gb` | Positive finite numbers. |
+
+When a `drills` block is present it must hold `pitr-restore`, and that drill needs at least one record with `max_age_days` of 7 or less.
+
+## Companions, best practices and MCP servers
+
+All three blocks are optional and start nothing: a profile that lists no companion and no MCP server passes unchanged and `schema_version` stays 2. A violation names the entry and the key and never repeats a value that looks like a credential.
+
+| Key | Rule |
+| --- | --- |
+| `companions` | A list of pinned companion plugins with unique names; an empty list is valid. How a companion is pinned, refreshed and reviewed is in [companions.md](companions.md). |
+| `companions[]` | Exactly `name`, `source` (an HTTPS repository URL without credentials), `commit` (a full 40-hex commit; a tag, a branch or a short hash is refused), `tree_sha256` (64 hex), `licence`, `skills_allow` (a non-empty list of skill names), `tier`, `reviewed_on` (a date) and `reviewed_by`; `licence_reason` is the only optional key. |
+| `companions[].tier` | Only `T0` (Markdown only); `T1` and `T2` are refused. |
+| `companions[].licence` | `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause` or `ISC`; `MPL-2.0` and `CC-BY-4.0` pass only with a written `licence_reason`; any other licence is refused. |
+| `companions[].hooks`, `companions[].mcp`, `companions[].bin` | `hooks`, `mcp` and `bin` are refused whatever their value: a companion carries no executable content. |
+| `best_practices.catalog` | Must equal `contract/best-practices.yml`. |
+| `best_practices.min_blocking_severity` | `blocking`, `major` or `advisory`. |
+| `best_practices.waivers` | Must be the empty list; no waiver exists, so a non-empty list is refused. |
+| `mcp.servers` | A list of declarations; an empty list is valid and starts nothing. |
+| `mcp.servers[].id` | `argocd`, `kubernetes` or `cloudflare`; any other id is refused. |
+| `mcp.servers[].context` | A non-empty subset of `local`, `rehearsal`, `main` and `cloudflare-account`. |
+| `mcp.servers[].credential_env` | A list of variable names matching `^[A-Z][A-Z0-9_]*$`; the name of a variable, never its value. |
+| `mcp.servers[].credential_path` | Only `proxy`. `launcher` is refused as deferred and a path to a credential file is refused. |
+| `mcp.servers[].endpoint` | Optional; a map from a declared context to the base URL of that target, with no credentials, query, fragment, `$`, `{` or `}`, and a port of 1 to 65535. |
+| `mcp.servers[].endpoint` (scheme) | A shared target needs `https`; the `local` URL may use `http`. |
+| `mcp.servers[].endpoint` (local host) | The `local` URL names a local host only: `host.docker.internal` or a name ending in `.test`. When the endpoint is required, the profile validator refuses `localhost`, a loopback address and a `.localhost` name for `local`; `mcp_guard.py` refuses them again at launch, because the instance runs in a container. |
+| `mcp.servers[].endpoint` (required) | A server whose contract entry has `endpoint_env` (Argo CD: `ARGOCD_BASE_URL`) needs one URL for every declared context; the profile validator and `mcp_guard.py config` both refuse a profile that lacks one, and each URL passes the same rule again at launch. |
+| `mcp.servers[].endpoint` (kubeconfig) | A server whose contract entry has `kubeconfig_file` (Kubernetes) needs one URL for each shared context (`rehearsal`, `main`); `mcp_guard.py config` writes it into the generated kubeconfig of that instance, next to the token placeholder, and prints the file texts under `files`. The `local` instance mounts the isolated k3d kubeconfig and needs none. |
+| Read-only config file | A shared instance of a server whose contract entry has `readonly_toml` and `config_flag` (Kubernetes) mounts the directory `target/do-sdlc/mcp/<instance>` read-only at `/etc/mcp` and starts with `--config /etc/mcp/config.toml`, which holds `read_only = true`; the server has no runtime flag for it. The setup step writes the files that `config` prints. |
+| Credential placeholder | Every instance of a server whose contract entry has `credential_placeholder_env` (Argo CD: `ARGOCD_API_TOKEN`) gets `-e NAME=held-by-network-proxy`, shared instances included, because the server refuses a call without a token. |
+| Credential holder | The network proxy holds the real token of each target (a read-only project role for rehearsal and main, a local k3d account for `-local`) and replaces the placeholder on the wire; no agent variable carries a value and `mcp_guard.py verify` does not read it. |
+| Container egress | The launch passes no proxy variable and no CA mount: the container reaches the network proxy through the proxy settings of the container runtime (the docker client proxy configuration and CA bundle) or a transparent proxy of the host. |
+| Cluster CA | The generated kubeconfig of a shared instance holds the server URL and the token placeholder and no `certificate-authority` entry; see the notes below the table. |
+| Local default config | The `-local` launch of a server with `default_config_env` sets that variable empty, so the server uses its built-in stdio defaults; see the notes below the table. |
+| Manifest argument | The guard reads the `resource` argument (the manifest of `resources_create_or_update`) by its `kind` fields, not by substring, so `secretKeyRef` and `imagePullSecrets` in a Deployment are allowed and a manifest of the kind `Secret` is denied. A value with no `kind` field keeps the substring rule. |
+| `mcp.servers[].pin` | Optional; a non-empty pin reference for the server image. |
+| any `mcp` key | A string that has the shape of a token (a cloud access key, a source-host token, a JWT, a bearer value or a prefixed API key) is refused. |
+
+Notes on the table:
+
+- Cluster CA: the launch mounts no CA. A k3s API server presents a certificate of its private cluster CA, so the shared call works only when the network proxy terminates TLS with a CA that the container runtime trusts (the same CA bundle as the egress row), or when the endpoint is served with a publicly trusted certificate.
+  The setup step (Story 5.9, with Story 8.34) must say which of the two applies to each shared target; a per-target CA path is not generated.
+- Local default config: a server whose contract entry has `default_config_env` (Kubernetes: `MCP_CONFIG_PATH`) names a default config file in its image, and that file sets a port, so the server would serve HTTP and not stdio.
+  The `-local` launch passes no `--config`, so it sets that variable empty with `-e NAME=` and the server uses its built-in defaults (stdio). Shared instances pass `--config` and are not affected.
+
+## Contexts and engines
+
+- Each of `contexts.local`, `contexts.main` and `contexts.rehearsal` is a list. An entry is a context name or a mapping `{name, writable}`.
+- A `main` or `rehearsal` entry marked writable is a violation, because test and prod are namespaces of the main cluster and agents never write to it.
+- A context name that appears in two lists is a violation.
+- Any other key under `contexts` is an unknown key.
+- `engines` accepts only `pulumi`; any other engine name is a violation.
+
+## Models
+
+Sessions that scripts and commands launch are routed by pattern. A value that does not match is `VIOLATION: models.<key>`.
+
+| Key | Pattern |
+| --- | --- |
+| `models.review` | `^claude-opus-` |
+| `models.judge` | `^claude-opus-` |
+| `models.plan` | `^claude-sonnet-` |
+| `models.implement` | `^claude-sonnet-` |
+
+## Versions
+
+Each `versions` entry is a mapping named after the tool, with `version`, `date` and optional `source`.
+
+- `version` is a quoted exact version such as `"4.0.0"`, with an optional leading `v` and an optional pre-release suffix. `latest`, `*`, `^`, `~`, `>=` and other ranges are refused.
+- `date` is the date of the version in `YYYY-MM-DD` form, the release date of the pinned version when it is known, else the day it was resolved; a missing or invalid date is `VIOLATION: versions.<name>.date`.
+  The 14-day rule of `pin_versions.py` measures this date (an entry `date` in the registry, else the registry `date`); it cannot see a release date elsewhere, so a version released earlier than it was resolved carries its release date here, and the rule measures the age that FR-45 names ("the adopted version is at least 14 days old").
+- The versions block is written by the pin tool, not by hand.
+
+`scripts/pin_versions.py` pins the tools the profile names: `argo_cd`, `argo_rollouts`, `argo_rollouts_gateway_api_plugin`, `helm`,
+  `tilt`, `k3d`, `policy_controller`, `cosign`, `trivy`, `kubeconform`, `kube_linter`, `victoriametrics`, `victorialogs`, `vector`, `cert_manager`, `sealed_secrets`, `go_feature_flag`, `cloudnativepg`, `pulumi`, `kubernetes`, `system_upgrade_controller`, `cloudflared`, `valkey`, `kafka` and `seaweedfs` (the local S3 store).
+  The relay choice is a decision record, not a version: the registry lists it under `records` as `{"relay_choice": {"path": "<repository path>"}}` and the script prints `RECORD: relay_choice=<path>` without writing a pin.
+
+```text
+python3 -I scripts/pin_versions.py --profile .claude/devops-sdlc.yml --registry registry.json --change-date 2026-12-12 --root .
 ```
 
-This is a schema example, not a recommendation to use these targets in every
-repository. Keep only commands discovered and reviewed in the target repository.
-The account and backend above are illustrative.
+- The registry is a JSON object `{"date": "YYYY-MM-DD", "tools": {<name>: {"version", "source", "date", "verified"}}}`. An entry date overrides the registry date. An entry with `"verified": false` is written with the source `unverified`.
+  A tool the registry does not mention is not written, an earlier entry of it is kept, the line `UNVERIFIED: <name>` is printed and the name is recorded in the optional top-level list `versions_unverified`, which the next run recomputes and removes when empty.
+- The date comes from the registry, never from the clock, and the profile is written with the shared YAML writer after validation, so a second run on the same input leaves identical bytes.
+- A registry URL is read only with `--allow-network` (https, or http on a loopback host). Without the flag the script exits 2 and opens no connection.
+- With `--change-date YYYY-MM-DD` the 14-day rule runs: a candidate resolved less than 14 days before the change date is refused (`REFUSED: <name> <version>: resolved <date>, <n> days before <change date>, minimum 14`); a pin dated 14 days before passes.
+  The flag is required whenever the registry holds a candidate pin: without it the script exits 2 and writes nothing, so the rule cannot be skipped.
+- With `--root DIR` each `records` path must be a file below DIR that holds a `Status: accepted` line, otherwise the run is refused. Without it the script prints `NOT CHECKED: record <name> (no --root)`.
+- A candidate that names an `oci://` `chart` needs a `digest` (`sha256:` and 64 hex characters) or `"presync_digest_check": true`; otherwise it is refused. The digest itself lives in `platform/versions.yaml`, not in the profile.
+- Exit 0 pinned. Exit 1 a finding: a malformed registry, a refused candidate, or a floating range or `latest` that the validator rejects (nothing is written). Exit 2 a usage error, an unknown name (named in the message), an unreadable input or a refused network read.
 
-Unknown keys, duplicate JSON keys, malformed types, non-finite numbers, control
-characters and oversized profiles are rejected. Profiles must contain only
-non-secret identifiers and commands.
+## Migrating a version 1 profile
 
-Choose `root` for the actual command working directory. A repository-root
-Makefile generally needs `root: "."`; direct Pulumi CLI commands generally need
-the directory containing `Pulumi.yaml`. Discovery reports both engine directories
-and Makefile paths so setup can choose deliberately. It does not assume an
-example stack is deployed.
+`scripts/migrate_profile.py` converts the 0.1.0 JSON profile without dropping a value silently.
 
-## Command planning and execution
-
-Before helpers, read the [backend contract](../skills/AI-AGENT-GUIDE.md#claude-and-codex-backend-contract)
-and configure its host-approved `TRUSTED_PYTHON` and verified `DEVOPS_PLUGIN_ROOT`;
-missing proof is BLOCKED, with no PATH fallback. Run from any directory:
-
-```sh
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" discover --repo /path/to/repository
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" validate-profile --repo /path/to/repository
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" plan --repo /path/to/repository --target platform --stage validate
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" plan --repo /path/to/repository --target platform --stage preview --environment test --output .artifacts/devops-sdlc/test-intention.json
-"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" verify-plan --repo /path/to/repository --plan .artifacts/devops-sdlc/test-intention.json
+```text
+python3 -I scripts/migrate_profile.py --json .claude/devops-sdlc.json --out .claude/devops-sdlc.yml
 ```
 
-Planning does not execute the configured command. It requires a Git repository
-with a commit and records both the current commit and current working source.
-Use `--profile` for a different contained profile path.
+- `targets[].stack_type` becomes `kind`; the `id` and `root` are kept. A target of the removed `terraform` or `terraspace` engine is not migrated.
+- A command `["make", X]` becomes the value of the existing `make.*` key of the stage it served, only when X is a bare target name:
+  the `validate` stage of a pulumi target maps to `make.pulumi_validate`, and the `test` stage maps to `make.stack_test` only when the command is an end-to-end test (the target name says `e2e` or `end-to-end`).
+  A unit-test command is not mapped. The `check`, `security` and `preview` stages have no matching key.
+- Every command that is not mapped, every credentialed preview command, every dropped target and every environment entry (`stack`, `account_id`, `region`, `backend`) is printed as one `degrade_notes: <text>` line on standard output,
+  passed through the redaction filter first, so a token or a key inside an old argument vector is masked and the masked value still counts as listed. Nothing is copied into the profile unless it is a bare make target.
+- The keys the version 1 profile never had start from the shipped defaults. The result is checked with the validator before it is written, so the file always passes `validate_profile.py`, and a second run on the same input writes the same bytes.
+- Exit 0 prints the notes and `MIGRATED: <file>`. Exit 1 means nothing can be migrated, for example when no pulumi target remains; no file is written. Exit 2 is a usage error or an input that is not a version 1 profile.
 
-For local execution, add `--execute --trust-repo` to `plan`. The trust flag means
-the caller has already reviewed the relevant repository code and toolchain.
-It does not sandbox Make, pytest, Python imports, providers, Docker or the host.
-Even a target named `test` can run arbitrary repository code. The runtime never
-interprets a profile as permission to run it.
+## Example
 
-Pulumi preview execution additionally requires `--environment NAME`,
-`--read-only-credentials` and `--preview-authorization PATH`. The
-[protected host grant](preview-authorization.md) must bind this actor, trusted
-non-fork source/head, operation, backend and short-lived assumed role. The helper
-validates protected source/toolchain paths and expiry, then uses the authorized
-AWS executable for `sts get-caller-identity --output json`. It rejects mismatched
-Account, Arn or UserId before preview. STS does not prove read-only IAM: the
-trusted issuer must independently verify permissions and execution isolation.
-
-Terraform and Terraspace preview intentions are supported. Their runtime
-`--execute` preview path is blocked because this helper cannot safely attest the
-cached backend without reading potentially secret-bearing state. Use the
-existing protected repository/CI preview flow, verify its account, backend,
-workspace/stack, source SHA and artifacts, then retain sanitized evidence.
-Do not weaken this block by relabeling the engine.
-
-There is no helper command for apply, destroy, refresh, import, state repair,
-backend initialization, secrets changes or deployment. Those operations require
-the reviewed repository workflow and its existing authorization controls.
-
-## Selector and tool rules
-
-Only whole-token placeholders are substituted:
-`{environment}`, `{stack}`, `{account_id}`, `{region}`, `{backend}`.
-For example a direct Pulumi preview may use:
-
-```json
-["pulumi", "preview", "--stack", "{stack}", "--non-interactive"]
+```yaml # profile-example
+schema_version: 2
+project:
+  name: acme-platform
+  repo: acme/platform
+targets:
+  - id: charts
+    kind: helm
+    root: charts
+make:
+  helm_lint: helm-lint
+  contract_lint: null
+models:
+  review: claude-opus-5-5
+  judge: claude-opus-5-5
+  plan: claude-sonnet-5-5
+  implement: claude-sonnet-5-5
+versions:
+  helm: {version: "4.0.0", date: "2026-12-01", source: registry}
 ```
 
-Embedded strings such as `stack={stack}` are rejected. Make receives the selected
-environment through `TS_ENV` and `env`, and the selected stack through
-`PULUMI_STACK` and `stack`. The runtime also sets `TF_WORKSPACE`,
-`AWS_ACCOUNT_ID`, `AWS_REGION`, `AWS_DEFAULT_REGION`, and
-`PULUMI_BACKEND_URL` from the selection. Explicit Make `env=`, `stack=`,
-`PULUMI_STACK=`, or `PULUMI_DIR=` arguments must match that selection.
-Direct engine stack arguments must match the selected stack.
-
-These supplied values are a command contract, not independent proof of a
-provider's destination. The host grant authorizes the exact backend URI;
-reviewed repository code must honor the selection. A Pulumi
-program can define additional providers; STS preflight only attests the caller
-identity used by that preflight.
-
-The allowlist supports specific existing Make test/quality/security/preview
-targets, direct Terraform validation and check-only formatting, direct
-Terraspace validation, Pulumi preview, and bounded `uv run pytest`/`uv run ruff`
-forms. The exact allowlist lives in
-[`devops.py`](../scripts/devops.py). Engine-specific Make prefixes must match
-`stack_type`. Unknown tools, arbitrary Python scripts, shells, alternate
-Makefiles, overriding `SHELL`, mutation verbs, destructive flags and automatic
-format fixes are rejected. Unsupported repository commands need a reviewed
-adapter change or a documented repository handoff.
-
-All-stack preview commands and multi-stack Make assignments are rejected.
-Create separate target intentions. Engine plan output arguments must select a
-new path inside the target's `.artifacts/devops-sdlc/engine-plans/`; they must
-not overwrite a file or traverse a symlink.
-
-For local stages the inherited environment is reduced and conventional AWS
-shared-config/credential lookup and EC2 metadata are disabled. Repository code
-is still trusted code, so this does not establish credential isolation.
-Raw child stdout/stderr are suppressed. The runtime reports only exit code,
-duration and status; obtain authorized sanitized repository artifacts
-separately for diagnosis and semantic validation.
-
-## Intention evidence
-
-`--output` creates a new JSON intention file under
-`.artifacts/devops-sdlc/`. It never overwrites an existing file. Evidence writing
-currently requires POSIX and uses descriptor-anchored directory traversal with
-no-follow flags and exclusive creation, including protection against parent
-symlink swaps. File mode is `0600`.
-
-New command intentions use `schema_version: 2` and include `operation_sha256`.
-Profile and host-grant schemas remain version 1. `verify-plan` rejects older or
-unknown intention schemas with a regeneration instruction, even within their age
-window. Preserve the old file and generate a new intention from current reviewed
-inputs; never add the new field to old evidence or reuse its authorization.
-
-The intention binds the profile content hash, Git HEAD, selected target,
-environment configuration, stage, argv, source snapshot and creation time.
-`verify-plan` rebuilds the intention from current inputs and compares it exactly.
-It rejects changed source, profile, selectors or argv, mismatched types,
-future timestamps and stale intentions. Default maximum age is 3,600 seconds;
-`--max-age-seconds` accepts 1–86,400.
-
-Tracked non-sensitive files are hashed even under directories named `build`,
-`dist` or `vendor`. Untracked generated/cache/artifact directories are excluded
-by fixed runtime rules. Sensitive filenames, including Pulumi stack configs,
-credential/token files, key files and `.env` files, are not read: discovered
-entries bind only size, modification time and mode. Git HEAD still invalidates
-evidence when committed sensitive inputs change.
-
-Sensitive metadata is not cryptographic proof of content. Ignored untracked
-files, external dependencies, the toolchain, cloud state and credentials are
-not fully attested by this snapshot. Limits prevent unbounded scans; large or
-unsupported repositories fail visibly instead of producing partial proof.
-Hash agreement establishes neither authorship nor user authorization.
-
-An intention is **not** a Terraform saved plan, a Pulumi update plan, a
-deployment approval, or evidence of a completed preview. The repository's
-actual saved-plan provenance and live controls remain separate requirements.
-
-## Outcomes and timeouts
-
-- `PLANNED`: command intention generated, no command executed.
-- `SKIPPED`: command is `null`; exit status 1, never a passed required check.
-- `COMPLETED`: process returned zero; `semantic_result: UNVERIFIED`.
-- `FAILED`/`TIMEOUT`: execution failed; exit status 1.
-- `BLOCKED`: invalid input or unmet safety precondition; exit status 2.
-- `VERIFIED`: current command-intention integrity/freshness matched; no execution.
-
-A command returning zero may still have skipped live checks. Required QA must
-examine sanitized repository evidence and must not translate `COMPLETED` or
-`VERIFIED` into deployment success. The runtime timeout defaults to 300 seconds
-and accepts 1–3,600. On POSIX a timed-out command's process group is killed and
-reaped; execution on other platforms has a narrower direct-process termination
-guarantee.
+The example is abridged; the full valid profile is `tests/fixtures/profiles/valid.yml`.

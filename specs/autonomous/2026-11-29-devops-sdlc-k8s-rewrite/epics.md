@@ -112,11 +112,13 @@ Every story ends with V1 to V8 from the repository root (exactly the Constraints
 | V1  | `uvx --with pyyaml==6.0.3 coverage@7.6.7 run --rcfile=/dev/null --branch --source=plugins/devops-sdlc/scripts -m unittest discover -s plugins/devops-sdlc/tests` then `uvx coverage@7.6.7 report --rcfile=/dev/null --fail-under=100` |
 | V2  | `uvx ruff@0.15.6 check plugins/devops-sdlc` and `uvx ruff@0.15.6 format --check plugins/devops-sdlc`                                                                                                                                  |
 | V3  | `uvx ty@0.0.21 check plugins/devops-sdlc/scripts`                                                                                                                                                                                     |
-| V4  | `uvx 'bandit[toml]@1.8.6' -c pyproject.toml -r plugins/devops-sdlc/scripts`                                                                                                                                                           |
+| V4  | `uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r plugins/devops-sdlc/scripts`                                                                                                                                                           |
 | V5  | `uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A plugins/devops-sdlc/scripts`                                                                                                                                        |
 | V6  | `uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py` (0 findings)                                                                                                                                  |
 | V7  | `npx --yes markdownlint-cli2 'plugins/devops-sdlc/**/*.md'`                                                                                                                                                                           |
 | V8  | `claude plugin validate plugins/devops-sdlc --strict`                                                                                                                                                                                 |
+
+**Plan correction (wave W26 review, V4):** the V4 row pins `--python 3.12`, and `.github/workflows/devops-quality.yml` does the same (protected-config, needs the `approved-config-change` label). Under the default Python 3.14 bandit 1.8.6 cannot parse any file, yet exits 0 and scans nothing, which is a silent hole in the security gate.
 
 The stories of Epic 8 (delta bundle) add V9, `component_state.py check --epic 4`, to this kit.
 
@@ -1439,6 +1441,9 @@ So that blocking findings carry stable ids and the zero-downtime rules are check
   owner-principle rows (shadow e2e step for a user-facing change, experiment block for an A/B step, static-site budget) (FR-17, FR-28, FR-40)
 - **Given** the retained suites of Stories 1.14 and 1.17, **When** the V1 gate runs after this story, **Then** they pass without being edited, because the two new agents are declared in `tests/component_manifest.json` and the rewritten `security-reviewer` is classified `rewritten` (FR-35, FR-22)
 
+**Plan correction (wave W26 review, 5.7 AC6 and 5.8 AC5):** "pass without being edited" cannot hold for the real-tree tests while the Epic 5 agents land on disk, because `component_state.py check --epic N` (N below 5) reports each as "component of epic 5 on disk at epic N".
+Like the Story 5.5 AC8 correction, the helper `only_rewritten_problems` of `tests/test_component_state.py` also accepts those lines while the cutover has started; the rules of `component_state.py` stay unchanged.
+
 **Integration note (delta bundle, IR-82):** each of the three reviewer agents gets one load line for the best-practice catalog (at most 400 bytes; about 2,000 bytes with the line of `fr-nfr-reviewer`; every agent file at most 8,500 bytes) and applies the rules that FR-78 assigns to its area, so no finding is reported twice.
 
 **Files:** `agents/security-reviewer.md`, `agents/k8s-quality-reviewer.md`, `agents/rollout-safety-reviewer.md`
@@ -1490,6 +1495,10 @@ So that a repository is ready for the loop and never edited again by an agent.
   `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>.py"` after that reader returned `VERIFIED`, and contains no bare `python3` outside a prohibition line (FR-1, NFR-5)
 - **Given** `docs/profile-schema-v2.md` (Story 1.5) and the rewritten setup command, **When** this story ends, **Then** `docs/profile-schema.md` holds the v2 schema (the v2 file is moved over the 0.1.0 document with `git mv` and no longer exists under its own name), the setup command links `docs/profile-schema.md`, and no command, agent or skill calls the 0.1.0
   `devops.py discover` (FR-8, FR-9, NFR-16)
+
+**Plan correction (wave W26 review, 5.9):** the setup command resolves `<owner/name>` from the origin remote or an argument and passes `--slug` to `generate-profile` (no placeholder `example/...` identity; BLOCKED when unresolved),
+and runs `companion_check.py verify` before the preflight (a drifted companion ends the run ESCALATED).
+`tests/test_validate_profile.py` was edited only to read the moved `docs/profile-schema.md`, a cutover-required path update. The schema move is staged with both paths.
 
 **Integration note (delta bundle, IR-82):** for a profile with `mcp.servers` only, `do-sdlc-setup` writes, after the hash-verified reader, the PreToolUse entry and the `permissions.deny` entries (next to the ADR-8 deny entries, including `env`, `printenv`, `set` and reads of `/proc/*/environ`) into the git-ignored `.claude/settings.local.json`, and the launch configuration into
 the git-ignored `.mcp.json`, all printed by `mcp_guard.py config` (ADR-60, AM-66, IR-55, IR-57, IR-60); the setup preflight also runs `companion_check.py verify` and `mcp_guard.py verify`.
