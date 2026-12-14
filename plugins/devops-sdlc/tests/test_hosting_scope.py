@@ -598,6 +598,23 @@ class FetchTests(NoNetworkCase):
                 hosting_scope.fetch(repo, sha, key, self.out, gh)
         self.assertEqual(gh.calls, [])
 
+    def test_fetch_on_a_non_posix_system_is_refused_before_any_request(self):
+        gh = FakeGh(listing(artifact(7)), self.good)
+        with unittest.mock.patch.object(hosting_scope.os, "name", "nt"):
+            with self.assertRaisesRegex(ValueError, "POSIX"):
+                hosting_scope.fetch("a/b", SHA, "pulumi-preview", self.out, gh)
+        self.assertEqual(gh.calls, [])
+
+    def test_a_home_that_cannot_be_expanded_is_an_input_error(self):
+        with unittest.mock.patch.object(
+            hosting_scope.Path, "expanduser", side_effect=RuntimeError("no home")
+        ):
+            with self.assertRaisesRegex(ValueError, "cannot expand"):
+                hosting_scope.normalise_out("~/x")
+            code, _, err = self.run_fetch(FakeGh(listing(artifact(7)), self.good))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot expand", err)
+
     def test_a_non_empty_out_directory_is_refused_before_any_request(self):
         self.out.mkdir()
         (self.out / "stale.json").write_text("{}", encoding="utf-8")

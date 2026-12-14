@@ -675,7 +675,7 @@ class GitTests(unittest.TestCase):
             ("diff", "--exit-code"),
             ("show", "--no-textconv", "X"),
             ("cat-file", "-e", "X"),
-            ("status", "--textconv"),
+            ("status", "--short"),
         ):
             with self.subTest(argv=argv):
                 self.assertTrue(decide("git", *argv).allowed)

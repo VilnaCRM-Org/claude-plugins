@@ -331,7 +331,10 @@ def normalise_out(raw: str) -> Path:
     """The ``--out`` path: ``~`` expanded, a NUL byte refused."""
     if "\0" in raw:
         raise ValueError("--out must not contain a NUL byte")
-    return Path(raw).expanduser()
+    try:
+        return Path(raw).expanduser()
+    except RuntimeError as error:
+        raise ValueError(f"--out cannot expand '~': {error}") from error
 
 
 def _enter(name: str, parent: int) -> int:
@@ -343,8 +346,8 @@ def _enter(name: str, parent: int) -> int:
         return os.open(name, _DIR_FLAGS, dir_fd=parent)
 
 
-def _open_out(out: Path) -> int:
-    """Open ``out`` as a descriptor, walking each part from ``/``, following no link."""
+def require_descriptor_support() -> None:
+    """Refuse early, before any download, a system that cannot unpack safely."""
     if os.name != "posix" or not (
         hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
     ):
@@ -352,6 +355,11 @@ def _open_out(out: Path) -> int:
             "unpacking a preview needs a POSIX system whose os "
             "module has O_NOFOLLOW and O_DIRECTORY"
         )
+
+
+def _open_out(out: Path) -> int:
+    """Open ``out`` as a descriptor, walking each part from ``/``, following no link."""
+    require_descriptor_support()
     absolute = Path(os.path.abspath(out))
     fd = os.open("/", _DIR_FLAGS)
     walked = Path("/")
@@ -490,6 +498,7 @@ def _check_fetch_arguments(repo: str, sha: str, key: str, out: Path) -> None:
         raise ValueError("sha must be a full 40 or 64 character hexadecimal commit id")
     if not _ARTIFACT.fullmatch(key) or ".." in key:
         raise ValueError("preview artifact name must be a bare name")
+    require_descriptor_support()
     refuse_linked_out(out)
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")

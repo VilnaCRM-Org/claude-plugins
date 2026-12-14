@@ -654,6 +654,13 @@ class FetchTests(Workspace):
         with self.assertRaises(ValueError):
             drill_evidence.fetch("o/r", self.drills(), busy / "x", gh)
 
+    def test_fetch_on_a_non_posix_system_is_refused_before_any_request(self):
+        gh = FakeGh([], {})
+        with unittest.mock.patch.object(hosting_scope.os, "name", "nt"):
+            with self.assertRaisesRegex(ValueError, "POSIX"):
+                drill_evidence.fetch("o/r", self.drills(), self.root / "o", gh)
+        self.assertEqual(gh.calls, [])
+
     def test_two_drills_sharing_an_artifact_fetch_it_once(self):
         drills = {
             "pitr-restore": {"components": ["C-31"], "records": [

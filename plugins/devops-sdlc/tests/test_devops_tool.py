@@ -260,6 +260,20 @@ class ToolRouteTests(Base):
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertNotIn("supersecretvalue123456", path.read_text(encoding="utf-8"))
 
+    def test_the_evidence_records_the_argv_that_was_executed(self) -> None:
+        self.tool("git", "diff", "HEAD~1", "HEAD")
+        (path,) = self.evidence()
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        expected = ["git", "diff", "--no-ext-diff", "--no-textconv", "HEAD~1", "HEAD"]
+        self.assertEqual(stored["intention"]["argv"], expected)
+        self.assertEqual(
+            stored["intention_sha256"], devops.canonical_hash(stored["intention"])
+        )
+        self.tool("git", "status")
+        stored = [json.loads(p.read_text(encoding="utf-8")) for p in self.evidence()]
+        argvs = sorted(item["intention"]["argv"] for item in stored)
+        self.assertIn(["git", "status"], argvs)
+
     def test_evidence_files_are_not_overwritten(self) -> None:
         self.tool("kubectl", "get", "pods", context="k3d-demo")
         self.tool("kubectl", "get", "pods", context="k3d-demo")
@@ -539,7 +553,7 @@ class ToolRouteTests(Base):
             seen.append(argv)
             envs.append(env)
             cwds.append(cwd)
-            text = b"*\n/srv/a b\n" if "--global" in argv else b"/srv/sys\n"
+            text = b"*\0/srv/a\nb\0" if "--global" in argv else b"/srv/sys\0"
             return devops_k8s.Outcome("COMPLETED", 0, text, b"", 0.0)
 
         with mock.patch.object(devops_k8s, "_launch", fake):
@@ -547,17 +561,19 @@ class ToolRouteTests(Base):
             fetch = devops_k8s._git_environment(base, ["git", "fetch"])
         self.assertEqual(
             seen[0],
-            ["git", "config", "--system", "--includes", "--get-all", "safe.directory"],
+            ["git", "config", "-z", "--system", "--includes"]
+            + ["--get-all", "safe.directory"],
         )
         self.assertEqual(
             seen[1],
-            ["git", "config", "--global", "--includes", "--get-all", "safe.directory"],
+            ["git", "config", "-z", "--global", "--includes"]
+            + ["--get-all", "safe.directory"],
         )
         self.assertEqual(len(seen), 2)
-        folder = Path(tempfile.gettempdir())
         for read_env, cwd in zip(envs, cwds):
-            self.assertEqual(cwd, folder)
-            self.assertEqual(read_env["GIT_CEILING_DIRECTORIES"], str(folder))
+            self.assertEqual(cwd.parent, Path(tempfile.gettempdir()))
+            self.assertNotEqual(cwd, Path(tempfile.gettempdir()))
+            self.assertEqual(read_env["GIT_CEILING_DIRECTORIES"], str(cwd))
             self.assertEqual(read_env["PATH"], "/usr/bin")
             self.assertFalse(
                 [n for n in read_env if n.startswith(("GIT_CONFIG", "GIT_TRACE"))]
@@ -568,7 +584,7 @@ class ToolRouteTests(Base):
             for i in range(int(env["GIT_CONFIG_COUNT"]))
             if env[f"GIT_CONFIG_KEY_{i}"] == "safe.directory"
         ]
-        self.assertEqual(pairs, ["/srv/sys", "*", "/srv/a b"])
+        self.assertEqual(pairs, ["/srv/sys", "*", "/srv/a\nb"])
         self.assertNotIn("safe.directory", self._config_of(fetch))
 
     def test_a_failed_trust_read_means_no_entries(self) -> None:
@@ -596,19 +612,39 @@ class ToolRouteTests(Base):
         self.assertEqual(started.status, "COMPLETED", started.stderr)
         return work, env, config
 
+    def _system_file(self, text: str = "") -> Path:
+        """A controlled stand-in for the host's system git config."""
+        path = Path(self.temp.name) / "system.gitconfig"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def _hermetic_system(self, text: str = ""):
+        """Patch the trust read so its ``--system`` scope reads a controlled file."""
+        system = self._system_file(text)
+        launch = devops_k8s._launch
+
+        def read(command, cwd, read_env, timeout):
+            if "--system" in command:
+                read_env = {**read_env, "GIT_CONFIG_SYSTEM": str(system)}
+            return launch(command, cwd, read_env, timeout)
+
+        return mock.patch.object(devops_k8s, "_launch", read)
+
     def test_read_verb_obeys_the_users_safe_directory_for_a_foreign_owner(self) -> None:
         work, env, config = self._different_owner_repository()
         argv = ["git", "status"]
         control = devops_k8s._launch(argv, work, env, 30)
         self.assertIn(b"dubious ownership", bytes(control.stderr))
         config.write_text("", encoding="utf-8")
-        guarded = devops_k8s._git_environment(env, argv)
+        with self._hermetic_system():
+            guarded = devops_k8s._git_environment(env, argv)
         refused = devops_k8s._launch(argv, work, guarded, 30)
         self.assertEqual(refused.status, "FAILED")
         self.assertIn(b"dubious ownership", bytes(refused.stderr))
         real = os.path.realpath(work)
         config.write_text(f'[safe]\n\tdirectory = "{real}"\n', encoding="utf-8")
-        guarded = devops_k8s._git_environment(env, argv)
+        with self._hermetic_system():
+            guarded = devops_k8s._git_environment(env, argv)
         self.assertEqual(guarded["GIT_CONFIG_GLOBAL"], "/dev/null")
         trusted = devops_k8s._launch(argv, work, guarded, 30)
         self.assertEqual(trusted.status, "COMPLETED", trusted.stderr)
@@ -625,7 +661,8 @@ class ToolRouteTests(Base):
         env["GIT_CONFIG_SYSTEM"] = str(hostile)
         argv = ["git", "status"]
         config.write_text("", encoding="utf-8")
-        guarded = devops_k8s._git_environment(env, argv)
+        with self._hermetic_system():
+            guarded = devops_k8s._git_environment(env, argv)
         self.assertNotIn("safe.directory", self._config_of(guarded))
         refused = devops_k8s._launch(argv, work, guarded, 30)
         self.assertEqual(refused.status, "FAILED")
@@ -697,7 +734,7 @@ class ToolRouteTests(Base):
             outcome = devops_k8s._launch([*who, *argv], work, guarded, 30)
             self.assertEqual(outcome.status, "COMPLETED", outcome.stderr)
 
-    def test_a_repository_config_cannot_run_a_textconv_or_a_global_pager(self) -> None:
+    def test_a_repository_textconv_and_a_global_external_diff_do_not_run(self) -> None:
         base = Path(self.temp.name) / "tc"
         work, home, marker = base / "work", base / "home", base / "RAN"
         work.mkdir(parents=True)

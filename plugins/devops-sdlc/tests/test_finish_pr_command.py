@@ -286,7 +286,8 @@ class Loops(unittest.TestCase):
         self.assertEqual(step.count(form), 1)
         self.assertRegex(
             step,
-            r"contains `#`, `\?`, `%` or a space ends the stage `BLOCKED`",
+            r"Validate `BRANCH` before the `gh api` call below: when it contains "
+            r"`#`, `\?`, `%` or a space, the stage ends `BLOCKED` and makes no call",
         )
 
     def test_checks_read_with_pagination(self) -> None:
