@@ -12,8 +12,9 @@ newest unexpired artifact of that name that a CI run of the trusted branch ``B``
 only (an artifact of a pull request, a fork or another branch is ignored), and
 unpacks it with ``zipfile`` into ``DIR/<artifact>/``, the contained output path. An
 unsafe zip entry (``..``, an absolute path, a symbolic link) unpacks nothing and
-exits 1. A drill artifact that does not exist prints
-``not run (drill evidence missing)``.
+exits 1. ``--out`` must not pass through a symbolic link (for example ``/tmp`` on
+macOS); the error names the resolved path to use instead. A drill artifact that does
+not exist prints ``not run (drill evidence missing)``.
 
 ``drill_evidence.py check PROFILE RECORDS_DIR CLUSTER NOW PHASE COMPONENTS`` decides
 row DE from the unpacked records. The arguments are positional because the
@@ -426,7 +427,14 @@ def main(argv: list[str] | None = None) -> int:
     fetch_cmd = commands.add_parser("fetch", help="download drill artifacts")
     fetch_cmd.add_argument("--repo", required=True)
     fetch_cmd.add_argument("--profile", required=True)
-    fetch_cmd.add_argument("--out", required=True)
+    fetch_cmd.add_argument(
+        "--out",
+        required=True,
+        help=(
+            "new or empty folder; no part of the path may be a symbolic link "
+            "(for example /tmp on macOS), and the error names the resolved path"
+        ),
+    )
     fetch_cmd.add_argument("--branch", default="main")
     fetch_cmd.add_argument("--allow-network", action="store_true")
     fetch_cmd.set_defaults(func=_cmd_fetch)

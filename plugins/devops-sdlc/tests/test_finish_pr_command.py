@@ -280,6 +280,15 @@ class Loops(unittest.TestCase):
             self.assertTrue(any(a.match(call) for a in allowed), call)
             self.assertNotRegex(call, r"(?i)merge|dispatch|auto-merge|-X |--method")
 
+    def test_the_branch_head_read_is_pinned_and_blocks_on_unsafe_names(self) -> None:
+        step = _step(9)
+        form = 'gh api "repos/PLATFORM_OWNER/PLATFORM_REPO/commits/BRANCH"'
+        self.assertEqual(step.count(form), 1)
+        self.assertRegex(
+            step,
+            r"contains `#`, `\?`, `%` or a space ends the stage `BLOCKED`",
+        )
+
     def test_checks_read_with_pagination(self) -> None:
         raw = _raw_step(3)
         self.assertIn("gh api --paginate", raw)

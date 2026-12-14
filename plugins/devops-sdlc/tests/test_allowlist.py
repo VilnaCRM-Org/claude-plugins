@@ -1053,6 +1053,20 @@ class GhApiTests(unittest.TestCase):
         self.assertFalse(self.api("").allowed)
         self.assertFalse(self.api("-X", "GET", "").allowed)
 
+    def test_api_refuses_a_raw_hash_instead_of_cutting_the_path_short(self):
+        for endpoint in (
+            "repos/o/r/commits/feat#1",
+            "repos/o/r/commits/main#/../../x",
+            "repos/o/r/pulls?state=open#frag",
+        ):
+            with self.subTest(endpoint=endpoint):
+                verdict = self.api(endpoint)
+                self.assertFalse(verdict.allowed)
+                self.assertIn("raw '#'", verdict.reason)
+        for endpoint in ("repos/o/r/commits/a b", "repos/o/r/commits/a%23b"):
+            self.assertFalse(self.api(endpoint).allowed)
+        self.assertTrue(self.api("repos/o/r/commits/main?per_page=1").allowed)
+
     def test_api_refuses_another_host(self):
         for args in (
             ("--hostname", "other.host", "repos/o/r/issues"),

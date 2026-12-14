@@ -1398,6 +1398,19 @@ def _graphql(args: list[str], repo: str | None) -> Decision:
 API_PATH_CHARS = re.compile(r"[A-Za-z0-9._~/{}-]*")
 
 
+def _path_refusal(endpoint: str, path: str) -> str | None:
+    """Why a ``gh api`` endpoint is refused, or ``None`` when its path is plain."""
+    if "#" in endpoint:
+        return "gh api endpoint holds a raw '#', which would cut the path short"
+    if ".." in path.split("/") or "%" in path:
+        return f"gh api path {path} is not canonical"
+    if "://" in path:
+        return "gh api takes a repository path, never an absolute URL"
+    if not API_PATH_CHARS.fullmatch(path):
+        return "gh api path holds characters outside the plain path set"
+    return None
+
+
 def _gh_api(args: list[str], repo: str | None) -> Decision:
     if "graphql" in args:
         return _graphql(args, repo)
@@ -1406,12 +1419,9 @@ def _gh_api(args: list[str], repo: str | None) -> Decision:
         return _no(request)
     method, endpoint = request
     path = re.split(r"[?#]", endpoint, maxsplit=1)[0].lstrip("/")
-    if ".." in path.split("/") or "%" in path:
-        return _no(f"gh api path {path} is not canonical")
-    if "://" in path:
-        return _no("gh api takes a repository path, never an absolute URL")
-    if not API_PATH_CHARS.fullmatch(path):
-        return _no("gh api path holds characters outside the plain path set")
+    refusal = _path_refusal(endpoint, path)
+    if refusal:
+        return _no(refusal)
     if any(re.sub(r"[^a-z]", "", s.lower()) == "graphql" for s in path.split("/")):
         return _no("gh api graphql cannot be inspected and is refused")
     if method in ("GET", "HEAD"):

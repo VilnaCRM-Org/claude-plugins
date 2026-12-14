@@ -30,7 +30,9 @@ finds the preview artifact that platform-repository CI uploaded for the head SHA
 with ``gh api`` GET requests only and unpacks it with ``zipfile`` below ``DIR``.
 When no artifact of that SHA exists it prints
 ``not run (preview artifact missing)`` and exits 1. Without ``--allow-network`` it
-refuses with exit 2 before it starts ``gh`` (NFR-13).
+refuses with exit 2 before it starts ``gh`` (NFR-13). ``--out`` must not pass through
+a symbolic link (for example ``/tmp`` on macOS); the error names the resolved path
+to use instead.
 
 Exit codes: 0 pass, 1 blocking finding or missing or unsafe artifact, 2 input or
 ``gh`` error. No Pulumi command and no credential is used (NFR-4, NFR-13).
@@ -45,6 +47,7 @@ import os
 import re
 import subprocess  # nosec B404
 import sys
+import unicodedata
 import zipfile
 from collections.abc import Callable
 from io import BytesIO
@@ -342,8 +345,13 @@ def _enter(name: str, parent: int) -> int:
 
 def _open_out(out: Path) -> int:
     """Open ``out`` as a descriptor, walking each part from ``/``, following no link."""
-    if os.name != "posix":
-        raise ValueError("unpacking a preview needs a POSIX system (Linux or macOS)")
+    if os.name != "posix" or not (
+        hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
+    ):
+        raise ValueError(
+            "unpacking a preview needs a POSIX system (Linux or macOS) whose os "
+            "module has O_NOFOLLOW and O_DIRECTORY"
+        )
     absolute = Path(os.path.abspath(out))
     fd = os.open("/", _DIR_FLAGS)
     walked = Path("/")
@@ -390,12 +398,22 @@ def _write_member(root: int, name: str, payload: bytes) -> None:
         os.close(fd)
 
 
+def _collision_key(parts: tuple[str, ...]) -> tuple[str, ...]:
+    """A member path folded the way a case-insensitive or normalizing disk folds it."""
+    return tuple(unicodedata.normalize("NFC", p).casefold() for p in parts)
+
+
 def _refuse_collisions(members: list[zipfile.ZipInfo]) -> None:
-    """Refuse a duplicate member and a file that is also a folder of another member."""
+    """Refuse two members that one path can hold, and a file that is also a folder.
+
+    Names are compared after NFC normalization and case folding, so ``A.json`` with
+    ``a.json``, the composed and the decomposed form of one name, and a file ``Plain``
+    with ``plain/x.json`` are refused up front, before anything is written.
+    """
     files: set[tuple[str, ...]] = set()
     folders: set[tuple[str, ...]] = set()
     for info in members:
-        parts = _member_parts(info.filename)
+        parts = _collision_key(_member_parts(info.filename))
         if parts in files:
             raise UnsafeZipError(f"duplicate zip entry {info.filename!r}")
         files.add(parts)
@@ -592,7 +610,14 @@ def main(argv: list[str] | None = None) -> int:
     fetch_cmd.add_argument("--repo", required=True)
     fetch_cmd.add_argument("--sha", required=True)
     fetch_cmd.add_argument("--profile", required=True)
-    fetch_cmd.add_argument("--out", required=True)
+    fetch_cmd.add_argument(
+        "--out",
+        required=True,
+        help=(
+            "new or empty folder; no part of the path may be a symbolic link "
+            "(for example /tmp on macOS), and the error names the resolved path"
+        ),
+    )
     fetch_cmd.add_argument("--allow-network", action="store_true")
     fetch_cmd.set_defaults(func=_cmd_fetch)
     args = parser.parse_args(argv)

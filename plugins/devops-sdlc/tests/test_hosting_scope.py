@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import json
+import os
 import runpy
 import shutil
 import socket
@@ -678,6 +680,37 @@ class FetchTests(NoNetworkCase):
                 ):
                     hosting_scope.unpack(make_zip(entries), self.out)
                 self.assertFalse(self.out.exists())
+
+    def test_names_that_one_path_can_hold_are_refused_up_front(self):
+        composed, decomposed = "caf\u00e9.json", "cafe\u0301.json"
+        cases = {
+            "case": {"A.json": b"{}", "a.json": b"{}"},
+            "unicode": {composed: b"{}", decomposed: b"{}"},
+            "folder case": {"Plain": b"x", "plain/x.json": b"{}"},
+            "folder case reversed": {"plain/x.json": b"{}", "PLAIN": b"x"},
+            "folder unicode": {"caf\u00e9": b"x", "cafe\u0301/x.json": b"{}"},
+        }
+        for label, entries in cases.items():
+            with self.subTest(label):
+                with self.assertRaises(hosting_scope.UnsafeZipError):
+                    hosting_scope.unpack(make_zip(entries), self.out)
+                self.assertFalse(self.out.exists())
+
+    def test_import_without_nofollow_support_refuses_to_unpack_clearly(self):
+        spec = importlib.util.spec_from_file_location("hosting_scope_bare", SCRIPT)
+        self.assertIsNotNone(spec)
+        module = importlib.util.module_from_spec(spec)
+        saved = {n: getattr(os, n) for n in ("O_NOFOLLOW", "O_DIRECTORY")}
+        try:
+            for name in saved:
+                delattr(os, name)
+            spec.loader.exec_module(module)
+            with self.assertRaisesRegex(ValueError, "O_NOFOLLOW and O_DIRECTORY"):
+                module.unpack(make_zip({"a.json": b"{}"}), self.out)
+        finally:
+            for name, value in saved.items():
+                setattr(os, name, value)
+        self.assertFalse(self.out.exists())
 
 
 class RunnerTests(NoNetworkCase):

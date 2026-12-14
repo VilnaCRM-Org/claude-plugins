@@ -521,25 +521,79 @@ class ToolRouteTests(Base):
         )
         self.assertIsNone(devops_k8s._git_verb(["git", "-C", "x"]))
 
-    def test_read_verbs_trust_only_the_real_path_of_their_repository(self) -> None:
+    def test_read_verbs_forward_only_the_trusted_entries_of_the_user(self) -> None:
         base = {"PATH": "/usr/bin"}
-        real = Path(self.temp.name).resolve() / "real"
-        (real / "platform").mkdir(parents=True)
-        link = Path(self.temp.name) / "link"
-        link.symlink_to(real, target_is_directory=True)
-        cases = (
-            (["git", "status"], link, str(real)),
-            (["git", "-C", "platform", "log"], link, str(real / "platform")),
-            (["git", "diff"], None, os.path.realpath(Path.cwd())),
-            (["git", "-C"], link, str(real)),
+        seen: list[list[str]] = []
+
+        def fake(argv, cwd, env, timeout):
+            seen.append(argv)
+            text = b"*\n/srv/a b\n" if "--global" in argv else b"/srv/sys\n"
+            return devops_k8s.Outcome("COMPLETED", 0, text, b"", 0.0)
+
+        with mock.patch.object(devops_k8s, "_launch", fake):
+            env = devops_k8s._git_environment(base, ["git", "status"])
+            fetch = devops_k8s._git_environment(base, ["git", "fetch"])
+        self.assertEqual(
+            seen[0], ["git", "config", "--global", "--get-all", "safe.directory"]
         )
-        for argv, root, expected in cases:
-            with self.subTest(argv=argv):
-                config = self._config_of(devops_k8s._git_environment(base, argv, root))
-                self.assertEqual(config["safe.directory"], expected)
-        for argv in (["git", "fetch"], ["git", "commit", "-m", "x"]):
-            config = self._config_of(devops_k8s._git_environment(base, argv, link))
-            self.assertNotIn("safe.directory", config)
+        self.assertEqual(
+            seen[1], ["git", "config", "--system", "--get-all", "safe.directory"]
+        )
+        self.assertEqual(len(seen), 2)
+        pairs = [
+            env[f"GIT_CONFIG_VALUE_{i}"]
+            for i in range(int(env["GIT_CONFIG_COUNT"]))
+            if env[f"GIT_CONFIG_KEY_{i}"] == "safe.directory"
+        ]
+        self.assertEqual(pairs, ["*", "/srv/a b", "/srv/sys"])
+        self.assertNotIn("safe.directory", self._config_of(fetch))
+
+    def test_a_failed_trust_read_means_no_entries(self) -> None:
+        for status, code in (("FAILED", 1), ("TIMEOUT", None), ("NOT_STARTED", None)):
+            with self.subTest(status=status):
+                outcome = devops_k8s.Outcome(status, code, b"/x\n", b"", 0.0)
+                with mock.patch.object(devops_k8s, "_launch", return_value=outcome):
+                    env = devops_k8s._git_environment({}, ["git", "log"])
+                self.assertNotIn("safe.directory", self._config_of(env))
+
+    def _different_owner_repository(self) -> tuple[Path, dict[str, str], Path]:
+        base = Path(self.temp.name) / "owner"
+        work, home = base / "work", base / "home"
+        work.mkdir(parents=True)
+        home.mkdir()
+        config = base / "global.gitconfig"
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(home),
+            "GIT_CONFIG_GLOBAL": str(config),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+        }
+        init = {k: v for k, v in env.items() if k != "GIT_TEST_ASSUME_DIFFERENT_OWNER"}
+        started = devops_k8s._launch(["git", "init", "-q", "."], work, init, 30)
+        self.assertEqual(started.status, "COMPLETED", started.stderr)
+        return work, env, config
+
+    def test_read_verb_obeys_the_users_safe_directory_for_a_foreign_owner(self) -> None:
+        work, env, config = self._different_owner_repository()
+        argv = ["git", "status"]
+        control = devops_k8s._launch(argv, work, env, 30)
+        self.assertIn(b"dubious ownership", bytes(control.stderr))
+        config.write_text("", encoding="utf-8")
+        guarded = devops_k8s._git_environment(env, argv)
+        refused = devops_k8s._launch(argv, work, guarded, 30)
+        self.assertEqual(refused.status, "FAILED")
+        self.assertIn(b"dubious ownership", bytes(refused.stderr))
+        real = os.path.realpath(work)
+        config.write_text(f'[safe]\n\tdirectory = "{real}"\n', encoding="utf-8")
+        guarded = devops_k8s._git_environment(env, argv)
+        self.assertEqual(guarded["GIT_CONFIG_GLOBAL"], "/dev/null")
+        trusted = devops_k8s._launch(argv, work, guarded, 30)
+        self.assertEqual(trusted.status, "COMPLETED", trusted.stderr)
+        listing = ["git", "config", "--show-scope", "--get-all", "safe.directory"]
+        shown = devops_k8s._launch(listing, work, guarded, 30)
+        self.assertEqual(shown.status, "COMPLETED", shown.stderr)
+        self.assertEqual(bytes(shown.stdout).decode().strip(), f"command\t{real}")
 
     def test_a_read_verb_works_in_a_checkout_that_another_user_owns(self) -> None:
         setpriv = shutil.which("setpriv")
@@ -550,7 +604,12 @@ class ToolRouteTests(Base):
         work.mkdir(parents=True)
         for path in (Path(self.temp.name), base):
             path.chmod(0o755)
-        env = {"PATH": os.environ["PATH"], "HOME": str(base)}
+        config = base / "gitconfig"
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(base),
+            "GIT_CONFIG_GLOBAL": str(config),
+        }
         init = devops_k8s._launch(["git", "init", "-q", "."], work, env, 30)
         self.assertEqual(init.status, "COMPLETED", init.stderr)
         for path in [work, *work.rglob("*")]:
@@ -559,8 +618,10 @@ class ToolRouteTests(Base):
         who = [setpriv, "--reuid=65534", "--regid=65534", "--clear-groups"]
         control = devops_k8s._launch([*who, "git", "status"], work, env, 30)
         self.assertIn(b"dubious ownership", bytes(control.stderr))
+        config.write_text(f"[safe]\n\tdirectory = {work}\n", encoding="utf-8")
+        config.chmod(0o644)
         for argv in (["git", "status"], ["git", "-C", ".", "status"]):
-            guarded = devops_k8s._git_environment(env, argv, work)
+            guarded = devops_k8s._git_environment(env, argv)
             outcome = devops_k8s._launch([*who, *argv], work, guarded, 30)
             self.assertEqual(outcome.status, "COMPLETED", outcome.stderr)
 

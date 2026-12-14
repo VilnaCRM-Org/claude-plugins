@@ -399,16 +399,36 @@ def _git_verb(argv: list[str] | None) -> str | None:
     return None if at is None else (argv or [])[at]
 
 
-def _git_repository(argv: list[str] | None, root: Path | None) -> str:
-    """The real path of the repository a git vector runs in (``-C`` is below root)."""
-    args = list(argv or [])
-    base = Path.cwd() if root is None else root
-    target = base / args[2] if args[1:2] == ["-C"] and len(args) > 2 else base
-    return os.path.realpath(target)
+GIT_TRUST_SCOPES = ("--global", "--system")
+
+
+def _git_trusted_directories(env: dict[str, str]) -> list[str]:
+    """The ``safe.directory`` values the user's own global and system config hold.
+
+    Two fixed reads, ``git config --global --get-all safe.directory`` and the same
+    with ``--system``, run in the temporary folder with the caller's normal
+    environment (without the variables that redirect git), so the answer is what git
+    would honour with the normal configuration. A timeout, a failed start and an exit
+    status other than 0 (exit 1 is "no entry") count as no entries. The values are
+    returned unchanged, ``*`` and an empty reset included.
+    """
+    base = {
+        n: v
+        for n, v in env.items()
+        if n not in GIT_REDIRECTS and not n.startswith("GIT_TRACE")
+    }
+    found: list[str] = []
+    for scope in GIT_TRUST_SCOPES:
+        argv = ["git", "config", scope, "--get-all", "safe.directory"]
+        outcome = _launch(argv, Path(tempfile.gettempdir()), base, 10)
+        if outcome.status == "COMPLETED":
+            text = bytes(outcome.stdout).decode("utf-8", "replace")
+            found.extend(text.splitlines())
+    return found
 
 
 def _git_environment(
-    env: dict[str, str], argv: list[str] | None = None, root: Path | None = None
+    env: dict[str, str], argv: list[str] | None = None
 ) -> dict[str, str]:
     """The environment of a git vector: no redirect, one fixed configuration.
 
@@ -423,12 +443,14 @@ def _git_environment(
     read-only verb (``GIT_READ_VERBS``) reads no system and no global configuration
     (``GIT_CONFIG_NOSYSTEM=1``, ``GIT_CONFIG_GLOBAL=/dev/null``) and also gets
     ``core.hooksPath=/dev/null``, so no hook or program of the user's files runs.
-    Dropping the global file also drops its ``safe.directory`` entries, so the real
-    path of the repository the command runs in (``root``, or the ``-C`` directory
-    below it) is trusted through the command-line scope, which git honours for
-    ``safe.directory`` and which no file in the checkout can set. The global
-    ``core.excludesFile`` is not forwarded either, so ``status`` on a read verb does
-    not apply the user's global ignore patterns; the repository's own are applied.
+    Dropping the global file would also drop its ``safe.directory`` entries, and git
+    would then refuse a checkout that another user owns. So the entries that the
+    user's own global and system configuration already hold (and nothing else) are
+    read by ``_git_trusted_directories`` and forwarded unchanged, ``*`` included, as
+    command-line configuration, which git honours for ``safe.directory`` and which no
+    file in the checkout can set. A checkout the user never trusted stays refused.
+    The global ``core.excludesFile`` is not forwarded, so ``status`` on a read verb
+    does not apply the user's global ignore patterns; the repository's own are applied.
     A network verb (fetch, pull, push) keeps the global configuration, because a
     credential helper lives there, but ``core.fsmonitor``, ``core.pager`` and
     ``diff.external`` are forced off for it too. Any other verb keeps the global
@@ -451,7 +473,7 @@ def _git_environment(
     extra: dict[str, str] = {}
     if verb is None or verb in GIT_READ_VERBS:
         pairs.append(("core.hooksPath", "/dev/null"))
-        pairs.append(("safe.directory", _git_repository(argv, root)))
+        pairs.extend(("safe.directory", v) for v in _git_trusted_directories(env))
         extra = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
     config: dict[str, str] = {"GIT_CONFIG_COUNT": str(len(pairs))}
     for index, (key, value) in enumerate(pairs):
@@ -498,7 +520,7 @@ class Route:
         digest = devops.canonical_hash(intention)
         child = env or _plain_environment(self.profile)
         if bound[0] == "git":
-            child = _git_environment(child, bound, self.root)
+            child = _git_environment(child, bound)
             argv_run = _git_hardened(bound)
         else:
             argv_run = bound
