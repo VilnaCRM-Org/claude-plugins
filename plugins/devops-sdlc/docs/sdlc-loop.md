@@ -37,7 +37,7 @@ Gate 1 is the label `gate-1-approved`, set by a maintainer; stage 3 starts only 
 
 Every stage has `MAX_ITERATIONS=5`. Stage 6 keeps the counters A (5), B (5), C (3), W (6), R (3) and P (3). A
 loop-back consumes the budget of the stage it re-enters, and no counter and no tripped Ralph circuit breaker is ever
-reset in a run. The local ledger `target/do-sdlc/ledger/<N>-<slug>.json` is the counter authority. After each stage
+reset in a run. The adjacent `attempts.json` is the only counter authority; the local ledger `target/do-sdlc/ledger/<N>-<slug>.json` mirrors the counters that it holds. After each stage
 `state_comment.py sync` mirrors it into the issue comment that starts with `<!-- do-sdlc-state -->`, which holds
 `COUNTERS`, `DONE_STAGE`, `RESUME_STAGE`, `BLOCKED_STAGE`, `GATE1` and the scale decision.
 

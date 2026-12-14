@@ -4,7 +4,7 @@ argument-hint: "[diff-base | PR-URL] [--model ID]"
 allowed-tools: ["Bash", "Read", "Glob", "Grep", "Task"]
 ---
 
-# /do-sdlc-review — stage 5
+# /do-sdlc-review — stage 4
 
 One run reviews the frozen head of the task branch. It starts with a triage table that holds one verdict for
 each skill, runs the read-only review lenses in parallel, sends every blocking finding to the implementer as
@@ -90,7 +90,8 @@ makes every fix, and this command never commits.
    between passes in the implementer task and in the next lens reports, because this command holds no file
    writer and no helper writes a lens ledger; the counter ledger `attempts.json` stays the only persisted
    state (plan amendment for the owner: a helper that writes a findings ledger next to it). A fix never lowers a threshold, adds a baseline exclusion or edits a protected file.
-6. Run the mandatory gate on the head SHA, inside the Iteration guard, with the model of `models.review`:
+6. Run the mandatory gate on the head SHA, inside the Iteration guard, with the model of `models.review`, or the `--model ID` value of the command line when one is given. That value is checked like the profile value: one that is outside the review tier of the profile validation is refused and the run ends `ESCALATED` before any lens starts. An accepted override is appended to
+   the gate call as `--model ID`:
 
    ```bash
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/fr_nfr_gate.py" --pr N --repo OWNER/REPO --bundle specs/<N>-<slug> --profile .claude/devops-sdlc.yml --iteration I --max-iterations 5 --allow-network
@@ -119,7 +120,7 @@ MAX_ITERATIONS=5 per stage. Reuse the saved `specs/<N>-<slug>/run-summary.md` as
 `attempts.json` is the only counter authority. Reserve and persist the count with the [atomic
 reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide, keyed by task, stage,
 agent, target and environment, before each pass; missing or unverified locking is BLOCKED. A count of five or
-more is FAILED. Print `stage: review n/5` from the saved record and restate it at every handoff. Never reset a
+more is FAILED for a new reservation; the matching owner may start or observe its already-reserved fifth attempt without reserving again, and an active or uncertain reservation blocks every competing session. Print `stage: review n/5` from the saved record and restate it at every handoff. Never reset a
 counter or a tripped Ralph circuit breaker, and never retry a missing prerequisite.
 
 ## Failure escalation

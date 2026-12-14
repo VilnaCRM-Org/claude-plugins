@@ -70,8 +70,8 @@ every commit and every push, and the git hooks are never bypassed (no `--no-veri
    directory, keep unrelated files, verify the hashes, then run `bmalph implement` to prepare Ralph without
    launching it. Require a readable `.ralph/@fix_plan.md` and inspect it. Start Ralph once with `bmalph run`
    under the driver mapping: the detected `claude` backend runs `bmalph run --driver claude-code` and the
-   detected `codex` backend runs `bmalph run --driver codex`. Keep the host timeout supervisor (at most 1800
-   seconds); expiry keeps the partial work and the logs and never replays. Never disable a sandbox or an
+   detected `codex` backend runs `bmalph run --driver codex`. Require a host timeout supervisor of at most 1800
+   seconds before the launch; when none is available the stage is BLOCKED and `bmalph run` never starts. Expiry keeps the partial work and the logs and never replays. Never disable a sandbox or an
    approval control and never invent a completion flag.
 6. A tripped Ralph circuit breaker, or a stop for an external prerequisite, is never repaired by the command:
    record `BLOCKED_STAGE: implement` in the ledger and the state comment, keep the exit code, the log and
@@ -114,7 +114,7 @@ MAX_ITERATIONS=5 per stage. Reuse the saved `specs/<N>-<slug>/run-summary.md` as
 `attempts.json` is the only counter authority. Reserve and persist the count with the [atomic
 reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide, keyed by task, stage,
 agent, target and environment, before each pass; missing or unverified locking is BLOCKED. A count of five
-or more is FAILED. A QA loop-back re-enters this stage and consumes the same implement counter. Print
+or more is FAILED for a new reservation; the matching owner may start or observe its already-reserved fifth attempt without reserving again, and an active or uncertain reservation blocks every competing session. A QA loop-back re-enters this stage and consumes the same implement counter. Print
 `stage: implement n/5` from the saved record and restate it at every handoff. Never reset a counter or a
 tripped Ralph circuit breaker, and never retry a missing prerequisite.
 

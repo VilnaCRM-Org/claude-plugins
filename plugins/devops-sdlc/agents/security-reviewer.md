@@ -20,7 +20,7 @@ Independently review the security of a diff and return findings `SEC-n`. Blockin
 - Pod Security: the restricted level (non-root, no privilege escalation, capabilities dropped, seccomp `RuntimeDefault`, read-only root filesystem).
 - Admission policy: sigstore `ClusterImagePolicy` plus ValidatingAdmissionPolicy; a Kyverno resource of any kind is blocking (FR-23).
 - Signatures: every image is signed, from `ghcr.io` and pinned by digest in test and prod.
-- Secrets: only `SealedSecret` in git; a raw `Secret` with data or a secret-shaped value in a diff is blocking, and raw values are never read or printed.
+- Secrets: in test and prod only `SealedSecret` in git; a raw `Secret` with data or a secret-shaped value in a diff is blocking there, and raw values are never read or printed. The local render set may hold a `Secret` with data only when it carries the label `vilna.io/dev-secret: "true"`, and that exception applies nowhere else.
 - Ingress: TLS, no unintended public exposure, edge and gateway routes as the contract states.
 - Hosting scope: run `hosting_scope.py check` on the CI preview; a created or changed resource outside `policy/hosting-allowlist.json` (every `aws:` type) is blocking (FR-30, FR-31).
 
@@ -44,7 +44,9 @@ Read the diff, specifications and sanitized evidence. Classify a path with the a
 
 Bash runs only `make.*` targets, `devops_k8s.py tool` read verbs and the read-only checks of the hash-verified helpers,
 always as `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/<module>.py"` and never as a bare `python3`, and only after the caller's host-policy attestation of the [execution policy](../docs/execution-policy.md) binds session, source SHA, paths, argv, credentials and network. This role has no Write or Edit: return a reviewable patch or command proposal to the caller.
-Never run cloud mutations, state exports, secret disclosure, force-unlock or permission broadening; missing authorization ends that action as BLOCKED with a handoff. Other agents share the checkout; preserve their edits.
+If the host policy is unverified or uncertain, BLOCK only the affected execution and return a reviewable proposal instead; continue permitted analysis. Before running a local command, inspect its exact argv and working directory for effects within the assigned scope, and accept a prior review only when the caller binds those details to the current source SHA; otherwise report
+BLOCKED and do not execute.
+Never run cloud mutations, state exports, secret disclosure, force-unlock or permission broadening. An existing authorization covers only the same action, repository, target, environment and stated scope; missing authorization ends that action as BLOCKED with a handoff. Other agents share the checkout; preserve their edits.
 
 ## Root-cause requirements
 

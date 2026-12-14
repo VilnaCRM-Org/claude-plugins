@@ -4,7 +4,7 @@ argument-hint: "[specs-directory | PR-URL] [--run ID]"
 allowed-tools: ["Bash", "Read", "Glob", "Grep", "Task"]
 ---
 
-# /do-sdlc-qa — stage 6
+# /do-sdlc-qa — stage 5
 
 One run verifies the frozen head of the task branch with the gate runner `qa_gates.py`: the static gates G1 to
 G8, the runtime gates R1 to R4 and RS, and the conditional gates of the selected components. The verdict is
@@ -43,7 +43,7 @@ implementer. A missing role is BLOCKED, with no self-approval.
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/component_catalog.py" select --diff BASE..HEAD > target/do-sdlc/qa/selection.json
    ```
 
-   `BASE..HEAD` is the diff base and the head SHA frozen in step 1. A selection that cannot be read is BLOCKED; the report is run with it, so a conditional gate that the selection requires and that has no row is recorded `not run (upstream gate failed)`.
+   `BASE..HEAD` is the diff base and the head SHA frozen in step 1. A selection that cannot be read is BLOCKED: the run stops before any gate runs and no report is produced. With a readable selection, a conditional gate that it requires and that has no row is recorded `not run (upstream gate failed)`.
 3. Run the static gates in the background, with the log under `target/do-sdlc/logs/`, and poll the log and the
    ledger `target/do-sdlc/qa/static-service.json` until the process ends. G8 receives the pull request body of
    the finish stage and the flag files of the base, so the flag ladder runs for each flag whose definition
@@ -126,8 +126,8 @@ back to the implementer within the guard.
 MAX_ITERATIONS=5 per stage. Reuse the saved `specs/<N>-<slug>/run-summary.md` as a human report; its adjacent
 `attempts.json` is the only counter authority. Reserve and persist the count with the [atomic
 reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide, keyed by task, stage,
-agent, target and environment, before each pass; missing or unverified locking is BLOCKED. A count of five or
-more is FAILED. Print `stage: qa n/5` from the saved record and restate it at every handoff. Never reset a
+agent, target and environment, before each pass; missing or unverified locking is BLOCKED. A count of five or more is FAILED for a new reservation; the matching owner may start or observe its already-reserved fifth attempt without reserving again, and an active or uncertain reservation blocks every competing session. Print `stage: qa n/5` from the saved record and restate it
+at every handoff. Never reset a
 counter or a tripped Ralph circuit breaker, and never retry a missing prerequisite.
 
 ## Failure escalation

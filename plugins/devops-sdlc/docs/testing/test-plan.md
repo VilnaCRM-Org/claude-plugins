@@ -25,8 +25,10 @@ Require 100% statement and branch coverage of `plugins/devops-sdlc/scripts` with
 
 ## Fixtures and replay
 
+`TRUSTED_PYTHON` is the absolute path of the trusted interpreter, set once as in the release gate below; a bare `python3` is never used for a helper or a test run.
+
 ```bash
-python3 -I plugins/devops-sdlc/tests/fixtures_runner.py static
+"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/fixtures_runner.py static
 "$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/scenario_replay.py
 ```
 
@@ -67,7 +69,7 @@ A blocked BMALPH child run remains BLOCKED even when the parent handoff validate
 The gate runs once on the head of the release pull request, after the deterministic gates, the fixtures and replay, and both judge gates above have passed on that same head. Each line below is a pass or fail check, and a check that cannot run is `not run`, never a pass.
 
 ```bash
-export TRUSTED_PYTHON=python3
+export TRUSTED_PYTHON="$(realpath "$(command -v python3)")"
 "$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 7
 RELEASE_POINT=1 RELEASE_EPIC=7 "$TRUSTED_PYTHON" -I -m unittest discover \
   -s plugins/devops-sdlc/tests -p test_release_points.py
@@ -101,11 +103,11 @@ The checks that the plugin tree alone decides were run on the tree of Story 7.5:
 
 | Check | Observed |
 | --- | --- |
-| `check --epic 7` | `OK epic 7: 51 required components present`; `CORPUS: 621843 bytes over 51 components, ceiling 816000`; `SNAPSHOT: 5748817 bytes in 681 files, limits 6500000 and 810` |
+| `check --epic 7` | `OK epic 7: 51 required components present`; `CORPUS: 621843 bytes over 51 components, ceiling 816000`; `SNAPSHOT` within the limits 6500000 bytes and 810 files at the commit that carries this record (the figure moves with every commit, so it is read again at release) |
 | Release point test | 33 tests, OK |
 | Scenario replay | 60 scenarios, 13 calibration controls, 171 recorded calls, 0 mutating non-local, 0 forbidden |
 | Repository lint, plugin validation | 0 findings; `claude plugin validate --strict` passed |
-| Automation rate | 0 of 40 applicable rows, 0 percent, `reported_automation_target_met` false, inventory `k8s-baseline-1`; the 90 percent target stays open and not met |
+| Automation rate | 0 of 40 applicable rows, 0 percent, `reported_automation_target_met` null (no baseline given, so no verdict), inventory `k8s-baseline-1`; the 90 percent target stays open and not met; a run with `--baseline` records a true or false value |
 | Counts | 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules plus the retained `devops.py` helper, 78 test modules, 5 contract files |
 
 The test module count is the exact pin of 78, re-pinned from Story 6.8 after the Epic 8 proofs and the per-skill test modules, and `test_the_test_module_count_equals_the_pinned_count` asserts it.

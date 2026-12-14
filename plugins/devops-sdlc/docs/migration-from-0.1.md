@@ -28,8 +28,9 @@ This page lists the migration steps and every value that version 2 cannot hold.
 4. Read the printed `degrade_notes:` lines. Each one names a value that was not carried over and says why. Map the capability by hand only through a reviewed `make` target, never through a raw command.
 5. Validate the result with `scripts/validate_profile.py`; it must print `VALID`. The converter already filled the keys the old profile never had (platform contract path, contexts, models, versions) from the shipped defaults; review them, set the values of your platform, and resolve versions with `scripts/pin_versions.py`.
 6. Commit the YAML profile and the governance block that setup writes into `CLAUDE.md` and `AGENTS.md`. The old JSON file stays where it is and is never read again, as the setup command states.
-7. Add the required check `BMAD FR/NFR Review Gate` to every governed repository, and, where the repository has a platform, `devops-sdlc/static-gates`, as described in [the GitOps write path](gitops-write-path.md). The setup preflight verifies the rulesets.
-8. Run `/devops-sdlc:do-sdlc` on an issue of the repository. A finished run posts one result record.
+7. Add the required checks `BMAD FR/NFR Review Gate` and `devops-sdlc/static-gates` to every governed repository, as described in [the GitOps write path](gitops-write-path.md). The setup preflight verifies the rulesets.
+8. The `devops.py` helper no longer defaults to `.claude/devops-sdlc.json`: pass `--profile .claude/devops-sdlc.yml` on every call, because the old JSON path is not read.
+9. Run `/devops-sdlc:do-sdlc` on an issue of the repository. A finished run posts one result record.
 
 ## Rules of the conversion
 

@@ -137,7 +137,7 @@ The stories of Epic 8 (delta bundle) add V9, `component_state.py check --epic 4`
 - **7 Cutover, packaging and release**: User outcome: retirement, docs, manifest, tracker re-scope and the release gate; Stories: 7.1 to 7.5; FRs and NFRs: FR-5, FR-6, FR-12, FR-13, FR-14, FR-18, FR-22, FR-26, FR-33, FR-36, FR-38, NFR-1, NFR-2, NFR-3, NFR-8, NFR-9, NFR-12, NFR-14, NFR-16, NFR-17; Release point: yes, release 0.2.0
   - **8 Infrastructure component skills, best practices, companions and MCP** (delta bundle, Stories in its `epics.md`): User outcome: the 37 infrastructure components of the organisation plan are covered by eleven new skills and six extended skills, a component catalog with selection, ten new scripts with 14 test modules, proofs for the host, the add-ons, the data tier, the
     observability pipeline and the drills, a best-practice catalog with its reviewer rules, one pinned companion, and three pinned MCP servers behind a guard; Stories: 8.1 to 8.54; FRs and NFRs: FR-41 to FR-84, NFR-22 to NFR-38; Dependencies: after the Epic 4 stories that it extends and before Story 5.4 and the Epic 5 cutover (Stories 5.1 to 5.5 depend on Story 8.53); Release
-    point: yes, 0.1.x (additive, Stories 8.1 to 8.53), with the tail Story 8.54 in W38, inside the Epic 7 line (Story 7.5 depends on it)
+    point: yes, 0.1.x (additive, Stories 8.1 to 8.53), with the tail Story 8.54 in W39, inside the Epic 7 line (Story 7.5 depends on it)
 
 ## Wave Plan
 
@@ -147,7 +147,7 @@ which extends the hash-verified reader that their commands link to, so they run 
 Epic 1 is W5, of Epic 2 W6, of Epic 3 W11 and of Epic 4 W12, Epic 4 skill stories already run in W5 to W7, and `check --epic <n>` tolerates additive components of later
 additive epics, so the check holds at each of those waves (audited in the column of the releasability audit of `implementation-readiness.md`).
 
-**Recorded exception (W38):** Story 8.54 depends on Story 7.1 and both are in W38, although a wave holds only stories whose dependencies are in earlier waves. W38 is kept as implemented: Story 8.54 runs after Story 7.1 inside the wave, their files are disjoint (7.1: skills, agents, docs; 8.54: `tests/scenarios.json`, `tests/test_scenarios.py`) and the V9 of Story 8.54 runs after Story 7.1 landed.
+Story 8.54 is placed in W39 next to Story 7.2, after Story 7.1 (W38) and Story 6.6, so every dependency lies in an earlier wave and the wave rule holds with no exception. Factual note: the code of Story 8.54 landed in the W38 commit, after Story 7.1 in the same commit.
 
 | Wave | Stories                                                          |
 | ---- | ---------------------------------------------------------------- |
@@ -188,12 +188,12 @@ additive epics, so the check holds at each of those waves (audited in the column
 | W35  | 5.18                                                             |
 | W36  | 6.1, 6.2, 6.3                                                    |
 | W37  | 6.4, 6.5, 6.6, 6.7, 6.8                                          |
-| W38  | 7.1, 8.54                                                        |
-| W39  | 7.2                                                              |
+| W38  | 7.1                                                              |
+| W39  | 7.2, 8.54                                                        |
 | W40  | 7.3, 7.4                                                         |
 | W41  | 7.5                                                              |
 
-Merged numbering (IR-82): W1 to W12 are unchanged; the 11 waves of Epic 8 (E1 to E11 of the delta `epics.md`) are W13 to W23; the original waves W13 to W30 are renumbered W24 to W41; Story 8.54 is placed in W38, inside the Epic 7 line after the Epic 6 release point of W37. The merged plan has 41 waves. The table above is the single wave list, so the 0.2.0 wave names that older
+Merged numbering (IR-82): W1 to W12 are unchanged; the 11 waves of Epic 8 (E1 to E11 of the delta `epics.md`) are W13 to W23; the original waves W13 to W30 are renumbered W24 to W41; Story 8.54 is placed in W39, inside the Epic 7 line after the Epic 6 release point of W37. The merged plan has 41 waves. The table above is the single wave list, so the 0.2.0 wave names that older
 documents of this bundle use for the cutover and later (W13 to W30) read as W24 to W41.
 
 ## FR Coverage Map
@@ -1960,7 +1960,7 @@ So that no removed name remains anywhere in the plugin.
 - **Given** the agents `infrastructure-implementer`, `qa-infrastructure-tester` and `state-migration-reviewer`, the skills `infrastructure-quality`, `delivery-and-rollback`, `state-migration` and `terraform-terraspace`, and `docs/preview-authorization.md`, **When** the story ends, **Then** none exists, the decision guide no longer lists the retiring rows and
   `docs/gitops-write-path.md` is the only write-path document (FR-22, FR-33, FR-26, FR-12)
 - **Given** a token search over the plugin, **When** it runs, **Then** none of the removed names appears in any file except `tests/component_manifest.json`, which records them as retired (FR-22, FR-33)
-- **Given** the 0.1.0 JSON profile references, **When** they are searched, **Then** they appear only in the migration document and the migration fixtures, plus the provisional allow-list of the W38 amendment below until the owner confirms OI-14 (NFR-17)
+- **Given** the 0.1.0 JSON profile references, **When** they are searched, **Then** they appear only in the migration document and the migration fixtures (NFR-17)
 
 - **Given** `tests/component_manifest.json`, **When** the story ends, **Then** all seven retiring components are absent together, the manifest keeps its `retiring` list as the record of what was retired, `component_state.required(7)` equals the tree (8 commands, 10 agents, 31 skills, 2 guides) and neither guide names a removed component (FR-22, FR-33)
 
@@ -2075,7 +2075,8 @@ So that 0.2.0 ships only when every bar holds.
 
 **Integration note (delta bundle, IR-82):** the release gate runs the judges over 51 artifacts and the scenario catalog with the Epic 8 additions, and depends on Story 8.54.
 
-**Files:** `docs/testing/test-plan.md`
+**Files:** `docs/testing/test-plan.md`, `commands/do-sdlc-setup.md`, `scripts/devops.py` (the `PROFILE` default removed, `--profile` required),
+`tests/fixtures_runner.py` (a missing tool exits 2), `tests/test_devops_runtime.py`, `tests/test_fixtures_workflow.py`, `tests/test_prompt_contracts.py` and `docs/migration-from-0.1.md` (the removed JSON profile default of the CLI); the added files record the changes of OI-14 and the not-run rule
 
 **Traces:** FR-14, FR-18, FR-22, FR-33, NFR-1, NFR-2, NFR-3, NFR-8, NFR-12, NFR-14
 

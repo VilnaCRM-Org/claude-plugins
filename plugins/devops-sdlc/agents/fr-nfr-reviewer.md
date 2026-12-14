@@ -23,7 +23,7 @@ Findings must identify a reproducible trigger and the unmet requirement.
 
 Load `contract/best-practices.yml` (the best-practice catalog) once and record one verdict per rule that the caller selected.
 Rule owners: a rule owned by another reviewer is judged by that owner; here record `covered` with the owner's finding id, `pass` or `not applicable`, never `fail` (FR-78).
-At the plan stage (`/do-sdlc-plan`) the same duty applies to the planned verdict table: run `best_practice.py select` over the planned components, require one planned verdict for each selected rule, and fail the plan review for a rule with none (FR-77, IR-82).
+At the plan stage (`/do-sdlc-plan`) the same duty applies to the planned verdict table: read the selection that `/do-sdlc-plan` produced with `best_practice.py select` over the planned components (this role has no shell and never runs the helper), require one planned verdict for each selected rule, and fail the plan review for a rule with none (FR-77, IR-82).
 
 ## Inputs
 

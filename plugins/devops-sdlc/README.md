@@ -48,7 +48,7 @@ codex "Read $DEVOPS_PLUGIN_ROOT/commands/do-sdlc-setup.md and follow it for this
 | `do-sdlc-implement` | BMALPH and Ralph implementation with the static gates |
 | `do-sdlc-review` | Requirements, security and rollout-safety review and the FR/NFR gate |
 | `do-sdlc-qa` | Static gates, then a runtime run on a throwaway k3d cluster |
-| `do-sdlc-finish-pr` | CI repair and review threads reconciled on the current head, then the pull request marked ready |
+| `do-sdlc-finish-pr` | CI repair, review threads and the FR/NFR gate reconciled on the current head, then the pull request marked ready |
 
 The stages, the exit strings, the counters and the resume rules are in [the SDLC loop](docs/sdlc-loop.md).
 Each stage has five attempts, persisted across retries and sessions; a QA failure returns to implementation, and a tripped Ralph breaker stays terminal for the run.
@@ -66,7 +66,7 @@ The ten agents are `sdlc-orchestrator`, `platform-planner`, `platform-implemente
 
 ## Required check: BMAD FR/NFR Review Gate
 
-The commit status `BMAD FR/NFR Review Gate` is a required check on this plugin repository and on every governed repository, next to `devops-sdlc/static-gates` where the repository has a platform.
+The commit status `BMAD FR/NFR Review Gate` is a required check on this plugin repository and on every governed repository, together with `devops-sdlc/static-gates`.
 `scripts/fr_nfr_gate.py` posts it on the head SHA: `success` only at zero new findings, otherwise `failure`, and any error fails closed. A pull request of the org GitHub App is outside the gate.
 A run ends `SUCCESS` only when the status is `success` on the head; the release gate of the plugin needs it too. Setup verifies that each governed repository has a ruleset that requires the status.
 The workflow template that posts both statuses is in [the gitops-promotion skill](skills/gitops-promotion/SKILL.md).

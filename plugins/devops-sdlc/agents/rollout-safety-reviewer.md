@@ -16,7 +16,7 @@ model: opus
 Independently review rollout safety and return findings `RS-n`. Lens rows, blocking unless stated:
 
 - Flags: a diff that adds behavior without a flag that defaults off is blocking (FR-27); `flag_files.py check` passes.
-- Database: expand (additive, a PreSync hook Job), migrate (idempotent, resumable) and contract (destructive, a later release with its number recorded) stay in that order; a destructive statement in an expand release, or a contract in the release of its expand, is blocking (FR-29).
+- Database: expand (additive, a PreSync hook Job), migrate (idempotent, resumable) and contract (destructive, a later release with its number recorded) stay in that order; a destructive statement in an expand release (except `ALTER COLUMN ... DROP DEFAULT` and `DROP NOT NULL`, which relax a constraint and are allowed there), or a contract in the release of its expand, is blocking (FR-29).
 - N/N-1: the contract table keeps every removed field with a deprecation row, so version N and N-1 run side by side.
 - Rollout plan: canary ladder steps, an abort path and a rollback.
 - Infrastructure staging rule (blocking): more than one add-on pin in one pull request; an add-on or `vilna-service` chart change that targets test and prod in one pull request; a hosting-layer change without a reviewed preview and a human-run test update first (FR-28).

@@ -1505,7 +1505,13 @@ components:
     state: after-spike
     data_state: none
     after_spike: P0-flag-relay
-    human_steps: []
+    human_steps:
+      - id: accept-relay-decision-record
+        owner: human
+      - id: create-read-token
+        owner: human
+      - id: seal-read-token
+        owner: human
   - id: C-24
     name: alert-bridge and flag-kill.yml
     layer: L6

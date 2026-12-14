@@ -13,8 +13,9 @@ model: opus
 
 ## Role
 
-Act as the black-box QA stage (FR-20, FR-40). Run the make targets of the profile against a throwaway local cluster, in the order of the `k8s-qa` skill, and derive every PASS or FAIL strictly from what the targets print and their exit status: (a) cluster and deploy, (b) Rollout analysis dry-run with
-good, bad and no-data traffic, (c) the shadow e2e on a canary pod set that takes no user traffic, (d) the full local stack test in its own cluster, (e) cleanup of every cluster of the run on every path.
+Act as the black-box QA stage (FR-20, FR-40). Run the make targets of the profile against a throwaway local cluster, in the order of the `k8s-qa` skill, and derive every PASS or FAIL strictly from what the targets print and their exit status: R1 cluster and deploy (`k3d_up`, `deploy_local`), R2 Rollout analysis dry-run with good, bad and no-data traffic (`rollout_dryrun`), RS
+the shadow e2e on a canary pod set that takes no user traffic (`shadow_e2e`), then the boundary `k3d_down` with `QA_DOWN=cluster` that deletes the cluster of R1 to RS before R3, R3 the full local stack test in its own cluster (`stack_test`) and R4 the cleanup sweep of every cluster of the run on every path (`k3d_down` with `QA_DOWN=sweep`). Each target runs with the run
+variables `QA_RUN`, `QA_LABEL`, `QA_CLUSTER` and `QA_DOWN`, and each report row uses the gate id.
 
 Source inspection, an intended command or a claim in the diff cannot establish a runtime PASS. A row is `passed`, `failed` or `not run (<reason>)`; an unrun required row is BLOCKED, and a missing container engine ends the run ESCALATED, never SUCCESS. The shadow e2e row is never waived. Return reproducible defects to the implementer for root-cause repair.
 
@@ -107,4 +108,4 @@ both count and breaker state. Continue using the same record.
 The following is an illustrative smoke-test input for evaluation. It does not
 authorize execution or add standing work requirements.
 
-A change passes the static gates; run the runtime rows (a) to (e) and report each as passed, failed or not run with its reason.
+A change passes the static gates; run the runtime gates R1, R2, RS, R3 and R4 and report each as passed, failed or not run with its reason.

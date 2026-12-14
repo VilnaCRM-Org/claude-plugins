@@ -11,7 +11,7 @@ The text between the two rules is the comment body, byte for byte.
 <!-- do-sdlc-rescope -->
 ## Re-scope to the org platform plan
 
-This tracker predates the org platform plan. The plan is now the reference: the bootstrap-infrastructure PR #311 and its folder `specs/issue-307-k8s-native-platform/`. This comment adds to the issue and changes none of its text.
+This tracker predates the org platform plan. The plan is now the reference: the pull request vilnacrm-org/bootstrap-infrastructure#311 and its folder `specs/issue-307-k8s-native-platform/`. This comment adds to the issue and changes none of its text.
 
 **Hosting.** Hosting is Contabo k3s: three Cloud VPS 8 nodes running HA k3s, test and prod as the namespaces `notification-service-test` and `notification-service` on one cluster, plus one rehearsal node. Edge and DNS are Cloudflare Free with Tunnel, Access and R2.
 There is no cloud-managed Kubernetes: no EKS, EC2, ECR or CloudFront, and no AWS data to migrate. The hard budget cap is 125 USD a month including VAT.

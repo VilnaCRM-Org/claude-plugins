@@ -19,7 +19,7 @@ the single hash-verified reader block of [the agent
 guide](../skills/AI-AGENT-GUIDE.md#claude-and-codex-backend-contract) first and validate the profile before any other
 helper. Then read and follow `commands/do-sdlc.md`: stages 0 to 6 in order by following each stage file, the ledger
 mirrored to the state comment after each stage, a resume at `RESUME_STAGE` with unchanged counters, and one valid
-result record posted to the issue and the pull request on every path, `ESCALATED` included. Dispatch the stage roles
+result record posted to the issue and the pull request on every path that can post, `ESCALATED` included. The exceptions are a reader block that does not return `VERIFIED` and an `OWNER/REPO` that cannot be resolved: the run ends `BLOCKED` without a posted record, as `commands/do-sdlc.md` states. Dispatch the stage roles
 (`platform-planner`, `platform-implementer`, `k8s-quality-reviewer`, `rollout-safety-reviewer`, `security-reviewer`,
 `fr-nfr-reviewer`, `k8s-qa-tester`, `ci-fixer`, `pr-comment-resolver`) through `Task` with the plugin-qualified
 role name `devops-sdlc:<agent>`; a role never commits.

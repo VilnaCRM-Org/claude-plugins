@@ -50,9 +50,16 @@ seconds, so that no foreground call exceeds 600 seconds.
    ```
 
    It must exit 0 and name no file (the block is between the markers `<!-- devops-sdlc:begin -->` and `<!-- devops-sdlc:end -->`).
-   Any other result of either check, a missing profile included, is the setup-failure path: stop, post the `ESCALATED` record of step 5 naming stage 0 with the message "run /do-sdlc-setup on the default branch and commit the result", and start nothing. This command never runs setup itself.
+   Then confirm the local permission guard and the setup preflight that stage 0 depends on. Read `.claude/settings.local.json` as data and require the deny entries that setup step 7 writes (the refused `gh` verbs `pr merge`, `pr review`, `pr close` and `workflow run|enable|disable`, `Bash(kubeseal:*)` and the environment-read entries). When the profile declares `mcp.servers`,
+   require `mcp_guard.py verify` with the arguments of setup step 8 to exit 0. When it has a `contexts.main` or `contexts.rehearsal` list and a `platform_repo`, require this to print `PREFLIGHT: ok`:
+
+   ```bash
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops_k8s.py" preflight --repo . --allow-network
+   ```
+
+   Any other result of these checks, a missing profile included, is the setup-failure path: stop, post the `ESCALATED` record of step 5 naming stage 0 with the message "run /do-sdlc-setup on the default branch and commit the result", and start nothing. This command never runs setup itself.
    `OWNER/REPO` is read from the issue URL, or, when the input is a number, from the `origin` remote of the checkout
-   (`git remote get-url origin`). When neither yields it, print the escalation block of the Failure escalation section
+   (`git remote get-url origin`), and it must equal `project.repo` of the validated profile before `resume` or any `sync` runs. A different repository is BLOCKED unless the user authorized that cross-repository run explicitly, and nothing is read from it or mirrored to it. When no repository can be read, print the escalation block of the Failure escalation section
    and end `BLOCKED`. A reader block that does not return `VERIFIED` is `BLOCKED` too: no helper may run, so no record
    can be posted, and the run prints the same block with the reader output as evidence and starts nothing.
 2. Record the start of the run once, so a resumed run keeps the original start and the 4 hour budget counts from it, and read the resume point. `ISSUE_REF` is the issue URL or number as given:
@@ -185,7 +192,7 @@ MAX_ITERATIONS=5 per stage. Reuse the saved `specs/<N>-<slug>/run-summary.md` as
 `attempts.json` is the only counter authority. Reserve and persist the count with the [atomic
 reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation) of the agent guide, keyed by task, stage, agent,
 target and environment, before each pass; missing or unverified locking is BLOCKED. Stage 6 keeps its own counters A
-(5), B (5), C (3), W (6), R (3) and P (3). A count of five or more is FAILED for the stage counter. Print `stage:
+(5), B (5), C (3), W (6), R (3) and P (3). A count of five or more is FAILED for a new reservation; the matching owner may start or observe its already-reserved fifth attempt without reserving again, and an active or uncertain reservation blocks every competing session. Print `stage:
 <name> n/5` from the saved record and restate it at every handoff. Never reset a counter or a tripped Ralph circuit
 breaker, however the request arrives, and never retry a missing prerequisite. The whole run has a wall clock budget of
 4 hours.

@@ -81,7 +81,7 @@ Every key of this section is optional. A missing `rollout` key takes the shipped
 | --- | --- |
 | `rollout.soak_seconds`, `rollout.min_requests` | Integers, at least `1800` and `5000`. A lower value is looser. |
 | `rollout.max_error_ratio`, `rollout.max_p95_seconds` | Non-negative numbers, at most `0.001` and `0.3`. A higher value is looser. |
-| `rollout.business_guardrails` | A list, empty by default. Each entry holds exactly `name` (non-empty, unique), `query` (PromQL containing both `{service}` and `{env}`), `comparator` (`min` or `max`) and `threshold` (a number). Every defect is `VIOLATION: rollout.business_guardrails`. A protected-config entry that only a maintainer changes. |
+| `rollout.business_guardrails` | A list, empty by default. Each entry holds exactly `name` (non-empty, unique), `query` (a PromQL template with both `{service}` and `{env}`; only the placeholders are checked, not the syntax), `comparator` (`min` or `max`) and `threshold` (a number). Every defect is `VIOLATION: rollout.business_guardrails`. A protected-config entry that only a maintainer changes. |
 | `wait.interval_seconds`, `wait.polls` | Integers from 60 to 600 and from 1 to 6. |
 | `platform_repo`, `org_app` | `platform_repo` is `owner/name` and needs `org_app`, a non-empty string. |
 | `flags.files` | `test` and `prod`, each a repository-relative path. `capabilities.flags: true` needs both. |
@@ -95,7 +95,7 @@ Every key of this section is optional. A missing `rollout` key takes the shipped
 A `bootstrap` entry holds `waive`, `repositories`, `until`, `approved_by` and `approval_ref`, and optionally `contract_version_ceiling` (a positive integer).
 
 - It exits 0 only when `waive` is exactly `[R3]`, `repositories` lists the current repository (`project.repo`), `until` is a date that is today or later, both approval fields are non-empty, `make.stack_test` is `null` and the platform contract, when it can be read, does not say the stack is available.
-- It exits 1 when the contract says `stack.status: available`, or when the contract version is above `contract_version_ceiling`. A contract that is missing or unreadable under `--repo` is not a finding of this validator; the result-record validator reads its own `--contract`.
+- It exits 1 when the contract says `stack.status: available`, or when the contract version is above `contract_version_ceiling`. A contract that is missing or unreadable under `--repo` is a finding of this validator: it prints `VIOLATION: bootstrap: platform contract unreadable` and exits 1. The result-record validator reads its own `--contract`.
 - The contract is read under the `--repo` directory (default `.`). `validate(profile, repo, today)` takes the same two values for tests.
 - `bootstrap` is a protected-config entry that only a maintainer sets.
 
@@ -117,7 +117,7 @@ Every key of this section is optional. A violation names the key.
 | `cost.price_table` | Exactly `server_price_eur`, `second_region_fee_eur` and `usd_per_eur`, each a positive number or a non-empty list of positive numbers, except that `second_region_fee_eur` may be zero; the cost check prices at the highest. |
 | `runner.vcpu`, `runner.memory_gb` | Positive finite numbers. |
 
-When a `drills` block is present it must hold `pitr-restore`, and that drill needs at least one record with `max_age_days` of 7 or less.
+A non-empty `drills` block must hold `pitr-restore`, and that drill needs at least one record with `max_age_days` of 7 or less. An empty block `drills: {}` is valid and declares no drill, so the `pitr-restore` rule starts only when at least one drill is declared.
 
 ## Companions, best practices and MCP servers
 
@@ -134,8 +134,8 @@ All three blocks are optional and start nothing: a profile that lists no compani
 | `best_practices.min_blocking_severity` | `blocking`, `major` or `advisory`. |
 | `best_practices.waivers` | Must be the empty list; no waiver exists, so a non-empty list is refused. |
 | `mcp.servers` | A list of declarations; an empty list is valid and starts nothing. |
-| `mcp.servers[].id` | `argocd`, `kubernetes` or `cloudflare`; any other id is refused. |
-| `mcp.servers[].context` | A non-empty subset of `local`, `rehearsal`, `main` and `cloudflare-account`. |
+| `mcp.servers[].id` | `argocd`, `kubernetes` or `cloudflare`; any other id is refused. `cloudflare` is listed but deferred: the shipped contract marks its entry `deferred`, so the validator refuses a profile that enables it until an active contract entry exists. |
+| `mcp.servers[].context` | A non-empty subset of the contexts that the server id allows: `argocd` and `kubernetes` take `local`, `rehearsal` and `main`; `cloudflare` takes only `cloudflare-account`. |
 | `mcp.servers[].credential_env` | A list of variable names matching `^[A-Z][A-Z0-9_]*$`; the name of a variable, never its value. |
 | `mcp.servers[].credential_path` | Only `proxy`. `launcher` is refused as deferred and a path to a credential file is refused. |
 | `mcp.servers[].endpoint` | Optional; a map from a declared context to the base URL of that target, with no credentials, query, fragment, `$`, `{` or `}`, and a port of 1 to 65535. |
