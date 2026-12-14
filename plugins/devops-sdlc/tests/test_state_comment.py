@@ -691,6 +691,25 @@ class CliTests(Base):
         states = [r["state"] for r in sc.load_ledger(target)["stages"]]
         self.assertEqual(states, ["PASSED", "FAILED", "IN_PROGRESS"])
 
+    def test_seed_never_replaces_a_ledger_created_meanwhile(self) -> None:
+        parsed = {
+            "stages": [],
+            "counters": sc.load_ledger(self.write_ledger())["counters"],
+            "scale": None,
+        }
+        target = self.root / "race" / "ledger.json"
+        real = tempfile.mkstemp
+
+        def racing(*args: object, **kwargs: object) -> tuple[int, str]:
+            made = real(*args, **kwargs)
+            target.write_text('{"concurrent": true}\n', encoding="utf-8")
+            return made
+
+        with mock.patch.object(sc.tempfile, "mkstemp", racing):
+            self.assertFalse(sc.seed_ledger(parsed, 7, target))
+        self.assertEqual(target.read_text(encoding="utf-8"), '{"concurrent": true}\n')
+        self.assertEqual([p.name for p in target.parent.iterdir()], ["ledger.json"])
+
     def test_resume_reads_head_from_git(self) -> None:
         with mock.patch.object(sc, "git_head", return_value="d" * 40):
             code, out, _ = self.run_main(

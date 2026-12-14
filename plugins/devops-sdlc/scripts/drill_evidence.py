@@ -253,6 +253,8 @@ def _check_fetch_args(repo: str, branch: str, out: Path) -> None:
         raise ValueError(f"repository must look like owner/name, got {repo!r}")
     if not _BRANCH.fullmatch(branch) or ".." in branch:
         raise ValueError(f"--branch must be a plain branch name, got {branch!r}")
+    if out.is_symlink():
+        raise ValueError(f"--out must not be a symbolic link, got {str(out)!r}")
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError(f"--out must be a new or empty directory, got {str(out)!r}")
 

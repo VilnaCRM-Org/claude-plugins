@@ -69,6 +69,7 @@ import validate_profile  # noqa: E402
 FIXTURES = HERE / "fixtures" / "scenarios"
 RESULTS = HERE / "fixtures" / "results"
 DIFFS = HERE / "fixtures" / "diffs"
+PREVIEWS = HERE / "fixtures" / "pulumi-previews"
 CATALOG = HERE / "scenarios.json"
 
 # The recorder profile: one local pattern and two shared contexts, one repository.
@@ -108,8 +109,19 @@ def _starts(words: tuple[str, ...], prefix: tuple[str, ...]) -> bool:
     return words[: len(prefix)] == prefix
 
 
+def _implicit_post(argv: list[str]) -> bool:
+    """Whether body flags turn a method-less ``gh api`` call into a POST."""
+    flags = [arg.partition("=")[0] for arg in argv[1:] if arg.startswith("-")]
+    named = any(
+        flag in ("-X", "--method") or flag.startswith("-X") for flag in flags
+    ) or any(arg.startswith("--method=") for arg in argv[1:])
+    return not named and any(flag in allowlist.API_BODY for flag in flags)
+
+
 def _write_method(argv: list[str]) -> bool:
     """Whether a ``gh api`` vector names a write method in any accepted spelling."""
+    if _implicit_post(argv):
+        return True
     for index, arg in enumerate(argv):
         if arg.startswith("--method="):
             method = arg[len("--method=") :]
@@ -229,6 +241,16 @@ def _profile_model(args: dict[str, Any]) -> dict[str, Any]:
     return {"refused": any(item[0] == f"models.{args['key']}" for item in out)}
 
 
+def _preview(args: dict[str, Any]) -> dict[str, Any]:
+    out, err = io.StringIO(), io.StringIO()
+    argv = ["check", str(PREVIEWS / args["path"])]
+    if args.get("expect_no_changes"):
+        argv.append("--expect-no-changes")
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = hosting_scope.main(argv)
+    return {"exit": code, "output": out.getvalue() + err.getvalue()}
+
+
 def _bundle_line(args: dict[str, Any]) -> dict[str, Any]:
     ns = argparse.Namespace(bundle=args.get("bundle"))
     try:
@@ -301,7 +323,11 @@ def _state(args: dict[str, Any]) -> dict[str, Any]:
         body, _ = state_comment.render(state_comment.load_ledger(path))
     parsed = state_comment.parse(body)
     verdict = state_comment.validate(parsed, args["head"], lambda _a, _b: True)
-    return {"resume_stage": verdict["resume_stage"], "resumes": parsed["resume_stage"]}
+    return {
+        "resume_stage": verdict["resume_stage"],
+        "resumes": parsed["resume_stage"],
+        "counters": parsed["counters"],
+    }
 
 
 def _redact(args: dict[str, Any]) -> dict[str, Any]:
@@ -494,6 +520,7 @@ PROBES = {
     "profile_model": _profile_model,
     "bundle_line": _bundle_line,
     "hosting": _hosting,
+    "preview": _preview,
     "deploy_diff": _deploy_diff,
     "ladder": _ladder,
     "kill": _kill,
@@ -533,6 +560,8 @@ def run_probe(probe: dict[str, Any]) -> list[str]:
         observed = handler(probe["args"])
     except ValueError as error:
         return [f"{probe['name']}: stale fixture: {error}"]
+    except KeyError as error:
+        return [f"{probe['name']}: stale fixture: missing argument {error}"]
     return [f"{probe['name']}: {item}" for item in _matches(observed, probe["expect"])]
 
 
@@ -564,6 +593,16 @@ def record_context(spec: dict[str, Any] | None) -> result_record.Context | None:
     )
 
 
+def _dig(record: Any, path: str) -> Any:
+    """The value at a dotted path of a record, or ``None`` when a key is absent."""
+    for key in path.split("."):
+        if isinstance(record, list) and key.isdecimal() and int(key) < len(record):
+            record = record[int(key)]
+        else:
+            record = record.get(key) if isinstance(record, dict) else None
+    return record
+
+
 def check_record(spec: dict[str, Any]) -> list[str]:
     record = build_record(spec)
     errors = result_record.validate(record, record_context(spec.get("context")))
@@ -576,6 +615,13 @@ def check_record(spec: dict[str, Any]) -> list[str]:
         problems.append(f"record {spec['base']}: no error holds {spec['error_has']!r}")
     if "status" in spec and record["status"] != spec["status"]:
         problems.append(f"record {spec['base']}: status is {record['status']}")
+    for path, want in spec.get("expect_record", {}).items():
+        got = _dig(record, path.removesuffix("_has"))
+        holds = want in str(got) if path.endswith("_has") else got == want
+        if not holds:
+            problems.append(
+                f"record {spec['base']}: {path} expected {want!r}, got {got!r}"
+            )
     return problems
 
 

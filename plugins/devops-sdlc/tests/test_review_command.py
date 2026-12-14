@@ -38,6 +38,7 @@ def _section(name: str) -> str:
 def _step(number: int) -> str:
     procedure = _section("Procedure")
     step = re.split(rf"(?m)^{number}\. ", procedure)[1].split("\n\n## ")[0]
+    step = re.split(r"(?m)^\d+\. ", step)[0]
     return re.sub(r"\s+", " ", step)
 
 
@@ -63,22 +64,32 @@ def companion_rows() -> list[str]:
     return [x for x in code.stdout.splitlines() if x.strip()]
 
 
-def check_triage(table: list[str], expected: int) -> list[str]:
-    """Apply the triage rules of step 2 to a printed table; return the refusals."""
+def check_triage(table: list[str], expected: list[str]) -> list[str]:
+    """Apply the triage rules of step 2 to a printed table; return the refusals.
+
+    ``expected`` names the folders and companions; each name needs exactly one row.
+    """
     out: list[str] = []
-    if len(table) != expected:
-        out.append(f"row count {len(table)} differs from {expected}")
+    if len(table) != len(expected):
+        out.append(f"row count {len(table)} differs from {len(expected)}")
+    seen: list[str] = []
     for line in table:
         match = ROW.match(line)
         if match is None:
             out.append(f"malformed row: {line}")
             continue
+        seen.append(match["skill"].strip())
         verdict, why = match["verdict"].strip(), match["why"].strip()
         if verdict == "EXECUTE" and why:
             continue
         if verdict == "NOT APPLICABLE" and why:
             continue
         out.append(f"bad verdict or empty evidence: {line}")
+    for name in sorted(set(seen) | set(expected)):
+        if seen.count(name) != expected.count(name):
+            out.append(
+                f"row identity {name}: {seen.count(name)} of {expected.count(name)}"
+            )
     return out
 
 
@@ -160,7 +171,7 @@ class Triage(unittest.TestCase):
     def test_row_count_equals_skill_count_from_the_folder_listing(self) -> None:
         self.assertGreaterEqual(len(skill_folders()), 31)
         table = self._table([])
-        self.assertEqual(check_triage(table, len(skill_folders())), [])
+        self.assertEqual(check_triage(table, skill_folders()), [])
         step = _step(2)
         for needle in (
             "one row for each folder of `skills/`",
@@ -182,17 +193,23 @@ class Triage(unittest.TestCase):
         ]
         table = self._table(rows)
         self.assertEqual(
-            check_triage(table, len(skill_folders()) + len(names)),
+            check_triage(table, skill_folders() + names),
             [],
         )
 
     def test_a_missing_row_or_a_bad_verdict_is_refused(self) -> None:
         table = self._table([])
-        self.assertTrue(check_triage(table[1:], len(skill_folders())))
+        self.assertTrue(check_triage(table[1:], skill_folders()))
         bad = ["| x | EXECUTE | |", "| x | MAYBE | why |", "no table row"]
-        self.assertEqual(len(check_triage(bad, 3)), 3)
+        refusals = check_triage(bad, ["x", "x", "no table row"])
+        for line in bad:
+            self.assertTrue(any(line in r for r in refusals), line)
+        duplicate = [table[0], *table[:-1]]
+        self.assertTrue(check_triage(duplicate, skill_folders()))
+        unknown = [*table[:-1], "| not-a-skill | EXECUTE | why |"]
+        self.assertTrue(check_triage(unknown, skill_folders()))
         silent = ["| skill | NOT APPLICABLE |  |"]
-        self.assertTrue(check_triage(silent, 1))
+        self.assertTrue(check_triage(silent, ["skill"]))
 
 
 class Lenses(unittest.TestCase):

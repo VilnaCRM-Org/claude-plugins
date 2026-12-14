@@ -73,7 +73,7 @@ class OfflinePreviewArtifactTests(unittest.TestCase):
 
     def test_the_module_reads_no_credential_name(self):
         text = (PLUGIN / "scripts" / "hosting_scope.py").read_text(encoding="utf-8")
-        for name in ("PULUMI_ACCESS_TOKEN", "AWS_ACCESS_KEY_ID", "os.environ"):
+        for name in (*CREDENTIALS, "os.environ", "os.getenv", "getenv", "environ"):
             self.assertNotIn(name, text)
 
 

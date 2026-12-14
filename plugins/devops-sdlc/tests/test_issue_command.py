@@ -147,7 +147,11 @@ class ReaderAndHelpers(unittest.TestCase):
             self.assertTrue((PLUGIN / "scripts" / f"{name}.py").is_file())
 
     def test_no_bare_python_outside_a_prohibition(self) -> None:
-        for line in _text().splitlines():
+        text = _text()
+        self.assertEqual(
+            text.count("python3"), len(re.findall(r"Never call a bare `python3`", text))
+        )
+        for line in text.splitlines():
             if "python3" in line:
                 self.assertRegex(line, r"Never call a bare `python3`")
 
@@ -237,6 +241,7 @@ class FakeGh:
 
     def __init__(self, body: str) -> None:
         self.body = body
+        self.labels: list[str] = []
         self.comments: list[dict] = []
         self.calls: list[list[str]] = []
 
@@ -245,6 +250,10 @@ class FakeGh:
         if args[:2] == ["api", "user"]:
             return "bot\n"
         route = args[-1] if "--input" not in args else args[args.index("--input") - 1]
+        if "-X" not in args and not route.endswith("/comments"):
+            return json.dumps(
+                {"body": self.body, "labels": [{"name": n} for n in self.labels]}
+            )
         if "-X" not in args:
             return json.dumps([self.comments])
         method = args[args.index("-X") + 1]
@@ -387,9 +396,15 @@ class CriteriaAndLabel(unittest.TestCase):
 
     def test_adopted_issue_ends_labelled_or_escalated(self) -> None:
         def outcome(labels: list[str]) -> str:
-            return "SUCCESS" if "do-sdlc" in labels else "ESCALATED"
+            fake = FakeGh("- [ ] a\n- [ ] b\n- [ ] c")
+            fake.labels = labels
+            issue = json.loads(fake(["api", f"repos/{REPO}/issues/5"]))
+            self.assertEqual(fake.calls, [["api", f"repos/{REPO}/issues/5"]])
+            names = [label["name"] for label in issue["labels"]]
+            return "SUCCESS" if "do-sdlc" in names else "ESCALATED"
 
         self.assertEqual(outcome(["do-sdlc"]), "SUCCESS")
+        self.assertEqual(outcome(["bug"]), "ESCALATED")
         self.assertEqual(outcome([]), "ESCALATED")
         step7 = _section("Procedure").split("\n7. ")[1]
         self.assertIn("ESCALATED", step7)

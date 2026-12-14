@@ -60,6 +60,7 @@ def _section(name: str) -> str:
 def _step(number: int) -> str:
     procedure = _section("Procedure")
     step = re.split(rf"(?m)^{number}\. ", procedure)[1].split("\n\n## ")[0]
+    step = re.split(r"(?m)^\d+\. ", step)[0]
     return re.sub(r"\s+", " ", step)
 
 
@@ -294,6 +295,16 @@ class ModelRouting(unittest.TestCase):
             launcher.start(self._profile(), OPUS + "4")
         self.assertEqual(launcher.sessions, [])
 
+    def test_every_planning_session_receives_the_accepted_model(self) -> None:
+        step = _step(2)
+        self.assertIn("passed explicitly to every planning session", step)
+        self.assertIn("bmalph, the phase sessions and `platform-planner` alike", step)
+        self.assertIn("the host default model is never inherited", step)
+        launcher = FakeLauncher()
+        for _ in ("bmalph", "phase", "platform-planner"):
+            launcher.start(self._profile(), SONNET + "9")
+        self.assertEqual(launcher.sessions, [SONNET + "9"] * 3)
+
     def test_command_line_model_option_is_in_the_argument_hint(self) -> None:
         self.assertIn("[--model ID]", _text().split("---")[1])
 
@@ -326,12 +337,12 @@ class PlatformIntegration(unittest.TestCase):
             'best_practice.py" select --components',
             "## Components",
             "planned verdict",
-            "fr-nfr-reviewer",
             "no component",
             "FR-68",
             "result_record.py render --components",
         ):
             self.assertIn(needle, step)
+        self.assertIn("fr-nfr-reviewer", _step(9))
         self.assertIn("never the JSON change list", step)
         self.assertNotIn("--changes FILE", step)
         self.assertRegex(step, r"non-empty `unowned` list is a finding")
@@ -380,6 +391,7 @@ class PlatformSelection(unittest.TestCase):
         raw = self.tmp / "changes.json"
         raw.write_text(json.dumps(self.CHANGES), encoding="utf-8")
         code, out = _run(component_catalog.main, ["select", "--changes", str(raw)])
+        self.assertEqual(code, 1)
         self.assertEqual(json.loads(out)["components"], [])
         self.assertTrue(json.loads(out)["unowned"])
         code, out = _run(

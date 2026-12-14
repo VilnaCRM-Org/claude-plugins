@@ -40,7 +40,8 @@ def _section(name: str) -> str:
 
 def _raw_step(number: int) -> str:
     procedure = _section("Procedure")
-    return re.split(rf"(?m)^{number}\. ", procedure)[1].split("\n\n## ")[0]
+    body = re.split(rf"(?m)^{number}\. ", procedure)[1].split("\n\n## ")[0]
+    return re.split(r"(?m)^\d+\. ", body)[0]
 
 
 def _step(number: int) -> str:
@@ -146,6 +147,20 @@ class Gates(unittest.TestCase):
             self.assertIn(option, conditional)
             self.assertIn(option, _help("conditional"))
         self.assertIn("drill evidence missing", conditional)
+
+    def test_conditional_additions_are_documented_options_of_the_runner(self) -> None:
+        static = _step(3)
+        self.assertIn(
+            "Pass `--sizes <sizing plan>` when a sizing path is touched", static
+        )
+        self.assertIn("--sizes", _help("static"))
+        base = _gate_command(5)
+        for option in ("--records", "--cluster", "--now", "--phase"):
+            self.assertNotIn(option, base)
+            self.assertIn(option, _step(5))
+            self.assertIn(option, _help("conditional"))
+        for option in re.findall(r"(?<= )(--[a-z-]+)", base):
+            self.assertIn(option, _help("conditional"))
 
     def test_options_used_exist_in_the_runner(self) -> None:
         for number, mode in ((3, "static"), (4, "runtime"), (5, "conditional")):

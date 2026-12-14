@@ -34,7 +34,8 @@ def _section(name: str) -> str:
 
 def _raw_step(number: int) -> str:
     procedure = _section("Procedure")
-    return re.split(rf"(?m)^{number}\. ", procedure)[1].split("\n\n## ")[0]
+    body = re.split(rf"(?m)^{number}\. ", procedure)[1].split("\n\n## ")[0]
+    return re.split(r"(?m)^\d+\. ", body)[0]
 
 
 def _step(number: int) -> str:
@@ -233,6 +234,11 @@ class Loops(unittest.TestCase):
                 r'gh api "repos/PLATFORM_OWNER/PLATFORM_REPO/commits/'
                 r'PLATFORM_HEAD_SHA/status"$'
             ),
+        )
+        endpoints = [c for c in calls if "commits/HEAD_SHA/" in c]
+        self.assertEqual(
+            sorted(c.rsplit("/", 1)[1].rstrip('"') for c in endpoints),
+            ["check-runs", "status"],
         )
         for call in calls:
             self.assertTrue(any(a.match(call) for a in allowed), call)

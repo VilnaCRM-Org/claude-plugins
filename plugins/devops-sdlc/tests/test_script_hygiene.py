@@ -57,9 +57,9 @@ LAUNCHED_TOOLS = ("gh", "curl", "kubectl", "helm")
 # Libraries that carry the opt-in as a parameter because they have no command line;
 # their commands pass the parsed flag on.
 NETWORK_LIBRARIES = {"gh_comments"}
-# Scripts with a process call whose vector is not a literal and that reach no remote
-# service: audited local runners; agent_cli is the documented model-CLI exception
-# (docs/execution-policy.md).
+# Scripts with a process call whose vector is not a literal and that are audited as
+# local runners, so they need no network flag; agent_cli is the documented model-CLI
+# exception (docs/execution-policy.md).
 LOCAL_RUNNERS = {"agent_cli", "component_catalog", "devops"}
 PROCESS_CALLS = {
     "subprocess.run",
@@ -174,16 +174,52 @@ def dotted_calls(tree: ast.AST) -> list[tuple[ast.Call, str]]:
     return calls
 
 
-def process_calls(tree: ast.AST) -> list[ast.Call]:
-    """Calls that start a process: the subprocess entry points and the os starters."""
+def is_process_call(name: str) -> bool:
+    return name in PROCESS_CALLS or name.startswith(PROCESS_CALL_PREFIXES)
+
+
+def call_vector(call: ast.Call, name: str) -> ast.AST | None:
+    """The argument vector of a process call, or None when none is given.
+
+    ``args=`` is read as the vector of the subprocess entry points. The string
+    arguments of ``asyncio.create_subprocess_exec`` and of the variadic ``os.execl*``
+    and ``os.spawnl*`` family are the vector itself, so they are gathered into one.
+    """
+    for keyword in call.keywords:
+        if keyword.arg == "args":
+            return keyword.value
+    positional = call.args
+    skip = 1 if name.startswith("os.spawn") else 0
+    variadic = name == "asyncio.create_subprocess_exec" or name.startswith(
+        ("os.execl", "os.spawnl")
+    )
+    if variadic:
+        rest = positional[skip:]
+        return ast.List(elts=rest, ctx=ast.Load()) if rest else None
+    if name.startswith(("os.execv", "os.spawnv")):
+        index = 1 + skip
+    elif name == "os.posix_spawn" or name == "os.posix_spawnp":
+        index = 1
+    else:
+        index = 0
+    return positional[index] if len(positional) > index else None
+
+
+def process_vectors(tree: ast.AST) -> list[tuple[ast.Call, ast.AST | None]]:
+    """Every process call with its argument vector."""
     return [
-        node
+        (node, call_vector(node, name))
         for node, name in dotted_calls(tree)
-        if name in PROCESS_CALLS or name.startswith(PROCESS_CALL_PREFIXES)
+        if is_process_call(name)
     ]
 
 
-def runs_inline_code(vector: ast.AST) -> bool:
+def process_calls(tree: ast.AST) -> list[ast.Call]:
+    """Calls that start a process: the subprocess entry points and the os starters."""
+    return [call for call, _ in process_vectors(tree)]
+
+
+def runs_inline_code(vector: ast.AST | None) -> bool:
     """A literal vector of a shell, or of an interpreter with ``-c`` or ``-e``."""
     if not (
         isinstance(vector, ast.List | ast.Tuple)
@@ -208,7 +244,7 @@ def shell_executions(tree: ast.AST) -> list[int]:
     for node, name in dotted_calls(tree):
         if name in SHELL_CALLS:
             lines.append(node.lineno)
-        elif name in PROCESS_CALLS and node.args and runs_inline_code(node.args[0]):
+        elif is_process_call(name) and runs_inline_code(call_vector(node, name)):
             lines.append(node.lineno)
         elif any(
             keyword.arg == "shell"
@@ -269,7 +305,7 @@ def launches_network_tool(tree: ast.AST) -> bool:
     vector held in a variable is covered by ``unproven_launch``.
     """
     lists = (node for node in ast.walk(tree) if isinstance(node, ast.List))
-    tuples = (call.args[0] for call in process_calls(tree) if call.args)
+    tuples = (vector for _, vector in process_vectors(tree) if vector is not None)
     return any(
         vector_launches(vector) in LAUNCHED_TOOLS for vector in (*lists, *tuples)
     )
@@ -282,11 +318,7 @@ def unproven_launch(tree: ast.AST) -> bool:
     cannot be shown to avoid curl, gh, kubectl or helm, so the script must declare
     the flag or be audited as local in ``LOCAL_RUNNERS``.
     """
-    for call in process_calls(tree):
-        argv = call.args[0] if call.args else None
-        for keyword in call.keywords:
-            if keyword.arg == "args":
-                argv = keyword.value
+    for _, argv in process_vectors(tree):
         if argv is None or vector_launches(argv) is None:
             return True
     return False
@@ -486,22 +518,36 @@ class NetworkTests(unittest.TestCase):
                 self.assertFalse(unproven_launch(ast.parse(source)))
 
     def test_the_detector_sees_an_async_process_call_and_inline_code(self) -> None:
-        asynchronous = (
+        for source in (
             "import asyncio\nasyncio.create_subprocess_exec(*argv)",
-            "import asyncio\nasyncio.create_subprocess_exec('curl', u)",
-        )
-        for source in asynchronous:
+            "import asyncio\nasyncio.create_subprocess_exec(tool, 'x')",
+            "import asyncio\nasyncio.create_subprocess_exec()",
+        ):
             with self.subTest(source=source):
                 self.assertTrue(unproven_launch(ast.parse(source)))
-        self.assertTrue(
-            launches_network_tool(
-                ast.parse("import asyncio\nasyncio.create_subprocess_exec(['curl'])")
-            )
-        )
+        for source in (
+            "import asyncio\nasyncio.create_subprocess_exec('curl', u)",
+            "import asyncio\nasyncio.create_subprocess_exec('gh', *rest)",
+            "import os\nos.execlp('kubectl', 'kubectl', 'get')",
+            "import os\nos.spawnl(os.P_WAIT, '/usr/bin/helm', 'helm')",
+            "import os\nos.execv('/usr/bin/curl', ['curl', u])",
+            "import os\nos.spawnv(os.P_WAIT, 'gh', ['gh', u])",
+            "import os\nos.posix_spawn('curl', ['curl'], {})",
+            "import subprocess\nsubprocess.run(args=['curl', u])",
+        ):
+            with self.subTest(source=source):
+                tree = ast.parse(source)
+                self.assertFalse(unproven_launch(tree))
+                self.assertTrue(launches_network_tool(tree))
         for source in (
             "import subprocess\nsubprocess.run(['bash', '-c', cmd])",
             "import subprocess\nsubprocess.run(['/usr/bin/python3', '-c', code])",
             "import subprocess\nsubprocess.run(('node', '-e', code))",
+            "import subprocess\nsubprocess.run(args=['sh', '-c', cmd])",
+            "import asyncio\nasyncio.create_subprocess_exec('bash', '-c', cmd)",
+            "import os\nos.execlp('sh', 'sh', '-c', cmd)",
+            "import os\nos.spawnl(os.P_WAIT, '/bin/sh', 'sh', '-c', cmd)",
+            "import os\nos.execv('/bin/sh', ['sh', '-c', cmd])",
         ):
             with self.subTest(source=source):
                 self.assertEqual(len(shell_executions(ast.parse(source))), 1)

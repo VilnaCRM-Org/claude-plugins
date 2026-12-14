@@ -436,6 +436,21 @@ class FetchTests(Workspace):
         self.assertFalse((self.root / "escape.json").exists())
         self.assertFalse((out / "pitr-manual" / "ok.json").exists())
 
+    def test_a_symbolic_link_as_out_is_refused_before_any_request(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        out = self.root / "out"
+        out.symlink_to(outside, target_is_directory=True)
+        gh = FakeGh([art(1, "pitr-manual")], {1: make_zip({"record.json": b"{}"})})
+        with self.assertRaisesRegex(ValueError, "symbolic link"):
+            drill_evidence.fetch("o/r", self.drills(), out, gh)
+        self.assertEqual(gh.calls, [])
+        self.assertEqual(list(outside.iterdir()), [])
+        out.unlink()
+        out.symlink_to(outside / "missing")
+        with self.assertRaisesRegex(ValueError, "symbolic link"):
+            drill_evidence.fetch("o/r", self.drills(), out, gh)
+
     def test_missing_artifact_is_reported(self):
         gh = FakeGh([], {})
         fetched, missing = drill_evidence.fetch(

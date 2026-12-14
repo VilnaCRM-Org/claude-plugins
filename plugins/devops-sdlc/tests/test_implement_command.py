@@ -48,6 +48,7 @@ def _section(name: str) -> str:
 def _step(number: int) -> str:
     procedure = _section("Procedure")
     step = re.split(rf"(?m)^{number}\. ", procedure)[1].split("\n\n## ")[0]
+    step = re.split(r"(?m)^\d+\. ", step)[0]
     return re.sub(r"\s+", " ", step)
 
 

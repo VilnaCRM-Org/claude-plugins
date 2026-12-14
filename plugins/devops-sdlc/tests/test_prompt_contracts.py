@@ -1196,9 +1196,12 @@ CONTRACT_FILES = (
     "platform-contract.yml",
 )
 COMMIT_LITERAL = re.compile(
-    r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)\(#[0-9N]+\): .*"
+    r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)\(#[0-9]+\): \S.*"
 )
 COMMIT_PLACEHOLDER = "type(#N): subject"
+COMMIT_TEMPLATE = re.compile(
+    r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)\(#N\): [^<]*<[a-z]+>\S*$"
+)
 PROHIBITION = re.compile(
     r"\b(never|no|not|refus\w*|den(?:y|ied|ies)|forbid\w*|prohibit\w*|without|"
     r"must not|blocked|reject\w*|cannot|outside|do not|stops?)\b",
@@ -1206,6 +1209,17 @@ PROHIBITION = re.compile(
 )
 GIT_FLAG = re.compile(r"(?<![\w-])(-n|-f|--force(?:-with-lease)?)(?![\w-])")
 ALWAYS_FORBIDDEN = re.compile(r"--no-verify|core\.hooksPath")
+
+
+def unguarded_span(line: str) -> bool:
+    """A mutating command span whose own sentence holds no prohibition word."""
+    for match in MUTATING_SPAN.finditer(line):
+        start = max(line.rfind(". ", 0, match.start()) + 1, 0)
+        end = line.find(". ", match.end())
+        sentence = line[start : end if end >= 0 else len(line)]
+        if not PROHIBITION.search(sentence):
+            return True
+    return False
 
 
 def is_prohibition(line: str) -> bool:
@@ -1219,7 +1233,8 @@ RAW_TOOLS = (
     "kubescape|curl|wget|npm|pip|uv|uvx|cargo|aws|gcloud|az|ssh|scp|rsync|psql|"
     "valkey-cli|redis-cli|k6|ansible|packer|vault|sops"
 )
-RAW_FENCE_LINE = re.compile(rf"^\s*(?:\$ )?(?:{RAW_TOOLS})\b")
+RAW_PREFIX = r"(?:(?:env|command|exec|sudo|nohup|time)\s+|[A-Z_][A-Z0-9_]*=\S*\s+)*"
+RAW_FENCE_LINE = re.compile(rf"^\s*(?:\$ |! )?{RAW_PREFIX}(?:{RAW_TOOLS})\b")
 MUTATING_SPAN = re.compile(
     r"`(?:pulumi (?:up|destroy|import|refresh|cancel)|"
     r"helm (?:install|upgrade|rollback|uninstall)|"
@@ -1440,7 +1455,9 @@ class CommitAndFlagLiteralTests(unittest.TestCase):
                 found.append(literal)
                 with self.subTest(path=path.name, literal=literal):
                     self.assertTrue(
-                        literal == COMMIT_PLACEHOLDER or COMMIT_LITERAL.match(literal)
+                        literal == COMMIT_PLACEHOLDER
+                        or COMMIT_LITERAL.match(literal)
+                        or COMMIT_TEMPLATE.match(literal)
                     )
         self.assertIn("feat(#31): add canary rollout", found)
 
@@ -1463,6 +1480,26 @@ class CommitAndFlagLiteralTests(unittest.TestCase):
         self.assertFalse(is_prohibition("Then set core.hooksPath to a new folder."))
         self.assertTrue(is_prohibition("Never run git commit --no-verify."))
         self.assertFalse(COMMIT_LITERAL.match("update(#3): x"))
+        self.assertFalse(COMMIT_LITERAL.match("feat(#N): real subject"))
+        self.assertFalse(COMMIT_LITERAL.match("feat(#3): "))
+        self.assertFalse(COMMIT_TEMPLATE.match("feat(#N): real subject"))
+        self.assertTrue(COMMIT_TEMPLATE.match("docs(#N): add story <n>"))
+        self.assertTrue(COMMIT_LITERAL.match("feat(#3): add a rollout"))
+
+    def test_raw_tool_and_mutating_span_matchers_see_wrapped_commands(self):
+        for line in (
+            "env HELM_DEBUG=1 helm upgrade x",
+            "command kubectl apply -f a",
+            "! kubectl get pods",
+            "$ sudo -n true",
+            "KUBECONFIG=k kubectl get pods",
+        ):
+            if "sudo -n" not in line:
+                self.assertTrue(RAW_FENCE_LINE.match(line), line)
+        self.assertFalse(RAW_FENCE_LINE.match("echo helm"))
+        self.assertTrue(unguarded_span("Never merge. Then run `kubectl apply -f a`."))
+        self.assertFalse(unguarded_span("Never run `kubectl apply -f a`. Then wait."))
+        self.assertFalse(unguarded_span("No span here."))
 
 
 class AgentRosterTests(unittest.TestCase):
@@ -1669,9 +1706,7 @@ class GrepTests(unittest.TestCase):
             for number, (line, inside, _) in enumerate(
                 fenced(path.read_text("utf-8")), 1
             ):
-                raw = (inside and RAW_FENCE_LINE.match(line)) or (
-                    MUTATING_SPAN.search(line) and not PROHIBITION.search(line)
-                )
+                raw = (inside and RAW_FENCE_LINE.match(line)) or unguarded_span(line)
                 with self.subTest(path=path.name, line=number):
                     self.assertFalse(raw)
 

@@ -40,7 +40,8 @@
         }
       },
       "expect": {
-        "scale": "enterprise"
+        "scale": "enterprise",
+        "reason_has": "S5"
       }
     }
   ]

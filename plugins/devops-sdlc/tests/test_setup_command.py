@@ -81,6 +81,9 @@ class ReaderAndHelpers(unittest.TestCase):
     def test_every_helper_uses_the_trusted_interpreter(self) -> None:
         names = set(HELPER.findall(_text()))
         self.assertEqual(
+            len(re.findall(r"scripts/\w+\.py", _text())), len(HELPER.findall(_text()))
+        )
+        self.assertEqual(
             names,
             {
                 "devops_k8s",
@@ -96,6 +99,10 @@ class ReaderAndHelpers(unittest.TestCase):
             self.assertTrue((PLUGIN / "scripts" / f"{name}.py").is_file())
 
     def test_no_bare_python_outside_a_prohibition(self) -> None:
+        text = _text()
+        self.assertEqual(
+            text.count("python3"), len(re.findall(r"Never call a bare `python3`", text))
+        )
         for line in _text().splitlines():
             if "python3" in line:
                 self.assertRegex(line, r"Never call a bare `python3`")

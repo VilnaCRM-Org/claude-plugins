@@ -43,7 +43,22 @@
       },
       "expect": {
         "resume_stage": "review",
-        "resumes": "review"
+        "resumes": "review",
+        "counters": {
+          "issue": 1,
+          "plan": 1,
+          "implement": 2,
+          "review": 0,
+          "qa": 0,
+          "finish-pr": {
+            "A": 0,
+            "B": 0,
+            "C": 0,
+            "W": 0,
+            "R": 0,
+            "P": 0
+          }
+        }
       }
     }
   ]

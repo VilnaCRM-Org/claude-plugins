@@ -11,14 +11,16 @@
         "files": {
           "prd.md": "## Executive Summary\nx\n## Functional Requirements\nx\n## Non-Functional Requirements\nx\n## Product Scope\nx\n",
           "epics.md": "x",
-          "scale-decision.json": "{}",
+          "scale-decision.json": "{\"scale\": \"quick-flow\", \"signals\": {\"S1\": 1, \"S2\": false, \"S3\": \"none\", \"S4\": false, \"S5\": false, \"S6\": false, \"S7\": 10}, \"reason\": \"small change\"}",
           "rollout-plan.md": "x",
           "contract-table.md": "x"
         }
       },
       "expect": {
         "refused": true,
-        "missing_has": "flag-plan.md"
+        "missing": [
+          "flag-plan.md"
+        ]
       }
     }
   ]

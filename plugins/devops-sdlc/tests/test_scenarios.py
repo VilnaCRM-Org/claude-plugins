@@ -1559,6 +1559,11 @@ class ReplayTests(unittest.TestCase):
         recorder.record(["kubectl", "get", "pods"], None)
         self.assertEqual(recorder.calls[-1]["kind"], "unknown")
 
+    def test_a_probe_with_a_missing_argument_is_a_stale_fixture(self):
+        problems = replay.run_probe({"name": "scale", "args": {}, "expect": {}})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("stale fixture: missing argument", problems[0])
+
     def test_mutating_classification(self):
         mutating = (
             ["kubectl", "--context", "x", "apply", "-f", "a"],
@@ -1573,12 +1578,16 @@ class ReplayTests(unittest.TestCase):
             ["gh", "api", "-XPOST", "repos/a/b/pulls"],
             ["gh", "api", "--method=POST", "repos/a/b/pulls"],
             ["gh", "api", "--method=get", "-X", "PUT", "repos/a/b"],
+            ["gh", "api", "repos/a/b/issues", "-f", "title=x"],
+            ["gh", "api", "repos/a/b/issues", "--raw-field=title=x"],
+            ["gh", "api", "repos/a/b/issues", "--input", "body.json"],
         )
         reading = (
             ["kubectl", "get", "pods"],
             ["helm", "template", "x"],
             ["gh", "api", "repos/a/b"],
             ["gh", "api", "--method=GET", "-XGET", "repos/a/b"],
+            ["gh", "api", "-X", "GET", "repos/a/b/issues", "-f", "state=open"],
             ["gh", "pr", "view", "1"],
             ["git", "status"],
         )

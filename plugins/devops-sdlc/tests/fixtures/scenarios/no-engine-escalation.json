@@ -27,7 +27,28 @@
     {
       "base": "valid-escalated.json",
       "valid": true,
-      "status": "ESCALATED"
+      "status": "ESCALATED",
+      "set": {
+        "stages": [
+          {
+            "stage": "plan",
+            "result": "ESCALATED",
+            "iterations": 1
+          }
+        ],
+        "escalation": {
+          "stage": "plan",
+          "exit_condition": "PR ready: CI green on head, comments resolved, FR/NFR status success",
+          "blocking_finding": "no engine is listed in the profile for the infrastructure change",
+          "recommended_action": "name the engine in the profile",
+          "owner": "maintainer"
+        }
+      },
+      "expect_record": {
+        "escalation.stage": "plan",
+        "escalation.blocking_finding_has": "no engine",
+        "escalation.owner": "maintainer"
+      }
     }
   ]
 }

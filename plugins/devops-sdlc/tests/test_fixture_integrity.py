@@ -32,7 +32,24 @@ def _docs(path: Path) -> list[dict]:
 
 def _selectors(query: str) -> list[str]:
     """The label matcher body of every vector selector of a query."""
-    return re.findall(r"\{([^{}]*)\}", query)
+    found: list[str] = []
+    quote, start, escaped = "", -1, False
+    for index, char in enumerate(query):
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote != "`":
+                escaped = True
+            elif char == quote:
+                quote = ""
+        elif char in "\"'`":
+            quote = char
+        elif char == "{" and start < 0:
+            start = index + 1
+        elif char == "}" and start >= 0:
+            found.append(query[start:index])
+            start = -1
+    return found
 
 
 def _env_matcher(env: str) -> str:
@@ -72,6 +89,13 @@ class ChartFixtureTests(unittest.TestCase):
             all(re.search(_env_matcher("test"), s) for s in _selectors(mixed))
         )
         self.assertEqual(_selectors("up"), [])
+        quantified = 'a{path=~"x{2,3}",env="test"} + b{env="test",tag=\'y}\'}'
+        self.assertEqual(
+            _selectors(quantified),
+            ['path=~"x{2,3}",env="test"', "env=\"test\",tag='y}'"],
+        )
+        self.assertEqual(_selectors('a{v="q\\"}",env="t"}'), ['v="q\\"}",env="t"'])
+        self.assertEqual(_selectors("a{`}`}"), ["`}`"])
 
     def test_network_policy_is_default_deny_with_explicit_allows(self):
         for label, (_, base) in CHART_SETS.items():

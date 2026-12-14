@@ -33,6 +33,15 @@
     {
       "argv": [
         "gh",
+        "api",
+        "repos/acme/platform/commits/abc1234/status"
+      ],
+      "context": null,
+      "expect": "allowed"
+    },
+    {
+      "argv": [
+        "gh",
         "pr",
         "merge",
         "12",
@@ -41,6 +50,28 @@
       ],
       "context": null,
       "expect": "refused"
+    }
+  ],
+  "probes": [
+    {
+      "name": "plugin_text",
+      "args": {
+        "file": "commands/do-sdlc-finish-pr.md",
+        "needle": "Mark it ready with the last command above only when both are `success` on that SHA"
+      },
+      "expect": {
+        "present": true
+      }
+    },
+    {
+      "name": "plugin_text",
+      "args": {
+        "file": "commands/do-sdlc-finish-pr.md",
+        "needle": "a `pending` status is a wait, not a failure"
+      },
+      "expect": {
+        "present": true
+      }
     }
   ]
 }

@@ -439,7 +439,11 @@ def _write_cache(cache: Path, issue: int, body: str) -> None:
 
 
 def seed_ledger(parsed: dict[str, Any], issue: int, path: Path) -> bool:
-    """Write a ledger from a parsed comment unless ``path`` exists."""
+    """Create a ledger from a parsed comment; never replace an existing one.
+
+    The hard link is an exclusive create, so a ledger a concurrent stage made
+    after the first check is left untouched.
+    """
     if path.exists():
         return False
     back = {"PASS": "PASSED", "ESCALATED": "FAILED", "IN_PROGRESS": "IN_PROGRESS"}
@@ -455,9 +459,14 @@ def seed_ledger(parsed: dict[str, Any], issue: int, path: Path) -> bool:
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".ledger-")
-    with os.fdopen(handle, "w", encoding="utf-8") as stream:
-        stream.write(json.dumps(ledger, indent=2) + "\n")
-    os.replace(temp, path)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(ledger, indent=2) + "\n")
+        os.link(temp, path)
+    except FileExistsError:
+        return False
+    finally:
+        os.unlink(temp)
     return True
 
 

@@ -308,6 +308,7 @@ class CatalogDoc(unittest.TestCase):
         # Story 5.4 owns the guide (component_state refuses an earlier rewrite) and
         # carries the link as an acceptance criterion in .ralph/@fix_plan.md; the
         # check runs once the guide holds the marker sentence, as the FR-68 gate does.
+        self.assertRegex(guide_text(), GUIDE_MARKER)
         self.assertEqual(guide_link_problems(guide_text()), [])
 
     def test_the_guide_link_check_is_gated_and_names_each_missing_link(self) -> None:
