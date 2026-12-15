@@ -401,6 +401,46 @@ class ClusterToolTests(unittest.TestCase):
             )
             self.assertTrue(ok.allowed)
 
+    def test_special_files_inside_the_root_are_refused_as_files(self):
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw).resolve()
+            os.mkfifo(base / "pipe")
+            (base / "dir").mkdir()
+            (base / "plain.md").write_text("x", "utf-8")
+            (base / "pipelink").symlink_to(base / "pipe")
+            body = ["gh", "pr", "comment", "1", "-R", "o/r", "--body-file"]
+            for name in ("pipe", "pipelink", "dir"):
+                with self.subTest(name=name):
+                    verdict = al.decide([*body, name], None, PROFILE, root=base)
+                    self.assertFalse(verdict.allowed)
+                    self.assertIn("regular file", verdict.reason)
+                    api = ["gh", "api", "repos/o/r/issues", "--input", name]
+                    self.assertFalse(al.decide(api, None, PROFILE, root=base).allowed)
+            for name in ("plain.md", "-", "not-yet.md"):
+                with self.subTest(name=name):
+                    verdict = al.decide([*body, name], None, PROFILE, root=base)
+                    self.assertTrue(verdict.allowed)
+            chart = ["helm", "template", "x", "dir"]
+            self.assertTrue(al.decide(chart, None, PROFILE, root=base).allowed)
+            for tail in (("--set-file", "a=pipe"), ("-f", "pipelink")):
+                with self.subTest(tail=tail):
+                    verdict = al.decide([*chart, *tail], None, PROFILE, root=base)
+                    self.assertFalse(verdict.allowed)
+
+    def test_documented_add_on_health_reads_pass_the_guard_on_shared_contexts(self):
+        path = "{.status.health.status}"
+        ready = "{.status.readyReplicas}"
+        for context in SHARED_CONTEXTS:
+            for name in ("sealed-secrets", "kubernetes-replicator"):
+                app = ("kubectl", "get", "application", name, "-n", "argocd")
+                dep = ("kubectl", "get", "deployment", name, "-n", "kube-system")
+                for argv in (
+                    (*app, "-o", f"jsonpath={path}"),
+                    (*dep, "-o", f"jsonpath={ready}"),
+                ):
+                    with self.subTest(context=context, argv=argv):
+                        self.assertTrue(decide(*argv, context=context).allowed)
+
     def test_offline_helm_refuses_writes_programs_and_cluster_contact(self):
         for argv in (
             ("helm", "dependency", "update", "chart"),
@@ -506,6 +546,8 @@ class SecretReadTests(unittest.TestCase):
             ):
                 with self.subTest(context=context, argv=argv):
                     self.assertFalse(decide(*argv, context=context).allowed)
+            both = ("helm", "status", "rel", "-o", "table", "--output=table")
+            self.assertTrue(decide(*both, context=context).allowed)
             for argv in (
                 ("helm", "get", "--color", "never", "notes", "r"),
                 ("helm", "get", "--content-cache", "/c", "metadata", "r"),
@@ -518,7 +560,18 @@ class SecretReadTests(unittest.TestCase):
             self.assertFalse(
                 decide("helm", "get", *ctx, "values", "r", context=context).allowed
             )
-            for tail in (("-o", "json"), ("--output=yaml",), ("-oyaml",), ("-o",)):
+            first = ("-o", "table")
+            for tail in (
+                ("-o", "json"),
+                ("--output=yaml",),
+                ("-oyaml",),
+                ("-o",),
+                (*first, "--output=json"),
+                (*first, "-ojson"),
+                (*first, "-o", "yaml"),
+                ("--output", "table", "--output=json"),
+                ("-o=table", "-o=json"),
+            ):
                 with self.subTest(context=context, tail=tail):
                     argv = ("helm", "status", "rel", *tail)
                     self.assertFalse(decide(*argv, context=context).allowed)

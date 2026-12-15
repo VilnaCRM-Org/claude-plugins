@@ -500,16 +500,21 @@ def _glued_helm_value(token: str) -> bool:
     return token[:2] in HELM_VALUE_FLAGS and not token.startswith("--")
 
 
-def _helm_output(args: tuple[str, ...]) -> str | None:
-    """The value of ``-o``/``--output`` in any form, ``""`` when it has none."""
+def _helm_outputs(args: tuple[str, ...]) -> list[str]:
+    """Every value given to ``-o``/``--output``, in any form; ``""`` for a bare flag."""
+    found: list[str] = []
+    taken = False
     for token, following in zip(args, [*args[1:], ""]):
-        if token in ("-o", "--output"):
-            return following
-        if token.startswith("--output="):
-            return token.partition("=")[2]
-        if token.startswith("-o") and not token.startswith("--"):
-            return token[2:].lstrip("=")
-    return None
+        if taken:
+            taken = False
+        elif token in ("-o", "--output"):
+            found.append(following)
+            taken = True
+        elif token.startswith("--output="):
+            found.append(token.partition("=")[2])
+        elif token.startswith("-o") and not token.startswith("--"):
+            found.append(token[2:].lstrip("="))
+    return found
 
 
 def _helm_secret_read(words: tuple[str, ...]) -> str | None:
@@ -518,8 +523,7 @@ def _helm_secret_read(words: tuple[str, ...]) -> str | None:
         if sub is not None and sub not in HELM_SAFE_GETS:
             return f"helm get {sub} can print secret values"
     if words[0] == "status":
-        output = _helm_output(words[1:])
-        if output is not None and output != "table":
+        if any(value != "table" for value in _helm_outputs(words[1:])):
             return "helm status with an output format dumps values and the manifest"
     return None
 
@@ -728,8 +732,21 @@ RUN_ROOT: contextvars.ContextVar[Path | None] = contextvars.ContextVar(
 DEVICE_ROOTS = ("/proc", "/dev", "/sys")
 
 
-def _confined(path: str) -> str | None:
+def _special_file(real: str, directory_ok: bool) -> bool:
+    """True for an existing path that is not a regular file (or a folder if allowed)."""
+    try:
+        mode = os.stat(real).st_mode
+    except OSError:
+        return False
+    return not (stat.S_ISREG(mode) or (directory_ok and stat.S_ISDIR(mode)))
+
+
+def _confined(path: str, directory_ok: bool = False) -> str | None:
     """Refuse a path that is a device or resolves outside the run root.
+
+    An existing path must be a regular file, or a folder where ``directory_ok``
+    (a chart path); a pipe, socket or device inside the root is refused. A path
+    that does not exist yet passes.
 
     The path is read below the directory the command runs in (``decide``'s
     ``root``, else the working directory) with every symlink followed, so a link
@@ -741,6 +758,8 @@ def _confined(path: str) -> str | None:
         return f"path {path} is a device or process file"
     if real != base and not real.startswith(base + os.sep):
         return f"path {path} resolves outside the repository"
+    if _special_file(real, directory_ok):
+        return f"path {path} is not a regular file"
     return _credential_path(real)
 
 
@@ -875,7 +894,7 @@ def _arg_refusal(path: str, keyed: bool, repo_only: bool) -> str | None:
         return reason
     if path.startswith(("/", "~")):
         return f"path {path} is outside the repository; use a relative path"
-    return _confined(path)
+    return _confined(path, True)
 
 
 def _paths_clean(args: list[str], repo_only: bool = False) -> Decision | None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib.util
 import io
 import json
@@ -93,7 +94,7 @@ class NoNetworkCase(unittest.TestCase):
 class CheckFixtureTests(NoNetworkCase):
     def test_every_disallowed_type_is_blocking_and_named(self):
         files = sorted((FIXTURES / "disallowed").glob("*.json"))
-        self.assertEqual(len(files), 7)
+        self.assertEqual(len(files), 8)
         for file in files:
             with self.subTest(file=file.name):
                 code, out, _ = check_file(file)
@@ -104,7 +105,7 @@ class CheckFixtureTests(NoNetworkCase):
 
     def test_every_allowed_type_passes(self):
         files = sorted((FIXTURES / "allowed").glob("*.json"))
-        self.assertEqual(len(files), 10)
+        self.assertEqual(len(files), 11)
         for file in files:
             with self.subTest(file=file.name):
                 self.assertEqual(check_file(file)[::2], (0, ""))
@@ -112,7 +113,7 @@ class CheckFixtureTests(NoNetworkCase):
     def test_directories_check_every_file(self):
         self.assertEqual(check_file(FIXTURES / "allowed")[:2], (0, "OK\n"))
         code, out, _ = check_file(FIXTURES / "disallowed")
-        self.assertEqual((code, out.count("VIOLATION")), (1, 7))
+        self.assertEqual((code, out.count("VIOLATION")), (1, 8))
 
     def test_mail_and_iam_types_block_and_records_pass(self):
         for file in sorted((FIXTURES / "mail-and-iam").glob("*.json")):
@@ -221,6 +222,34 @@ class CheckFixtureTests(NoNetworkCase):
         self.assertTrue(hosting_scope.type_allowed(token, allowed, True))
         self.assertFalse(hosting_scope.type_allowed(token, allowed))
         self.assertTrue(hosting_scope.component_type("acme:net/sub:Vpc"))
+
+    def test_python_and_rego_fixtures_agree_on_a_component_and_a_provider(self):
+        allowed = hosting_scope.load_allowlist()
+        good = FIXTURES / "allowed" / "acme-network-vpc-component.json"
+        bad = FIXTURES / "disallowed" / "digitalocean-index-droplet-droplet.json"
+        for file, count in ((good, 0), (bad, 1)):
+            document = json.loads(file.read_text(encoding="utf-8"))
+            with self.subTest(file=file.name):
+                self.assertEqual(len(hosting_scope.check(document, allowed)), count)
+        conftest = shutil.which("conftest")
+        if not conftest:
+            self.skipTest("conftest not installed")
+        for file, code in ((good, 0), (bad, 1)):
+            done = subprocess.run(  # noqa: S603
+                [
+                    conftest,
+                    "test",
+                    "--policy",
+                    str(PLUGIN / "policy" / "hosting-scope.rego"),
+                    "--namespace",
+                    "hosting_scope",
+                    str(file),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(done.returncode, code, done.stdout)
 
     def test_the_generated_rego_carries_the_component_rule(self):
         text = hosting_scope.REGO.read_text("utf-8")
@@ -511,6 +540,60 @@ class FetchTests(NoNetworkCase):
             with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "name part"):
                 hosting_scope.unpack(make_zip({"a" * 11: b"{}"}), self.out)
 
+    def test_a_disk_with_no_name_limit_does_not_refuse_every_name(self):
+        real = os.pathconf
+
+        def answer(path, name):
+            return -1 if name == "PC_NAME_MAX" else real(path, name)
+
+        with unittest.mock.patch.object(hosting_scope.os, "pathconf", answer):
+            self.assertEqual(hosting_scope._name_max(self.out), -1)
+            hosting_scope._refuse_long(self.out, "x", ("a" * 300,))
+
+    def test_a_failed_write_removes_everything_the_unpack_created(self):
+        self.out.mkdir()
+        (self.out / "keep.json").write_bytes(b"{}")
+        (self.out / "old").mkdir()
+        archive = make_zip(
+            {
+                "old/new.json": b"{}",
+                "a/b/c.json": b"{}",
+                "d.json": b"{}",
+                "e.json": b"1",
+            }
+        )
+        real = hosting_scope._write_member
+        calls = []
+
+        def flaky(root, name, payload, made):
+            calls.append(name)
+            if len(calls) == 4:
+                raise OSError(errno.ENOSPC, "disk full")
+            real(root, name, payload, made)
+
+        with unittest.mock.patch.object(hosting_scope, "_write_member", flaky):
+            with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "disk full"):
+                hosting_scope.unpack(archive, self.out)
+        left = sorted(str(p.relative_to(self.out)) for p in self.out.rglob("*"))
+        self.assertEqual(left, ["keep.json", "old"])
+
+    def test_a_failed_write_through_the_command_exits_one_with_nothing_left(self):
+        archive = make_zip({"a/x.json": b"{}", "b.json": b"{}"})
+        real = hosting_scope._write_member
+        calls = []
+
+        def flaky(root, name, payload, made):
+            calls.append(name)
+            if len(calls) == 2:
+                raise OSError(errno.EIO, "io")
+            real(root, name, payload, made)
+
+        with unittest.mock.patch.object(hosting_scope, "_write_member", flaky):
+            code, out, err = self.run_fetch(FakeGh(listing(artifact(1)), archive))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("writing the zip failed", err)
+        self.assertEqual(self.files(), ["profile.yml"])
+
     def test_existing_symbolic_link_under_the_out_directory_is_refused(self):
         outside = self.tmp / "outside"
         outside.mkdir()
@@ -536,7 +619,7 @@ class FetchTests(NoNetworkCase):
         with unittest.mock.patch.object(hosting_scope, "_target"):
             with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "symbolic link"):
                 hosting_scope.unpack(archive, self.out)
-            with self.assertRaises(FileExistsError):
+            with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "writing"):
                 hosting_scope.unpack(make_zip({"leaf.json": b"{}"}), self.out)
         self.assertEqual(list(outside.iterdir()), [])
 
@@ -550,7 +633,7 @@ class FetchTests(NoNetworkCase):
             with unittest.mock.patch.object(
                 hosting_scope.os, "mkdir", side_effect=PermissionError("no")
             ):
-                with self.assertRaises(PermissionError):
+                with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "writing"):
                     hosting_scope.unpack(make_zip({"new/a.json": b"{}"}), self.out)
 
     def test_unpacking_on_a_non_posix_system_is_refused_clearly(self):

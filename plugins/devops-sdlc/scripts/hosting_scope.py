@@ -15,12 +15,13 @@ outside this preview check. The generated policy applies the same rule to the sa
 steps, but only to the allowlist: it knows nothing of ``extra_allow``, which only
 this script honours, so conftest and this check can differ for an approved extra
 prefix.
-A component resource
-of the project (a type ``<package>:<module>:<Type>`` whose step says
-``custom: false`` and whose package is neither ``pulumi`` nor an ``aws`` package) is in
-scope, in the Python check and in the generated policy alike; its provider children
-are judged on their own steps. A step that omits ``custom``, or says ``true``, is a
-provider resource and follows the allowlist, so the rule fails closed.
+Any component
+resource (a type ``<package>:<module>:<Type>`` whose step says ``custom: false`` and
+whose package is neither ``pulumi`` nor an ``aws`` package) is in scope, whatever its
+package, in the Python check and in the generated policy alike; the custom resources
+under it are still checked one by one on their own steps. A step that omits
+``custom``, or says ``true``, is a provider resource and follows the allowlist:
+the rule fails closed.
 A profile entry
 ``hosting_scope.extra_allow`` with ``prefix``, ``approved_by`` and ``approval_ref``
 admits one more provider prefix; an entry without all three is ignored. With
@@ -47,6 +48,7 @@ Exit codes: 0 pass, 1 blocking finding or missing or unsafe artifact, 2 input or
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import json
 import os
@@ -243,6 +245,8 @@ def render_rego(allowed: list[str]) -> str:
         "step_type(step) := step.oldState.type if not step.newState.type\n\n"
         "step_state(step) := step.newState if step.newState.type\n\n"
         "step_state(step) := step.oldState if not step.newState.type\n\n"
+        "# Any component (custom: false) whose package is not pulumi or aws* is in\n"
+        "# scope; the custom resources under it are checked on their own steps.\n"
         "is_component(step) if {\n"
         "\tstate := step_state(step)\n"
         "\tstate.custom == false\n"
@@ -357,7 +361,10 @@ NAME_MAX = 255
 
 
 def _name_max(out: Path) -> int:
-    """The longest name the disk under ``out`` holds; 255 when it cannot say."""
+    """The longest name the disk under ``out`` holds; 255 when it cannot say.
+
+    A zero or negative answer means the disk states no per-name limit.
+    """
     existing = os.path.abspath(out)
     while not os.path.exists(existing):
         existing = os.path.dirname(existing)
@@ -374,7 +381,7 @@ def _path_max() -> int:
 def _refuse_long(out: Path, name: str, parts: tuple[str, ...]) -> None:
     """Refuse a name the disk would fail on in the write phase, before any write."""
     limit = _name_max(out)
-    if any(len(os.fsencode(part)) > limit for part in parts):
+    if limit > 0 and any(len(os.fsencode(part)) > limit for part in parts):
         raise UnsafeZipError(f"zip entry {name!r} has a name part the disk cannot hold")
     total = len(os.fsencode(os.path.abspath(out))) + len(os.fsencode(name)) + 1
     if total >= _path_max():
@@ -406,12 +413,23 @@ def normalise_out(raw: str) -> Path:
         raise ValueError(f"--out cannot expand '~': {error}") from error
 
 
-def _enter(name: str, parent: int) -> int:
-    """Open the directory ``name`` below ``parent`` with no link followed; make it."""
+Made = list[tuple[tuple[str, ...], bool]]
+
+
+def _enter(
+    name: str, parent: int, made: Made | None = None, trail: tuple[str, ...] = ()
+) -> int:
+    """Open the directory ``name`` below ``parent`` with no link followed; make it.
+
+    A directory this call creates is recorded in ``made`` so a failed unpack can
+    remove exactly what it created.
+    """
     try:
         return os.open(name, _DIR_FLAGS, dir_fd=parent)
     except FileNotFoundError:
         os.mkdir(name, 0o755, dir_fd=parent)
+        if made is not None:
+            made.append(((*trail, name), True))
         return os.open(name, _DIR_FLAGS, dir_fd=parent)
 
 
@@ -452,14 +470,14 @@ def _open_out(out: Path) -> int:
     return fd
 
 
-def _write_member(root: int, name: str, payload: bytes) -> None:
+def _write_member(root: int, name: str, payload: bytes, made: Made) -> None:
     """Create one file below ``root`` through descriptors; a link is refused."""
     *folders, leaf = _member_parts(name)
     fd = os.dup(root)
     try:
-        for part in folders:
+        for depth, part in enumerate(folders):
             try:
-                nxt = _enter(part, fd)
+                nxt = _enter(part, fd, made, tuple(folders[:depth]))
             except OSError as error:
                 if error.errno not in _LINK_ERRORS:
                     raise
@@ -470,9 +488,26 @@ def _write_member(root: int, name: str, payload: bytes) -> None:
             fd = nxt
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
         with os.fdopen(os.open(leaf, flags, 0o600, dir_fd=fd), "wb") as stream:
+            made.append(((*folders, leaf), False))
             stream.write(payload)
     finally:
         os.close(fd)
+
+
+def _rollback(root: int, made: Made) -> None:
+    """Remove what this unpack created, deepest first, through descriptors."""
+    for parts, is_folder in reversed(made):
+        fd = os.dup(root)
+        try:
+            with contextlib.suppress(OSError):
+                for part in parts[:-1]:
+                    nxt = os.open(part, _DIR_FLAGS, dir_fd=fd)
+                    os.close(fd)
+                    fd = nxt
+                remove = os.rmdir if is_folder else os.unlink
+                remove(parts[-1], dir_fd=fd)
+        finally:
+            os.close(fd)
 
 
 def _collision_key(parts: tuple[str, ...]) -> tuple[str, ...]:
@@ -518,9 +553,15 @@ def unpack(data: bytes, out: Path) -> list[str]:
         if sum(info.file_size for info in members) > MAX_UNPACKED_BYTES:
             raise UnsafeZipError("the zip unpacks to more than the size limit")
         root = _open_out(out)
+        made: Made = []
         try:
             for info in members:
-                _write_member(root, info.filename, archive.read(info))
+                _write_member(root, info.filename, archive.read(info), made)
+        except (OSError, UnsafeZipError) as error:
+            _rollback(root, made)
+            if isinstance(error, UnsafeZipError):
+                raise
+            raise UnsafeZipError(f"writing the zip failed: {error}") from error
         finally:
             os.close(root)
     return [info.filename for info in members]

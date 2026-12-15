@@ -26,6 +26,8 @@ step_state(step) := step.newState if step.newState.type
 
 step_state(step) := step.oldState if not step.newState.type
 
+# Any component (custom: false) whose package is not pulumi or aws* is in
+# scope; the custom resources under it are checked on their own steps.
 is_component(step) if {
 	state := step_state(step)
 	state.custom == false
