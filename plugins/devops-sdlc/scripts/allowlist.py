@@ -76,6 +76,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import stat
 import sys
@@ -457,9 +458,41 @@ def _prefix(
     return None
 
 
+HELM_VALUE_GETS = frozenset(("values", "all", "manifest"))
+
+
+def _secrets_word(token: str) -> bool:
+    """True for a resource word that names the kind Secret, or a secrets API path."""
+    if "/secrets" in token.lower() and token.lstrip("-").startswith(("raw", "/")):
+        return True
+    kinds = (item.partition("/")[0].partition(".")[0] for item in token.split(","))
+    return any(kind.lower() in ("secret", "secrets") for kind in kinds)
+
+
+def _secret_read(tool: str, words: tuple[str, ...]) -> str | None:
+    """Name the secret read in a read verb, as the MCP guard denies the kind Secret.
+
+    A resource word is a kind, a ``kind/name`` pair or a comma list of either; a
+    ``.version.group`` suffix is dropped. ``helm get`` of the values, the
+    manifest or everything can print a secret value.
+    """
+    if tool == "helm":
+        if words[0] == "get" and words[1:2] and words[1] in HELM_VALUE_GETS:
+            return f"helm get {words[1]} can print secret values"
+        return None
+    if tool != "kubectl" or words[0] in ("explain", "version", "api-resources"):
+        return None
+    if any(_secrets_word(token) for token in words[1:]):
+        return f"kubectl {words[0]} of a Secret resource or a secrets path"
+    return None
+
+
 def _read_only(tool: str, words: tuple[str, ...], context: str, kind: str) -> Decision:
     place = f"{kind} context {context}"
     if _prefix(words, READ_VERBS[tool]):
+        secret = _secret_read(tool, words)
+        if secret:
+            return _no(f"{secret} is refused on the {place}")
         return _yes(f"read verb of {tool} against the {place}")
     denied = _prefix(words, DENIED_VERBS.get(tool, ()))
     if denied:
@@ -700,11 +733,30 @@ def _flag_value(token: str) -> str | None:
     return None
 
 
-def _paths_clean(args: list[str], repo_only: bool = False) -> Decision | None:
-    for token in args:
+KEY_PATH_FLAGS = frozenset(("--set-file",))
+
+
+def _pair_paths(value: str) -> list[str]:
+    """The path of each ``key=path`` pair of a comma-separated flag value."""
+    return [pair.partition("=")[2] for pair in value.split(",") if "=" in pair]
+
+
+def _candidate_paths(args: list[str]) -> list[str]:
+    """Every path-like word of an argument list, ``key=path`` values included."""
+    found: list[str] = []
+    for before, token in zip(["", *args], args):
+        keyed = token.partition("=")[0] in KEY_PATH_FLAGS or before in KEY_PATH_FLAGS
         path = _flag_value(token) if token.startswith("-") else token
         if not path:
             continue
+        found.append(path)
+        if keyed:
+            found.extend(_pair_paths(path))
+    return found
+
+
+def _paths_clean(args: list[str], repo_only: bool = False) -> Decision | None:
+    for path in _candidate_paths(args):
         reason = _credential_path(path)
         if reason:
             return _no(reason)
@@ -1026,12 +1078,23 @@ def _force_flag(args: list[str]) -> bool:
     )
 
 
+REF_PREFIXES = ("refs/heads/", "refs/tags/", "heads/", "tags/")
+REMOTE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+
+
 def _protected_ref(spec: str) -> bool:
+    """Judge the destination of a refspec after git's own short-name expansion."""
     target = spec.rpartition(":")[2]
-    for prefix in ("refs/heads/", "refs/tags/"):
-        target = target.removeprefix(prefix)
+    stripped = True
+    while stripped:
+        stripped = False
+        for prefix in REF_PREFIXES:
+            if target.startswith(prefix):
+                target = target.removeprefix(prefix)
+                stripped = True
     return (
         not target
+        or target == "@"
         or target in DEFAULT_BRANCHES
         or target == "deploy/prod"
         or target.startswith("prod/")
@@ -1056,6 +1119,8 @@ def _git_push(args: list[str]) -> Decision:
     positionals = [token for token in args if not token.startswith("-")]
     if len(positionals) < 2:
         return _no("git push needs an explicit remote and refspec")
+    if not REMOTE_NAME.fullmatch(positionals[0]):
+        return _no(f"git push takes a named remote, not {positionals[0]!r}")
     for spec in positionals[1:]:
         if _protected_ref(spec):
             return _no(
@@ -1498,6 +1563,30 @@ def _foreign_target(argv: list[str], repo: str | None) -> str | None:
 
 
 BODY_FILE_FLAGS = ("--body-file", "-F")
+DEVICE_ROOTS = ("/proc", "/dev", "/sys")
+
+
+def _body_path(path: str) -> str | None:
+    """Refuse a body path that is a credential, a device or outside the repository.
+
+    ``-`` is standard input. Every other path is resolved against the working
+    directory with its symlinks followed, so a link inside the repository that
+    points elsewhere is judged by its target.
+    """
+    if path == "-":
+        return None
+    reason = _credential_path(path)
+    if reason:
+        return reason
+    real = os.path.realpath(path)
+    root = os.path.realpath(os.getcwd())
+    if real.startswith(tuple(f"{base}/" for base in DEVICE_ROOTS)) or real in (
+        DEVICE_ROOTS
+    ):
+        return f"path {path} is a device or process file"
+    if real != root and not real.startswith(root + os.sep):
+        return f"path {path} resolves outside the repository"
+    return _credential_path(real)
 
 
 def _gh_body_files(argv: list[str]) -> str | None:
@@ -1510,7 +1599,7 @@ def _gh_body_files(argv: list[str]) -> str | None:
             path = token[2:]
         else:
             continue
-        reason = _credential_path(path)
+        reason = _body_path(path)
         if reason:
             return reason
     return None
@@ -1520,11 +1609,14 @@ def _api_files(args: list[str]) -> str | None:
     """Refuse a credential path read by ``-F key=@file`` or ``--input`` of gh api."""
     for token, following in zip(args, [*args[1:], ""]):
         name, eq, value = token.partition("=")
+        glued = re.match(r"-F[^=]", token)
+        if glued:
+            name, eq, value = "-F", "=", token[2:]
         if name not in ("-F", "--field", "--input"):
             continue
         given = value if eq else following
         path = given if name == "--input" else given.partition("=@")[2]
-        reason = _credential_path(path) if path else None
+        reason = _body_path(path) if path else None
         if reason:
             return reason
     return None

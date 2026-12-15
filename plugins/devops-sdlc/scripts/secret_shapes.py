@@ -41,10 +41,16 @@ _AWS_PAIR = re.compile(
     r"(?P<value>[A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])"
 )
 _FLOW_DATA = re.compile(rf"\b{_KEYS}[ \t]*:[ \t]*\{{[^{{}}\n]*\}}")
-_FLOW_ENTRY = re.compile(r"(?P<head>[^\s{,:]+[ \t]*:[ \t]*)(?P<value>[^,}]*[^\s,}])")
+# A key starts only at the start of a token (the lookbehind) and the value starts at a
+# character that is not a blank, so no blank run can be split between two quantifiers.
+_FLOW_ENTRY = re.compile(
+    r"(?<![^\s{,:])(?P<head>[^\s{,:]+[ \t]*:[ \t]*)"
+    r"(?P<value>(?:[^ \t,}][^,}]*)?[^\s,}])"
+)
 _TOKEN_SHAPES = (
     re.compile(r"\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[A-Z0-9]{16}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"),
 )
 _KUBE_CREDENTIAL = re.compile(
@@ -84,7 +90,7 @@ _ENV_VALUE = re.compile(
 )
 _AWS_SECRET = re.compile(
     r"(?P<head>(?<![A-Za-z0-9])secret(?:[ _-]?access)?(?:[ _-]?key)?\b"
-    r"[\"']?[ \t]*[:=]?[ \t]*[\"']?)"
+    r"[\"']?[ \t]*(?:[:=][ \t]*)?[\"']?)"
     r"(?P<value>[A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])",
     re.IGNORECASE,
 )

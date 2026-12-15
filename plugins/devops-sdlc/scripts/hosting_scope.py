@@ -15,6 +15,12 @@ outside this preview check. The generated policy applies the same rule to the sa
 steps, but only to the allowlist: it knows nothing of ``extra_allow``, which only
 this script honours, so conftest and this check can differ for an approved extra
 prefix.
+A component resource
+of the project (a type ``<package>:<module>:<Type>`` whose step says
+``custom: false`` and whose package is neither ``pulumi`` nor an ``aws`` package) is in
+scope, in the Python check and in the generated policy alike; its provider children
+are judged on their own steps. A step that omits ``custom``, or says ``true``, is a
+provider resource and follows the allowlist, so the rule fails closed.
 A profile entry
 ``hosting_scope.extra_allow`` with ``prefix``, ``approved_by`` and ``approval_ref``
 admits one more provider prefix; an entry without all three is ignored. With
@@ -74,6 +80,9 @@ PAGE_SIZE = 100
 MAX_PAGES = 10
 QUIET_OPS = ("same", "read")
 APPROVAL_FIELDS = ("approved_by", "approval_ref")
+_COMPONENT_TYPE = re.compile(
+    r"[A-Za-z][A-Za-z0-9_-]*:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?:[A-Za-z0-9_]+"
+)
 _ALLOWED_PREFIX = re.compile(r"[a-z][a-z0-9_-]*:")
 _EXTRA_PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*")
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -144,20 +153,38 @@ def extra_prefixes(node: dict[str, Any]) -> list[str]:
     return [prefix for prefix in found if prefix is not None]
 
 
-def type_allowed(rtype: str, prefixes: list[str]) -> bool:
-    """True when a resource type is in scope for the given provider prefixes."""
+def component_type(rtype: str) -> bool:
+    """True for a ``<package>:<module>:<Type>`` token of a component resource.
+
+    The package is neither ``pulumi`` nor an ``aws`` package (ADR-44). The token
+    alone never admits a type: ``type_allowed`` also needs the step to say
+    ``custom: false``, which a provider resource never does.
+    """
+    return bool(_COMPONENT_TYPE.fullmatch(rtype)) and not rtype.startswith(
+        ("pulumi:", "aws")
+    )
+
+
+def type_allowed(rtype: str, prefixes: list[str], component: bool = False) -> bool:
+    """True when a resource type is in scope for the given provider prefixes.
+
+    ``component`` is true when the preview step marks the resource as a component
+    (``custom`` is exactly ``false``); a component of a project package is in scope.
+    """
     if rtype.startswith(STACK_TYPE):
+        return True
+    if component and component_type(rtype):
         return True
     if rtype.startswith(PROVIDER_TYPE):
         rtype = rtype[len(PROVIDER_TYPE) :] + ":"
     return rtype.startswith(tuple(prefixes))
 
 
-def _step_type(step: dict[str, Any]) -> str | None:
+def _step_state(step: dict[str, Any]) -> dict[str, Any] | None:
     for key in ("newState", "oldState"):
         state = step.get(key)
         if isinstance(state, dict) and isinstance(state.get("type"), str):
-            return state["type"]
+            return state
     return None
 
 
@@ -173,10 +200,12 @@ def _step_findings(
     out: list[Finding] = []
     if expect_no_changes:
         out.append(("drift", urn, f"step {op} in a converged stack"))
-    rtype = _step_type(step)
-    if rtype is None:
+    state = _step_state(step)
+    if state is None:
         out.append(("hosting scope", urn, "the step names no resource type"))
-    elif not type_allowed(rtype, prefixes):
+        return out
+    rtype = state["type"]
+    if not type_allowed(rtype, prefixes, state.get("custom") is False):
         out.append(("hosting scope", rtype, f"type is not allowed (step {op}, {urn})"))
     return out
 
@@ -212,6 +241,15 @@ def render_rego(allowed: list[str]) -> str:
         "}\n\n"
         "step_type(step) := step.newState.type\n\n"
         "step_type(step) := step.oldState.type if not step.newState.type\n\n"
+        "step_state(step) := step.newState if step.newState.type\n\n"
+        "step_state(step) := step.oldState if not step.newState.type\n\n"
+        "is_component(step) if {\n"
+        "\tstate := step_state(step)\n"
+        "\tstate.custom == false\n"
+        f"\tregex.match(`^{_COMPONENT_TYPE.pattern}$`, state.type)\n"
+        '\tnot startswith(state.type, "pulumi:")\n'
+        '\tnot startswith(state.type, "aws")\n'
+        "}\n\n"
         f'type_allowed(rtype) if startswith(rtype, "{STACK_TYPE}")\n\n'
         "type_allowed(rtype) if {\n"
         "\tsome prefix in allowed_prefixes\n"
@@ -227,6 +265,7 @@ def render_rego(allowed: list[str]) -> str:
         "\tsome step in changed_steps\n"
         "\trtype := step_type(step)\n"
         "\tnot type_allowed(rtype)\n"
+        "\tnot is_component(step)\n"
         '\tmsg := sprintf("hosting scope: resource type %s is not allowed", [rtype])\n'
         "}\n\n"
         "deny contains msg if {\n"
@@ -314,9 +353,27 @@ def _member_parts(name: str) -> tuple[str, ...]:
     return posix.parts
 
 
+NAME_MAX = 255
+
+
+def _path_max() -> int:
+    return os.pathconf("/", "PC_PATH_MAX")
+
+
+def _refuse_long(out: Path, name: str, parts: tuple[str, ...]) -> None:
+    """Refuse a name the disk would fail on in the write phase, before any write."""
+    if any(len(os.fsencode(part)) > NAME_MAX for part in parts):
+        raise UnsafeZipError(f"zip entry {name!r} has a name part the disk cannot hold")
+    total = len(os.fsencode(os.path.abspath(out))) + len(os.fsencode(name)) + 1
+    if total >= _path_max():
+        raise UnsafeZipError(f"zip entry {name!r} makes a path over the OS limit")
+
+
 def _target(out: Path, name: str) -> Path:
     target = out
-    for part in _member_parts(name):
+    parts = _member_parts(name)
+    _refuse_long(out, name, parts)
+    for part in parts:
         target = target / part
         if target.is_symlink():
             raise UnsafeZipError(f"zip entry {name!r} goes through a symbolic link")

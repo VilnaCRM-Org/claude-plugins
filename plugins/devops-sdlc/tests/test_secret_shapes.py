@@ -108,6 +108,43 @@ class ShapeTests(unittest.TestCase):
         )
 
 
+class FineGrainedTokenTests(unittest.TestCase):
+    def test_fine_grained_github_tokens_are_masked(self):
+        token = "github" + "_pat_" + "A1_" * 10
+        self.assertEqual(secret_shapes.mask(f"x {token} y"), f"x {M} y")
+        url = f"https://{token}@github.com/o/r.git"
+        self.assertEqual(secret_shapes.mask(url), f"https://{M}@github.com/o/r.git")
+        user = f"https://ci:{token}@github.com/o/r.git"
+        self.assertNotIn(token, secret_shapes.mask(user))
+        short = "github" + "_pat_" + "A" * 5
+        self.assertEqual(secret_shapes.mask(short), short)
+
+
+class LinearTimeTests(unittest.TestCase):
+    def test_hostile_inputs_stay_linear(self):
+        n = 20000
+        hostile = (
+            "data: {" + "a" * n + ":" + " " * n + "}",
+            "secret" + " " * n,
+            "data: {a: " + " " * n + "}",
+            "data: {" + "a" * n + "}",
+            "data: {" + "a:" * n + "}",
+            "secret " * n,
+            "secret=" + " " * n,
+        )
+        for text in hostile:
+            with self.subTest(text=text[:16], size=len(text)):
+                start = time.perf_counter()
+                secret_shapes.mask(text)
+                self.assertLess(time.perf_counter() - start, 2)
+
+    def test_flow_entries_keep_their_masking(self):
+        self.assertEqual(
+            secret_shapes.mask("data: {a: b, c:d , e :  f g}"),
+            f"data: {{a: {M}, c:{M} , e :  {M}}}",
+        )
+
+
 class SecretDataTests(unittest.TestCase):
     def test_entries_after_secret_named_keys_stay_masked(self):
         import redaction

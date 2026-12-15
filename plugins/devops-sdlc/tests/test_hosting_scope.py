@@ -193,6 +193,45 @@ class CheckFixtureTests(NoNetworkCase):
         self.assertTrue(hosting_scope.type_allowed("pulumi:pulumi:Stack", allowed))
         self.assertFalse(hosting_scope.type_allowed("pulumi:other:Thing", allowed))
 
+    def test_typed_components_are_in_scope_only_when_the_step_says_custom_false(self):
+        allowed = hosting_scope.load_allowlist()
+        token = "acme:network:Vpc"
+
+        def step(state, op="create"):
+            return {"op": op, "urn": "u", **state}
+
+        component = {"newState": {"type": token, "custom": False}}
+        self.assertEqual(hosting_scope.check({"steps": [step(component)]}, allowed), [])
+        gone = {"oldState": {"type": token, "custom": False}}
+        self.assertEqual(
+            hosting_scope.check({"steps": [step(gone, "delete")]}, allowed), []
+        )
+        for state in (
+            {"newState": {"type": token}},
+            {"newState": {"type": token, "custom": True}},
+            {"newState": {"type": "aws:ec2/vpc:Vpc", "custom": False}},
+            {"newState": {"type": "awsx:ec2:Vpc", "custom": False}},
+            {"newState": {"type": "pulumi:other:Thing", "custom": False}},
+            {"newState": {"type": "acme:Vpc", "custom": False}},
+            {"newState": {"type": "acme:a:b:Vpc", "custom": False}},
+        ):
+            with self.subTest(state=state):
+                found = hosting_scope.check({"steps": [step(state)]}, allowed)
+                self.assertEqual([item[0] for item in found], ["hosting scope"])
+        self.assertTrue(hosting_scope.type_allowed(token, allowed, True))
+        self.assertFalse(hosting_scope.type_allowed(token, allowed))
+        self.assertTrue(hosting_scope.component_type("acme:net/sub:Vpc"))
+
+    def test_the_generated_rego_carries_the_component_rule(self):
+        text = hosting_scope.REGO.read_text("utf-8")
+        for part in (
+            "is_component(step) if",
+            "state.custom == false",
+            'not startswith(state.type, "aws")',
+            "not is_component(step)",
+        ):
+            self.assertIn(part, text)
+
     def test_pure_core_accepts_an_empty_steps_list_only(self):
         self.assertEqual(hosting_scope.check({"steps": []}, ["contabo:"]), [])
 
@@ -446,6 +485,21 @@ class FetchTests(NoNetworkCase):
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn("unsafe zip entry", err)
                 self.assertEqual(self.files(), ["profile.yml"])
+
+    def test_names_the_disk_cannot_hold_are_refused_before_any_write(self):
+        long_name = "a" * 256 + ".json"
+        wide = "é" * 128 + ".json"
+        deep = "/".join(["d" * 200] * 25) + "/x.json"
+        for name in (long_name, wide, deep):
+            with self.subTest(name=name[:20]):
+                archive = make_zip({"ok.json": b"{}", name: b"{}"})
+                code, out, err = self.run_fetch(FakeGh(listing(artifact(1)), archive))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("zip entry", err)
+                self.assertEqual(self.files(), ["profile.yml"])
+        edge = "b" * 255
+        hosting_scope.unpack(make_zip({edge: b"{}"}), self.out)
+        self.assertEqual([path.name for path in self.out.iterdir()], [edge])
 
     def test_existing_symbolic_link_under_the_out_directory_is_refused(self):
         outside = self.tmp / "outside"

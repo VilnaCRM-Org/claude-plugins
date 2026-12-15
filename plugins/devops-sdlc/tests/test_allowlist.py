@@ -352,6 +352,27 @@ class ClusterToolTests(unittest.TestCase):
         self.assertTrue(decide("helm", "dependency", "list", "chart").allowed)
         self.assertFalse(decide("helm", "pull", "chart").allowed)
 
+    def test_offline_helm_checks_the_paths_of_key_value_flags(self):
+        chart = ("helm", "template", "x", ".")
+        for tail in (
+            ("--set-file", "a=/proc/self/environ"),
+            ("--set-file=a=/proc/self/environ",),
+            ("--set-file", "a=../x"),
+            ("--set-file=a=../x",),
+            ("--set-file", "b=ok.txt,a=/etc/hosts"),
+            ("--set-file", "a=/home/u/.kube/config"),
+            ("--set-file", "a=.kube/config"),
+        ):
+            with self.subTest(tail=tail):
+                self.assertFalse(decide(*chart, *tail).allowed)
+        for tail in (
+            ("--set-file", "a=files/x.txt"),
+            ("--set-file=a=files/x.txt,b=y.txt",),
+            ("--set", "mount=/data"),
+        ):
+            with self.subTest(tail=tail):
+                self.assertTrue(decide(*chart, *tail).allowed)
+
     def test_offline_helm_refuses_writes_programs_and_cluster_contact(self):
         for argv in (
             ("helm", "dependency", "update", "chart"),
@@ -400,6 +421,51 @@ class ClusterToolTests(unittest.TestCase):
                 "helm", "template", "x", "c", "--kube-apiserver=e", context=LOCAL
             ).allowed
         )
+
+
+class SecretReadTests(unittest.TestCase):
+    def test_shared_contexts_refuse_secret_reads(self):
+        refused = (
+            ("get", "secret"),
+            ("get", "secrets", "-n", "x"),
+            ("get", "Secret/db", "-o", "yaml"),
+            ("get", "secrets.v1"),
+            ("get", "secret.v1.", "db"),
+            ("get", "pods,secrets"),
+            ("get", "pods", "secret/db"),
+            ("describe", "secret", "db"),
+            ("get", "--raw", "/api/v1/namespaces/x/secrets/db"),
+            ("get", "--raw=/api/v1/secrets"),
+            ("get", "/api/v1/namespaces/x/secrets"),
+        )
+        for context in SHARED_CONTEXTS:
+            for words in refused:
+                with self.subTest(context=context, words=words):
+                    verdict = decide("kubectl", *words, context=context)
+                    self.assertFalse(verdict.allowed)
+            for sub in ("values", "all", "manifest"):
+                with self.subTest(context=context, sub=sub):
+                    verdict = decide("helm", "get", sub, "rel", context=context)
+                    self.assertFalse(verdict.allowed)
+                    self.assertIn("secret", verdict.reason)
+            allowed = (
+                ("kubectl", "get", "pods", "-n", "x"),
+                ("kubectl", "get", "pod", "secret-reader"),
+                ("kubectl", "explain", "secret"),
+                ("kubectl", "get", "--raw", "/healthz"),
+                ("helm", "get", "hooks", "rel"),
+                ("helm", "get", "notes", "rel"),
+                ("helm", "get"),
+                ("helm", "list"),
+                ("argocd", "app", "get", "x"),
+            )
+            for argv in allowed:
+                with self.subTest(context=context, argv=argv):
+                    self.assertTrue(decide(*argv, context=context).allowed)
+
+    def test_local_contexts_and_offline_forms_are_unchanged(self):
+        self.assertTrue(decide("kubectl", "get", "secrets", context=LOCAL).allowed)
+        self.assertTrue(decide("helm", "get", "values", "r", context=LOCAL).allowed)
 
 
 class TiltAndK3dTests(unittest.TestCase):
@@ -909,6 +975,40 @@ class GitTests(unittest.TestCase):
         for flag in ("--all", "--mirror", "--tags", "--delete", "--receive-pack=x"):
             self.assertFalse(decide("git", "push", flag, "origin", "f").allowed, flag)
 
+    def test_push_destinations_are_normalised_before_the_protected_check(self):
+        for target in (
+            "@",
+            "heads/main",
+            "feature:heads/main",
+            "feature:@",
+            "@:@",
+            "heads/deploy/prod",
+            "refs/heads/deploy/prod",
+            "tags/prod/1",
+            "refs/tags/prod/1",
+            "feature:tags/prod/1",
+            "HEAD:heads/master",
+            "refs/heads/heads/main",
+        ):
+            with self.subTest(target=target):
+                self.assertFalse(decide("git", "push", "origin", target).allowed)
+        for target in ("feature", "heads/feature/x", "@:feature/x", "tags/v1"):
+            with self.subTest(target=target):
+                self.assertTrue(decide("git", "push", "origin", target).allowed)
+
+    def test_push_needs_a_named_remote_not_a_url_or_path(self):
+        for remote in (
+            "https://example.com/o/r.git",
+            "git@example.com:o/r.git",
+            "/tmp/r.git",
+            "../r",
+            ".",
+            "ssh://h/r",
+        ):
+            with self.subTest(remote=remote):
+                self.assertFalse(decide("git", "push", remote, "feature").allowed)
+        self.assertTrue(decide("git", "push", "upstream-2", "feature").allowed)
+
     def test_push_needs_an_explicit_target(self):
         self.assertFalse(decide("git", "push").allowed)
         self.assertFalse(decide("git", "push", "origin").allowed)
@@ -992,14 +1092,58 @@ class GhTests(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertFalse(decide("gh", *words).allowed)
         for words in (
-            ("pr", "comment", "1", "-R", "o/r", "--body-file", "/tmp/body.md"),
+            ("pr", "comment", "1", "-R", "o/r", "--body-file", "target/body.md"),
             ("pr", "comment", "1", "-R", "o/r", "-F", "-"),
-            ("api", "repos/o/r/issues", "-F", "body=@/tmp/body.md"),
+            ("api", "repos/o/r/issues", "-F", "body=@target/body.md"),
             ("api", "repos/o/r/issues", "-F", "title=plain"),
-            ("api", "repos/o/r/issues", "--input", "/tmp/body.json"),
+            ("api", "repos/o/r/issues", "--input", "target/body.json"),
         ):
             with self.subTest(words=words):
                 self.assertTrue(decide("gh", *words).allowed)
+
+    def test_body_files_outside_the_repository_or_on_devices_are_refused(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            (root / "outside").write_text("x", "utf-8")
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "link.md").symlink_to(root / "outside")
+            (repo / "dirlink").symlink_to(root, target_is_directory=True)
+            (repo / "ok.md").write_text("x", "utf-8")
+            cwd = os.getcwd()
+            os.chdir(repo)
+            self.addCleanup(os.chdir, cwd)
+            refused = (
+                "/proc/self/environ",
+                "/dev/zero",
+                "/sys/kernel/notes",
+                "/proc",
+                "/etc/hosts",
+                str(root / "outside"),
+                "../outside",
+                "link.md",
+                "dirlink/outside",
+            )
+            for path in refused:
+                for words in (
+                    ("pr", "comment", "1", "-R", "o/r", "--body-file", path),
+                    ("pr", "comment", "1", "-R", "o/r", f"--body-file={path}"),
+                    ("pr", "create", "-R", "o/r", "-F", path),
+                    ("pr", "create", "-R", "o/r", f"-F{path}"),
+                    ("api", "repos/o/r/issues", "-F", f"body=@{path}"),
+                    ("api", "repos/o/r/issues", f"-Fbody=@{path}"),
+                    ("api", "repos/o/r/issues", f"--field=body=@{path}"),
+                    ("api", "repos/o/r/issues", "--input", path),
+                    ("api", "repos/o/r/issues", f"--input={path}"),
+                ):
+                    with self.subTest(words=words):
+                        self.assertFalse(decide("gh", *words).allowed)
+            for path in ("ok.md", str(repo / "ok.md"), "-", "new/x.md"):
+                with self.subTest(path=path):
+                    comment = ("pr", "comment", "1", "-R", "o/r", "--body-file", path)
+                    self.assertTrue(decide("gh", *comment).allowed)
+                    api = ("api", "repos/o/r/issues", "--input", path)
+                    self.assertTrue(decide("gh", *api).allowed)
 
     def test_merge_review_and_dispatch_commands_are_refused(self):
         for words in (

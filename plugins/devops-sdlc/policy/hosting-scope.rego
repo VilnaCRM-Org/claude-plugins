@@ -22,6 +22,18 @@ step_type(step) := step.newState.type
 
 step_type(step) := step.oldState.type if not step.newState.type
 
+step_state(step) := step.newState if step.newState.type
+
+step_state(step) := step.oldState if not step.newState.type
+
+is_component(step) if {
+	state := step_state(step)
+	state.custom == false
+	regex.match(`^[A-Za-z][A-Za-z0-9_-]*:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?:[A-Za-z0-9_]+$`, state.type)
+	not startswith(state.type, "pulumi:")
+	not startswith(state.type, "aws")
+}
+
 type_allowed(rtype) if startswith(rtype, "pulumi:pulumi:")
 
 type_allowed(rtype) if {
@@ -40,6 +52,7 @@ deny contains msg if {
 	some step in changed_steps
 	rtype := step_type(step)
 	not type_allowed(rtype)
+	not is_component(step)
 	msg := sprintf("hosting scope: resource type %s is not allowed", [rtype])
 }
 
