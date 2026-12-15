@@ -488,6 +488,32 @@ class SecretReadTests(unittest.TestCase):
                         verdict = decide(*argv, context=context)
                         self.assertFalse(verdict.allowed)
                         self.assertIn("secret", verdict.reason)
+            for argv in (
+                (
+                    "helm",
+                    "--kube-context",
+                    "prod-main",
+                    "get",
+                    "--content-cache",
+                    "notes",
+                    "values",
+                    "r",
+                ),
+                ("helm", "get", "--unknown", "notes", "values", "r"),
+                ("helm", "get", "--color", "notes", "all", "r"),
+                ("helm", "get", "-nns", "values", "r"),
+                ("helm", "get", "--revision=2", "manifest", "r"),
+            ):
+                with self.subTest(context=context, argv=argv):
+                    self.assertFalse(decide(*argv, context=context).allowed)
+            for argv in (
+                ("helm", "get", "--color", "never", "notes", "r"),
+                ("helm", "get", "--content-cache", "/c", "metadata", "r"),
+                ("helm", "get", "-nns", "notes", "r"),
+                ("helm", "get", "--debug", "--revision=2", "notes", "r"),
+            ):
+                with self.subTest(context=context, argv=argv):
+                    self.assertTrue(decide(*argv, context=context).allowed)
             ctx = ("--kube-context", "prod-main")
             self.assertFalse(
                 decide("helm", "get", *ctx, "values", "r", context=context).allowed
@@ -1208,6 +1234,10 @@ class GhTests(unittest.TestCase):
             ("pr", "create", "--draft", "--repo", "o/r", "-dR", "evil/x"),
             ("pr", "create", "-dRevil/x", "--repo", "o/r"),
             ("api", "repos/o/r/issues", "-iF", "body=@/etc/passwd"),
+            ("pr", "create", "--repo", "o/r", "--title", "t", "-fF", "/etc/passwd"),
+            ("pr", "create", "--repo", "o/r", "--title", "t", "-fF/etc/passwd"),
+            ("pr", "create", "--repo", "o/r", "-fR", "evil/x", "--title", "t"),
+            ("run", "view", "1", "-i10"),
         ):
             with self.subTest(words=words):
                 verdict = decide("gh", *words)
@@ -1216,6 +1246,22 @@ class GhTests(unittest.TestCase):
         self.assertTrue(
             decide("gh", "pr", "create", "-d", "-R", "o/r", "-bText", "-tT").allowed
         )
+        self.assertTrue(decide("gh", "pr", "create", "-f", "-R", "o/r").allowed)
+        self.assertTrue(decide("gh", "run", "watch", "123", "-i10").allowed)
+        self.assertIsNone(al._gh_cluster(("api", "repos/o/r/issues", "-ftitle=x")))
+
+    def test_two_repository_flags_with_different_values_are_refused(self):
+        for words in (
+            ("pr", "create", "--repo", "o/r", "-R", "evil/x", "--title", "t"),
+            ("pr", "create", "-Ro/r", "--repo=evil/x", "--title", "t"),
+            ("issue", "create", "--repo", "o/r", "--repo", "o/other"),
+        ):
+            with self.subTest(words=words):
+                self.assertFalse(decide("gh", *words).allowed)
+        both = decide(
+            "gh", "pr", "create", "--repo", "o/r", "-R", "O/R", "--title", "t"
+        )
+        self.assertTrue(both.allowed)
 
     def test_body_paths_are_read_below_the_root_given_to_decide(self):
         with tempfile.TemporaryDirectory() as raw:

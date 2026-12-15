@@ -465,7 +465,9 @@ HELM_VALUE_FLAGS = frozenset(
     + ("--output", "--kube-as-user", "--kube-as-group", "--kube-apiserver")
     + ("--kube-token", "--kube-ca-file", "--kube-tls-server-name", "--burst-limit")
     + ("--qps", "--registry-config", "--repository-config", "--repository-cache")
+    + ("--content-cache", "--color", "--colour")
 )
+HELM_BOOL_FLAGS = frozenset(("--debug", "--help", "-h"))
 KUBECTL_QUIET = frozenset(("explain", "version", "api-resources", "auth", "events"))
 KUBECTL_FILE_VERBS = frozenset(("get", "describe"))
 # Short letters of kubectl that take a value: the rest of the token is that value.
@@ -473,16 +475,29 @@ KUBECTL_SHORT_VALUES = frozenset("onlLsc")
 
 
 def _helm_subverb(args: tuple[str, ...]) -> str | None:
-    """The first word after ``get`` that is not a flag or the value of a flag."""
+    """The first word after ``get`` that is not a known flag or its value.
+
+    Only a flag the table knows may precede the sub-verb: an unknown flag could
+    take the next word as its value and hide the real sub-verb, so the scan stops
+    there and answers ``--unknown-flag``, which no allowlist entry equals.
+    """
     skip = False
     for token in args:
+        name = token.partition("=")[0]
         if skip:
             skip = False
-        elif token.startswith("-"):
-            skip = "=" not in token and token in HELM_VALUE_FLAGS
-        else:
+        elif not token.startswith("-"):
             return token
+        elif name in HELM_VALUE_FLAGS:
+            skip = name == token
+        elif not (name in HELM_BOOL_FLAGS or _glued_helm_value(token)):
+            return "--unknown-flag"
     return None
+
+
+def _glued_helm_value(token: str) -> bool:
+    """True for a short value flag with its value glued on (``-nns``, ``-oyaml``)."""
+    return token[:2] in HELM_VALUE_FLAGS and not token.startswith("--")
 
 
 def _helm_output(args: tuple[str, ...]) -> str | None:
@@ -1669,17 +1684,22 @@ def _foreign_target(argv: list[str], repo: str | None) -> str | None:
 
 
 BODY_FILE_FLAGS = ("--body-file", "-F")
-GH_VALUE_LETTERS = frozenset("RFbtBHlamrpfXqL")
+GH_VALUE_LETTERS = frozenset("RFbtBHlamrpXqL")
+# ``-f`` is ``--fill`` except in ``gh api``; ``-i`` is the interval of a watch.
+GH_EXTRA_LETTERS = {("api",): "f", ("run", "watch"): "i"}
 
 
-def _gh_cluster(args: list[str]) -> str | None:
-    """A short-flag cluster whose first letter takes no value (``-dF/etc/x``).
+def _gh_cluster(words: tuple[str, ...]) -> str | None:
+    """A short token that is more than one flag, or a value glued to a bool flag.
 
-    A value-taking first letter owns the rest of the token (``-Ro/r``, ``-F/x``);
-    any other cluster could hide a second flag, so it is refused.
+    A token longer than two characters is allowed only when its first letter takes
+    a value for this subcommand (``-Ro/r``, ``-F/x``): the rest is that value. Any
+    other token (``-dF/etc/x``, ``-fR``) could hide a second flag and is refused.
     """
-    for token in args:
-        if re.fullmatch(r"-[^-].+", token) and token[1] not in GH_VALUE_LETTERS:
+    letters = GH_VALUE_LETTERS | set(GH_EXTRA_LETTERS.get(words[:1], ""))
+    letters |= set(GH_EXTRA_LETTERS.get(words[:2], ""))
+    for token in words[1:]:
+        if re.fullmatch(r"-[^-].+", token) and token[1] not in letters:
             return token
     return None
 
@@ -1734,7 +1754,7 @@ def _gh(argv: list[str], _context: str | None, profile: Any) -> Decision:
     if index is None:
         return _no("gh has no verb, or an unknown flag precedes the verb")
     words = tuple(argv[index:])
-    cluster = _gh_cluster(argv[index:])
+    cluster = _gh_cluster(words)
     if cluster:
         return _no(f"gh short-flag cluster {cluster} is refused; give one flag each")
     repo = _approved_repo(profile)
