@@ -23,47 +23,64 @@ if len(READER_BLOCKS) != 1:
     raise ValueError("Expected one complete documented reader shell block")
 READER_SHELL = READER_BLOCKS[0]
 SCRIPT = READER_SHELL.split("<<'PY'\n", 1)[1].rsplit("\nPY\n", 1)[0] + "\n"
+LIMIT = 8_000_000
+
+FILES = {
+    ".claude-plugin/plugin.json": b'{"name":"synthetic"}',
+    "THIRD_PARTY_NOTICES.md": b"# synthetic notices\n",
+    "scripts/helper.py": b"# synthetic helper\n",
+    "scripts/adapter.py": 'print("café")\n'.encode(),
+    "contract/component-catalog.yml": b"components: []\n",
+    "contract/best-practices.yml": b"practices: []\n",
+    "contract/mcp-servers.yml": b"servers: []\n",
+    "contract/nested/schema.json": b"{}\n",
+}
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 class ReaderTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="reader-contract-")
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.paths = [
-            self.root / name
-            for name in [
-                "manifest.json",
-                "helper.py",
-                "adapter.py",
-                "automation_coverage.py",
-            ]
-        ]
-        for path, body in zip(
-            self.paths,
-            [
-                b'{"name":"synthetic"}',
-                b"# synthetic helper\n",
-                'print("caf\u00e9")\n'.encode(),
-                b"# synthetic automation coverage helper\n",
-            ],
-        ):
-            path.write_bytes(body)
-        self.expected = [hashlib.sha256(p.read_bytes()).hexdigest() for p in self.paths]
+        self.base = Path(temporary.name).resolve()
+        self.root = self.base / "plugin"
+        for relative, body in FILES.items():
+            self.put(relative, body)
+        (self.root / "scripts" / "__pycache__").mkdir()
+        (self.root / "scripts" / "__pycache__" / "helper.pyc").write_bytes(b"\x00")
+        (self.root / "scripts" / "notes.txt").write_text("ignored")
+        self.hashes = self.base / "trust" / "hashes.txt"
+        self.hashes.parent.mkdir()
+        self.write_hashes(FILES)
 
-    def run_reader(self, paths=None, hashes=None, environment=None):
-        args = [
-            v
-            for pair in zip(paths or self.paths, hashes or self.expected)
-            for v in map(str, pair)
-        ]
+    def put(self, relative, body):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        return path
+
+    def write_hashes(self, files, extra=""):
+        lines = [f"{digest(body)}  {name}" for name, body in sorted(files.items())]
+        self.hashes.write_text("\n".join(lines) + "\n" + extra)
+
+    def run_reader(self, root=None, hashes=None, environment=None, extra=()):
         result = subprocess.run(
-            [sys.executable, "-I", "-", *args],
+            [
+                sys.executable,
+                "-I",
+                "-",
+                str(root or self.root),
+                str(hashes or self.hashes),
+                *extra,
+            ],
             input=SCRIPT,
             text=True,
             encoding="utf-8",
             capture_output=True,
-            timeout=5,
+            timeout=20,
             env=environment,
         )
         self.assertEqual(result.stderr, "")
@@ -81,42 +98,48 @@ class ReaderTests(unittest.TestCase):
             text=True,
             encoding="utf-8",
             capture_output=True,
-            timeout=5,
+            timeout=20,
             env=environment,
         )
+
+    def reader_environment(self):
+        return {
+            "PATH": "",
+            "TRUSTED_PYTHON": sys.executable,
+            "DEVOPS_PLUGIN_ROOT": str(self.root),
+            "TRUST_HASHES_FILE": str(self.hashes),
+        }
 
     def test_documented_helper_uses_trusted_isolated_python(self):
         helper_command = next(
             line
             for line in GUIDE.splitlines()
             if line.startswith('"$TRUSTED_PYTHON"')
-            and "validate-profile --repo ." in line
+            and "validate_profile.py" in line
+            and "--repo ." in line
         )
         self.assertEqual(
             helper_command,
-            '"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/devops.py" '
-            "validate-profile --repo .",
+            '"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/validate_profile.py" '
+            "--repo .",
         )
-        plugin_root = self.root / "plugin"
-        scripts = plugin_root / "scripts"
-        scripts.mkdir(parents=True)
-        helper = scripts / "devops.py"
+        helper = self.root / "scripts" / "validate_profile.py"
         helper.write_text(
             "import json\n"
             "import sys\n"
             "print(json.dumps({'isolated': sys.flags.isolated, "
             "'argv': sys.argv[1:]}))\n"
         )
-        malicious_bin = self.root / "malicious-bin"
+        malicious_bin = self.base / "malicious-bin"
         malicious_bin.mkdir()
-        marker = self.root / "malicious-path-python-ran"
-        startup_marker = self.root / "malicious-pythonpath-ran"
+        marker = self.base / "malicious-path-python-ran"
+        startup_marker = self.base / "malicious-pythonpath-ran"
         fake_python = malicious_bin / "python3"
         fake_python.write_text(
             "#!/bin/sh\nprintf executed > " + shlex.quote(str(marker)) + "\n"
         )
         fake_python.chmod(0o755)
-        (self.root / "sitecustomize.py").write_text(
+        (self.base / "sitecustomize.py").write_text(
             "from pathlib import Path\n"
             + "Path("
             + repr(str(startup_marker))
@@ -124,65 +147,37 @@ class ReaderTests(unittest.TestCase):
         )
         environment = {
             "PATH": str(malicious_bin),
-            "PYTHONPATH": str(self.root),
+            "PYTHONPATH": str(self.base),
             "TRUSTED_PYTHON": sys.executable,
-            "DEVOPS_PLUGIN_ROOT": str(plugin_root),
+            "DEVOPS_PLUGIN_ROOT": str(self.root),
         }
         result = subprocess.run(
             ["/bin/sh", "-c", helper_command],
             text=True,
             encoding="utf-8",
             capture_output=True,
-            timeout=5,
+            timeout=20,
             env=environment,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         self.assertEqual(
             json.loads(result.stdout),
-            {"isolated": 1, "argv": ["validate-profile", "--repo", "."]},
+            {"isolated": 1, "argv": ["--repo", "."]},
         )
         self.assertFalse(marker.exists())
         self.assertFalse(startup_marker.exists())
 
-    def test_documented_reader_shell_reaches_all_four_inputs(self):
-        plugin_root = self.root / "documented plugin"
-        relative_paths = [
-            ".claude-plugin/plugin.json",
-            "scripts/devops.py",
-            "scripts/agent_cli.py",
-            "scripts/automation_coverage.py",
-        ]
-        for relative, source in zip(relative_paths, self.paths):
-            target = plugin_root / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(source.read_bytes())
-        environment = {
-            "PATH": "",
-            "TRUSTED_PYTHON": sys.executable,
-            "DEVOPS_PLUGIN_ROOT": str(plugin_root),
-            "MANIFEST_SHA256": self.expected[0],
-            "DEVOPS_SHA256": self.expected[1],
-            "AGENT_CLI_SHA256": self.expected[2],
-            "AUTOMATION_COVERAGE_SHA256": self.expected[3],
-        }
-        result = self.run_documented_reader_shell(environment)
+    def test_documented_reader_shell_reads_the_whole_tree(self):
+        result = self.run_documented_reader_shell(self.reader_environment())
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         output = json.loads(result.stdout)
         self.assertEqual(output["status"], "VERIFIED")
-        self.assertEqual(len(output["files"]), 4)
-        for row, relative, source, digest in zip(
-            output["files"], relative_paths, self.paths, self.expected
-        ):
-            self.assertEqual(
-                row,
-                {
-                    "path": str(plugin_root / relative),
-                    "sha256": digest,
-                    "utf8_text": source.read_text(),
-                },
-            )
+        self.assertEqual(
+            [r["path"] for r in output["files"]],
+            [f"{self.root}/{name}" for name in sorted(FILES)],
+        )
 
     def test_reader_is_extracted_from_shipped_guide(self):
         self.assertEqual(GUIDE.count("<<'PY'\n"), 1)
@@ -190,36 +185,60 @@ class ReaderTests(unittest.TestCase):
         self.assertTrue(SCRIPT.strip())
         self.assertTrue(READER_SHELL.startswith('"$TRUSTED_PYTHON" -I - '))
         self.assertTrue(READER_SHELL.endswith("\nPY\n"))
-        command = next(
-            x for x in GUIDE.splitlines() if x.startswith('"$TRUSTED_PYTHON"')
-        )
-        self.assertIn(" -I - ", command)
-        self.assertEqual(command.count("$DEVOPS_PLUGIN_ROOT/"), 4)
+        first = READER_SHELL.splitlines()[0]
+        self.assertIn('"$DEVOPS_PLUGIN_ROOT" "$TRUST_HASHES_FILE" <<', first)
+        self.assertIn("8,000,000", GUIDE)
 
-    def test_expected_bytes_text_and_digests(self):
+    def test_matching_tree_covers_every_listed_file(self):
         result, output = self.run_reader()
         self.assertEqual(result.returncode, 0)
         self.assertEqual(output["status"], "VERIFIED")
-        self.assertEqual(len(output["files"]), 4)
-        for row, path, digest in zip(output["files"], self.paths, self.expected):
-            self.assertEqual(
-                row,
-                {"path": str(path), "sha256": digest, "utf8_text": path.read_text()},
-            )
-            self.assertEqual(row["utf8_text"].encode(), path.read_bytes())
+        self.assertEqual(len(output["files"]), len(FILES))
+        for row in output["files"]:
+            relative = row["path"][len(str(self.root)) + 1 :]
+            self.assertEqual(row["sha256"], digest(FILES[relative]))
+            self.assertEqual(row["utf8_text"].encode(), FILES[relative])
 
-    def test_tampered_last_file_does_not_emit_earlier_source(self):
-        self.paths[-1].write_text("changed")
+    def test_contract_files_and_notices_are_required(self):
+        for relative in (
+            "contract/component-catalog.yml",
+            "contract/best-practices.yml",
+            "contract/mcp-servers.yml",
+            "THIRD_PARTY_NOTICES.md",
+        ):
+            with self.subTest(relative=relative):
+                listed = {k: v for k, v in FILES.items() if k != relative}
+                self.write_hashes(listed)
+                self.blocked(*self.run_reader())
+        self.write_hashes(FILES)
+        self.put("contract/extra.yml", b"x: 1\n")
         self.blocked(*self.run_reader())
 
-    def test_unavailable_source(self):
-        self.paths[1].unlink()
+    def test_changed_module_blocks_without_emitting_any_source(self):
+        self.put("scripts/helper.py", b"changed")
+        result, output = self.run_reader()
+        self.blocked(result, output)
+        self.assertNotIn("synthetic", result.stdout)
+
+    def test_unlisted_module(self):
+        self.put("scripts/extra.py", b"print(1)\n")
+        self.blocked(*self.run_reader())
+
+    def test_missing_listed_file(self):
+        (self.root / "scripts" / "adapter.py").unlink()
+        self.blocked(*self.run_reader())
+        self.put("scripts/adapter.py", FILES["scripts/adapter.py"])
+        (self.root / ".claude-plugin" / "plugin.json").unlink()
+        self.blocked(*self.run_reader())
+
+    def test_missing_hash_file(self):
+        self.hashes.unlink()
         self.blocked(*self.run_reader())
 
     def test_unavailable_host_executable(self):
-        malicious_bin = self.root / "malicious-bin"
+        malicious_bin = self.base / "malicious-bin"
         malicious_bin.mkdir()
-        marker = self.root / "malicious-path-python-ran"
+        marker = self.base / "malicious-path-python-ran"
         fake_python = malicious_bin / "python3"
         fake_python.write_text(
             "#!/bin/sh\n"
@@ -229,16 +248,12 @@ class ReaderTests(unittest.TestCase):
             + "\n"
         )
         fake_python.chmod(0o755)
-        environment = {
-            "PATH": str(malicious_bin),
-            "TRUSTED_PYTHON": str(self.root / "missing-trusted-python"),
-            "DEVOPS_PLUGIN_ROOT": str(self.root),
-            "MANIFEST_SHA256": self.expected[0],
-            "DEVOPS_SHA256": self.expected[1],
-            "AGENT_CLI_SHA256": self.expected[2],
-            "AUTOMATION_COVERAGE_SHA256": self.expected[3],
-            "PYTHONPATH": str(self.root),
-        }
+        environment = dict(
+            self.reader_environment(),
+            PATH=str(malicious_bin),
+            TRUSTED_PYTHON=str(self.base / "missing-trusted-python"),
+            PYTHONPATH=str(self.base),
+        )
         result = self.run_documented_reader_shell(environment)
         self.assertEqual(result.returncode, 127, result.stderr)
         self.assertIn(environment["TRUSTED_PYTHON"], result.stderr)
@@ -247,73 +262,188 @@ class ReaderTests(unittest.TestCase):
         self.assertNotIn("MALICIOUS_PATH_PYTHON_MARKER", result.stderr)
         self.assertFalse(marker.exists())
 
-    def test_rejects_missing_and_invalid_expected_digest(self):
-        for value in ["", "f" * 63, "F" * 64, "x" * 64]:
-            with self.subTest(value=value):
-                self.blocked(*self.run_reader(hashes=[value, *self.expected[1:]]))
+    def test_a_deeply_nested_contract_tree_is_blocked_not_a_traceback(self):
+        descriptor = os.open(self.root / "contract", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for _ in range(700):
+                os.mkdir("d", dir_fd=descriptor)
+                following = os.open(
+                    "d", os.O_RDONLY | os.O_DIRECTORY, dir_fd=descriptor
+                )
+                os.close(descriptor)
+                descriptor = following
+        finally:
+            os.close(descriptor)
+        self.blocked(*self.run_reader())
+
+    def test_the_guide_describes_the_reader_by_its_listed_set(self):
+        self.assertNotIn("four-file", GUIDE)
+        self.assertNotIn("four matching records", GUIDE)
+        self.assertIn("one\nmatching record for each listed file", GUIDE)
+
+    def test_rejects_malformed_hash_lines(self):
+        good = f"{digest(b'x')}  scripts/extra.py\n"
+        for line in [
+            f"{'f' * 63}  scripts/extra.py\n",
+            f"{'F' * 64}  scripts/extra.py\n",
+            f"{'x' * 64}  scripts/extra.py\n",
+            f"{digest(b'x')} scripts/extra.py\n",
+            f"{digest(b'x')}  /scripts/extra.py\n",
+            f"{digest(b'x')}  scripts/../scripts/extra.py\n",
+            f"{digest(b'x')}  scripts//extra.py\n",
+            f"{digest(b'x')}  scripts/helper.py\n",
+            "\n" + good,
+        ]:
+            with self.subTest(line=line):
+                self.put("scripts/extra.py", b"x")
+                self.write_hashes(FILES, extra=line)
+                self.blocked(*self.run_reader())
+
+    def test_listed_extra_file_that_exists_is_accepted_only_when_complete(self):
+        extra = {**FILES, "scripts/extra.py": b"x"}
+        self.put("scripts/extra.py", b"x")
+        self.write_hashes(extra)
+        result, output = self.run_reader()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output["status"], "VERIFIED", result.stdout)
 
     def test_relative_parent_and_noncanonical_paths(self):
-        for value in [
-            "manifest.json",
-            str(self.root / ".." / self.root.name / "manifest.json"),
-            str(self.root) + "//manifest.json",
+        for root, hashes in [
+            ("plugin", self.hashes),
+            (self.root, "hashes.txt"),
+            (f"{self.base}/../{self.base.name}/plugin", self.hashes),
+            (f"{self.base}//plugin", self.hashes),
+            (f"{self.root}/", self.hashes),
+            (self.root, f"{self.base}//trust/hashes.txt"),
+            ("/", self.hashes),
         ]:
-            with self.subTest(path=value):
-                self.blocked(*self.run_reader(paths=[value, *self.paths[1:]]))
+            with self.subTest(root=str(root), hashes=str(hashes)):
+                self.blocked(*self.run_reader(root=root, hashes=hashes))
 
-    def test_final_and_parent_symlinks(self):
-        link = self.root / "link"
-        link.symlink_to(self.paths[0])
-        self.blocked(*self.run_reader(paths=[link, *self.paths[1:]]))
-        folder = self.root / "linked-folder"
-        folder.symlink_to(self.root, target_is_directory=True)
-        self.blocked(
-            *self.run_reader(paths=[folder / "manifest.json", *self.paths[1:]])
-        )
+    def test_wrong_argument_count(self):
+        self.blocked(*self.run_reader(extra=["unexpected"]))
 
-    def test_nonregular_fifo_and_directory(self):
-        fifo = self.root / "fifo"
+    def test_hash_file_inside_the_plugin_directory(self):
+        inside = self.root / "hashes.txt"
+        inside.write_text(self.hashes.read_text())
+        self.blocked(*self.run_reader(hashes=inside))
+
+    def test_symlinks_are_rejected(self):
+        for relative in ("scripts/helper.py", "contract/mcp-servers.yml"):
+            with self.subTest(relative=relative):
+                path = self.root / relative
+                original = path.read_bytes()
+                path.unlink()
+                outside = self.base / "outside"
+                outside.write_bytes(original)
+                path.symlink_to(outside)
+                self.blocked(*self.run_reader())
+                path.unlink()
+                path.write_bytes(original)
+        folder = self.root / "contract" / "nested"
+        moved = self.base / "moved"
+        folder.rename(moved)
+        folder.symlink_to(moved, target_is_directory=True)
+        self.blocked(*self.run_reader())
+        folder.unlink()
+        moved.rename(folder)
+        link = self.base / "linked-plugin"
+        link.symlink_to(self.root, target_is_directory=True)
+        self.blocked(*self.run_reader(root=link))
+        link_hashes = self.base / "linked-hashes"
+        link_hashes.symlink_to(self.hashes)
+        self.blocked(*self.run_reader(hashes=link_hashes))
+
+    def test_nonregular_entries(self):
+        fifo = self.root / "scripts" / "pipe.py"
         os.mkfifo(fifo)
-        for path in [fifo, self.root]:
-            with self.subTest(path=str(path)):
-                self.blocked(*self.run_reader(paths=[path, *self.paths[1:]]))
+        self.blocked(*self.run_reader())
+        fifo.unlink()
+        folder = self.root / "scripts" / "folder.py"
+        folder.mkdir()
+        self.blocked(*self.run_reader())
+        folder.rmdir()
+        os.mkfifo(self.root / "contract" / "pipe")
+        self.blocked(*self.run_reader())
 
     def test_exact_total_bound_and_one_byte_overflow(self):
-        for path, data in zip(self.paths, [b"x" * 1_999_997, b"y", b"z", b"q"]):
-            path.write_bytes(data)
-        self.expected = [hashlib.sha256(p.read_bytes()).hexdigest() for p in self.paths]
+        files = {name: b"" for name in FILES}
+        files["scripts/helper.py"] = b"x" * (LIMIT - 1)
+        files["scripts/adapter.py"] = b"y"
+        for name, body in files.items():
+            self.put(name, body)
+        self.write_hashes(files)
         result, output = self.run_reader()
         self.assertEqual(result.returncode, 0)
         self.assertEqual(
-            sum(len(x["utf8_text"].encode()) for x in output["files"]), 2_000_000
+            sum(len(x["utf8_text"].encode()) for x in output["files"]), LIMIT
         )
-        self.paths[-1].write_bytes(b"zz")
-        self.expected[-1] = hashlib.sha256(b"zz").hexdigest()
+        files["scripts/adapter.py"] = b"yy"
+        self.put("scripts/adapter.py", b"yy")
+        self.write_hashes(files)
         self.blocked(*self.run_reader())
 
     def test_invalid_utf8_even_with_matching_hash(self):
-        self.paths[-1].write_bytes(b"\xff")
-        self.expected[-1] = hashlib.sha256(b"\xff").hexdigest()
+        files = dict(FILES, **{"contract/mcp-servers.yml": b"\xff"})
+        self.put("contract/mcp-servers.yml", b"\xff")
+        self.write_hashes(files)
         self.blocked(*self.run_reader())
 
     def test_source_is_data_and_isolated_mode_ignores_pythonpath(self):
-        marker = self.root / "executed"
+        marker = self.base / "executed"
         attack = (
             'token = "SYNTHETIC_NOT_A_CREDENTIAL"\n'
             "from pathlib import Path\nPath("
             + repr(str(marker))
             + ').write_text("executed")\n'
         )
-        self.paths[1].write_text(attack)
-        self.expected[1] = hashlib.sha256(attack.encode()).hexdigest()
-        (self.root / "sitecustomize.py").write_text(attack)
+        files = dict(FILES, **{"scripts/helper.py": attack.encode()})
+        self.put("scripts/helper.py", attack.encode())
+        self.write_hashes(files)
+        (self.base / "sitecustomize.py").write_text(attack)
         env = dict(
-            os.environ, PYTHONPATH=str(self.root), PYTHONSTARTUP=str(self.paths[1])
+            os.environ,
+            PYTHONPATH=str(self.base),
+            PYTHONSTARTUP=str(self.root / "scripts" / "helper.py"),
         )
         result, output = self.run_reader(environment=env)
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(output["files"][1]["utf8_text"], attack)
+        rows = {r["path"].rsplit("/", 1)[1]: r for r in output["files"]}
+        self.assertEqual(rows["helper.py"]["utf8_text"], attack)
         self.assertFalse(marker.exists())
+
+
+class GuideNamesTests(unittest.TestCase):
+    """The agent guide names only commands, agents, skills and scripts that exist."""
+
+    def test_every_named_component_exists(self):
+        patterns = {
+            "scripts": (r"`([a-z0-9_]+\.py)\b", "scripts/{}"),
+            "agents": (
+                r"`((?:[a-z0-9]+-)+reviewer|ci-fixer|platform-implementer|"
+                r"pr-comment-resolver|k8s-qa-tester|platform-planner|sdlc-orchestrator)`",
+                "agents/{}.md",
+            ),
+            "commands": (r"`(do-sdlc(?:-[a-z]+)*)`", "commands/{}.md"),
+        }
+        for kind, (pattern, template) in patterns.items():
+            names = set(re.findall(pattern, GUIDE))
+            self.assertTrue(names, kind)
+            for name in names:
+                with self.subTest(kind=kind, name=name):
+                    self.assertTrue((PLUGIN / template.format(name)).is_file())
+        for name in re.findall(r"\]\(([a-z0-9-]+)/SKILL\.md\)", GUIDE):
+            self.assertTrue((PLUGIN / "skills" / name / "SKILL.md").is_file(), name)
+
+    def test_skill_names_in_prose_exist(self):
+        folders = {p.name for p in (PLUGIN / "skills").iterdir() if p.is_dir()}
+        section = GUIDE.split("## Cycle and flows", 1)[1].split("## Shared rules", 1)[0]
+        prose = set(re.findall(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\b", section))
+        plain = {"add-on", "add-ons", "component-ownership", "platform-repository"}
+        agents = {p.stem for p in (PLUGIN / "agents").glob("*.md")}
+        commands = {p.stem for p in (PLUGIN / "commands").glob("*.md")}
+        self.assertEqual(sorted(prose - plain - agents - commands - folders), [])
+        self.assertGreaterEqual(len(prose & folders), 8)
 
 
 if __name__ == "__main__":

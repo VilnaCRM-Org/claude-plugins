@@ -1,0 +1,20 @@
+# Keyless policy over a public image family that already exists, so policy-tester can
+# resolve it with no secret and no push. The pass image carries a keyless signature made
+# by the identity below; the fail image sits in the same glob and has no signature at all.
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: vilna-signed-images
+spec:
+  mode: enforce
+  images:
+    - glob: "ghcr.io/sigstore/cosign/cosign**"
+  authorities:
+    - name: keyless-release-identity
+      keyless:
+        url: https://fulcio.sigstore.dev
+        identities:
+          - issuer: https://accounts.google.com
+            subject: keyless@projectsigstore.iam.gserviceaccount.com
+      ctlog:
+        url: https://rekor.sigstore.dev

@@ -1,0 +1,23 @@
+{
+  "target": "conftest",
+  "expected_fail_target": "conftest-disallowed",
+  "makefile": "Makefile",
+  "rego": "policy/hosting-scope.rego",
+  "namespace": "hosting_scope",
+  "sets": {
+    "allowed": {"dir": "pulumi-previews/allowed", "tag": "allowed", "expect": "pass"},
+    "disallowed": {"dir": "pulumi-previews/disallowed", "tag": "disallowed", "expect": "fail"},
+    "converged": {
+      "dir": "pulumi-previews/converged",
+      "tag": "converged",
+      "expect": "pass",
+      "expect_no_changes": true
+    },
+    "drifted": {
+      "dir": "pulumi-previews/drifted",
+      "tag": "drifted",
+      "expect": "fail",
+      "expect_no_changes": true
+    }
+  }
+}

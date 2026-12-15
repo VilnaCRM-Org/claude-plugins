@@ -1,0 +1,26 @@
+{
+  "id": "data-build-change",
+  "tags": [
+    "skill group data",
+    "build change"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/addons/databases/pooler.yaml"
+        ]
+      },
+      "expect": {
+        "ids": [
+          "C-30"
+        ],
+        "skills": [
+          "postgres-platform"
+        ],
+        "proofs_has": "R6"
+      }
+    }
+  ]
+}

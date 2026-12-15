@@ -1,0 +1,8 @@
+billing.new-invoice-view:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+  targeting:
+    - name: cohort
+      percentage: {on: 5, off: 95}
+  codeDefault: false
+  ladderStep: "5"

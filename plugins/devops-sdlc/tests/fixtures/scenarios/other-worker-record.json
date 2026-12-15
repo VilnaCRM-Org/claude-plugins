@@ -1,0 +1,13 @@
+{
+  "id": "other-worker-record",
+  "tags": [
+    "result record on every path"
+  ],
+  "records": [
+    {
+      "base": "valid-other-worker.json",
+      "valid": true,
+      "status": "SUCCESS"
+    }
+  ]
+}

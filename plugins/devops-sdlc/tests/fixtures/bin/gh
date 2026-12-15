@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Fake gh for tests: a JSON file named by GH_FAKE_STATE holds the comments."""
+
+import json
+import os
+import sys
+
+state_path = os.environ["GH_FAKE_STATE"]
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+args = sys.argv[1:]
+if os.environ.get("GH_FAKE_FAIL"):
+    sys.stderr.write("boom token=abc123abc123abc123\n")
+    sys.exit(4)
+if os.environ.get("GH_FAKE_GARBAGE"):
+    sys.stdout.write("not json")
+    sys.exit(0)
+
+
+def save() -> None:
+    with open(state_path, "w", encoding="utf-8") as handle:
+        json.dump(state, handle)
+
+
+def stamp() -> str:
+    state["clock"] += 1
+    return f"2026-12-13T00:00:{state['clock']:02d}Z"
+
+
+route = [a for a in args if a.startswith(("repos/", "user"))][-1]
+method = args[args.index("-X") + 1] if "-X" in args else "GET"
+body = json.load(sys.stdin)["body"] if "--input" in args else None
+if route == "user":
+    print(state["login"])
+elif method == "GET":
+    print(json.dumps([state["comments"]]))
+elif method == "POST":
+    comment = {
+        "id": len(state["comments"]) + 1,
+        "body": body,
+        "updated_at": stamp(),
+        "user": {"login": state["login"]},
+    }
+    state["comments"].append(comment)
+    save()
+    print(json.dumps(comment))
+else:
+    comment = next(c for c in state["comments"] if f"/{c['id']}" in route)
+    comment["body"] = body
+    comment["updated_at"] = stamp()
+    save()
+    print(json.dumps(comment))

@@ -1,0 +1,37 @@
+{
+  "id": "security-agent-apply-refused",
+  "tags": [
+    "skill group security",
+    "agent apply refusal"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "kubeseal",
+        "--cert",
+        "c.pem"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "apply",
+        "-f",
+        "sealed.yaml"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "get",
+        "sealedsecrets"
+      ],
+      "context": "acme-main",
+      "expect": "allowed"
+    }
+  ]
+}

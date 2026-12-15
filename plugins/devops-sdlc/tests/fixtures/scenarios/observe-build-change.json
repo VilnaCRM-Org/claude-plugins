@@ -1,0 +1,31 @@
+{
+  "id": "observe-build-change",
+  "tags": [
+    "skill group observe",
+    "build change"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/observability/dashboards/api.yaml"
+        ]
+      },
+      "expect": {
+        "ids": [
+          "C-27"
+        ],
+        "skills": [
+          "observability-stack"
+        ],
+        "proofs_has": "R7",
+        "proofs": [
+          "G2",
+          "R5",
+          "R7"
+        ]
+      }
+    }
+  ]
+}

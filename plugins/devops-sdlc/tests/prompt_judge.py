@@ -31,16 +31,17 @@ import _model  # noqa: E402
 import agent_cli  # noqa: E402
 import calibration  # noqa: E402
 import citation_safety  # noqa: E402
+import component_state  # noqa: E402
 import judge  # noqa: E402
 import rubrics  # noqa: E402
 from redaction import redact_text as _redact_text  # noqa: E402
 from redaction import redacted_source_spans  # noqa: E402
 
 VOTES = 3
-EXPECTED_ARTIFACTS = 31
-MAX_FILES = 500
+BASE_ARTIFACTS = 31
+MAX_FILES = 810
 MAX_FILE_BYTES = 2_000_000
-MAX_SNAPSHOT_BYTES = 2_000_000
+MAX_SNAPSHOT_BYTES = 6_500_000
 MAX_CITATIONS = 512
 SKIPPED_DIRECTORIES = {"__pycache__", ".pytest_cache", ".ruff_cache"}
 CONTEXT = (
@@ -624,10 +625,29 @@ def assess_artifact(
     }
 
 
+def expected_artifacts(root: Path = PLUGIN) -> int:
+    """The 0.1.0 artifact count minus the retired plus the additions on disk.
+
+    The retiring components leave together in Story 7.1: all present (51 plus the
+    retiring count) or all absent (51), never a mixture.
+    """
+    manifest = component_state.load_manifest()
+    retiring = [(root / entry["path"]).is_file() for entry in manifest["retiring"]]
+    if any(retiring) and not all(retiring):
+        raise AssessmentError(
+            "The retiring components are not all present or all absent."
+        )
+    added = sum((root / entry["path"]).is_file() for entry in manifest["additions"])
+    retired = 0 if all(retiring) else len(retiring)
+    return BASE_ARTIFACTS - retired + added
+
+
 def artifact_inventory(root: Path, snapshot: dict[str, str]) -> list[_model.Artifact]:
     artifacts = _model.discover(root)
-    if len(artifacts) != EXPECTED_ARTIFACTS:
-        raise AssessmentError("Prompt inventory differs from the 31-artifact baseline.")
+    if len(artifacts) != expected_artifacts(root):
+        raise AssessmentError(
+            "Prompt inventory differs from the declared component set."
+        )
     if any(
         artifact.frontmatter_error or not artifact.raw.strip() for artifact in artifacts
     ):

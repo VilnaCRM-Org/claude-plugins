@@ -1,0 +1,44 @@
+{
+  "id": "app-release-pr-outside-gate",
+  "tags": [
+    "ownership of release files"
+  ],
+  "probes": [
+    {
+      "name": "app_authored",
+      "args": {
+        "profile": {
+          "org_app": "vilna-release"
+        },
+        "author": "vilna-release[bot]",
+        "bot": true
+      },
+      "expect": {
+        "exempt": true
+      }
+    },
+    {
+      "name": "app_authored",
+      "args": {
+        "profile": {
+          "org_app": "vilna-release"
+        },
+        "author": "vilna-release",
+        "bot": false
+      },
+      "expect": {
+        "exempt": false
+      }
+    },
+    {
+      "name": "deploy_diff",
+      "args": {
+        "diff": "app-release.diff",
+        "opener": "app"
+      },
+      "expect": {
+        "refused": false
+      }
+    }
+  ]
+}

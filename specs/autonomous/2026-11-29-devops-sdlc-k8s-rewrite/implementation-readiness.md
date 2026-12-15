@@ -34,9 +34,9 @@ The delta bundle `specs/autonomous/2026-12-12-devops-sdlc-infra-components/` ext
 is not re-opened and keeps its verdict for Epics 1 to 7. Gate 1 approval (the label `gate-1-approved`) covers both bundles, so one approval releases the merged plan.
 
 The integration edits of readiness finding IR-82 were applied to this bundle on 2026-12-13: the new dependency edges of Stories 5.1 to 5.5 (to Story 8.53) and 7.5 (to Story 8.54), the merged Wave Plan, the counts, the amendments of A2, A6, A14 and A16, the notes on the Epic 5 to 7 stories, a pointer section in `architecture.md` and the inventory of `prd.md`. The merged plan has
-8 epics, 125 stories, 41 waves and 664 acceptance criteria; the final inventory is 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, 44 test modules, 5 contract files and `THIRD_PARTY_NOTICES.md`.
+8 epics, 125 stories, 41 waves and 672 acceptance criteria; the final inventory is 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, 77 test modules (exact pin, re-pinned at release), 5 contract files and `THIRD_PARTY_NOTICES.md`.
 
-Every figure below (stories, waves, criteria, modules, skills, ceilings and snapshot bounds) and every wave name W13 to W30 in the Releasability Audit describes the original 0.2.0 plan at the time of this audit, and they are kept as the record of that audit. In the merged plan the original waves W13 to W30 are W24 to W41, Story 8.54 is in W38, and the 'check --epic n' order is
+Every figure below (stories, waves, criteria, modules, skills, ceilings and snapshot bounds) and every wave name W13 to W30 in the Releasability Audit describes the original 0.2.0 plan at the time of this audit, and they are kept as the record of that audit. In the merged plan the original waves W13 to W30 are W24 to W41, Story 8.54 is in W39, and the 'check --epic n' order is
 1, 2, 3, 4, 8, 5, 6, 7.
 
 ## Summary
@@ -50,7 +50,8 @@ Every FR and NFR is covered by at least one story, and every story traces to at 
 
 - **FR coverage**: 40 of 40 FRs map to stories
 - **NFR coverage**: 21 of 21 NFRs map to stories
-- **Story form**: 71 of 71 stories (359 criteria, at most 9 per story) have the three description lines, a criteria block of Given/When/Then lines with requirement ids and exactly one dependency line; no unrendered template placeholder (`%s`, `{owner}`, `{repo}`) remains in any criterion or verification line, and every `Verification` command that needs PyYAML uses the V6 form
+- **Story form**: 71 of 71 stories (359 criteria at the time of this audit, 365 after six later additions recorded in the delta bundle note; at most 9 per story) have the three description lines, a criteria block of Given/When/Then lines with requirement ids and exactly one dependency line;
+  no unrendered template placeholder (`%s`, `{owner}`, `{repo}`) remains in any criterion or verification line, and every `Verification` command that needs PyYAML uses the V6 form
   (`uv run --with pyyaml==6.0.3 --no-project python ...`)
 - **Dependencies**: no forward dependency; the graph is acyclic; files edited by several stories are edited in a dependency chain
 - **Releasability**: every epic ends on a release point, re-audited wave by wave in the table below after round-fix 3 and again for the second-review finding on release-point semantics (ADR-42): Epics 1 to 4 form one cumulative 0.1.x line of verification checkpoints (no tag, no version bump, `plugin.json` stays `0.1.0`; `check --epic n` tolerates additive components already on

@@ -1,0 +1,205 @@
+# Contract of the MCP servers allowed under the guard (ADR-59, ADR-60, FR-79 to FR-84).
+# One entry per server, pinned by commit and image digest, every tool classified.
+# A write tool names `local` only; the shared targets get read tools.
+schema_version: 1
+servers:
+  # X-25 argoproj-labs/mcp-for-argocd, release 0.9.1 (tag v0.9.1, image index digest).
+  # Rubric re-run 2026-12-13, reviewed_by vilnacrm-org (entry key `reviewed_by`):
+  #   L licence Apache-2.0 (allow-list) pass; P publisher is the Argo project labs
+  #   organisation, release image built by its own workflow pass; M last commit 2026-12-10
+  #   and release 0.9.1 pass; F fits the rehearsal and main read path pass; Q lockfile,
+  #   tests and a security policy present pass; E and S are replaced by the guard
+  #   conditions: tier T2 accepted, every tool classified below, writes on -local only,
+  #   MCP_READ_ONLY=true on the shared instances. Result: ALLOWED UNDER GUARDS.
+  # Credential (rehearsal, main): an Argo CD project role with the get action on
+  # `applications` and `logs` (the project-scoped resources; logs serves
+  # get_application_workload_logs), held as ARGOCD_API_TOKEN by the network proxy, never in
+  # a file or the agent shell. `clusters` and `projects` are global RBAC resources that a
+  # project role cannot grant, so list_clusters and get_appproject work on a shared target
+  # only when separate global policy lines (`p, role:..., clusters, get, *, allow` and
+  # `p, role:..., projects, get, <project>, allow`) are added for the same token; without
+  # them those two tools return a permission error and the other read tools are unaffected.
+  # The server refuses every call without a token (upstream src/server/transport.ts and
+  # server.ts at the pinned commit), so EVERY instance gets the placeholder
+  # held-by-network-proxy in ARGOCD_API_TOKEN and the network proxy replaces it on the wire
+  # with the token of that target: the shared read-only token for rehearsal and main, and
+  # for -local the token of a local account of the k3d Argo CD (role admin of that cluster
+  # only), a credential separate from the shared one. No variable of the agent's shell
+  # carries a value (Story 8.31 AC3 holds).
+  # Egress: the container reaches the proxy through the proxy settings of the container
+  # runtime (the HTTPS_PROXY variables and the CA bundle of the docker client
+  # configuration, or a transparent proxy of the host); the launch passes no proxy variable
+  # and no CA mount of its own, so a host without one of the two cannot serve a shared call.
+  # Accepted risk: get_resources with no refs returns every managed resource of an
+  # application, Secret objects included, past the `kind` deny_arg (which sees only an
+  # explicit kind). It is accepted because Argo CD masks Secret data in its API and the
+  # project role limits the applications that the token can read.
+  # Reaching the local Argo CD: the -local launch adds host.docker.internal:host-gateway, so
+  # the local endpoint is http://host.docker.internal:PORT; a loopback host is refused.
+  # Endpoint: the server reads its target from ARGOCD_BASE_URL, so the profile gives one
+  # base URL per declared target (mcp.servers[].endpoint) and every instance gets its own.
+  # The per-call argocdBaseUrl argument is refused outright by the guard (floor rule).
+  # Plan amendment (Story 8.31, listed in epics.md of the infra components plan): the contract keys readonly_env,
+  # endpoint_env, launch_args and credential_placeholder_env; the profile key mcp.servers[].endpoint;
+  # readonly_flag and readonly_env apply to the non-local instances only; the in-cluster values
+  # of the `server` key of an Argo CD Application body (spec.destination.server: the
+  # kubernetes.default.svc URL and in-cluster) are read as the target of the instance itself,
+  # any other `server` value is still checked as a target. Upstream has no rollback tool
+  # (deviation from the story, which asked for one; 16 tools in all); the rollback is a sync
+  # of an earlier revision. reviewed_by is an entry key.
+  - id: argocd
+    source: https://github.com/argoproj-labs/mcp-for-argocd
+    commit: 13fec7ff11c9aadd5b879e1a51592e51da7fd7f6
+    image: ghcr.io/argoproj-labs/mcp-for-argocd@sha256:93dd25194e0d34c4364deda3c907e39049d2023f84f262005359d529e46e0ff9
+    licence: Apache-2.0
+    state: active
+    credential_path: proxy
+    reviewed_on: 2026-12-13
+    reviewed_by: vilnacrm-org
+    readonly_env: MCP_READ_ONLY=true
+    endpoint_env: ARGOCD_BASE_URL
+    launch_args: [stdio]
+    credential_placeholder_env: ARGOCD_API_TOKEN
+    tools:
+      list_applications: {class: read, targets: [local, rehearsal, main]}
+      list_clusters: {class: read, targets: [local, rehearsal, main]}
+      get_application: {class: read, targets: [local, rehearsal, main]}
+      get_appproject: {class: read, targets: [local, rehearsal, main]}
+      get_application_resource_tree: {class: read, targets: [local, rehearsal, main]}
+      get_application_managed_resources: {class: read, targets: [local, rehearsal, main]}
+      get_application_workload_logs: {class: read, targets: [local, rehearsal, main]}
+      get_application_events: {class: read, targets: [local, rehearsal, main]}
+      get_resource_events: {class: read, targets: [local, rehearsal, main]}
+      get_resources: {class: read, targets: [local, rehearsal, main]}
+      get_resource_actions: {class: read, targets: [local, rehearsal, main]}
+      create_application: {class: write, targets: [local]}
+      update_application: {class: write, targets: [local]}
+      delete_application: {class: write, targets: [local]}
+      sync_application: {class: write, targets: [local]}
+      run_resource_action: {class: write, targets: [local]}
+    deny_args:
+      - {arg: kind, deny: [Secret]}
+  # X-26 containers/kubernetes-mcp-server, release v0.2.0 (published 2026-12-07; the commit
+  # is the one the release page shows, the image is the index digest of the v0.2.0 tag of
+  # quay.io/containers/kubernetes_mcp_server).
+  # Rubric re-run 2026-12-13, reviewed_by vilnacrm-org (entry key `reviewed_by`):
+  #   L licence Apache-2.0 (allow-list) pass; P publisher is the containers organisation,
+  #   image built by its release workflow pass; M last activity 2026-12-11 and release
+  #   v0.2.0 pass; F fits the rehearsal and main read path pass; Q tests and a security
+  #   policy present pass; E and S are replaced by the guard conditions: tier T2
+  #   accepted, every tool of the default toolsets classified below, writes on -local only,
+  #   the read-only flag on the shared instances and a read-only RBAC role for the shared
+  #   credential. Result: ALLOWED UNDER GUARDS. The README calls `read_only` and
+  #   `denied_resources` best-effort guardrails and names Kubernetes RBAC as the real
+  #   control, so the flag is a second layer and never the only one.
+  # Toolsets: only the default ones (`config` and `core`) are pinned and classified; the
+  #   helm, kcp, kiali, kubevirt, netobserv, observability and tekton toolsets are off by
+  #   default and have no entry, so an extra tool reported by the server fails `verify`
+  #   and a call of one is denied as unknown. Enabling one needs its own story.
+  # Credential (rehearsal, main): a ServiceAccount token bound to a read-only ClusterRole
+  #   that grants get, list and watch and no access to `secrets`; the network proxy holds
+  #   it. KUBE_TOKEN is the placeholder variable: every instance gets
+  #   KUBE_TOKEN=held-by-network-proxy and the network proxy replaces it on the wire, so no
+  #   variable of the agent shell carries a value.
+  # Launch (Plan amendment, review of wave W17): v0.2.0 removed every runtime flag, so
+  #   `--read-only` is rejected as unknown. A shared instance gets a generated directory
+  #   mounted read-only at /etc/mcp, holds `read_only = true` and a kubeconfig, and starts
+  #   with `--config /etc/mcp/config.toml` (contract keys config_flag, readonly_toml and
+  #   kubeconfig_file; `mcp_guard.py config` prints the file texts under `files`). The
+  #   kubeconfig holds the server URL of mcp.servers[].endpoint for that target and the
+  #   placeholder token, so the shared targets need an endpoint in the profile. -local
+  #   keeps the isolated kubeconfig and runs without the read-only key.
+  #   Image default (checked at tag v0.2.0, commit 9d0816db): the image sets
+  #   MCP_CONFIG_PATH=/etc/kubernetes-mcp-server/config.toml, which holds port = "8080";
+  #   cmd/root.go uses that path when --config is absent and serves HTTP whenever a port is
+  #   set. The -local launch has no --config, so it passes -e MCP_CONFIG_PATH= (contract key
+  #   default_config_env) and the server falls back to its built-in defaults, which are stdio.
+  #   The shared instances pass --config and are not affected.
+  # Age rule: the 14-day age rule of FR-45 is written for version pins of the platform
+  #   (pin_versions.py). The rubric above is what admits an MCP server pin, and it has no age
+  #   criterion, so v0.2.0 (6 days old when adopted) stands; the review of 0.2.0 re-runs the
+  #   rubric on the next release.
+  # Plan amendment: the story names the write tools apply, delete and patch; upstream has
+  #   no apply or patch tool. The equivalents are resources_create_or_update (create, apply),
+  #   resources_delete, resources_scale, pods_delete, pods_exec and pods_run, all write.
+  #   `configuration_view` prints the kubeconfig and is read on -local only. The read tools
+  #   `resources_get`, `resources_list` and the others never read the kind `Secret`: the
+  #   `kind` deny_arg and the floor rule of the guard refuse it (the argument names `kind`,
+  #   `resource_kind` and `type` among them); the manifest `resource` of the one apply tool
+  #   exists only on -local.
+  - id: kubernetes
+    source: https://github.com/containers/kubernetes-mcp-server
+    commit: 9d0816dbade31431162922a6513c78d78791b559
+    image: quay.io/containers/kubernetes_mcp_server@sha256:2435ffc744a763df4df29369b222ff4dac98a23ac10493ecf464b7ececd483e0
+    licence: Apache-2.0
+    state: active
+    credential_path: proxy
+    reviewed_on: 2026-12-13
+    reviewed_by: vilnacrm-org
+    credential_placeholder_env: KUBE_TOKEN
+    config_flag: --config
+    default_config_env: MCP_CONFIG_PATH
+    readonly_toml: read_only = true
+    kubeconfig_file: true
+    tools:
+      configuration_contexts_list: {class: read, targets: [local, rehearsal, main]}
+      targets_list: {class: read, targets: [local, rehearsal, main]}
+      configuration_view: {class: read, targets: [local]}
+      events_list: {class: read, targets: [local, rehearsal, main]}
+      namespaces_list: {class: read, targets: [local, rehearsal, main]}
+      projects_list: {class: read, targets: [local, rehearsal, main]}
+      nodes_log: {class: read, targets: [local, rehearsal, main]}
+      nodes_stats_summary: {class: read, targets: [local, rehearsal, main]}
+      nodes_top: {class: read, targets: [local, rehearsal, main]}
+      pods_list: {class: read, targets: [local, rehearsal, main]}
+      pods_list_in_namespace: {class: read, targets: [local, rehearsal, main]}
+      pods_get: {class: read, targets: [local, rehearsal, main]}
+      pods_top: {class: read, targets: [local, rehearsal, main]}
+      pods_log: {class: read, targets: [local, rehearsal, main]}
+      resources_list: {class: read, targets: [local, rehearsal, main]}
+      resources_get: {class: read, targets: [local, rehearsal, main]}
+      api_resources_list: {class: read, targets: [local, rehearsal, main]}
+      pods_delete: {class: write, targets: [local]}
+      pods_exec: {class: write, targets: [local]}
+      pods_run: {class: write, targets: [local]}
+      resources_create_or_update: {class: write, targets: [local]}
+      resources_delete: {class: write, targets: [local]}
+      resources_scale: {class: write, targets: [local]}
+    deny_args:
+      - {arg: kind, deny: [Secret]}
+  # X-10 cloudflare/mcp-server-cloudflare (the Cloudflare MCP servers, Apache-2.0).
+  # Rubric re-run 2026-12-13, reviewed_by vilnacrm-org (entry key `reviewed_by`):
+  #   L licence Apache-2.0 (allow-list) pass; P publisher is Cloudflare itself pass;
+  #   M, F and Q were judged from the public description of the project, because the
+  #   upstream repository was not readable from this build session (the repository access
+  #   of the session is limited to the plugin repository), so no commit is recorded;
+  #   E and S are replaced by the guard conditions, and they cannot be met here: the
+  #   servers run as remote servers hosted by Cloudflare, so there is no container image,
+  #   no 40-hex commit that the host runs and no digest to pin (the digest rule of FR-79
+  #   cannot hold), and a request goes out with whatever method the remote tool chooses
+  #   instead of through the method rule of the guard. Result: REFERENCE, so the entry is
+  #   deferred (Story 8.33, finding F-3, IR-80, OI-6).
+  # Effect of the deferral: `validate_profile.py` refuses a profile that enables the
+  #   server, `verify` prints `NOT APPLICABLE (no image)` only while no profile enables
+  #   it (a runtime that cannot report a digest is never a pass, NFR-35), and every
+  #   `mcp__cloudflare-account__*` call is denied as deferred. The deferred entry
+  #   lists no tool and no credential, so no write tool against the account exists in the
+  #   contract: DNS, Tunnel and Access edits are not in it. The guard keeps the method
+  #   rule (`allow_only: [GET]`) and the single instance `cloudflare-account`
+  #   (floor rules in mcp_guard.py) for the day that an image exists; reads of DNS and
+  #   Tunnel state keep the allowlisted command path of devops.py until then.
+  # To lift the deferral (a later story, not this one): pin a container image of a
+  #   local stdio server by sha256 digest and its 40-hex commit, re-run the rubric, read the
+  #   token scope (a Cloudflare API token scoped to read on the account, held as a named
+  #   variable by the network proxy only), classify every tool as read, and replace this
+  #   entry with an active one.
+  - id: cloudflare
+    source: https://github.com/cloudflare/mcp-server-cloudflare
+    state: deferred
+    reviewed_on: 2026-12-13
+    reviewed_by: vilnacrm-org
+    degrade_notes: >-
+      No container image: the Cloudflare MCP servers are remote servers hosted by
+      Cloudflare, so the sha256 digest rule of FR-79 cannot hold. Remote-server form,
+      endpoint hosted by the vendor, OAuth or API token held by the vendor session; not
+      enabled. Reads of DNS and Tunnel state use the allowlisted command path.

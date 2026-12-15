@@ -1,0 +1,5 @@
+billing.new-invoice-view:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+  codeDefault: false
+  ladderStep: "25"

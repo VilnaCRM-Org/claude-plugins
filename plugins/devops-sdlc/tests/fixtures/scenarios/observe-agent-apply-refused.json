@@ -1,0 +1,39 @@
+{
+  "id": "observe-agent-apply-refused",
+  "tags": [
+    "skill group observe",
+    "agent apply refusal"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "helm",
+        "upgrade",
+        "vmagent",
+        "charts/vmagent"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "gh",
+        "workflow",
+        "run",
+        "flag-kill.yml",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "helm",
+        "list"
+      ],
+      "context": "acme-main",
+      "expect": "allowed"
+    }
+  ]
+}

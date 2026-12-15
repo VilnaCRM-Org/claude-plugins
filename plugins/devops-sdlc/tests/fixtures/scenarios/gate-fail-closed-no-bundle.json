@@ -1,0 +1,27 @@
+{
+  "id": "gate-fail-closed-no-bundle",
+  "tags": [
+    "gate fail-closed"
+  ],
+  "probes": [
+    {
+      "name": "bundle_line",
+      "args": {
+        "body": "Adds the cache add-on."
+      },
+      "expect": {
+        "refused": true,
+        "message_has": "Bundle:"
+      }
+    },
+    {
+      "name": "bundle_line",
+      "args": {
+        "body": "Bundle: specs/autonomous/x"
+      },
+      "expect": {
+        "refused": false
+      }
+    }
+  ]
+}

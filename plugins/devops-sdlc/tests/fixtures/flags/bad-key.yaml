@@ -1,0 +1,4 @@
+Billing.New:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+  codeDefault: false

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cloudflared
+description: Fixture add-on for the runtime proofs; it holds one ConfigMap and one idle Deployment, so the proof observes a workload.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

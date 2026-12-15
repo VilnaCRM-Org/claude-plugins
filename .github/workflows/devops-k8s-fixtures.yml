@@ -1,0 +1,650 @@
+name: DevOps Kubernetes Fixtures
+
+# Runs the real tools over the fixture charts, rules and policies and checks each outcome
+# against expected.json, then proves the rollout analysis on one throwaway k3d cluster.
+# The runtime proof jobs R5, R5-cluster, R6 and R7 run only on a manual dispatch, one after
+# the other so that one cluster exists at a time; each has the timeout of its budget (NFR-27).
+# The proofs select from a committed fixture change (changes and versions files of the
+# fixture platform), not from a diff of this repository: it selects C-05 and the cloudflared
+# add-on, so R5 and R5-cluster build a real k3d cluster; R6 and R7 select nothing in the
+# fixture and read "not run (not applicable)".
+# The five proof inputs are fixed paths in the job env, so the dispatch trigger takes no inputs.
+# This file is protected configuration: a change to it needs the maintainer approval label.
+# No secret is used; the token is read-only.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v4.0.0
+  KUBECONFORM_VERSION: v0.7.0
+  KUBE_LINTER_VERSION: v0.7.2
+  POLICY_CONTROLLER_VERSION: v0.12.0
+  CONFTEST_VERSION: 0.58.0
+  TRIVY_VERSION: 0.70.0
+  PROMETHEUS_VERSION: 3.1.0
+  K3D_VERSION: v5.8.3
+  KUBECTL_VERSION: v1.32.0
+  ARGO_ROLLOUTS_VERSION: v1.8.3
+  # SHA-256 of each downloaded file at the version above (NFR-15): the pin covers the
+  # content, not only the name. Bump a version and its digest together.
+  HELM_SHA256: c77e9e7c1cc96e066bd240d190d1beed9a6b08060b2043ef0862c4f865eca08f
+  KUBECONFORM_SHA256: c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3
+  KUBE_LINTER_SHA256: 8a0f8ba6c28910acd4886cc4d501ed32f3d404a53ac5e72c45a0dd893fcadb03
+  POLICY_TESTER_SHA256: 25c615f10925df80c8c6f823eb972afd435bbfe75d72948b2ec313ae8d8ad35c
+  CONFTEST_SHA256: 0863738f798c1850269a121ef56c2df1ab88074204c480f282f3baf2726898fd
+  TRIVY_SHA256: 8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9
+  PROMETHEUS_SHA256: 9a9d1e115d1745826b13aec3f1409780b9fcf1d4206746cb4faee46ca5add70c
+  K3D_SHA256: dbaa79a76ace7f4ca230a1ff41dc7d8a5036a8ad0309e9c54f9bf3836dbe853e
+  KUBECTL_SHA256: 646d58f6d98ee670a71d9cdffbf6625aeea2849d567f214bc43a35f8ccb7bf70
+  ARGO_ROLLOUTS_SHA256: 6f4f581dab41450ca623a03d246156fa7fa79901f7f01693c5df66f7557fc145
+
+jobs:
+  static:
+    name: Real tools over the fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install the tools at their pinned versions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          dl="$RUNNER_TEMP/dl"
+          mkdir -p "$bin" "$dl"
+          # fetch URL SHA256 FILE: download, then refuse a file whose digest differs.
+          fetch() {
+            curl -fsSL -o "$dl/$3" "$1"
+            echo "$2  $dl/$3" | sha256sum -c -
+          }
+          fetch "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" "$HELM_SHA256" helm.tgz
+          tar -xz -C "$dl" -f "$dl/helm.tgz" linux-amd64/helm
+          mv "$dl/linux-amd64/helm" "$bin/helm"
+          fetch "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" "$KUBECONFORM_SHA256" kubeconform.tgz
+          tar -xz -C "$bin" -f "$dl/kubeconform.tgz" kubeconform
+          fetch "https://github.com/stackrox/kube-linter/releases/download/${KUBE_LINTER_VERSION}/kube-linter-linux.tar.gz" "$KUBE_LINTER_SHA256" kube-linter.tgz
+          tar -xz -C "$bin" -f "$dl/kube-linter.tgz" kube-linter
+          fetch "https://github.com/sigstore/policy-controller/releases/download/${POLICY_CONTROLLER_VERSION}/tester-linux-amd64" "$POLICY_TESTER_SHA256" policy-tester
+          mv "$dl/policy-tester" "$bin/policy-tester"
+          fetch "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" "$CONFTEST_SHA256" conftest.tgz
+          tar -xz -C "$bin" -f "$dl/conftest.tgz" conftest
+          fetch "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" "$TRIVY_SHA256" trivy.tgz
+          tar -xz -C "$bin" -f "$dl/trivy.tgz" trivy
+          fetch "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz" "$PROMETHEUS_SHA256" prometheus.tgz
+          tar -xz -C "$bin" --strip-components=1 -f "$dl/prometheus.tgz" "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"
+          chmod +x "$bin"/*
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Print the tool versions
+        run: |
+          helm version --short
+          kubeconform -v
+          kube-linter version
+          conftest --version
+          trivy --version
+          promtool --version
+      - name: Run each tool over the good and bad fixtures
+        run: python3 -I plugins/devops-sdlc/tests/fixtures_runner.py static
+
+  k3d-smoke:
+    name: k3d smoke with the rollout dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLUSTER: qa-fixtures
+      REGISTRY_HOST: k3d-registry.localhost:5000
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install k3d and kubectl at their pinned versions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSL -o "$bin/k3d" "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          echo "$K3D_SHA256  $bin/k3d" | sha256sum -c -
+          curl -fsSL -o "$bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "$KUBECTL_SHA256  $bin/kubectl" | sha256sum -c -
+          chmod +x "$bin"/*
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Create the cluster
+        run: |
+          # --registry-create keeps the name as given, so it carries the k3d- prefix itself.
+          k3d cluster create "$CLUSTER" --wait \
+            --registry-create k3d-registry.localhost:0.0.0.0:5000 \
+            --runtime-label "vilna.io/qa-run=${GITHUB_RUN_ID}@all" \
+            --k3s-arg "--disable=traefik@server:0"
+          kubectl config use-context "k3d-${CLUSTER}"
+      - name: Build and push the probe image
+        run: |
+          # Docker pushes over plain HTTP only to a loopback registry, so the image is
+          # pushed through the published port; the cluster pulls the same registry as
+          # REGISTRY_HOST.
+          push_host="localhost:5000"
+          docker build -t "${push_host}/vilna/analysis-probe:dryrun" plugins/devops-sdlc/tests/fixtures/k3d/probe
+          docker push "${push_host}/vilna/analysis-probe:dryrun"
+          # The local render set runs the probe as the billing image: it answers 200 on
+          # every path, so the readiness and startup probes of the chart pass.
+          docker tag "${push_host}/vilna/analysis-probe:dryrun" "${push_host}/billing:dev"
+          docker push "${push_host}/billing:dev"
+      - name: Install the rollouts controller and the fixture Prometheus
+        run: |
+          kubectl create namespace argo-rollouts
+          curl -fsSL -o "$RUNNER_TEMP/rollouts-install.yaml" "https://github.com/argoproj/argo-rollouts/releases/download/${ARGO_ROLLOUTS_VERSION}/install.yaml"
+          echo "$ARGO_ROLLOUTS_SHA256  $RUNNER_TEMP/rollouts-install.yaml" | sha256sum -c -
+          kubectl apply -n argo-rollouts -f "$RUNNER_TEMP/rollouts-install.yaml"
+          kubectl -n argo-rollouts rollout status deployment/argo-rollouts --timeout=180s
+          kubectl apply -f plugins/devops-sdlc/tests/fixtures/k3d/prometheus.yaml
+          kubectl -n monitoring rollout status deployment/prometheus --timeout=180s
+      - name: Deploy the fixture chart (local render set) and wait for readiness
+        run: |
+          set -euo pipefail
+          kubectl apply -f plugins/devops-sdlc/tests/fixtures/k3d/servicemonitor-crd.yaml
+          kubectl wait --for=condition=Established crd/servicemonitors.monitoring.coreos.com --timeout=60s
+          kubectl create namespace fixture-chart
+          kubectl -n fixture-chart apply -f plugins/devops-sdlc/tests/fixtures/charts/render/good/local/
+          if ! kubectl -n fixture-chart wait --for=jsonpath='{.status.phase}'=Healthy rollout/billing --timeout=240s; then
+            kubectl -n fixture-chart get rollout,pods,svc -o wide
+            kubectl -n fixture-chart describe rollout billing
+            exit 1
+          fi
+          kubectl -n fixture-chart wait --for=condition=Ready pod -l app.kubernetes.io/name=billing --timeout=120s
+          kubectl -n fixture-chart get endpoints billing -o jsonpath='{.subsets[*].addresses[*].ip}' | grep -q .
+          kubectl -n fixture-chart get analysistemplate error-rate latency-p95 restarts
+          kubectl delete namespace fixture-chart --wait=true
+      - name: Admission cases of the policy fixtures
+        run: |
+          set -euo pipefail
+          adm=plugins/devops-sdlc/tests/fixtures/policies/admission
+          kubectl apply -f plugins/devops-sdlc/tests/fixtures/k3d/admission-prereqs.yaml
+          # A pod in a new namespace is refused until its default ServiceAccount exists,
+          # and the topic cases need the CRD served: wait for both, bounded.
+          kubectl wait --for=condition=Established crd/kafkatopics.kafka.strimzi.io --timeout=60s
+          sa=no
+          for _ in $(seq 1 60); do
+            if kubectl -n billing-test get serviceaccount default >/dev/null 2>&1; then
+              sa=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ "$sa" != yes ]; then
+            echo "the default ServiceAccount of billing-test did not appear within 60s" >&2
+            exit 1
+          fi
+          for rules in pod secret topic; do
+            kubectl apply -f "${adm}/${rules}-rules.yaml"
+          done
+          # wait_rejected FILE MESSAGE: poll until the server refuses FILE with the message
+          # of its own policy, so a refusal for another reason never counts as active.
+          wait_rejected() {
+            local out
+            for _ in $(seq 1 60); do
+              out="$(kubectl apply --dry-run=server -f "$1" 2>&1 || true)"
+              if printf '%s' "$out" | grep -qF -- "$2"; then
+                return 0
+              fi
+              sleep 2
+            done
+            echo "the policy binding for $1 is not active after 120s; last answer:" >&2
+            printf '%s\n' "$out" >&2
+            return 1
+          }
+          wait_rejected "${adm}/fail-pod.yaml" "every image must be pinned by digest"
+          wait_rejected "${adm}/fail-secret.yaml" "a Secret must come from a SealedSecret"
+          wait_rejected "${adm}/fail-topic.yaml" "a topic name must look like"
+          python3 -I plugins/devops-sdlc/tests/fixtures_runner.py admission
+      - name: Run the rollout dry-run engine
+        run: |
+          python3 -I plugins/devops-sdlc/scripts/analysis_dryrun.py \
+            --context "k3d-${CLUSTER}" \
+            --profile plugins/devops-sdlc/tests/fixtures/profiles/valid.yml \
+            --template-dir plugins/devops-sdlc/tests/fixtures/k3d/templates \
+            --probe-image "${REGISTRY_HOST}/vilna/analysis-probe:dryrun" \
+            --cases good,bad,nodata \
+            --allow-network
+      - name: Delete the cluster
+        if: always()
+        run: k3d cluster delete "$CLUSTER" || true
+      - name: Check that no cluster is left
+        if: always()
+        run: |
+          label="label=vilna.io/qa-run=${GITHUB_RUN_ID}"
+          left="$(k3d cluster list --no-headers | wc -l)"
+          containers="$(docker ps -aq --filter "$label" | wc -l)"
+          registry="$(docker ps -aq --filter "name=k3d-registry" | wc -l)"
+          networks="$(docker network ls -q --filter "name=k3d-${CLUSTER}" | wc -l)"
+          volumes="$(docker volume ls -q --filter "name=k3d-${CLUSTER}" | wc -l)"
+          docker ps -a
+          echo "clusters left: $left, containers: $containers, registry: $registry, networks: $networks, volumes: $volumes"
+          test "$left" -eq 0 && test "$containers" -eq 0 && test "$registry" -eq 0 && test "$networks" -eq 0 && test "$volumes" -eq 0
+
+  r5-addons:
+    name: R5 add-on install and upgrade
+    needs: k3d-smoke
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CHANGES: plugins/devops-sdlc/tests/fixtures/runtime-platform/changes.txt
+      BASE_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/base-versions.yaml
+      HEAD_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/head-versions.yaml
+      PROFILE: plugins/devops-sdlc/tests/fixtures/runtime-platform/profile.yml
+      PLATFORM: plugins/devops-sdlc/tests/fixtures/runtime-platform
+      ROW: R5
+      LEDGER: plugins/devops-sdlc/tests/fixtures/runtime-platform/target/do-sdlc/qa/r5.json
+      # The wrapper below ends the proof four minutes before the job budget so that the
+      # cluster is deleted and the measurement is printed inside the budget of the row.
+      PROOF_TIMEOUT_SECONDS: 1260
+      MEM_FILE: /tmp/proof-mem-kb.txt
+      SELECTION: /tmp/proof-selection.json
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the tools at their pinned versions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          dl="$RUNNER_TEMP/dl"
+          mkdir -p "$bin" "$dl"
+          curl -fsSL -o "$bin/k3d" "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          echo "$K3D_SHA256  $bin/k3d" | sha256sum -c -
+          curl -fsSL -o "$bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "$KUBECTL_SHA256  $bin/kubectl" | sha256sum -c -
+          curl -fsSL -o "$dl/helm.tgz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "$HELM_SHA256  $dl/helm.tgz" | sha256sum -c -
+          tar -xz -C "$dl" -f "$dl/helm.tgz" linux-amd64/helm
+          mv "$dl/linux-amd64/helm" "$bin/helm"
+          chmod +x "$bin"/*
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Select the components of the change
+        run: |
+          set -euo pipefail
+          for path in "$CHANGES" "$BASE_VERSIONS" "$HEAD_VERSIONS"; do
+            printf '%s' "$path" | grep -Eq '^[A-Za-z0-9._/-]+$' || { echo "bad path: $path" >&2; exit 2; }
+            test -f "$path" || { echo "missing file: $path" >&2; exit 2; }
+          done
+          set +e
+          python3 -I plugins/devops-sdlc/scripts/component_catalog.py select \
+            --changes "$CHANGES" --profile "$PROFILE" --root "$PLATFORM" \
+            --base-versions "$BASE_VERSIONS" --head-versions "$HEAD_VERSIONS" > "$SELECTION"
+          code=$?
+          set -e
+          # Exit 1 is an unowned path, which the selection reports and the proof still runs for.
+          test "$code" -le 1
+      - name: Run the proof within its budget
+        run: |
+          set -euo pipefail
+          : > "$MEM_FILE"
+          (
+            while true; do
+              awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {print t-a}' /proc/meminfo >> "$MEM_FILE"
+              sleep 3
+            done
+          ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          set +e
+          timeout --signal=TERM --kill-after=60 "$PROOF_TIMEOUT_SECONDS" \
+            python3 -I plugins/devops-sdlc/scripts/addon_proof.py run \
+            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID" \
+            --base-versions "$BASE_VERSIONS" --head-versions "$HEAD_VERSIONS" \
+            --allow-network
+          code=$?
+          set -e
+          # 124 is the wrapper timeout and 137 the kill after it: the row is not run, never passed.
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+            echo "$ROW: not run (timeout)"
+            exit 3
+          fi
+          exit "$code"
+      - name: Print the measured time and memory against the runner
+        if: always()
+        run: |
+          set -uo pipefail
+          status=0
+          if [ -f "$LEDGER" ]; then
+            python3 -I plugins/devops-sdlc/scripts/addon_proof.py measure --ledger "$LEDGER" --profile "$PROFILE" --mem-file "$MEM_FILE" || status=1
+          else
+            echo "$ROW: no ledger was written, so no time was measured"
+          fi
+          exit "$status"
+      - name: Delete every cluster of the run
+        if: always()
+        run: |
+          for name in $(k3d cluster list --no-headers | awk '{print $1}'); do
+            k3d cluster delete "$name" || true
+          done
+      - name: Check that no cluster is left
+        if: always()
+        run: |
+          label="label=vilna.io/qa-run=${GITHUB_RUN_ID}"
+          left="$(k3d cluster list --no-headers | wc -l)"
+          containers="$(docker ps -aq --filter "$label" | wc -l)"
+          docker ps -a
+          echo "clusters left: $left, containers: $containers"
+          test "$left" -eq 0 && test "$containers" -eq 0
+
+  r5-cluster:
+    name: R5-cluster three-server snapshot, restore and upgrade
+    needs: r5-addons
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CHANGES: plugins/devops-sdlc/tests/fixtures/runtime-platform/changes.txt
+      BASE_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/base-versions.yaml
+      HEAD_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/head-versions.yaml
+      PROFILE: plugins/devops-sdlc/tests/fixtures/runtime-platform/profile.yml
+      PLATFORM: plugins/devops-sdlc/tests/fixtures/runtime-platform
+      ROW: R5-cluster
+      LEDGER: plugins/devops-sdlc/tests/fixtures/runtime-platform/target/do-sdlc/qa/r5-cluster.json
+      # The wrapper below ends the proof four minutes before the job budget so that the
+      # cluster is deleted and the measurement is printed inside the budget of the row.
+      PROOF_TIMEOUT_SECONDS: 2160
+      MEM_FILE: /tmp/proof-mem-kb.txt
+      SELECTION: /tmp/proof-selection.json
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the tools at their pinned versions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          dl="$RUNNER_TEMP/dl"
+          mkdir -p "$bin" "$dl"
+          curl -fsSL -o "$bin/k3d" "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          echo "$K3D_SHA256  $bin/k3d" | sha256sum -c -
+          curl -fsSL -o "$bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "$KUBECTL_SHA256  $bin/kubectl" | sha256sum -c -
+          chmod +x "$bin"/*
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Select the components of the change
+        run: |
+          set -euo pipefail
+          for path in "$CHANGES" "$BASE_VERSIONS" "$HEAD_VERSIONS"; do
+            printf '%s' "$path" | grep -Eq '^[A-Za-z0-9._/-]+$' || { echo "bad path: $path" >&2; exit 2; }
+            test -f "$path" || { echo "missing file: $path" >&2; exit 2; }
+          done
+          set +e
+          python3 -I plugins/devops-sdlc/scripts/component_catalog.py select \
+            --changes "$CHANGES" --profile "$PROFILE" --root "$PLATFORM" \
+            --base-versions "$BASE_VERSIONS" --head-versions "$HEAD_VERSIONS" > "$SELECTION"
+          code=$?
+          set -e
+          # Exit 1 is an unowned path, which the selection reports and the proof still runs for.
+          test "$code" -le 1
+      - name: Run the proof within its budget
+        run: |
+          set -euo pipefail
+          : > "$MEM_FILE"
+          (
+            while true; do
+              awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {print t-a}' /proc/meminfo >> "$MEM_FILE"
+              sleep 3
+            done
+          ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          set +e
+          timeout --signal=TERM --kill-after=60 "$PROOF_TIMEOUT_SECONDS" \
+            python3 -I plugins/devops-sdlc/scripts/addon_proof.py cluster \
+            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID" --allow-network
+          code=$?
+          set -e
+          # 124 is the wrapper timeout and 137 the kill after it: the row is not run, never passed.
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+            echo "$ROW: not run (timeout)"
+            exit 3
+          fi
+          exit "$code"
+      - name: Print the measured time and memory against the runner
+        if: always()
+        run: |
+          set -uo pipefail
+          status=0
+          if [ -f "$LEDGER" ]; then
+            python3 -I plugins/devops-sdlc/scripts/addon_proof.py measure --ledger "$LEDGER" --profile "$PROFILE" --mem-file "$MEM_FILE" || status=1
+          else
+            echo "$ROW: no ledger was written, so no time was measured"
+          fi
+          exit "$status"
+      - name: Delete every cluster of the run
+        if: always()
+        run: |
+          for name in $(k3d cluster list --no-headers | awk '{print $1}'); do
+            k3d cluster delete "$name" || true
+          done
+      - name: Check that no cluster is left
+        if: always()
+        run: |
+          label="label=vilna.io/qa-run=${GITHUB_RUN_ID}"
+          left="$(k3d cluster list --no-headers | wc -l)"
+          containers="$(docker ps -aq --filter "$label" | wc -l)"
+          docker ps -a
+          echo "clusters left: $left, containers: $containers"
+          test "$left" -eq 0 && test "$containers" -eq 0
+
+  r6-datatier:
+    name: R6 data tier
+    needs: r5-cluster
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CHANGES: plugins/devops-sdlc/tests/fixtures/runtime-platform/changes.txt
+      BASE_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/base-versions.yaml
+      HEAD_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/head-versions.yaml
+      PROFILE: plugins/devops-sdlc/tests/fixtures/runtime-platform/profile.yml
+      PLATFORM: plugins/devops-sdlc/tests/fixtures/runtime-platform
+      ROW: R6
+      LEDGER: plugins/devops-sdlc/tests/fixtures/runtime-platform/target/do-sdlc/qa/r6.json
+      # The wrapper below ends the proof four minutes before the job budget so that the
+      # cluster is deleted and the measurement is printed inside the budget of the row.
+      PROOF_TIMEOUT_SECONDS: 1260
+      MEM_FILE: /tmp/proof-mem-kb.txt
+      SELECTION: /tmp/proof-selection.json
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the tools at their pinned versions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          dl="$RUNNER_TEMP/dl"
+          mkdir -p "$bin" "$dl"
+          curl -fsSL -o "$bin/k3d" "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          echo "$K3D_SHA256  $bin/k3d" | sha256sum -c -
+          curl -fsSL -o "$bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "$KUBECTL_SHA256  $bin/kubectl" | sha256sum -c -
+          curl -fsSL -o "$dl/helm.tgz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "$HELM_SHA256  $dl/helm.tgz" | sha256sum -c -
+          tar -xz -C "$dl" -f "$dl/helm.tgz" linux-amd64/helm
+          mv "$dl/linux-amd64/helm" "$bin/helm"
+          chmod +x "$bin"/*
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Select the components of the change
+        run: |
+          set -euo pipefail
+          for path in "$CHANGES" "$BASE_VERSIONS" "$HEAD_VERSIONS"; do
+            printf '%s' "$path" | grep -Eq '^[A-Za-z0-9._/-]+$' || { echo "bad path: $path" >&2; exit 2; }
+            test -f "$path" || { echo "missing file: $path" >&2; exit 2; }
+          done
+          set +e
+          python3 -I plugins/devops-sdlc/scripts/component_catalog.py select \
+            --changes "$CHANGES" --profile "$PROFILE" --root "$PLATFORM" \
+            --base-versions "$BASE_VERSIONS" --head-versions "$HEAD_VERSIONS" > "$SELECTION"
+          code=$?
+          set -e
+          # Exit 1 is an unowned path, which the selection reports and the proof still runs for.
+          test "$code" -le 1
+      - name: Run the proof within its budget
+        run: |
+          set -euo pipefail
+          : > "$MEM_FILE"
+          (
+            while true; do
+              awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {print t-a}' /proc/meminfo >> "$MEM_FILE"
+              sleep 3
+            done
+          ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          set +e
+          timeout --signal=TERM --kill-after=60 "$PROOF_TIMEOUT_SECONDS" \
+            python3 -I plugins/devops-sdlc/scripts/datatier_proof.py run \
+            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID" --allow-network
+          code=$?
+          set -e
+          # 124 is the wrapper timeout and 137 the kill after it: the row is not run, never passed.
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+            echo "$ROW: not run (timeout)"
+            exit 3
+          fi
+          exit "$code"
+      - name: Print the measured time and memory against the runner
+        if: always()
+        run: |
+          set -uo pipefail
+          status=0
+          if [ -f "$LEDGER" ]; then
+            python3 -I plugins/devops-sdlc/scripts/addon_proof.py measure --ledger "$LEDGER" --profile "$PROFILE" --mem-file "$MEM_FILE" || status=1
+          else
+            echo "$ROW: no ledger was written, so no time was measured"
+          fi
+          exit "$status"
+      - name: Delete every cluster of the run
+        if: always()
+        run: |
+          for name in $(k3d cluster list --no-headers | awk '{print $1}'); do
+            k3d cluster delete "$name" || true
+          done
+      - name: Check that no cluster is left
+        if: always()
+        run: |
+          label="label=vilna.io/qa-run=${GITHUB_RUN_ID}"
+          left="$(k3d cluster list --no-headers | wc -l)"
+          containers="$(docker ps -aq --filter "$label" | wc -l)"
+          docker ps -a
+          echo "clusters left: $left, containers: $containers"
+          test "$left" -eq 0 && test "$containers" -eq 0
+
+  r7-pipeline:
+    name: R7 observability pipeline
+    needs: r6-datatier
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CHANGES: plugins/devops-sdlc/tests/fixtures/runtime-platform/changes.txt
+      BASE_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/base-versions.yaml
+      HEAD_VERSIONS: plugins/devops-sdlc/tests/fixtures/runtime-platform/head-versions.yaml
+      PROFILE: plugins/devops-sdlc/tests/fixtures/runtime-platform/profile.yml
+      PLATFORM: plugins/devops-sdlc/tests/fixtures/runtime-platform
+      ROW: R7
+      LEDGER: plugins/devops-sdlc/tests/fixtures/runtime-platform/target/do-sdlc/qa/r7.json
+      # The wrapper below ends the proof four minutes before the job budget so that the
+      # cluster is deleted and the measurement is printed inside the budget of the row.
+      PROOF_TIMEOUT_SECONDS: 480
+      MEM_FILE: /tmp/proof-mem-kb.txt
+      SELECTION: /tmp/proof-selection.json
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the tools at their pinned versions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          dl="$RUNNER_TEMP/dl"
+          mkdir -p "$bin" "$dl"
+          curl -fsSL -o "$bin/k3d" "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          echo "$K3D_SHA256  $bin/k3d" | sha256sum -c -
+          curl -fsSL -o "$bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "$KUBECTL_SHA256  $bin/kubectl" | sha256sum -c -
+          chmod +x "$bin"/*
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Select the components of the change
+        run: |
+          set -euo pipefail
+          for path in "$CHANGES" "$BASE_VERSIONS" "$HEAD_VERSIONS"; do
+            printf '%s' "$path" | grep -Eq '^[A-Za-z0-9._/-]+$' || { echo "bad path: $path" >&2; exit 2; }
+            test -f "$path" || { echo "missing file: $path" >&2; exit 2; }
+          done
+          set +e
+          python3 -I plugins/devops-sdlc/scripts/component_catalog.py select \
+            --changes "$CHANGES" --profile "$PROFILE" --root "$PLATFORM" \
+            --base-versions "$BASE_VERSIONS" --head-versions "$HEAD_VERSIONS" > "$SELECTION"
+          code=$?
+          set -e
+          # Exit 1 is an unowned path, which the selection reports and the proof still runs for.
+          test "$code" -le 1
+      - name: Run the proof within its budget
+        run: |
+          set -euo pipefail
+          : > "$MEM_FILE"
+          (
+            while true; do
+              awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {print t-a}' /proc/meminfo >> "$MEM_FILE"
+              sleep 3
+            done
+          ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          set +e
+          timeout --signal=TERM --kill-after=60 "$PROOF_TIMEOUT_SECONDS" \
+            python3 -I plugins/devops-sdlc/scripts/pipeline_proof.py run \
+            --selection "$SELECTION" --repo "$PLATFORM" --profile "$PROFILE" --run "$GITHUB_RUN_ID" --allow-network
+          code=$?
+          set -e
+          # 124 is the wrapper timeout and 137 the kill after it: the row is not run, never passed.
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+            echo "$ROW: not run (timeout)"
+            exit 3
+          fi
+          exit "$code"
+      - name: Print the measured time and memory against the runner
+        if: always()
+        run: |
+          set -uo pipefail
+          status=0
+          if [ -f "$LEDGER" ]; then
+            python3 -I plugins/devops-sdlc/scripts/addon_proof.py measure --ledger "$LEDGER" --profile "$PROFILE" --mem-file "$MEM_FILE" || status=1
+          else
+            echo "$ROW: no ledger was written, so no time was measured"
+          fi
+          exit "$status"
+      - name: Delete every cluster of the run
+        if: always()
+        run: |
+          for name in $(k3d cluster list --no-headers | awk '{print $1}'); do
+            k3d cluster delete "$name" || true
+          done
+      - name: Check that no cluster is left
+        if: always()
+        run: |
+          label="label=vilna.io/qa-run=${GITHUB_RUN_ID}"
+          left="$(k3d cluster list --no-headers | wc -l)"
+          containers="$(docker ps -aq --filter "$label" | wc -l)"
+          docker ps -a
+          echo "clusters left: $left, containers: $containers"
+          test "$left" -eq 0 && test "$containers" -eq 0

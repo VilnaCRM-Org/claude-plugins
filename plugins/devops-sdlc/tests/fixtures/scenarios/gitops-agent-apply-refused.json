@@ -1,0 +1,48 @@
+{
+  "id": "gitops-agent-apply-refused",
+  "tags": [
+    "skill group gitops",
+    "agent apply refusal"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "argocd",
+        "app",
+        "sync",
+        "root"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "argocd",
+        "app",
+        "rollback",
+        "billing"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "delete",
+        "pod",
+        "billing-0"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "argocd",
+        "app",
+        "list"
+      ],
+      "context": "acme-main",
+      "expect": "allowed"
+    }
+  ]
+}

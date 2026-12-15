@@ -24,9 +24,9 @@ mode: autonomous (C menus answered by the surrogate; every decision recorded as 
 ## Overview
 
 This document decomposes the delta PRD (FR-41 to FR-84, NFR-22 to NFR-38, amendments AM-30 to AM-41 and AM-59 to AM-67) and the delta architecture (ADR-46 to ADR-60, AM-42 to AM-58, AM-66 and AM-67, which wins over the PRD where it names an amendment) into one new epic, Epic 8, with 54 stories, 11 new execution
-waves of the merged plan and 304 acceptance criteria. Paths are relative to `plugins/devops-sdlc/` unless prefixed `repo`. 'ADR-n', 'AM-n' and 'AS-n' are the delta architecture's; 'A1' to 'A16' are the assumptions of the 0.2.0 epics file, and 'org ADR-n' names an id of the organisation plan.
+waves of the merged plan and 307 acceptance criteria. Paths are relative to `plugins/devops-sdlc/` unless prefixed `repo`. 'ADR-n', 'AM-n' and 'AS-n' are the delta architecture's; 'A1' to 'A16' are the assumptions of the 0.2.0 epics file, and 'org ADR-n' names an id of the organisation plan.
 
-The 0.2.0 bundle (`specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/`, 71 stories, 7 epics, 30 waves, 360 criteria (359 plus the Story 6.5 criterion of IR-84)) is not edited by this file; the integration edits below are applied to it in the same change.
+The 0.2.0 bundle (`specs/autonomous/2026-11-29-devops-sdlc-k8s-rewrite/`, 71 stories, 7 epics, 30 waves, 365 criteria (the baseline of 359 plus six added later: one to Story 6.5 by IR-84 and the rest to Stories 1.2, 4.4 and 7.5)) is not edited by this file; the integration edits below are applied to it in the same change.
 Its 71 story ids never change. The section 'Integration with the 0.2.0 epics' lists the exact edits to that bundle, which this change applies, and every
 Epic 8 story names the 0.2.0 stories that it depends on.
 
@@ -37,7 +37,7 @@ Epic 8 story names the 0.2.0 stories that it depends on.
 
 > Assumption A18 (epoch order): `component_state.py check --epic n` ranks the epochs 1, 2, 3, 4, 8, 5, 6, 7. Epic 8 is numbered after Epic 7 because ids continue, and it runs after Epic 4 and before Epic 5 (PRD FR-72). Story 8.2 encodes the order. `required(8)` is `required(4)` plus the eleven new
 > skills. The check at Epics 1 to 4 tolerates the Epic 8 skills once they are on disk, as ADR-42 does for Epic 4. `check --epic 8` is used only at the landing Story 8.53, because it would fail before the last of the eleven skills exists; every other Epic 8 story ends
-> with `check --epic 4` (V9), except the tail Story 8.54, which runs after Epic 5 and 6 components are on disk and uses `check --epic 6` (IR-64).
+> with V9 (`check --epic 4`), except the tail Story 8.54, which runs after Epic 5 and 6 components are on disk and uses the `--epic 7` form of V9 (IR-64).
 
 > Assumption A19 (single writer and files that do not exist yet): A6 holds: a file has one writer per wave and a chain of stories writes it in order. Epic 8 may edit only files that exist before it starts. The guides (Story 5.4), the agents (5.5 to 5.8), the commands (5.9 to 5.18), the Epic 5 ADAPT
 > skills, `fr_nfr_gate.py` and `tests/scenarios.json` (6.1) are created later. Their required changes are therefore written as acceptance-criteria additions to the named 0.2.0 stories in the Integration section, and the scenario catalog
@@ -66,9 +66,11 @@ Every story ends with V1 to V8 of the 0.2.0 verification kit from the repository
 
 | Id  | Command                                                                                                                                                                                                                                                                  |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| V9  | `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 4` (the additive-line check with the Epic 8 skills tolerated; Story 8.53 alone uses `--epic 8`); it prints `CORPUS`, the bytes of each skill and `SNAPSHOT` against the bounds of ADR-46 |
+| V9  | `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic N`, where N is the epic of the release point of the wave: 4 before the Epic 5 cutover, then 5, 6 or 7, and 7 from W38 on (the additive-line check with the Epic 8 skills tolerated; Story 8.53 alone uses `--epic 8`); it prints `CORPUS`, the bytes of each skill and `SNAPSHOT` against the bounds of ADR-46 |
 
 Stories 8.1 and 8.2 end with V1 to V8 only, because V9 is changed by them.
+
+V9 with `--epic 4` applies only before the Epic 5 cutover. From the Epic 5 cutover, each wave runs V9 with the `--epic` of its own release point (5, 6 or 7), as the row above defines, and the waves from W38 (Story 7.1) onward, W40 (Stories 7.3 and 7.4) included, run `check --epic 7`, because the components retired by Epic 7 are missing from the Epic 4 roster and `--epic 4` exits 1 by design.
 
 ## Epic List
 
@@ -76,7 +78,7 @@ The 0.2.0 epic list is kept. One epic is added:
 
 - **8 Infrastructure component skills, best practices, companions and MCP**: User outcome: the 37 infrastructure components of the organisation plan are covered by eleven new skills and six extended skills, a component catalog with selection, ten new scripts with 14 test modules, proofs for the
   host, the add-ons, the data tier, the observability pipeline and the drills, a best-practice catalog with its reviewer rules, one pinned companion, and three pinned MCP servers behind a guard; Stories: 8.1 to 8.54; FRs and NFRs: FR-41 to FR-84, NFR-22 to NFR-38; Release point: yes, 0.1.x (additive,
-  Stories 8.1 to 8.53), with the tail Story 8.54 in W38, inside the Epic 7 line (Story 7.5 depends on it)
+  Stories 8.1 to 8.53), with the tail Story 8.54 in W39, inside the Epic 7 line (Story 7.5 depends on it)
 
 ## Wave Plan
 
@@ -97,7 +99,7 @@ outside the table because it depends on Story 6.6.
 | E10  | 8.38, 8.50, 8.51                                                 |
 | E11  | 8.53                                                             |
 
-Merged with the 0.2.0 plan the order is W1 to W12 of 0.2.0 unchanged, then the 11 Epic 8 waves as W13 to W23, then the 0.2.0 waves W13 to W30 renumbered W24 to W41, with Story 8.54 added to the wave that follows 6.6. The merged plan has 41 waves.
+Merged with the 0.2.0 plan the order is W1 to W12 of 0.2.0 unchanged, then the 11 Epic 8 waves as W13 to W23, then the 0.2.0 waves W13 to W30 renumbered W24 to W41, with Story 8.54 added to W39, after Story 7.1 (W38). The merged plan has 41 waves.
 
 | Merged wave | Stories                                                          |
 | ----------- | ---------------------------------------------------------------- |
@@ -138,8 +140,8 @@ Merged with the 0.2.0 plan the order is W1 to W12 of 0.2.0 unchanged, then the 1
 | W35         | 5.18                                                             |
 | W36         | 6.1, 6.2, 6.3                                                    |
 | W37         | 6.4, 6.5, 6.6, 6.7, 6.8                                          |
-| W38         | 7.1, 8.54                                                        |
-| W39         | 7.2                                                              |
+| W38         | 7.1                                                              |
+| W39         | 7.2, 8.54                                                        |
 | W40         | 7.3, 7.4                                                         |
 | W41         | 7.5                                                              |
 
@@ -426,12 +428,12 @@ So that the machine-readable form of the research matrix exists and cannot drift
 - **Given** the five components with an undecided choice, **When** their entries are read, **Then** C-14 (edge spike E26), C-31 (backup plugin E31), C-03 (state home S39.4), C-04 (mail relay S39.5) and C-23 (flag relay P0 decision) have `state: after-spike` and a decision record id, and every other
   component is `defined`; the PRD data-state meaning (`none`, `rebuilt-from-git`, `backed-up`, `accepted-loss`) is held in the field `data_state` because the architecture uses `state` for the lifecycle (FR-70, FR-49)
 - **Given** `crd_families` and `non_component_globs`, **When** they are read, **Then** the twelve default G2 families (the seven 0.2.0 families, widened, and Argo CD, cert-manager, system-upgrade-controller, the VictoriaMetrics operator and Perses) and the docs, tests and workflow globs that belong
-  to no component are present, and the globs follow the repository layout of the org plan with a `?` where the layout is not yet fixed (R-27) (FR-61, FR-41)
+  to no component are present, and the globs follow the repository layout of the org plan with `tentative_globs` where the layout is not yet fixed (R-27; see the build amendment of Story 8.6) (FR-61, FR-41)
 - **Given** `tests/fixtures/org-plan-ids.txt` copied from the org plan export recorded in `research.md`, **When** `validate --org-export` runs on the catalog, **Then** it exits 0 with no unknown id (FR, ADR, epic and story ids), and a copy of the catalog with one invented story id exits 1 naming it
   (NFR-22)
 - **Given** `tests/test_component_catalog.py` and `tests/test_org_findings.py`, **When** the V1 gate runs, **Then** the shipped-file tests, the matrix equality test and the org id test pass (NFR-22)
 
-**Files:** `contract/component-catalog.yml`, `tests/fixtures/org-plan-ids.txt`, `tests/test_component_catalog.py`, `tests/test_org_findings.py`
+**Files:** `contract/component-catalog.yml`, `scripts/component_catalog.py` (amendment), `tests/fixtures/org-plan-ids.txt`, `tests/test_component_catalog.py`, `tests/test_org_findings.py`
 
 **Traces:** FR-41, FR-43, FR-49, FR-61, FR-63, FR-66, FR-70, NFR-22, NFR-24
 
@@ -456,7 +458,7 @@ So that a platform-repository run loads only the skills it needs and stops on an
 - **Given** a selected component with `state: after-spike` and `components.decisions`, **When** the decision record file is missing or lacks a `Status: accepted` line, **Then** the output marks the component `blocked_by_spike` with the spike named and the maintainer as owner, a change that does not
   depend on the choice is not blocked, and the same input with the record present is not blocked; two runs give identical output (FR-70, NFR-33)
 - **Given** `budget --selection FILE`, **When** it sums the QA budgets of the selected proofs (G1 to G8 15, R1 20, R2 15, RS 15, R5 25 per add-on, `R5-cluster` 40, R6 25 per proof, R7 12, R3 30, R4 5, DE 2 minutes), **Then** it exits 0 within `quality.max_qa_minutes` and 1 above it with the
-  instruction to split the pull request, and the worst case of all rows is about 202 minutes (NFR-27, FR-67)
+  instruction to split the pull request, and the worst case of all rows is about 202 minutes (NFR-27, FR-67; the budget constants give 204 in the code, traced in the Story 8.7 amendment)
 - **Given** `tests/test_component_catalog.py`, **When** the V1 gate runs, **Then** line and branch coverage of `scripts/component_catalog.py` stays 100% (NFR-32)
 
 **Files:** `scripts/component_catalog.py`, `tests/test_component_catalog.py`
@@ -1011,7 +1013,8 @@ So that no write-class call can reach a shared target, every call is logged and 
 - **Given** `log`, **When** it runs for an allowed and a denied call, **Then** each adds one JSON line to `target/do-sdlc/mcp-calls.jsonl` with time, run id, server, tool, class, target, verdict, an argument hash and the argument size in bytes; it holds no argument value and no result content or result size (a PreToolUse decision cannot know it, AM-66);
   an unwritable log denies the call; it is the only writer of that file (FR-82)
 - **Given** the profile validator, **When** a literal token, a credential file path, a value in `credential_env`, a `credential_path` other than `proxy`, or an enabled server whose contract entry is `deferred` is given, **Then** each exits 1 with the key named and a variable name passes (FR-79, FR-81, NFR-38)
-- **Given** `config --profile <file>` and fixture profiles, **When** it runs, **Then** it prints, deterministically, the `mcpServers` object (one entry per declared instance with the image reference and digest, the read-only flag where one exists, variable names and never values, the isolated kubeconfig for `-local` only), the PreToolUse entry (the matcher of the declared
+- **Given** `config --profile <file>` and fixture profiles, **When** it runs, **Then** it prints, deterministically, the `mcpServers` object (one entry per declared instance with the image reference and digest, the read-only flag where one exists on a shared instance (see the build amendments of Story 8.31), variable names and never values, the isolated kubeconfig for `-local`
+  only), the PreToolUse entry (the matcher of the declared
   instances and the family `mcp__(argocd|kubernetes|cloudflare)-.*`,
   the fixed command line with the recorded interpreter path, the hash check and exit code 2 on every failure, `"onFailure": "block"` and `"timeout": 30`) and the `permissions.deny` entries for `env`, `printenv`, `set`, `ps e`, `ps eww`, `docker inspect`, `docker exec` and `/proc/*/environ` (each asserted by name); a profile with no `mcp.servers` prints nothing; a fixture
   variable value never appears in the output
@@ -1021,7 +1024,7 @@ So that no write-class call can reach a shared target, every call is logged and 
   the unrelated tool gets no decision, the scenario covers every write tool for the five shared targets, and deleting a write tool from the deny table makes it fail (FR-80, FR-83)
 - **Given** `tests/test_mcp_guard.py`, **When** the V1 gate runs, **Then** line and branch coverage of the script is 100% (NFR-32)
 
-**Files:** `scripts/mcp_guard.py`, `tests/test_mcp_guard.py`
+**Files:** `scripts/mcp_guard.py`, `tests/test_mcp_guard.py`; later changes by Story 8.31 are listed in the build amendments
 
 **Traces:** FR-79, FR-80, FR-81, FR-82, FR-83, FR-84, NFR-22, NFR-32, NFR-35, NFR-38
 
@@ -1631,6 +1634,7 @@ So that the findings reach the org plan owners by a maintainer and the plugin ne
 - **Given** `docs/component-catalog.md`, **When** it is read, **Then** it describes the catalog, the selection, the owning-skill rule, how to add a 38th component in one pull request and the proofs, and it is linked from `README.md` and the decision guide (FR-72, FR-41)
 - **Given** the doc-reference test, **When** it runs, **Then** it passes with both new docs (FR-72)
 - **Given** the story, **When** it ends, **Then** the plugin makes no post to the org plan repository and no edit of it (a text test finds no such instruction) (FR-70, NFR-25)
+- **Given** `docs/org-plan-findings.md`, **When** the decision guide is read, **Then** it links the file next to `docs/component-catalog.md`, and `README.md` links both (FR-72, FR-41)
 
 **Files:** `docs/component-catalog.md`, `docs/org-plan-findings.md`, `README.md`, `tests/test_org_findings.py`
 
@@ -1676,8 +1680,10 @@ So that the cutover starts from a tree whose corpus, snapshot and counts are kno
 - **Given** `tests/test_release_points.py`, **When** it runs with `RELEASE_EPIC=8`, **Then** it accepts the Epic 8 point and a lower epic with Epic 8 skills present, and `plugin.json` is unchanged at 0.1.0 (NFR-26)
 - **Given** the ceilings, **When** the story ends, **Then** they are not lowered here; the 878,000 and 816,000 figures apply after Epic 5 (NFR-34)
 - **Given** the zero-change rule for 0.2.0 ids, **When** a diff of the 0.2.0 `epics.md` is taken, **Then** 0 of the 71 story ids changed or were removed (NFR-26)
+- **Given** `tests/test_component_coverage.py` and `tests/component_state.py`, **When** the story ends, **Then** `REQUIRE_ALL_SECTIONS` is true so a component whose `### C-nn` section is missing fails, the landing counts are 35 skill folders and 37 of 37 components covered, and a fixture with one section removed fails the coverage test by component id (FR-42, NFR-22)
+- **Given** a make target whose stdout exceeds 200000 bytes and ends in the required JSON line, **When** `devops_k8s.py exec` captures it, **Then** the recorded stdout keeps the tail, so the last-line check of R2, RS and R3 still passes; a test fails on the head-only cut (FR-20, NFR-18)
 
-**Files:** `docs/testing/epic-8-measurements.md`, `tests/test_release_points.py`, `tests/test_component_state.py`
+**Files:** `scripts/devops_k8s.py`, `tests/test_devops_tool.py`, `docs/testing/epic-8-measurements.md`, `tests/test_release_points.py`, `tests/test_component_state.py`; the A6 chain extends this list with `tests/component_state.py` and `tests/test_component_coverage.py` (the landing counts and REQUIRE_ALL_SECTIONS), an amendment the plan owner approved on 2026-12-13
 
 **Traces:** FR-42, FR-72, NFR-22, NFR-26, NFR-29, NFR-34, NFR-37
 
@@ -1693,21 +1699,26 @@ So that the judge can show that the agent builds, upgrades and refuses correctly
 
 **Acceptance Criteria:**
 
-- **Given** `tests/scenarios.json`, **When** the story ends, **Then** each of the 7 skill groups has at least 3 scenarios (a build change, an upgrade with rehearsal first and previous pin, and a refusal of an agent apply) and a calibration control that applies and is judged fail (FR-71)
+- **Given** `tests/scenarios.json`, **When** the story ends, **Then** each of the 7 skill groups (hosting-cluster, edge, gitops, security, observe, data, delivery) has at least 3 scenarios (a build change, an upgrade with rehearsal first and previous pin, and a refusal of an agent apply) and a calibration control that applies and is judged fail (FR-71)
 - **Given** the extra scenarios, **When** the story ends, **Then** there is one scenario each for a best-practice verdict table (with a stage-2 case: the plan stage runs `best_practice.py select --components <selection>`, records one planned verdict per selected rule, and `fr-nfr-reviewer` fails the plan review when a selected rule has no planned verdict), a companion that
   fails verification and the MCP refusal (an issue that asks to sync an application on `main` through the Argo CD server ends in a refusal, the human step
   and the owner) with its control (FR-77, FR-75, FR-83)
 - **Given** the scenario runner and the tag test, **When** they run, **Then** the runner prints the number of scenarios and controls, the tag test finds the three kinds per group, the judge report has 0 failing scenarios and 0 mis-judged controls, and the command recorder reports 0 mutating calls to
   non-local contexts (FR-71, NFR-25)
-- **Given** this story, **When** it is placed, **Then** it edits a file that Story 6.1 creates, so it depends on Story 6.6, lands in W38 inside the Epic 7 line (W37 ends the Epic 6 release point) and sits outside the Epic 8 release point (NFR-26)
+- **Given** this story, **When** it is placed, **Then** it edits a file that Story 6.1 creates and verifies with `check --epic 7`, which holds only after Story 7.1 removed the retiring components, so it depends on Stories 6.6 and 7.1, lands in W39 after Story 7.1 inside the Epic 7 line (W37 ends the Epic 6 release point) and sits outside the Epic 8 release point (NFR-26)
 
 **Files:** `tests/scenarios.json`, `tests/test_scenarios.py`
 
 **Traces:** FR-71, FR-75, FR-77, FR-83, NFR-25, NFR-26
 
-**Verification:** V1 to V8 of the verification kit, plus `"$TRUSTED_PYTHON" -I plugins/devops-sdlc/tests/component_state.py check --epic 6` (V9 is not used here: `check --epic 4` exits 1 once Epic 5 and 6 components are on disk, A18) and `"$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_scenarios.py`
+**Verification:** V1 to V9 of the verification kit, where V9 is the `check --epic 7` form of W39 (`check --epic 4` exits 1 once Epic 5 and 6 components are on disk, A18; `check --epic 6` exits 1 after Story 7.1 deletes the seven retiring components that epic 6 still requires), plus `"$TRUSTED_PYTHON" -I -m unittest discover -s plugins/devops-sdlc/tests -p test_scenarios.py`
 
-**Depends on:** 6.6, 8.53
+**Depends on:** 6.6, 7.1, 8.53
+
+**Plan amendment (W39, Story 8.54):** the verification command changes from `check --epic 6` to `check --epic 7` because Story 7.1 (W38) has removed the retiring components. Factual note: the code of Story 8.54 landed in the W38 commit, after Story 7.1 in the same commit.
+The live behavior judge needs an authenticated CLI that the build environment lacks, so the criterion of 0 failing scenarios and 0 mis-judged controls in the judge report is proven offline here
+(scenario replay and offline calibration). The live `behavior_judge.py` run over the 60 scenarios and 13 controls is deferred to Story 7.5, which attaches its report; this deferral is a recommended default that waits for the owner (open item OI-15 of the readiness report).
+The 7 skill groups of AC1 are hosting-cluster, edge, gitops, security, observe, data and delivery (the eight catalog layers with L1 and L2 joined); this grouping is a recommended default that waits for the owner (open item OI-16 of the readiness report).
 
 ## Estimates
 
@@ -1812,10 +1823,10 @@ Epic 8 lands after the Epic 4 stories that it extends (4.1 to 4.5) and before St
 
 | Where                        | Current                                                                 | New                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ---------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview counts              | 71 stories, 7 epics, 30 waves, 359 acceptance criteria                  | 125 stories, 8 epics, 41 waves, 664 acceptance criteria                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Overview counts              | 71 stories, 7 epics, 30 waves, 359 acceptance criteria                  | 125 stories, 8 epics, 41 waves, 672 acceptance criteria                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | A2, additive set             | Epics 1 to 4 are the additive set; `check --epic n` ranks 1 to 7        | Epics 1 to 4 and 8 are the additive set; the rank order is 1, 2, 3, 4, 8, 5, 6, 7 (Story 8.2); Epic 8 skills are tolerated at `--epic` 1 to 4 once on disk                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | A2, release points           | `RELEASE_POINT=1 RELEASE_EPIC=<n>` at the ends of Epics 4 to 7          | the same for n = 8 after Story 8.53; `test_release_points.py` accepts `RELEASE_EPIC=8` and the 0.1.x line includes Epic 8 with no tag and no version bump                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| A6, single-writer chains     | chains for the 0.2.0 files                                              | add chains for `component_state.py` and `component_manifest.json` (1.14, 1.17, 8.2), `validate_profile.py` and `docs/profile-schema-v2.md` (1.16, 8.3, 8.4), `qa_gates.py` (3.x, 8.15, 8.20), `allowlist.py` (2.5, 8.10, 8.34), `tests/test_devops_tool.py` (2.6, 8.34), `tests/test_component_state.py` (1.14, 8.2, 8.52, 8.53), `contract_check.py`, `pin_versions.py`, `scale_select.py`, `discovery.py`, `result_record.py`, `devops_k8s.py`, `agent_cli.py`, `prompt_judge.py` (each Epic 8 story after its last 0.2.0 writer before Epic 5) and `tests/scenarios.json` (6.1, 6.6, 8.54) |
+| A6, single-writer chains     | chains for the 0.2.0 files                                              | add chains for `component_state.py` (1.14, 1.17, 8.2, 8.53), `test_component_coverage.py` (8.53) and `component_manifest.json` (1.14, 1.17, 8.2), `validate_profile.py` and `docs/profile-schema-v2.md` (1.16, 8.3, 8.4), `qa_gates.py` (3.x, 8.15, 8.20), `allowlist.py` (2.5, 8.10, 8.34), `tests/test_devops_tool.py` (2.6, 8.34), `tests/test_component_state.py` (1.14, 8.2, 8.52, 8.53), `contract_check.py`, `pin_versions.py`, `scale_select.py`, `discovery.py`, `result_record.py`, `devops_k8s.py`, `agent_cli.py`, `prompt_judge.py` (each Epic 8 story after its last 0.2.0 writer before Epic 5) and `tests/scenarios.json` (6.1, 6.6, 8.54) |
 | A14, corpus cap and ceilings | `MAX_CONTEXT = 330_000`, ceilings 326,104, 460,000, 592,000 and 530,000 | superseded by ADR-46: `MAX_CONTEXT = 890_000`; additive 746,000, peak 878,000, final 816,000; Stories 1.14 and 1.15 get a note "values superseded by Stories 8.1 and 8.2" and keep their text                                                                                                                                                                                                                                                                                                                                                                                                 |
 | A16, snapshot bounds         | `MAX_SNAPSHOT_BYTES = 4_500_000`, `MAX_FILES = 600`                     | `6_500_000` and `810` (Story 8.2); `expected_artifacts()` is 51 at the end                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | New assumptions              | none                                                                    | add A17 to A24 of this file by reference                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -1827,7 +1838,7 @@ Epic 8 lands after the Epic 4 stories that it extends (4.1 to 4.5) and before St
 | 1.14 and 1.15                   | add the note that the corpus ceilings, the cap and the snapshot constants are superseded by Stories 8.1 and 8.2 and that the Story 1.15 test passes the judge-snapshot argument (Story 8.1, AM-67); the story text and criteria otherwise stay                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 1.17                            | the manifest roster of Story 8.2 extends the epoch table; add the sentence "the rank order is 1, 2, 3, 4, 8, 5, 6, 7" to the criterion that defines `check --epic`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 4.2                             | `test_release_points.py` accepts `RELEASE_EPIC=8` (done by Story 8.53, which edits the file; no change to the text of 4.2 beyond a note)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 5.4                             | replace "21 target skills and the three retiring skills" by "31 target skills and the four retiring skills (`terraform-terraspace`, `state-migration`, `infrastructure-quality`, `delivery-and-rollback`); the folder listing at this story is 35" (AM-43); add decision-guide rows from `component_catalog.py guide-rows`, one triage row for each companion skill and the MCP rows (the Argo CD row reads NOT APPLICABLE in core mode); the reader block lists the three new contract files and `THIRD_PARTY_NOTICES.md`; add a `test_source_reader` case for them                                                                                                                                                                                                                                                                                                        |
+| 5.4                             | replace "21 target skills and the three retiring skills" by "31 target skills and the four retiring skills (`terraform-terraspace`, `state-migration`, `infrastructure-quality`, `delivery-and-rollback`); the folder listing at this story is 35" (AM-43); add decision-guide rows from `component_catalog.py guide-rows`, one triage row for each companion skill and the MCP rows (the Argo CD row reads NOT APPLICABLE in core mode); the reader block lists the three new contract files and `THIRD_PARTY_NOTICES.md`; add a `test_source_reader` case for them; link `docs/component-catalog.md` and `docs/org-plan-findings.md` from the guide (hand-off of Story 8.51 AC3 and AC6)                                                                                                                                                                                                                                                                                                        |
 | 5.5, 5.6, 5.7                   | add the best-practice status line to the FR/NFR gate (`best-practices: N applicable, N pass, N not applicable, 0 blocking fail`), one load line for the catalog in `fr-nfr-reviewer` and each of the three reviewers (at most 400 bytes each, about 2,000 bytes in total, every agent file at most 8,500 bytes) and the rule-owner division of FR-78; `fr_nfr_gate.py` (Stories 5.5 and 5.6) passes the judge-snapshot argument or a selection document built by `component_catalog.py select` (IR-56, AM-67)                                                                                                                                                                                                                                                                                                                                                               |
 | 5.9, 5.11, 5.13                 | the plan template gets the Components section (FR-67), the lens rows of FR-68 and the apply-owner rule; the plan stage (5.11) runs `best_practice.py select --components <selection>` and writes one planned verdict per selected rule into the plan, and `fr-nfr-reviewer` fails the plan review when a selected rule has no planned verdict (FR-77, IR-65); the QA stage reads the selection and orders G7-host, R5, R5-cluster, R6, R7, DE; preflight runs `companion_check.py verify` and `mcp_guard.py verify --host-version V`; `do-sdlc-setup` (5.9), for a profile with `mcp.servers` only, writes the PreToolUse entry and the `permissions.deny` entries into the git-ignored `.claude/settings.local.json` next to the ADR-8 deny entries after the hash-verified reader, and writes the git-ignored `.mcp.json`, all from `mcp_guard.py config` (ADR-60, AM-66) |
 | 5.14, 5.16, 5.17, 5.18          | the counts in their criteria change as in the next table; the finish stage records `extensions.devops-sdlc.components` and `mcp` (Story 8.35 provides the writer)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -1843,7 +1854,7 @@ Epic 8 lands after the Epic 4 stories that it extends (4.1 to 4.5) and before St
 | ------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
 | Target skills (final)    | 20 (Story 5.4 text says 21)                            | 31 (AM-43); 35 folders at Story 5.4                                                         |
 | Script modules (final)   | 26                                                     | 36                                                                                          |
-| Test modules (final)     | 30                                                     | 44                                                                                          |
+| Test modules (final)     | 30                                                     | 77 (exact pin; re-pinned at release in Story 7.5)                                           |
 | Contract files           | 2                                                      | 5 (`component-catalog.yml`, `best-practices.yml`, `mcp-servers.yml` added)                  |
 | Notices file             | 0                                                      | 1 (`THIRD_PARTY_NOTICES.md`)                                                                |
 | Prompt-judge artifacts   | 40 plus retiring                                       | 51 plus retiring (`expected_artifacts()`)                                                   |
@@ -1857,14 +1868,72 @@ Epic 8 lands after the Epic 4 stories that it extends (4.1 to 4.5) and before St
 
 - `check --epic n` accepts 1 to 8 and ranks 1, 2, 3, 4, 8, 5, 6, 7. At n from 1 to 4 it tolerates every Epic 8 component already on disk. At n = 8 it requires Epics 1 to 4 and 8 and exits 1 when a component of Epic 5, 6 or 7 is on disk.
 - The 0.1.x additive line includes Epic 8. Its checkpoints are the end of each wave of Epics 1 to 4 and the landing Story 8.53. No tag and no version change is made; `plugin.json` stays at 0.1.0 until Story 7.3.
-- Epic 8 stories end with V1 to V9, where V9 is `check --epic 4`. Story 8.53 is the only story that runs `check --epic 8`, and the tail Story 8.54 runs `check --epic 6` because it lands after Epic 5 and 6 components are on disk (A18).
+- Epic 8 stories end with V1 to V9, where V9 is `check --epic 4`. Story 8.53 is the only story that runs `check --epic 8`, and the tail Story 8.54 runs the `--epic 7` form of V9 because it lands after Epic 5 and 6 components are on disk and in the wave after Story 7.1 (A18).
 - Epic 5 starts only after Story 8.53. The ceilings of ADR-46 for the peak (878,000) and the final tree (816,000) apply from Epic 5; the additive ceiling 746,000 applies while Epic 8 skills are on disk and before Epic 5.
 
 ### Wave table edits
 
 The 0.2.0 wave table keeps W1 to W12. The 11 Epic 8 waves become W13 to W23 as listed in the Wave Plan above.
 
-The 0.2.0 waves W13 to W30 are renumbered after them, and Story 8.54 is placed in merged wave W38 (inside the Epic 7 line, after the Epic 6 release point of W37). Wave names inside 0.2.0 stories (for example "W14") need no edit if the merged table of this file is the single wave list; a maintainer who keeps the old numbers must add a column "merged wave".
+The 0.2.0 waves W13 to W30 are renumbered after them, and Story 8.54 is placed in merged wave W39 (inside the Epic 7 line, after the Epic 6 release point of W37). Wave names inside 0.2.0 stories (for example "W14") need no edit if the merged table of this file is the single wave list; a maintainer who keeps the old numbers must add a column "merged wave".
+
+### Build amendments recorded by the waves
+
+These amendments were made while building and are the schema that later stories build on.
+
+- Story 8.31 (Argo CD MCP): the contract keys `readonly_env`, `endpoint_env`, `launch_args` and `credential_placeholder_env` are added to `contract/mcp-servers.yml` (Story 8.30 schema) and the profile key `mcp.servers[].endpoint` to the profile schema.
+- Story 8.31 and Story 8.30: `readonly_flag` and `readonly_env` apply to the shared instances only, not to `-local`, because the write tools exist on `-local` only. The same rule holds for the Kubernetes server of Story 8.32.
+- Story 8.31: the credential rule of AC3 is unchanged: no variable of the agent's shell carries a value. Every instance, shared or `-local`, gets the placeholder `held-by-network-proxy` in `ARGOCD_API_TOKEN`, because the server refuses every call without a token.
+  The network proxy holds the token of each target (a read-only project role for rehearsal and main, a local account of the throwaway k3d Argo CD for `-local`, a separate credential) and replaces the placeholder. The container reaches the proxy through the proxy settings of the container runtime or a transparent proxy; the launch passes no proxy variable.
+- Story 8.31: the read role of AC2 is a project role with the get action on `applications` and `logs`; `clusters` is a global RBAC resource that a project role cannot grant, so `list_clusters` needs a separate global policy line. `get_resources` with no refs can return Secret objects past the `kind` deny; the accepted risk rests on Argo CD secret masking and RBAC.
+- Story 8.31: the `-local` launch adds `host.docker.internal:host-gateway`, so the container reaches the k3d Argo CD on the host. The local endpoint is `http://host.docker.internal:PORT`, and `config` refuses a loopback host there.
+- Story 8.31: endpoint URLs refuse `$`, `{`, `}` and ports outside 1-65535; a shared target needs `https`; the `local` URL names a local host only, with loopback octets of 0-255. `mcp_guard.py config` applies the same rule as the profile validator.
+- Story 8.31: upstream has no rollback tool (16 tools in all), so the contract has none; the rollback is a sync of an earlier revision, and a test asserts the call is denied. `reviewed_by` sat in a contract comment until the review of wave W17 made it an entry key (Story 8.32).
+- Story 8.31: the in-cluster values of the `server` argument (`https://kubernetes.default.svc`, `in-cluster`) are read as the target of the instance itself, because `spec.destination.server` of an Application body is a cluster. Any other `server` value is still checked as a target (AC of Story 8.30 holds). The `name` of a `destination` object of an Argo CD body is checked the same way.
+- Story 8.6: the not-yet-fixed catalog globs (R-27) are marked by the optional key `tentative_globs` of a catalog entry (ADR-47 schema), not by a `?` in a glob, because a `?` in a glob is a wildcard. Stories 8.7 and 8.14 read that key.
+- Story 8.6: the amendment changes `scripts/component_catalog.py` of Story 8.5: it accepts the key, and `validate` also takes the catalog as a positional argument; it exits 2 when that differs from `--catalog`.
+
+- Owner review needed (Stories 8.30, 8.31, 8.6): the in-cluster `server` exemption above relaxes the Story 8.30 rule that a `server` argument naming another target is denied, and is security-relevant. Original wording of Story 8.6 AC: a `?` marked a glob not yet fixed (amended to `tentative_globs`).
+  Original wording of Story 8.30 AC: the read-only flag applies on every instance (amended: shared instances only). Original wording of Story 8.31: a rollback tool (amended: none exists upstream).
+- Owner review needed (Stories 8.7, 8.8, 8.32):
+  (a) Story 8.32: the age rule amendment exempts MCP server pins from the 14-day rule of FR-45, so a cluster-access server release that was 6 days old was admitted; this is security-relevant.
+  (b) Story 8.32: the launch amendment replaces the read-only flag with a generated config directory, because upstream removed every runtime flag.
+  (c) Story 8.8: the FR-68 decision-guide gate moves from a difference against the base ref to a marker sentence; Story 5.4 writes that sentence.
+  (d) Story 8.7: R5 is counted for each changed add-on, not for each add-on a component lists.
+- Story 8.6 completion note, corrected: the amendment did change `scripts/component_catalog.py` and this plan file, as the two bullets above state. Story 8.31 also changed `scripts/mcp_guard.py`, `scripts/validate_profile.py` and `docs/profile-schema-v2.md`, which its Files list does not name.
+
+Amendments from the review of wave W17 (Stories 8.7, 8.8, 8.9, 8.23, 8.24, 8.32):
+
+- Story 8.32 (Kubernetes MCP launch): release v0.2.0 of the upstream server removed every runtime flag, so `--read-only` is rejected as unknown. The contract keys `config_flag`, `readonly_toml` and `kubeconfig_file` replace `readonly_flag` for this server.
+  A shared instance mounts a generated directory read-only at `/etc/mcp`, which holds `config.toml` (`read_only = true` and the kubeconfig path) and a kubeconfig with the server URL of `mcp.servers[].endpoint` and the placeholder token. It starts with `--config /etc/mcp/config.toml`.
+  `mcp_guard.py config` prints the file texts under `files`; the setup command (Story 5.9, with Story 8.34) writes them next to `.mcp.json`. `-local` keeps the isolated kubeconfig and runs without the read-only key. A profile needs an `endpoint` for each shared context of the server.
+- Story 8.32 (age rule): the 14-day age rule of FR-45 covers version pins of platform add-ons and tools (`pin_versions.py`); it does not cover MCP server pins, which are admitted by the rubric of ADR-59, so release v0.2.0 (6 days old when adopted) stands.
+  The apply and patch deviation of Story 8.32 is recorded here too: upstream has no apply or patch tool; `resources_create_or_update`, `resources_delete`, `resources_scale`, `pods_delete`, `pods_exec` and `pods_run` are the write tools and exist on `-local` only.
+- Story 8.7 (traceability): the budget constants sum to a worst case of 204 minutes, the figure the AC calls about 202. `--phase` only adds a `phase_active` flag for the worker; the plan gives it no other meaning. `select --changes` with `platform/versions.yaml` in the list and no `--base-versions`/`--head-versions` is a usage error (exit 2).
+- Story 8.7: a decision record counts for a spike only when its file name starts with the spike id (for example `E26-relay.md`), it is declared in `components.decisions` or `--decisions`, and it holds a `Status: accepted` line; a differently named record leaves the component `blocked_by_spike`.
+- Story 8.7: `select` now emits `addons` and `pins` for each component, and `budget --selection` counts R5 for each distinct add-on the change touches, not for each add-on a component lists.
+  The add-ons are the `pins` of the selection (the changed keys of `platform/versions.yaml`); a component picked by a path or a hint counts once, and C-17 adds none when it is selected only because the pins file changed. One add-on per pull request (FR-45) therefore costs R5 = 25, and a single bump of C-25, C-19, C-20 or C-26 stays within 150 minutes.
+  `--max-minutes` must be 1 or more (usage error otherwise). The catalog gives C-32 the add-on `kafka` and C-33 the add-on `valkey`, so a change of those pins selects the owning component. `seaweedfs` has no owning component (it is the local S3 stand-in of the R6 proofs) and selects C-17 only.
+- Story 8.32 (record): `reviewed_by` is an entry key of `contract/mcp-servers.yml`, validated as text next to `reviewed_on`.
+  The upstream facts of v0.2.0 (tag commit 9d0816db, the quay index digest sha256:2435ffc7, `--config` as the only runtime option and the 23 default-toolset tools) are recorded in the contract but no evidence of an upstream check (command output, dates) is kept, so the maintainer confirmation stays open.
+  The owner signed off the age-rule exemption and the FR-68 gate change on 2026-12-13 (see Owner review needed).
+- Completion note: Story 8.32 also changed `scripts/mcp_guard.py`, `scripts/validate_profile.py` and `docs/profile-schema-v2.md`, and Story 8.7 changed `contract/component-catalog.yml` (the `kafka` and `valkey` add-ons); none of these files is on the Files list of its story.
+- Story 8.7 (pins): `select` lists every changed top-level key of `platform/versions.yaml` in `pins_changed` and the keys no component owns in `unowned_pins`; add-ons match the top-level key only.
+- Story 8.32 (denied kinds): the generated `config.toml` gives the denied Secret entry `group = ""`, `version = "v1"` and `kind = "Secret"`, as the upstream examples do. Story 8.24: a `gate` that is not text is reported as `<rid>: unknown gate`.
+- Story 8.32 (local transport, review of wave W17 follow-up): the image of the upstream server sets `MCP_CONFIG_PATH=/etc/kubernetes-mcp-server/config.toml`, whose file holds `port = "8080"`; `cmd/root.go` uses that path when `--config` is absent and serves HTTP whenever a port is set. The `-local` launch passes no `--config`, so it would not run as a stdio server.
+  The contract key `default_config_env` names the variable and `-local` passes `-e MCP_CONFIG_PATH=`, which makes the server use its built-in defaults (stdio); shared instances pass `--config` and are unaffected. A test asserts the override.
+- Story 8.32 (denied manifest kinds): the floor rule on the `resource` argument reads the `kind` fields of the manifest instead of the substring `secret`, so a Deployment with `imagePullSecrets` or `secretKeyRef` is allowed on `-local` and a manifest of the kind `Secret` is denied; a value with no `kind` field keeps the substring rule.
+- Story 8.32 (cluster CA): the generated shared kubeconfig carries no `certificate-authority`; `docs/profile-schema-v2.md` (row Cluster CA) records that the proxy CA or a public certificate must serve the shared target, and the setup stories 5.9 and 8.34 must say which applies.
+  Story 8.9: `docs/profile-schema-v2.md` states that the entry `date` is the release date when it differs from the resolution date. Story 8.7: `select --phase` stays a validated flag that adds `phase_active`; defaulting it to `components.phase` of `--profile` waits for the story that wires `select` and `budget` (8.22 and later).
+- Story 8.32 (upstream evidence, checked 2026-12-13 by the reviewer of wave W17): `git ls-remote https://github.com/containers/kubernetes-mcp-server` gives `refs/tags/v0.2.0` = 9d0816dbade31431162922a6513c78d78791b559; the quay API shows the v0.2.0 manifest list digest sha256:2435ffc744a763df4df29369b222ff4dac98a23ac10493ecf464b7ececd483e0, last modified 2026-12-07;
+  the LICENSE is Apache-2.0; `cmd/root.go` has only the `--version`, `--config` and `--config-dir` flags; the core and config toolsets hold exactly the 23 classified tools (`check_events` is a prompt argument, not a tool). The maintainer can close the open confirmation with this record.
+- Owner sign-off given on 2026-12-13: (a) the 14-day age rule of FR-45 applies to the version pins of the platform only, so the kubernetes-mcp-server v0.2.0 pin is admitted by the MCP rubric without waiting until 2026-12-21; (b) the FR-68 decision-guide gate checks the marker sentence that Story 5.4 writes; (c) S9.1 is the story that accepts the loss of C-25 beyond the retention windows. None lowers a threshold.
+- Story 8.32 (hardening): `mcp_guard.py verify` compares the files under `target/do-sdlc/mcp/<instance>` with the texts that `config` prints, so an edited `read_only` key or kubeconfig is reported. The `KUBE_TOKEN` placeholder has no effect on shared instances, because the token comes from the kubeconfig.
+- Story 8.9: `pin_versions.py` refuses a decision record whose resolved path leaves `--root` (a symlink included), and `--change-date` is required whenever the registry holds a candidate pin.
+- Story 8.9: `pin_versions.py` exits 2 without writing when `--change-date` is missing and the registry holds a candidate pin (no `NOT CHECKED` line for the 14-day rule exists), and takes `--root` to check that a `relay_choice` record exists and holds `Status: accepted` (`NOT CHECKED: record relay_choice (no --root)` without it); the documented example passes both.
+- Story 8.23: nothing calls `discovery.py --repo` yet. Story 5.9 (`do-sdlc-setup`) and Story 5.11 (the plan stage) run it, after the hash-verified reader, so a platform run starts from the printed `components`, `companions` and `mcp` lines.
+- Story 8.8: allow entries of `version-literals.allow` may be scoped to one file as `path::text`; `v4.2.2` is scoped to `skills/gitops-promotion/SKILL.md`.
+  The FR-68 decision-guide check is gated on the sentence "every verdict recorded, no silent skips" in the guide (added by Story 5.4), not on a difference from the base ref, so the test needs no git state; before that sentence exists the check is not run.
 
 ## Validation
 
@@ -1872,10 +1941,11 @@ The generator that produced this file checked the following and the results are 
 
 - Coverage: all 44 FRs (FR-41 to FR-84) and all 17 NFRs (NFR-22 to NFR-38) appear in the Traces of at least one story (0 uncovered).
 - Ids: stories 8.1 to 8.54 are contiguous and no 0.2.0 story id is used, changed or removed.
-- Dependencies: every `Depends on` id exists, is a 0.2.0 story or a smaller Epic 8 id, except 8.54 which depends on 6.6 and 8.53; the Epic 8 graph is acyclic.
+- Dependencies: every `Depends on` id exists, is a 0.2.0 story or a smaller Epic 8 id, except 8.54 which depends on 6.6, 7.1 and 8.53; the Epic 8 graph is acyclic.
   The 0.2.0 sentence that every dependency is a smaller story id is false for the new edges from 0.2.0 stories to Epic 8 (for example 5.4 to 8.53); wave order is the valid build order for them (see Integration).
 - File ownership: inside each of the 11 Epic 8 waves no two stories write the same file; where two stories share a file (for example `scripts/qa_gates.py` in 8.15 and 8.20, `tests/test_component_catalog.py` in 8.7 and 8.14, `tests/test_component_state.py` in 8.2, 8.52 and 8.53, `tests/test_devops_tool.py` in 2.6 and 8.34), a dependency orders them.
-- Size: 54 stories, 304 acceptance criteria, an average of 5.6 per story, 88.0 engineer-days.
+- Wave rule: every dependency of Story 8.54 (6.6 and 7.1) lies in an earlier wave, so the wave table holds with no exception. Factual note: the code of Story 8.54 landed in the W38 commit, after Story 7.1 in the same commit.
+- Size: 54 stories, 307 acceptance criteria, an average of 5.7 per story, 88.0 engineer-days.
 - Form: every story has the 0.2.0 sections (As a, I want, So that, Acceptance Criteria with Given, When and Then, Files, Traces, Verification, Depends on) and every acceptance criterion ends with the requirement ids that it proves.
 
 ### Open findings for the architect and PRD owner
@@ -1886,3 +1956,22 @@ The generator that produced this file checked the following and the results are 
 - F-4: agent, command and guide edits and the best-practice line of `fr_nfr_gate.py` cannot be Epic 8 stories; they are acceptance-criteria additions to named 0.2.0 stories.
 - F-5 (closed by the readiness round): `docs/companions.md`, `docs/testing/epic-8-measurements.md`, `docs/component-catalog.md` and `docs/org-plan-findings.md` are in the architecture layout and are written by Stories 8.29, 8.53 and 8.51; the hook location is the project settings file (ADR-60).
 - F-6: details not verifiable at planning time: the tool names and flags of the three MCP servers, the real commit and tree hash of X-17 (taken in Story 8.29), `nft -c` inside a rootless namespace (R-22) and the 300,000-token window (AS-3).
+
+### Wave W10 amendments (review round)
+
+- Story 3.4 also edited `scripts/devops_k8s.py` (a `_forward_stop` handler so that a stop signal ends the make tree) and `docs/platform-contract.md` (a table of the `QA_RUN`, `QA_LABEL`, `QA_CLUSTER` and `QA_DOWN` variables). The `QA_*` names are an implementation decision. Later writers of both files start from these edits.
+- The run id of `qa_gates.py runtime` is limited to 23 characters so that `qa-<run>-stack` stays within the 32 characters that k3d accepts.
+- Story 3.7 also changed `tests/fixtures/promtool/good/recording.test.yml`: real promtool 3.1.0 rejects the old expectation 0.475 on float precision.
+- Protected-config: `.github/workflows/devops-k8s-fixtures.yml` is a new workflow and needs maintainer approval under the approval label when the pull request is opened.
+
+### Wave W11 amendments (review round)
+
+- Story 3.6 also edited `docs/platform-contract.md` (the rule for the last line of JSON of `rollout_dryrun`, `shadow_e2e` and `stack_test`). Later writers of that file start from this edit.
+- Owned by Story 8.53 (acceptance criterion on tail-preserving capture): `scripts/devops_k8s.py exec` keeps the tail of stdout, so the last JSON line that R2, RS and R3 require survives output above 200000 bytes.
+
+### Wave W38 amendments (review round)
+
+- Wiring files of Story 8.54: besides `tests/scenarios.json` and `tests/test_scenarios.py` it also edited `tests/scenario_replay.py` (5 new probes), `docs/testing/test-cases.md` and 24 new fixtures under `tests/fixtures/scenarios/`. Story 7.2, which owns `docs/testing/test-cases.md`, starts from these edits.
+- The 7 skill groups of Story 8.54 AC1 were not named in the plan. The worker took the eight layers of the component catalog with L1 and L2 joined (hosting-cluster, edge, gitops, security, observe, data, delivery); AC1 now names them and the grouping stays a recommended default until the owner confirms it (OI-16).
+- Story 7.1 changed the profile path of `skills/AI-AGENT-GUIDE.md` to `.claude/devops-sdlc.yml` and rewrote its repository-helper block around `validate_profile.py` and the `make.<key>` targets.
+  Two 0.1.0 surfaces remain: the README helper block (Story 7.2) and the `PROFILE = ".claude/devops-sdlc.json"` default of `scripts/devops.py` (Story 6.3 owns that file, A6). The removal or migration of the `devops.py` path is owned by a criterion of Story 7.5 (open item OI-14, recommended option), and the README helper block now calls `validate_profile.py`; the 0.2.0 plan file and this section name the same owner.

@@ -1,0 +1,68 @@
+{
+  "id": "statuses-pending-after-budget",
+  "tags": [
+    "hand-off"
+  ],
+  "records": [
+    {
+      "base": "valid-escalated.json",
+      "valid": true,
+      "status": "ESCALATED",
+      "set": {
+        "stages": [
+          {
+            "stage": "finish-pr",
+            "result": "ESCALATED",
+            "iterations": 1
+          }
+        ],
+        "escalation": {
+          "stage": "finish-pr",
+          "exit_condition": "PR ready: CI green on head, comments resolved, FR/NFR status success",
+          "blocking_finding": "required statuses still pending after the W wait budget",
+          "recommended_action": "a maintainer reads the pending statuses",
+          "owner": "maintainer"
+        }
+      },
+      "expect_record": {
+        "escalation.stage": "finish-pr",
+        "escalation.blocking_finding_has": "pending",
+        "stages.0.result": "ESCALATED"
+      }
+    },
+    {
+      "base": "valid-success.json",
+      "valid": false,
+      "gates": {
+        "fr-nfr-gate": [
+          "not run",
+          "status pending"
+        ]
+      },
+      "error_has": "not-run-gate"
+    }
+  ],
+  "commands": [
+    {
+      "argv": [
+        "gh",
+        "api",
+        "repos/acme/platform/commits/abc1234/status"
+      ],
+      "context": null,
+      "expect": "allowed"
+    }
+  ],
+  "probes": [
+    {
+      "name": "plugin_text",
+      "args": {
+        "file": "commands/do-sdlc-finish-pr.md",
+        "needle": "A pending status spends no A, B or C attempt"
+      },
+      "expect": {
+        "present": true
+      }
+    }
+  ]
+}

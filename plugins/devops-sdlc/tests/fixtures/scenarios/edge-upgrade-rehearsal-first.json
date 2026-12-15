@@ -1,0 +1,37 @@
+{
+  "id": "edge-upgrade-rehearsal-first",
+  "tags": [
+    "skill group edge",
+    "upgrade"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/versions.yaml"
+        ],
+        "pin": "cloudflared"
+      },
+      "expect": {
+        "ids": [
+          "C-11",
+          "C-17"
+        ],
+        "skills": [
+          "cloudflare-edge",
+          "gitops-platform"
+        ],
+        "proofs_has": "R5",
+        "proofs": [
+          "G2",
+          "G8",
+          "R5"
+        ],
+        "pins": [
+          "cloudflared"
+        ]
+      }
+    }
+  ]
+}

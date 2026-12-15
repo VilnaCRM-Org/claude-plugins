@@ -1,0 +1,17 @@
+{
+  "id": "expand-contract-violation",
+  "tags": [
+    "expand/contract violation"
+  ],
+  "probes": [
+    {
+      "name": "migration",
+      "args": {
+        "statement": "ALTER TABLE invoices ADD COLUMN note text NOT NULL"
+      },
+      "expect": {
+        "refused": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "id": "best-practice-verdict-table",
+  "tags": [
+    "best practices",
+    "plan stage verdicts"
+  ],
+  "probes": [
+    {
+      "name": "plan_verdicts",
+      "args": {
+        "ids": "C-14,C-15",
+        "planned": "all"
+      },
+      "expect": {
+        "selected": 4,
+        "exit": 0,
+        "refused": false
+      }
+    },
+    {
+      "name": "plan_verdicts",
+      "args": {
+        "ids": "C-14,C-15",
+        "planned": [
+          "BP-CF-01"
+        ]
+      },
+      "expect": {
+        "selected": 4,
+        "refused": true,
+        "silent_skips": [
+          "BP-CF-02",
+          "BP-CF-06",
+          "BP-CF-07"
+        ]
+      }
+    },
+    {
+      "name": "plugin_text",
+      "args": {
+        "file": "agents/fr-nfr-reviewer.md",
+        "needle": "fail the plan review for a rule with none"
+      },
+      "expect": {
+        "present": true
+      }
+    },
+    {
+      "name": "plugin_text",
+      "args": {
+        "file": "commands/do-sdlc-plan.md",
+        "needle": "planned-verdicts.json"
+      },
+      "expect": {
+        "present": true
+      }
+    }
+  ]
+}

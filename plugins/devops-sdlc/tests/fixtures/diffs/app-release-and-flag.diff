@@ -1,0 +1,12 @@
+diff --git a/deploy/chart/release.yaml b/deploy/chart/release.yaml
+--- a/deploy/chart/release.yaml
++++ b/deploy/chart/release.yaml
+@@ -1 +1 @@
+-tag: a
++tag: b
+diff --git a/deploy/flags/prod.yaml b/deploy/flags/prod.yaml
+--- a/deploy/flags/prod.yaml
++++ b/deploy/flags/prod.yaml
+@@ -1 +1 @@
+-billing.new-invoice-view: on
++billing.new-invoice-view: off

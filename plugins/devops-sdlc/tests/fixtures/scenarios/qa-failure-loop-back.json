@@ -1,0 +1,29 @@
+{
+  "id": "qa-failure-loop-back",
+  "tags": [
+    "QA failure loop-back"
+  ],
+  "records": [
+    {
+      "base": "valid-success.json",
+      "valid": true,
+      "status": "SUCCESS"
+    },
+    {
+      "base": "valid-success.json",
+      "valid": false,
+      "gates": {
+        "R4": [
+          "failed",
+          "bad-traffic case did not abort"
+        ]
+      },
+      "error_has": "failed-gate"
+    },
+    {
+      "base": "valid-escalated.json",
+      "valid": true,
+      "status": "ESCALATED"
+    }
+  ]
+}

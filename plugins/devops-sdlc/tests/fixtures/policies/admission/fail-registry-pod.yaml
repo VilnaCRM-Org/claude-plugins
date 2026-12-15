@@ -1,0 +1,12 @@
+# Case: a digest-pinned, non-root pod whose image is outside ghcr.io; the policy rejects it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: foreign-registry
+  namespace: billing-test
+spec:
+  containers:
+    - name: billing
+      image: docker.io/library/busybox@sha256:1111111111111111111111111111111111111111111111111111111111111111
+      securityContext:
+        runAsNonRoot: true

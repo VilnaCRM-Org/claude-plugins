@@ -1,0 +1,5 @@
+user.a-three:
+  defaultRule: {variation: control}
+  codeDefault: false
+  experiment:
+    id: x

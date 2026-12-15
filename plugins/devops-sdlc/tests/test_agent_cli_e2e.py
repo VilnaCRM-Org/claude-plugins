@@ -145,7 +145,7 @@ class AgentCliSubprocessE2ETests(unittest.TestCase):
             SCHEMA,
             self.root,
             plugin_root=options.pop("plugin_root", self.plugin()),
-            **options,
+            **{"judge_snapshot": True, **options},
         )
 
     def events(self):
@@ -168,7 +168,7 @@ class AgentCliSubprocessE2ETests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"Nested instructions: {relative}", encoding="utf-8")
         (plugin / "skills/sample/docs/notes.txt").write_text("Not prompt Markdown.")
-        _, context, components = adapter.plugin_context(plugin)
+        _, context, components = adapter.plugin_context(plugin, judge_snapshot=True)
         by_path = {item["path"]: item["sha256"] for item in components}
         self.assertEqual(
             set(by_path), {"commands/example.md", "skills/sample/SKILL.md", *nested}
@@ -297,15 +297,15 @@ class AgentCliSubprocessE2ETests(unittest.TestCase):
 class ShippedPluginContextTests(unittest.TestCase):
     def test_default_composed_boundary_rejects_full_plugin_overflow_before_invoke(self):
         plugin = ENTRYPOINT.parents[1]
-        _, context, components = adapter.plugin_context(plugin)
+        _, context, components = adapter.plugin_context(plugin, judge_snapshot=True)
         overhead = (
             len(adapter.codex_evaluation_prompt(context, "x").encode("utf-8")) - 1
         )
-        remaining = 330_000 - overhead
+        remaining = adapter.MAX_CONTEXT - overhead
         self.assertGreater(remaining, 0)
         request = "é" * (remaining // 2) + "x" * (remaining % 2)
         exact = adapter.codex_evaluation_prompt(context, request)
-        self.assertEqual(len(exact.encode("utf-8")), 330_000)
+        self.assertEqual(len(exact.encode("utf-8")), adapter.MAX_CONTEXT)
         self.assertIn(context, exact)
         self.assertIn(request, exact)
         ready = dict(status="READY", backend="codex", version="fixture", fallback=[])
@@ -322,6 +322,7 @@ class ShippedPluginContextTests(unittest.TestCase):
                         Path(raw),
                         backend="codex",
                         plugin_root=plugin,
+                        judge_snapshot=True,
                         timeout=300,
                     )
                     self.assertEqual(result["status"], "BLOCKED")
@@ -337,7 +338,7 @@ class ShippedPluginContextTests(unittest.TestCase):
         )
         behavior = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(behavior)
-        _, context, components = adapter.plugin_context(plugin)
+        _, context, components = adapter.plugin_context(plugin, judge_snapshot=True)
         expected = {
             path.relative_to(plugin).as_posix()
             for folder in ("commands", "agents", "skills")

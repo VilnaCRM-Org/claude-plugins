@@ -1,0 +1,3 @@
+# Implementation readiness
+
+Verdict: READY

@@ -1,0 +1,7 @@
+diff --git a/deploy/flags/prod.yaml b/deploy/flags/prod.yaml
+--- a/deploy/flags/prod.yaml
++++ b/deploy/flags/prod.yaml
+@@ -3,2 +3,2 @@
+   variations: {on: true, off: false}
+-  codeDefault: true
++  codeDefault: false

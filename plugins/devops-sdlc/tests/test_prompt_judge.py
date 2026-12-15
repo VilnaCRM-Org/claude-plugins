@@ -6,6 +6,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -152,6 +153,177 @@ class SnapshotBoundsTests(unittest.TestCase):
             opened.assert_not_called()
 
 
+class InventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+
+    def test_default_inventory_matches_the_declared_component_set(self):
+        artifacts = subject.artifact_inventory(
+            subject.PLUGIN, subject.plugin_snapshot(subject.PLUGIN)
+        )
+        self.assertEqual(len(artifacts), subject.expected_artifacts(subject.PLUGIN))
+        self.assertEqual(sum(a.kind == "meta-guide" for a in artifacts), 2)
+
+    def test_expected_artifacts_follow_additions_and_retirements(self):
+        manifest = {
+            "additions": [{"path": "skills/new/SKILL.md", "epic": 4}],
+            "retiring": [
+                {"path": "agents/gone.md", "epic": 7},
+                {"path": "agents/kept.md", "epic": 7},
+            ],
+        }
+        root = Path(self.temp.name) / "counted"
+        (root / "skills/new").mkdir(parents=True)
+        (root / "skills/new/SKILL.md").write_text("x")
+        (root / "agents").mkdir()
+        with mock.patch.object(
+            subject.component_state, "load_manifest", return_value=manifest
+        ):
+            self.assertEqual(subject.expected_artifacts(root), 30)
+            for name in ("gone", "kept"):
+                (root / f"agents/{name}.md").write_text("x")
+            self.assertEqual(subject.expected_artifacts(root), 32)
+            (root / "skills/new/SKILL.md").unlink()
+            self.assertEqual(subject.expected_artifacts(root), 31)
+            (root / "agents/gone.md").unlink()
+            with self.assertRaisesRegex(subject.AssessmentError, "all present"):
+                subject.expected_artifacts(root)
+
+    def test_the_real_tree_count_is_51_plus_the_retiring_components_while_present(
+        self,
+    ):
+        manifest = subject.component_state.load_manifest()
+        present = [(subject.PLUGIN / e["path"]).is_file() for e in manifest["retiring"]]
+        self.assertIn(sum(present), (0, len(present)))
+        self.assertEqual(len(present), 7)
+        self.assertEqual(subject.expected_artifacts(subject.PLUGIN), 51 + sum(present))
+
+    def test_the_count_is_51_before_and_after_the_retirement_of_story_7_1(self):
+        manifest = subject.component_state.load_manifest()
+        root = Path(self.temp.name) / "tree"
+        for entry in manifest["additions"]:
+            (root / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (root / entry["path"]).write_text("x")
+        self.assertEqual(subject.expected_artifacts(root), 51)
+        for entry in manifest["retiring"]:
+            (root / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (root / entry["path"]).write_text("x")
+        self.assertEqual(subject.expected_artifacts(root), 51 + 7)
+
+    def test_the_judge_artifact_list_names_the_new_components_and_no_removed_one(self):
+        listed = json.loads(
+            (subject.PLUGIN / "tests/fixtures/judge/artifacts.json").read_text()
+        )
+        final = {
+            kind: set(listed[kind])
+            for kind in ("commands", "agents", "skills", "guides")
+        }
+        self.assertEqual(
+            {kind: len(paths) for kind, paths in final.items()},
+            {"commands": 8, "agents": 10, "skills": 31, "guides": 2},
+        )
+        retiring = {
+            entry["path"]
+            for entry in subject.component_state.load_manifest()["retiring"]
+        }
+        self.assertFalse(retiring & set().union(*final.values()))
+        additions = {
+            entry["path"]
+            for entry in subject.component_state.load_manifest()["additions"]
+        }
+        self.assertLessEqual(additions, set().union(*final.values()))
+        artifacts = subject.artifact_inventory(
+            subject.PLUGIN, subject.plugin_snapshot(subject.PLUGIN)
+        )
+        on_disk = {a.path.relative_to(subject.PLUGIN).as_posix() for a in artifacts}
+        self.assertEqual(on_disk - retiring, set().union(*final.values()))
+        for path in retiring:
+            self.assertEqual(path in on_disk, (subject.PLUGIN / path).is_file())
+
+    def test_the_behavior_judge_scenario_artifact_paths_are_in_the_judge_list(self):
+        listed = json.loads(
+            (subject.PLUGIN / "tests/fixtures/judge/artifacts.json").read_text()
+        )
+        paths = set()
+        for kind in ("commands", "agents", "guides"):
+            paths.update(listed[kind])
+        paths.update(listed["skills"])
+        sources = [subject.PLUGIN / "tests/scenarios.json"]
+        sources += sorted((subject.PLUGIN / "tests/fixtures/scenarios").glob("*.json"))
+        pattern = re.compile(
+            r"(?:commands|agents)/[a-z0-9-]+\.md|skills/[a-z0-9-]+/SKILL\.md"
+        )
+        for source in sources:
+            named = set(pattern.findall(source.read_text(encoding="utf-8")))
+            with self.subTest(source=source.name):
+                self.assertLessEqual(named, paths)
+
+    def test_the_behavior_judge_scenarios_name_no_retiring_component(self):
+        text = (subject.PLUGIN / "tests/scenarios.json").read_text(encoding="utf-8")
+        for entry in subject.component_state.load_manifest()["retiring"]:
+            path = entry["path"]
+            name = path.split("/")[1] if path.startswith("skills/") else path
+            name = name.removesuffix(".md").removeprefix("agents/")
+            with self.subTest(component=path):
+                self.assertNotIn(name, text)
+
+    def test_the_judge_sources_name_no_retiring_component_path(self):
+        retiring = [
+            entry["path"]
+            for entry in subject.component_state.load_manifest()["retiring"]
+        ]
+        for name in ("behavior_judge.py", "prompt_judge.py"):
+            text = (subject.PLUGIN / "tests" / name).read_text(encoding="utf-8")
+            for path in retiring:
+                with self.subTest(judge=name, component=path):
+                    self.assertNotIn(path, text)
+
+    def test_the_judge_inventory_is_the_fixture_list_and_nothing_else(self):
+        listed = json.loads(
+            (subject.PLUGIN / "tests/fixtures/judge/artifacts.json").read_text()
+        )
+        expected = {
+            path
+            for kind in ("commands", "agents", "skills", "guides")
+            for path in listed[kind]
+        }
+        retiring = {
+            entry["path"]
+            for entry in subject.component_state.load_manifest()["retiring"]
+        }
+        found = {
+            a.path.relative_to(subject.PLUGIN).as_posix()
+            for a in subject.artifact_inventory(
+                subject.PLUGIN, subject.plugin_snapshot(subject.PLUGIN)
+            )
+        } - retiring
+        self.assertEqual(found, expected)
+        self.assertEqual(len(expected), 8 + 10 + 31 + 2)
+
+    def test_expected_artifacts_reach_51_once_the_eleven_epic_8_skills_are_on_disk(
+        self,
+    ):
+        manifest = subject.component_state.load_manifest()
+        root = Path(self.temp.name) / "complete"
+        for entry in manifest["additions"]:
+            (root / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (root / entry["path"]).write_text("x")
+        self.assertEqual(subject.expected_artifacts(root), 51)
+        eleven = [e for e in manifest["additions"] if e["epic"] == 8]
+        self.assertEqual(len(eleven), 11)
+        (root / eleven[0]["path"]).unlink()
+        self.assertEqual(subject.expected_artifacts(root), 50)
+
+    def test_snapshot_bounds_hold_the_derived_budget_with_headroom(self):
+        self.assertEqual(subject.MAX_SNAPSHOT_BYTES, 6_500_000)
+        self.assertEqual(subject.MAX_FILES, 810)
+        snapshot = subject.plugin_snapshot(subject.PLUGIN)
+        self.assertLess(len(snapshot), subject.MAX_FILES)
+        total = sum((subject.PLUGIN / name).stat().st_size for name in snapshot)
+        self.assertLess(total, subject.MAX_SNAPSHOT_BYTES)
+
+
 class PromptJudgeTests(unittest.TestCase):
     def test_importlib_loader_finds_shared_redaction_from_foreign_directory(self):
         code = "\n".join(
@@ -166,7 +338,7 @@ class PromptJudgeTests(unittest.TestCase):
                 "import redaction",
                 "assert module._redact_text is redaction.redact_text",
                 "assert pathlib.Path(redaction.__file__).resolve() "
-                "== pathlib.Path(path).parent / 'redaction.py'",
+                "== pathlib.Path(path).parents[1] / 'scripts' / 'redaction.py'",
                 "assert module.redact_evidence('api_token=fixture') "
                 "== 'api_token=[REDACTED]'",
                 "seen = []",
@@ -199,7 +371,7 @@ class PromptJudgeTests(unittest.TestCase):
             "---\ndescription: Validate infrastructure.\n---\n"
             "# Example\nValidate the selected stack and report evidence.\n"
         )
-        self.expected = mock.patch.object(subject, "EXPECTED_ARTIFACTS", 1)
+        self.expected = mock.patch.object(subject, "expected_artifacts", return_value=1)
         self.expected.start()
         self.addCleanup(self.expected.stop)
         self.settings = subject.Settings()
@@ -257,14 +429,6 @@ class PromptJudgeTests(unittest.TestCase):
             row["prompt_text_sha256"], changed["artifacts"][0]["prompt_text_sha256"]
         )
         self.assertEqual(row["sha256"], changed["artifacts"][0]["sha256"])
-
-    def test_default_inventory_is_exactly_31_in_repository(self):
-        with mock.patch.object(subject, "EXPECTED_ARTIFACTS", 31):
-            artifacts = subject.artifact_inventory(
-                subject.PLUGIN, subject.plugin_snapshot(subject.PLUGIN)
-            )
-        self.assertEqual(len(artifacts), 31)
-        self.assertEqual(sum(a.kind == "meta-guide" for a in artifacts), 2)
 
     def test_missing_auth_fails_closed_without_artifact_votes(self):
         def unavailable(*args, **kwargs):

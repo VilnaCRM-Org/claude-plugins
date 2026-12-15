@@ -1,0 +1,7 @@
+diff --git a/deploy/chart/release.yaml b/deploy/chart/release.yaml
+--- a/deploy/chart/release.yaml
++++ b/deploy/chart/release.yaml
+@@ -1,2 +1,2 @@
+ chart: oci://ghcr.io/vilnacrm/charts/billing
+-digest: sha256:aaaa
++digest: sha256:bbbb

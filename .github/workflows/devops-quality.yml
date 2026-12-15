@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Install pinned uv
         run: pipx install uv==0.9.21
@@ -35,11 +36,23 @@ jobs:
       - name: Type checks
         run: uvx ty@0.0.21 check plugins/devops-sdlc/scripts
       - name: Security checks
-        run: uvx 'bandit[toml]@1.8.6' -c pyproject.toml -r plugins/devops-sdlc/scripts
+        run: uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r plugins/devops-sdlc/scripts
       - name: Complexity checks
         run: |
           uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A \
             plugins/devops-sdlc/scripts
+      # The routing table assignment of each model is enforced by the roster test
+      # test_the_model_values_are_the_routing_table, run in the "Runtime, CLI and adversarial regressions" step above.
+      - name: Agent model check
+        run: |
+          set -euo pipefail
+          for f in plugins/devops-sdlc/agents/*.md; do
+            models=$(awk '{sub(/\r$/, "")} NR==1 && $0!="---"{exit} NR>1 && $0=="---"{exit} NR>1 && /^model: */{sub(/^model: */,""); print}' "$f")
+            [ -n "$models" ] || { echo "FAIL: $f has no model line"; exit 1; }
+            while IFS= read -r m; do
+              case "$m" in sonnet|opus) ;; *) echo "FAIL: $f model '$m' is neither sonnet nor opus"; exit 1 ;; esac
+            done <<< "$models"
+          done
       - name: Prompt and profile contracts
         run: |
           uv run --with pyyaml==6.0.3 --no-project python \

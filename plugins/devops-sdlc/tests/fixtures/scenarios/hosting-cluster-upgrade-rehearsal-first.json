@@ -1,0 +1,31 @@
+{
+  "id": "hosting-cluster-upgrade-rehearsal-first",
+  "tags": [
+    "skill group hosting-cluster",
+    "upgrade"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "platform/addons/system-upgrade-controller/plan.yaml"
+        ]
+      },
+      "expect": {
+        "ids": [
+          "C-07"
+        ],
+        "skills": [
+          "cluster-operations"
+        ],
+        "proofs_has": "R5-cluster",
+        "proofs": [
+          "G2",
+          "R5-cluster"
+        ],
+        "owners_has": "human"
+      }
+    }
+  ]
+}

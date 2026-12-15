@@ -1,0 +1,2380 @@
+# Component catalog of the devops-sdlc plugin (ADR-47).
+# One entry for each of C-01 to C-37 in eight layers; the machine-readable form of the
+# research need matrix. No version literal lives here: pins are in platform/versions.yaml.
+# Globs follow the repository layout of the org plan. A glob below a pulumi/clusters
+# sub-folder or below platform/addons/<name> is listed in tentative_globs of its entry: the
+# org layout fixes the parent folder but not that name, so it is a best reading and the first platform story corrects
+# it (R-27). An unowned path is a finding, never a silent skip.
+# Add-ons: a key of platform/versions.yaml that a component owns is listed in its addons, so a
+# change to the pin selects that component. The key seaweedfs (the local S3 stand-in of the R6
+# proofs) has no owning component: it is a proof tool pinned for the runtime proofs, not a
+# platform add-on, so a change to it selects C-17 (the versions file) only.
+catalog_version: 1
+crd_families:
+  - name: rollouts
+    group: argoproj.io
+    kinds:
+      - Rollout
+      - AnalysisTemplate
+      - ClusterAnalysisTemplate
+      - AnalysisRun
+      - Experiment
+  - name: gateway-api
+    group: gateway.networking.k8s.io
+    kinds:
+      - Gateway
+      - GatewayClass
+      - HTTPRoute
+      - GRPCRoute
+      - ReferenceGrant
+  - name: servicemonitor
+    group: monitoring.coreos.com
+    kinds:
+      - ServiceMonitor
+      - PodMonitor
+  - name: prometheusrule
+    group: monitoring.coreos.com
+    kinds:
+      - PrometheusRule
+  - name: clusterimagepolicy
+    group: policy.sigstore.dev
+    kinds:
+      - ClusterImagePolicy
+  - name: cloudnativepg
+    group: postgresql.cnpg.io
+    kinds:
+      - Cluster
+      - Pooler
+      - Backup
+      - ScheduledBackup
+      - Archive
+  - name: sealedsecret
+    group: bitnami.com
+    kinds:
+      - SealedSecret
+  - name: argo-cd
+    group: argoproj.io
+    kinds:
+      - Application
+      - ApplicationSet
+      - AppProject
+  - name: cert-manager
+    group: cert-manager.io
+    kinds:
+      - Certificate
+      - ClusterIssuer
+      - Issuer
+  - name: system-upgrade-controller
+    group: upgrade.cattle.io
+    kinds:
+      - Plan
+  - name: victoria-metrics-operator
+    group: operator.victoriametrics.com
+    kinds:
+      - VMSingle
+      - VMAgent
+      - VMAlert
+      - VMAlertmanager
+      - VMAlertmanagerConfig
+      - VMServiceScrape
+      - VMRule
+      - VMProbe
+  - name: perses
+    group: perses.dev
+    kinds:
+      - Perses
+      - PersesDashboard
+      - PersesDatasource
+degrade_notes:
+  - "perses: the open item on the Perses kinds takes the recommended option, so the perses family stays in crd_families with Perses, PersesDashboard and PersesDatasource, because C-27 lists the kinds that its chart renders; a kind that the chart stops rendering leaves the family in the same change"
+non_component_globs:
+  - "docs/**"
+  - "tests/**"
+  - README.md
+  - CHANGELOG.md
+  - .github/workflows/platform-ci.yml
+  - .github/workflows/service-ci.yml
+components:
+  - id: C-01
+    name: Contabo servers and the Pulumi hosting project pulumi/clusters
+    layer: L1
+    delivery:
+      - PU
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: "Provider pins in the Pulumi program (the Contabo provider pin, D)"
+    org:
+      fr:
+        - FR-1
+        - FR-4
+        - FR-5
+        - FR-104
+      adr:
+        - ADR-41
+        - ADR-42
+        - ADR-49
+      epic:
+        - E1
+        - E38
+      story:
+        - S1.1
+        - S1.2
+        - S1.4
+        - S1.7
+        - S1.10
+        - S38.1
+    globs:
+      - "pulumi/clusters/**"
+      - "pulumi/components/**"
+    kinds: []
+    addons: []
+    owning_skill: contabo-hosting
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+      N6: human
+    proof:
+      - G7-pulumi
+      - G8
+    drills: []
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps: []
+  - id: C-02
+    name: "Host firewall, nftables, WireGuard (Flannel wireguard-native)"
+    layer: L1
+    delivery:
+      - PU
+      - CI
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: "cloud-init template; nftables rules in the stack"
+    org:
+      fr:
+        - FR-3
+        - FR-8
+      adr:
+        - ADR-42
+        - ADR-43
+      epic:
+        - E1
+      story:
+        - S1.3
+    globs:
+      - "pulumi/clusters/cloud-init/**"
+      - "pulumi/clusters/nftables/**"
+      - "pulumi/clusters/wireguard*"
+    tentative_globs:
+      - "pulumi/clusters/cloud-init/**"
+      - "pulumi/clusters/nftables/**"
+      - "pulumi/clusters/wireguard*"
+    kinds: []
+    addons: []
+    owning_skill: k3s-cluster
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+    proof:
+      - G7-host
+    drills: []
+    state: defined
+    data_state: rebuilt-from-git
+    after_spike: ""
+    human_steps: []
+  - id: C-03
+    name: "Hosting pipeline from empty accounts (stages, approval gate, state export, escrow, GitHub secrets as code)"
+    layer: L1
+    delivery:
+      - WF
+      - PU
+      - HM
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: "Workflow pins (S36.31 one pin rule)"
+    org:
+      fr:
+        - FR-113
+        - FR-114
+        - FR-115
+        - FR-116
+        - FR-117
+        - FR-118
+        - FR-119
+        - FR-120
+        - FR-121
+        - FR-124
+      adr:
+        - ADR-47
+        - ADR-48
+        - ADR-49
+      epic:
+        - E39
+      story:
+        - S39.2
+        - S39.4
+        - S39.6
+        - S39.7
+        - S39.8
+        - S39.9
+        - S39.10
+        - S39.11
+        - S39.12
+        - S39.13
+    globs:
+      - ".github/workflows/pulumi-*.yml"
+      - "pulumi/github-ci-bootstrap/**"
+      - "pulumi/governance/**"
+    kinds: []
+    addons: []
+    owning_skill: contabo-hosting
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: human
+      N4: ci
+      N6: human
+    proof:
+      - G7-pulumi
+      - DE full-rebuild
+      - DE state-export-restore
+    drills:
+      - full-rebuild
+      - state-export-restore
+    state: after-spike
+    data_state: backed-up
+    after_spike: S39.4
+    human_steps:
+      - id: H1
+        owner: human
+      - id: H2
+        owner: human
+      - id: H3
+        owner: human
+      - id: H4
+        owner: human
+      - id: H5
+        owner: human
+      - id: H6
+        owner: human
+      - id: H7
+        owner: human
+      - id: H8
+        owner: human
+  - id: C-04
+    name: "SMTP relay, its DNS records and sealed key"
+    layer: L1
+    delivery:
+      - PU
+      - AD
+      - HM
+    phase:
+      - P0
+      - P3
+    owner_repo: bootstrap-infrastructure
+    version_source: "Relay choice recorded by S39.5 (Brevo provisional, ADR-50)"
+    org:
+      fr:
+        - FR-122
+      adr:
+        - ADR-50
+      epic:
+        - E39
+      story:
+        - S39.5
+        - S39.14
+    globs:
+      - "pulumi/clusters/smtp*"
+      - "platform/addons/smtp-relay/**"
+    tentative_globs:
+      - "pulumi/clusters/smtp*"
+      - "platform/addons/smtp-relay/**"
+    kinds: []
+    addons: []
+    owning_skill: contabo-hosting
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+    proof:
+      - G7-pulumi
+    drills: []
+    state: after-spike
+    data_state: rebuilt-from-git
+    after_spike: S39.5
+    human_steps:
+      - id: relay-account
+        owner: human
+  - id: C-05
+    name: "k3s HA cluster main: three servers, embedded etcd"
+    layer: L2
+    delivery:
+      - CI
+      - PU
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: k3s version pinned in the stack config
+    org:
+      fr:
+        - FR-2
+        - FR-7
+        - FR-8
+        - FR-10
+      adr:
+        - ADR-42
+      epic:
+        - E1
+        - E29
+      story:
+        - S1.7
+        - S1.8
+        - S29.3
+        - S29.4
+    globs:
+      - "pulumi/clusters/k3s/**"
+      - "pulumi/clusters/cloud-init/**"
+    tentative_globs:
+      - "pulumi/clusters/k3s/**"
+      - "pulumi/clusters/cloud-init/**"
+    kinds: []
+    addons: []
+    owning_skill: k3s-cluster
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+      N6: human
+    proof:
+      - G7-host
+      - R5-cluster
+      - DE node-loss
+    drills:
+      - node-loss
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps: []
+  - id: C-06
+    name: "Rehearsal node: one-node k3s in a second region"
+    layer: L2
+    delivery:
+      - PU
+      - CI
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: Same k3s pin as main
+    org:
+      fr:
+        - FR-105
+      adr:
+        - ADR-42
+      epic:
+        - E1
+        - E38
+      story:
+        - S1.6
+        - S1.13
+        - S38.7
+        - S38.8
+        - S39.11
+    globs:
+      - "pulumi/clusters/rehearsal/**"
+    tentative_globs:
+      - "pulumi/clusters/rehearsal/**"
+    kinds: []
+    addons: []
+    owning_skill: k3s-cluster
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+      N6: human
+    proof:
+      - G7-host
+      - DE destroy-and-recreate
+    drills:
+      - destroy-and-recreate
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps: []
+  - id: C-07
+    name: k3s and operating-system upgrades
+    layer: L2
+    delivery:
+      - AD
+      - RB
+    phase:
+      - P1
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: "k3s pin plus Plan objects; versions.yaml for the controller"
+    org:
+      fr:
+        - FR-9
+      adr:
+        - ADR-42
+      epic:
+        - E4
+        - E29
+      story:
+        - S4.5
+        - S29.5
+    globs:
+      - "platform/addons/system-upgrade-controller/**"
+    tentative_globs:
+      - "platform/addons/system-upgrade-controller/**"
+    kinds:
+      - Plan
+    addons: []
+    owning_skill: cluster-operations
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+      N6: human
+    proof:
+      - G2
+      - R5-cluster
+    drills: []
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps: []
+  - id: C-08
+    name: etcd snapshots to R2 and cluster-reset restore
+    layer: L2
+    delivery:
+      - CI
+      - RB
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: k3s flags in the cloud-init template
+    org:
+      fr:
+        - FR-7
+        - FR-8
+        - FR-108
+      adr:
+        - ADR-44
+      epic:
+        - E29
+      story:
+        - S29.1
+        - S29.2
+        - S36.14
+    globs:
+      - "pulumi/clusters/etcd/**"
+    tentative_globs:
+      - "pulumi/clusters/etcd/**"
+    kinds: []
+    addons: []
+    owning_skill: cluster-operations
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: human
+      N4: human
+      N6: human
+    proof:
+      - G7-host
+      - R5-cluster
+      - DE etcd-restore
+    drills:
+      - etcd-restore
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps:
+      - id: cluster-reset-restore
+        owner: human
+  - id: C-09
+    name: "Node loss, grow rule, capacity telemetry, quotas and priority"
+    layer: L2
+    delivery:
+      - RB
+      - PU
+      - AD
+    phase:
+      - P1
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: "Stack values; quota values per environment"
+    org:
+      fr:
+        - FR-10
+        - FR-11
+        - FR-106
+        - FR-111
+      adr:
+        - ADR-42
+      epic:
+        - E29
+        - E38
+      story:
+        - S29.6
+        - S38.5
+        - S38.10
+        - S38.11
+    globs:
+      - "platform/addons/quotas/**"
+      - "platform/addons/priority-classes/**"
+      - "pulumi/clusters/capacity*"
+    tentative_globs:
+      - "platform/addons/quotas/**"
+      - "platform/addons/priority-classes/**"
+      - "pulumi/clusters/capacity*"
+    kinds: []
+    addons: []
+    owning_skill: cluster-operations
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G2
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-10
+    name: "Cloudflare zones, DNS records, cache rules"
+    layer: L3
+    delivery:
+      - PU
+    phase:
+      - P1
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: pulumi_cloudflare pin
+    org:
+      fr:
+        - FR-23
+        - FR-83
+      adr:
+        - ADR-43
+      epic:
+        - E3
+        - E36
+      story:
+        - S3.7
+        - S3.10
+        - S36.12
+    globs:
+      - "pulumi/clusters/cloudflare/dns*"
+      - "pulumi/clusters/cloudflare/zones*"
+      - "pulumi/clusters/cloudflare/cache*"
+    tentative_globs:
+      - "pulumi/clusters/cloudflare/dns*"
+      - "pulumi/clusters/cloudflare/zones*"
+      - "pulumi/clusters/cloudflare/cache*"
+    kinds: []
+    addons: []
+    owning_skill: cloudflare-edge
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+      N6: human
+    proof:
+      - G7-pulumi
+    drills: []
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps: []
+  - id: C-11
+    name: Cloudflare Tunnel and cloudflared
+    layer: L3
+    delivery:
+      - PU
+      - AD
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: cloudflared chart or image digest in versions.yaml
+    org:
+      fr:
+        - FR-20
+        - FR-107
+      adr:
+        - ADR-43
+      epic:
+        - E3
+        - E38
+      story:
+        - S1.11
+        - S3.1
+        - S38.3
+    globs:
+      - "pulumi/clusters/cloudflare/tunnel*"
+      - "platform/addons/cloudflared/**"
+    tentative_globs:
+      - "pulumi/clusters/cloudflare/tunnel*"
+      - "platform/addons/cloudflared/**"
+    kinds: []
+    addons:
+      - cloudflared
+    owning_skill: cloudflare-edge
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G2
+      - R5
+    drills: []
+    state: defined
+    data_state: rebuilt-from-git
+    after_spike: ""
+    human_steps: []
+  - id: C-12
+    name: Cloudflare Access and the host-level admin tunnel
+    layer: L3
+    delivery:
+      - PU
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: pulumi_cloudflare pin
+    org:
+      fr:
+        - FR-3
+        - FR-20
+      adr:
+        - ADR-43
+      epic:
+        - E1
+        - E38
+      story:
+        - S1.3
+        - S38.3
+    globs:
+      - "pulumi/clusters/cloudflare/access*"
+    tentative_globs:
+      - "pulumi/clusters/cloudflare/access*"
+    kinds: []
+    addons: []
+    owning_skill: cloudflare-edge
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+    proof:
+      - G7-pulumi
+    drills: []
+    state: defined
+    data_state: rebuilt-from-git
+    after_spike: ""
+    human_steps: []
+  - id: C-13
+    name: "Cloudflare R2 buckets, tokens and bucket locks"
+    layer: L3
+    delivery:
+      - PU
+      - HM
+    phase:
+      - P1
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: pulumi_cloudflare pin
+    org:
+      fr:
+        - FR-5
+        - FR-108
+      adr:
+        - ADR-44
+      epic:
+        - E1
+        - E36
+        - E38
+      story:
+        - S1.5
+        - S36.13
+        - S38.4
+    globs:
+      - "pulumi/clusters/cloudflare/r2*"
+    tentative_globs:
+      - "pulumi/clusters/cloudflare/r2*"
+    kinds: []
+    addons: []
+    owning_skill: cloudflare-edge
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+      N6: human
+    proof:
+      - G7-pulumi
+    drills: []
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps:
+      - id: r2-token
+        owner: human
+  - id: C-14
+    name: "Edge gateway (agentgateway, Traefik fallback), Gateway API, Coraza"
+    layer: L3
+    delivery:
+      - AD
+      - UC
+    phase:
+      - P0
+      - P1
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: "versions.yaml (edge chosen by the E26 ADR)"
+    org:
+      fr:
+        - FR-19
+        - FR-21
+        - FR-22
+        - FR-25
+        - FR-82
+      adr:
+        - ADR-5
+        - ADR-27
+        - ADR-43
+      epic:
+        - E26
+        - E3
+        - E36
+      story:
+        - S26.1
+        - S26.2
+        - S26.3
+        - S26.4
+        - S26.5
+        - S3.1
+        - S36.7
+        - S36.8
+        - S36.10
+    globs:
+      - "platform/addons/edge-gateway/**"
+      - "platform/addons/agentgateway/**"
+      - "platform/addons/coraza/**"
+    tentative_globs:
+      - "platform/addons/edge-gateway/**"
+      - "platform/addons/agentgateway/**"
+      - "platform/addons/coraza/**"
+    kinds:
+      - Gateway
+      - GatewayClass
+      - HTTPRoute
+    addons:
+      - edge-gateway
+    owning_skill: edge-gateway
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G2
+      - R5
+    drills: []
+    state: after-spike
+    data_state: none
+    after_spike: E26
+    human_steps: []
+  - id: C-15
+    name: cert-manager with the Cloudflare DNS-01 solver
+    layer: L3
+    delivery:
+      - AD
+      - UC
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: versions.yaml
+    org:
+      fr:
+        - FR-24
+      adr:
+        - ADR-43
+      epic:
+        - E3
+        - E4
+      story:
+        - S3.2
+        - S4.3
+        - S4.11
+    globs:
+      - "platform/addons/cert-manager/**"
+    tentative_globs:
+      - "platform/addons/cert-manager/**"
+    kinds:
+      - Certificate
+      - ClusterIssuer
+      - Issuer
+    addons:
+      - cert-manager
+    owning_skill: edge-gateway
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "fixed defaults of the shared chart profile, summed by the capacity check (FR-46)"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G2
+      - R5
+    drills: []
+    state: defined
+    data_state: rebuilt-from-git
+    after_spike: ""
+    human_steps: []
+  - id: C-16
+    name: "Argo CD core, AppProjects, app-of-apps, ApplicationSet, Notifications"
+    layer: L4
+    delivery:
+      - CI
+      - AD
+    phase:
+      - P1
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: "versions.yaml; first-boot script applies the first install"
+    org:
+      fr:
+        - FR-44
+        - FR-47
+      adr:
+        - ADR-8
+        - ADR-9
+      epic:
+        - E4
+        - E8
+      story:
+        - S4.2
+        - S8.1
+        - S8.2
+        - S8.4
+        - S36.38
+    globs:
+      - "platform/root/**"
+      - "platform/projects/**"
+      - "platform/applicationsets/**"
+      - "platform/addons/argo-cd/**"
+    tentative_globs:
+      - "platform/addons/argo-cd/**"
+    kinds:
+      - Application
+      - ApplicationSet
+      - AppProject
+    addons:
+      - argo-cd
+    owning_skill: gitops-platform
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: argo-cd
+    proof:
+      - G2
+      - R5
+    drills: []
+    state: defined
+    data_state: rebuilt-from-git
+    after_spike: ""
+    human_steps:
+      - id: approve-first-install
+        owner: human
+      - id: seal-repository-credential
+        owner: human
+  - id: C-17
+    name: Umbrella chart vilna-platform and platform/versions.yaml
+    layer: L4
+    delivery:
+      - UC
+      - WF
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: platform/versions.yaml itself
+    org:
+      fr:
+        - FR-26
+        - FR-27
+        - FR-28
+        - FR-42
+        - FR-78
+      adr:
+        - ADR-8
+      epic:
+        - E4
+        - E7
+        - E23
+      story:
+        - S4.1
+        - S4.6
+        - S4.8
+        - S4.9
+        - S7.9
+        - S7.10
+    globs:
+      - "charts/vilna-platform/**"
+      - platform/versions.yaml
+    kinds: []
+    addons:
+      - vilna-platform
+    owning_skill: gitops-platform
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G8
+      - R5
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps:
+      - id: approve-younger-pin
+        owner: human
+  - id: C-18
+    name: Library chart vilna-service and its Job templates
+    layer: L4
+    delivery:
+      - LC
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: "Chart version and digest; consumers pin it in Chart.lock"
+    org:
+      fr:
+        - FR-41
+        - FR-43
+        - FR-48
+        - FR-49
+      adr:
+        - ADR-10
+        - ADR-17
+      epic:
+        - E7
+      story:
+        - S7.1
+        - S7.2
+        - S7.3
+        - S7.4
+        - S7.5
+        - S7.6
+        - S7.7
+        - S7.8
+        - S7.11
+        - S7.12
+        - S7.13
+    globs:
+      - "charts/vilna-service/**"
+    kinds:
+      - ServiceMonitor
+      - Rollout
+    addons: []
+    owning_skill: helm-chart-conventions
+    needs:
+      N1: "Y"
+      N2: "Y"
+      N3: "Y"
+      N4: "Y"
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner: {}
+    proof:
+      - G1
+      - G2
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-19
+    name: "Argo Rollouts, Gateway API plugin, AnalysisTemplates, github-verify plugin"
+    layer: L4
+    delivery:
+      - AD
+      - LC
+    phase:
+      - P1
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: "versions.yaml (plugin versions pinned by digest, S37.4)"
+    org:
+      fr:
+        - FR-48
+        - FR-94
+        - FR-95
+        - FR-96
+      adr:
+        - ADR-9
+        - ADR-38
+      epic:
+        - E4
+        - E37
+      story:
+        - S4.3
+        - S8.9
+        - S37.1
+        - S37.4
+        - S37.6
+        - S37.7
+    globs:
+      - "platform/addons/argo-rollouts/**"
+      - "platform/observability/analysis-templates/**"
+    tentative_globs:
+      - "platform/addons/argo-rollouts/**"
+    kinds:
+      - Rollout
+      - AnalysisTemplate
+      - ClusterAnalysisTemplate
+    addons:
+      - argo-rollouts
+      - rollouts-gateway-api-plugin
+      - github-verify
+    owning_skill: progressive-delivery
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G2
+      - R2
+      - R5
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-20
+    name: "Sealed Secrets (fixed key) and kubernetes-replicator"
+    layer: L5
+    delivery:
+      - AD
+      - HM
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: versions.yaml
+    org:
+      fr:
+        - FR-13
+        - FR-38
+      adr:
+        - ADR-12
+        - ADR-21
+      epic:
+        - E4
+        - E1
+      story:
+        - S1.9
+        - S4.3
+        - S39.9
+        - S36.36
+    globs:
+      - "platform/addons/sealed-secrets/**"
+      - "platform/addons/kubernetes-replicator/**"
+    tentative_globs:
+      - "platform/addons/sealed-secrets/**"
+      - "platform/addons/kubernetes-replicator/**"
+    kinds:
+      - SealedSecret
+    addons:
+      - sealed-secrets
+      - kubernetes-replicator
+    owning_skill: supply-chain
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "fixed defaults of the shared chart profile, summed by the capacity check (FR-46)"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+      N6: human
+    proof:
+      - G2
+      - R5
+    drills: []
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps:
+      - id: sealing-key-custody
+        owner: human
+  - id: C-21
+    name: sigstore policy-controller and ValidatingAdmissionPolicy
+    layer: L5
+    delivery:
+      - AD
+    phase:
+      - P1
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: "versions.yaml; policies in platform/policies/"
+    org:
+      fr:
+        - FR-36
+        - FR-37
+      adr:
+        - ADR-11
+        - ADR-25
+      epic:
+        - E6
+      story:
+        - S6.4
+        - S6.5
+        - S6.6
+        - S6.8
+    globs:
+      - "platform/policies/**"
+      - "platform/addons/policy-controller/**"
+    tentative_globs:
+      - "platform/addons/policy-controller/**"
+    kinds:
+      - ClusterImagePolicy
+    addons:
+      - policy-controller
+    owning_skill: supply-chain
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "fixed defaults of the shared chart profile, summed by the capacity check (FR-46)"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G2
+      - R5
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-22
+    name: "GHCR, cosign, SBOM, provenance, service-publish.yml"
+    layer: L5
+    delivery:
+      - WF
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: "Reusable workflow ref; tool versions in the workflow"
+    org:
+      fr:
+        - FR-35
+        - FR-39
+        - FR-40
+      adr:
+        - ADR-25
+      epic:
+        - E6
+        - E24
+      story:
+        - S6.1
+        - S6.2
+        - S6.3
+        - S6.7
+        - S24.2
+    globs:
+      - .github/workflows/service-publish.yml
+    kinds: []
+    addons: []
+    owning_skill: supply-chain
+    needs:
+      N1: "Y"
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: "Y"
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner: {}
+    proof:
+      - G1
+      - G8
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-23
+    name: GO Feature Flag relay proxy
+    layer: L6
+    delivery:
+      - AD
+      - SC
+    phase:
+      - P0
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: "versions.yaml; flags in deploy/flags/<env>.yaml"
+    org:
+      fr:
+        - FR-52
+        - FR-53
+      adr:
+        - ADR-14
+      epic:
+        - E28
+        - E9
+      story:
+        - S28.1
+        - S28.2
+        - S28.3
+        - S28.4
+        - S28.5
+        - S9.6
+    globs:
+      - "platform/addons/go-feature-flag/**"
+      - "deploy/flags/*.yaml"
+    tentative_globs:
+      - "platform/addons/go-feature-flag/**"
+    kinds: []
+    addons:
+      - go-feature-flag-relay
+    owning_skill: feature-flags
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - R5
+    drills: []
+    state: after-spike
+    data_state: none
+    after_spike: P0-flag-relay
+    human_steps:
+      - id: accept-relay-decision-record
+        owner: human
+      - id: create-read-token
+        owner: human
+      - id: seal-read-token
+        owner: human
+  - id: C-24
+    name: alert-bridge and flag-kill.yml
+    layer: L6
+    delivery:
+      - AD
+      - WF
+    phase:
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: alert-bridge image digest in versions.yaml
+    org:
+      fr:
+        - FR-51
+        - FR-53
+        - FR-98
+      adr:
+        - ADR-14
+        - ADR-39
+      epic:
+        - E9
+        - E37
+      story:
+        - S9.4
+        - S9.7
+        - S37.13
+    globs:
+      - "platform/addons/alert-bridge/**"
+      - .github/workflows/flag-kill.yml
+    tentative_globs:
+      - "platform/addons/alert-bridge/**"
+    kinds: []
+    addons: []
+    owning_skill: alert-path
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G2
+      - R7
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-25
+    name: "VictoriaMetrics, vmagent, vmalert, Alertmanager, operator CRDs"
+    layer: L6
+    delivery:
+      - AD
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: versions.yaml
+    org:
+      fr:
+        - FR-50
+      adr:
+        - ADR-13
+      epic:
+        - E9
+      story:
+        - S9.1
+        - S9.2
+        - S9.12
+    globs:
+      - "platform/addons/victoria-metrics/**"
+      - "platform/addons/alertmanager/**"
+      - "platform/observability/rules/**"
+    tentative_globs:
+      - "platform/addons/victoria-metrics/**"
+      - "platform/addons/alertmanager/**"
+    kinds:
+      - VMSingle
+      - VMAgent
+      - VMAlert
+      - VMAlertmanager
+      - VMRule
+      - VMServiceScrape
+      - PrometheusRule
+    addons:
+      - victoria-metrics-operator
+      - vmagent
+      - vmalert
+      - alertmanager
+    owning_skill: observability-stack
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no backup is claimed; metrics are only kept for the retention windows of S9.1 and the loss beyond them is accepted"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G2
+      - R5
+      - R7
+    drills: []
+    state: defined
+    data_state: accepted-loss
+    after_spike: ""
+    human_steps: []
+  - id: C-26
+    name: "VictoriaLogs, Vector and the locked log archive"
+    layer: L6
+    delivery:
+      - AD
+    phase:
+      - P1
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: versions.yaml
+    org:
+      fr:
+        - FR-50
+        - FR-84
+      adr:
+        - ADR-13
+        - ADR-29
+      epic:
+        - E9
+        - E36
+      story:
+        - S9.3
+        - S36.10
+        - S36.15
+        - S36.16
+    globs:
+      - "platform/addons/victoria-logs/**"
+      - "platform/addons/vector/**"
+    tentative_globs:
+      - "platform/addons/victoria-logs/**"
+      - "platform/addons/vector/**"
+    kinds: []
+    addons:
+      - victoria-logs
+      - vector
+    owning_skill: observability-stack
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+      N6: human
+    proof:
+      - R5
+      - R7
+    drills: []
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps: []
+  - id: C-27
+    name: Perses dashboards as code
+    layer: L6
+    delivery:
+      - AD
+      - LC
+    phase:
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: "versions.yaml; dashboards in git"
+    org:
+      fr:
+        - FR-85
+      adr:
+        - ADR-31
+      epic:
+        - E36
+      story:
+        - S36.18
+        - S36.19
+    globs:
+      - "platform/addons/perses/**"
+      - "platform/observability/dashboards/**"
+    tentative_globs:
+      - "platform/addons/perses/**"
+    kinds:
+      - Perses
+      - PersesDashboard
+      - PersesDatasource
+    addons:
+      - perses
+    owning_skill: observability-stack
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8:
+        value: "-"
+        reason: dashboards hold no secret or privilege beyond the shared Perses access
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - G2
+      - R5
+      - R7
+    drills: []
+    state: defined
+    data_state: rebuilt-from-git
+    after_spike: ""
+    human_steps: []
+  - id: C-28
+    name: "Probes and notifications: k6 Jobs, Better Stack, Slack, watchdog"
+    layer: L6
+    delivery:
+      - AD
+      - WF
+    phase:
+      - P2
+      - P3
+    owner_repo: bootstrap-infrastructure
+    version_source: "versions.yaml for k6; external services"
+    org:
+      fr:
+        - FR-46
+        - FR-54
+        - FR-85
+      adr:
+        - ADR-30
+      epic:
+        - E9
+        - E36
+      story:
+        - S9.8
+        - S9.9
+        - S36.17
+        - S36.23
+    globs:
+      - "platform/observability/probes/**"
+      - "platform/observability/alert-routes/**"
+    kinds:
+      - VMProbe
+      - VMAlertmanagerConfig
+    addons: []
+    owning_skill: alert-path
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - R7
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-29
+    name: CloudNativePG operator and cluster pg on PostgreSQL
+    layer: L7
+    delivery:
+      - AD
+    phase:
+      - P0
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: CloudNativePG chart pin and the PostgreSQL image tag pinned in full in versions.yaml
+    org:
+      fr:
+        - FR-12
+        - FR-13
+        - FR-17
+        - FR-18
+      adr:
+        - ADR-2
+        - ADR-22
+        - ADR-45
+      epic:
+        - E25
+        - E2
+      story:
+        - S2.1
+        - S2.2
+        - S2.3
+        - S2.9
+        - S2.11
+    globs:
+      - "platform/addons/cloudnative-pg/**"
+      - "platform/addons/databases/cluster*"
+      - "platform/addons/databases/values*"
+    tentative_globs:
+      - "platform/addons/cloudnative-pg/**"
+      - "platform/addons/databases/cluster*"
+      - "platform/addons/databases/values*"
+    kinds:
+      - Cluster
+    addons: []
+    owning_skill: postgres-platform
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+      N6: human
+    proof:
+      - G2
+      - R6
+      - DE pitr-restore
+    drills:
+      - pitr-restore
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps: []
+  - id: C-30
+    name: PgBouncer Pooler
+    layer: L7
+    delivery:
+      - AD
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: Pooler spec in the cluster values
+    org:
+      fr:
+        - FR-14
+      adr:
+        - ADR-4
+      epic:
+        - E2
+      story:
+        - S2.4
+    globs:
+      - "platform/addons/databases/pooler*"
+    tentative_globs:
+      - "platform/addons/databases/pooler*"
+    kinds:
+      - Pooler
+    addons: []
+    owning_skill: postgres-platform
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - R6
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-31
+    name: "pgBackRest plugin to R2, PITR and restore drills"
+    layer: L7
+    delivery:
+      - AD
+      - RB
+    phase:
+      - P0
+      - P1
+      - P3
+    owner_repo: bootstrap-infrastructure
+    version_source: "Plugin pin in versions.yaml; pgBackRest at its documented minimum release (D)"
+    org:
+      fr:
+        - FR-15
+        - FR-16
+        - FR-108
+      adr:
+        - ADR-3
+        - ADR-34
+        - ADR-44
+      epic:
+        - E31
+        - E2
+        - E22
+      story:
+        - S31.1
+        - S31.2
+        - S31.3
+        - S31.4
+        - S31.5
+        - S2.5
+        - S2.6
+        - S2.7
+        - S2.8
+        - S22.1
+        - S22.2
+        - S22.3
+    globs:
+      - "platform/addons/databases/plugin*"
+      - "platform/addons/databases/backup*"
+    tentative_globs:
+      - "platform/addons/databases/plugin*"
+      - "platform/addons/databases/backup*"
+    kinds:
+      - Archive
+      - ScheduledBackup
+    addons: []
+    owning_skill: postgres-platform
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+      N6: human
+    proof:
+      - G6
+      - R6
+      - DE pitr-restore
+    drills:
+      - pitr-restore
+    state: after-spike
+    data_state: backed-up
+    after_spike: E31
+    human_steps:
+      - id: pitr-restore-drill
+        owner: human
+  - id: C-32
+    name: Kafka StatefulSet and the kafka-provision Job
+    layer: L7
+    delivery:
+      - AD
+      - LC
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: Official apache/kafka image digest in versions.yaml
+    org:
+      fr:
+        - FR-30
+        - FR-31
+        - FR-32
+        - FR-33
+      adr:
+        - ADR-6
+        - ADR-45
+      epic:
+        - E27
+        - E5
+      story:
+        - S27.1
+        - S27.2
+        - S27.3
+        - S27.4
+        - S27.5
+        - S5.2
+        - S5.3
+        - S5.4
+        - S7.6
+    globs:
+      - "platform/addons/kafka/**"
+    tentative_globs:
+      - "platform/addons/kafka/**"
+    kinds: []
+    addons:
+      - kafka
+    owning_skill: messaging-and-cache
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6: H
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+      N6: human
+    proof:
+      - R6
+    drills: []
+    state: defined
+    data_state: backed-up
+    after_spike: ""
+    human_steps: []
+  - id: C-33
+    name: "Valkey: valkey and valkey-history"
+    layer: L7
+    delivery:
+      - AD
+    phase:
+      - P1
+    owner_repo: bootstrap-infrastructure
+    version_source: Valkey image digest in versions.yaml
+    org:
+      fr:
+        - FR-34
+      adr:
+        - ADR-7
+        - ADR-45
+      epic:
+        - E5
+        - E36
+      story:
+        - S5.1
+        - S5.5
+        - S36.42
+    globs:
+      - "platform/addons/valkey/**"
+    tentative_globs:
+      - "platform/addons/valkey/**"
+    kinds: []
+    addons:
+      - valkey
+    owning_skill: messaging-and-cache
+    needs:
+      N1: H
+      N2: "Y"
+      N3: "Y"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no backup is claimed; the loss is accepted and drilled (S5.5)"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: argo-cd
+      N4: argo-cd
+    proof:
+      - R6
+    drills: []
+    state: defined
+    data_state: accepted-loss
+    after_spike: ""
+    human_steps: []
+  - id: C-34
+    name: "k3d and Tilt local stack, stack-* targets"
+    layer: L8
+    delivery:
+      - WF
+      - SC
+    phase:
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: Same versions.yaml as the clusters
+    org:
+      fr:
+        - FR-55
+      adr: []
+      epic:
+        - E10
+      story:
+        - S10.1
+        - S10.2
+        - S10.3
+        - S10.4
+        - S10.5
+    globs:
+      - "local/**"
+    kinds: []
+    addons: []
+    owning_skill: local-stack
+    needs:
+      N1: "Y"
+      N2: "Y"
+      N3: "Y"
+      N4: "Y"
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner: {}
+    proof:
+      - R3
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-35
+    name: static-web-server for the website and crm
+    layer: L8
+    delivery:
+      - SC
+      - LC
+    phase:
+      - P2
+      - P4
+    owner_repo: bootstrap-infrastructure
+    version_source: static-web-server digest in the image
+    org:
+      fr:
+        - FR-22
+        - FR-60
+        - FR-61
+        - FR-74
+        - FR-83
+      adr:
+        - ADR-15
+        - ADR-51
+      epic:
+        - E19
+        - E18
+      story:
+        - S19.1
+        - S19.3
+        - S19.5
+        - S19.7
+        - S7.8
+        - S18.1
+    globs:
+      - "platform/addons/static-web-server/**"
+      - "charts/vilna-service/profiles/static-site/**"
+    tentative_globs:
+      - "platform/addons/static-web-server/**"
+    kinds:
+      - HTTPRoute
+    addons: []
+    owning_skill: helm-chart-conventions
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "fixed defaults of the shared chart profile, summed by the capacity check (FR-46)"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+    proof:
+      - G2
+      - R1
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-36
+    name: "Release and promotion workflows, the org GitHub Apps"
+    layer: L8
+    delivery:
+      - WF
+    phase:
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: "Workflow refs; App keys in protected environments"
+    org:
+      fr:
+        - FR-44
+        - FR-45
+        - FR-46
+        - FR-47
+        - FR-93
+      adr:
+        - ADR-9
+        - ADR-37
+      epic:
+        - E8
+        - E37
+      story:
+        - S8.3
+        - S8.4
+        - S8.5
+        - S8.6
+        - S8.7
+        - S8.8
+        - S37.2
+        - S37.3
+    globs:
+      - .github/workflows/service-promote.yml
+      - .github/workflows/service-rollback.yml
+    kinds: []
+    addons: []
+    owning_skill: gitops-promotion
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: org-app
+      N4: org-app
+    proof:
+      - G1
+      - G8
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []
+  - id: C-37
+    name: "Owner-principle hooks: shadow canary, experiments, QA hooks"
+    layer: L8
+    delivery:
+      - LC
+      - WF
+    phase:
+      - P2
+    owner_repo: bootstrap-infrastructure
+    version_source: Chart and workflow versions
+    org:
+      fr:
+        - FR-94
+        - FR-95
+        - FR-96
+        - FR-97
+        - FR-98
+        - FR-99
+        - FR-100
+        - FR-101
+        - FR-102
+        - FR-103
+      adr:
+        - ADR-37
+        - ADR-38
+        - ADR-39
+        - ADR-40
+      epic:
+        - E37
+      story:
+        - S37.5
+        - S37.6
+        - S37.7
+        - S37.8
+        - S37.9
+        - S37.10
+        - S37.11
+        - S37.12
+        - S37.13
+        - S37.14
+        - S37.15
+        - S37.16
+        - S37.17
+        - S37.18
+        - S37.19
+        - S37.20
+        - S37.21
+    globs:
+      - "platform/addons/shadow-canary/**"
+      - "charts/vilna-service/templates/shadow*"
+    tentative_globs:
+      - "platform/addons/shadow-canary/**"
+    kinds:
+      - HTTPRoute
+      - Rollout
+    addons: []
+    owning_skill: progressive-delivery
+    needs:
+      N1: H
+      N2: "Y"
+      N3:
+        value: "-"
+        reason: "no resource footprint of its own (rules, records or workflows)"
+      N4: H
+      N5: "Y"
+      N6:
+        value: "-"
+        reason: "no state that is not rebuilt from git or from another component's backup"
+      N7: "Y"
+      N8: "Y"
+      N9: "Y"
+      N10: "Y"
+    apply_owner:
+      N1: ci
+      N4: ci
+    proof:
+      - G2
+      - R7
+    drills: []
+    state: defined
+    data_state: none
+    after_spike: ""
+    human_steps: []

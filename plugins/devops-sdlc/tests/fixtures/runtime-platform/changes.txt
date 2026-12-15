@@ -1,0 +1,3 @@
+pulumi/clusters/k3s/Pulumi.main.yaml
+platform/addons/cloudflared/values.yaml
+platform/versions.yaml

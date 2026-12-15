@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-fixture
+  namespace: {{ .Release.Namespace }}
+data:
+  purpose: runtime proof fixture

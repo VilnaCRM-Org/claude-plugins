@@ -1,0 +1,26 @@
+{
+  "id": "delivery-build-change",
+  "tags": [
+    "skill group delivery",
+    "build change"
+  ],
+  "probes": [
+    {
+      "name": "catalog_select",
+      "args": {
+        "changes": [
+          "local/Tiltfile"
+        ]
+      },
+      "expect": {
+        "ids": [
+          "C-34"
+        ],
+        "skills": [
+          "local-stack"
+        ],
+        "proofs_has": "R3"
+      }
+    }
+  ]
+}

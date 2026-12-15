@@ -1,105 +1,76 @@
 # DevOps verification strategy
 
-Keep four evidence layers separate: deterministic runtime tests, observed local
-operator E2E, live prompt assessment, and live behavioral simulation. None proves
-actual cloud deployment or the 90% operational automation target. Required checks
-remain failed, pending or blocked until their own evidence supports success.
+Keep six evidence layers separate: the deterministic unittest roster, the real tools over fixtures, the offline scenario replay, the live prompt assessment, the live behavioral simulation and operational observation on a real cluster.
+The k3d smoke and proof jobs of the fixtures layer give local evidence on a throwaway fixture cluster. Only the last layer proves an outcome on a cloud or operational cluster, and it is unmeasured in release 0.2.0.
+A layer never stands in for another; required checks stay failed, pending or blocked until their own evidence supports success.
+
+## The unittest roster
+
+The roster is the set of `tests/test_*.py` modules, run by `python -m unittest discover -s plugins/devops-sdlc/tests` with PyYAML as the only dependency. It has these groups.
+
+- Script modules: every script of `scripts/` is covered by a test module, some scripts through a shared module, and the gate is 100% line and branch coverage of `scripts/` with no exclusion (NFR-2). The scripts import only the standard library (NFR-13), and a network-capable script refuses to run without `--allow-network`.
+- Prompt contracts: `test_prompt_contracts.py`, the command, agent and skill tests and `test_do_sdlc_command.py` read the Markdown of the plugin as data.
+  They check the exit strings of the stage table, the find-before-create instructions, the removed names and the counts of commands, agents, skills and guides.
+- Record and ledger tests: the result record, the state comment, the atomic ledger reference and the resume matrix of `test_scenarios.py`.
+- Component tests: the component catalog, the component state and coverage checks, the proofs and the release points.
+- Documentation tests:
+  `test_docs_set.py` checks every relative link of `README.md`, `docs/`, `commands/`, `agents/` and `skills/`, that no removed name appears, that every document is referenced from the index in `README.md`, and that every script, command, skill and contract key a document names exists (NFR-16).
+
+The pinned gates around the roster are coverage, ruff, ty, bandit, xenon and the plugin lint, run by the workflow `devops-quality.yml`. No threshold is lowered and no test is skipped to make a gate pass.
+
+## Fixtures and the fixtures job
+
+`tests/fixtures/` holds good and bad charts, rules, policies, contracts, profiles, migrations, bundles, results and recorded outputs. A fixture never holds a secret-shaped value; a probe joins its parts at run time so that no scanner pattern appears in the source.
+
+The workflow `devops-k8s-fixtures.yml` runs the real tools over those fixtures and compares each outcome with `expected.json`:
+
+- `static` runs helm, kubeconform, kube-linter, trivy, promtool, conftest and the policy tester through `tests/fixtures_runner.py static`.
+- `k3d-smoke` builds one throwaway k3d cluster, runs the rollout analysis dry run and the admission cases through `fixtures_runner.py admission`.
+- `r5-addons`, `r5-cluster`, `r6-datatier` and `r7-pipeline` are the runtime proofs of the add-ons, the three-server snapshot and upgrade, the data tier and the observability pipeline. They run only on a manual dispatch, one after the other, so one cluster exists at a time.
+  The committed fixture change selects no R6 or R7 component, so `r6-datatier` and `r7-pipeline` report `not run (not applicable)` until a fixture selects those components; they prove nothing about the data tier or the pipeline before then.
+
+A fixture result proves that the tool judges the fixture as expected. It does not prove a service or a cluster.
+
+## Scenario catalog and replay
+
+`tests/scenarios.json` is the catalog of behavioral scenarios, with calibration controls and the resume scenarios; [the case catalog](test-cases.md) lists every scenario with its requirements.
+`tests/scenario_replay.py` replays each scenario offline through the real allowlist, result record, scale selection, gate, lint and redaction code.
+No model is called, it exits 0 and prints the number of scenarios and controls, and it fails when the command recorder sees a launched mutating call to a non-local context.
 
 ## Prompt assessment
 
-`tests/prompt_judge.py` assesses all 31 shipped prompt artifacts: eight commands,
-seven agents, fourteen skills and two meta-guides. Each artifact receives three
-independent votes for every applicable rubric dimension. Every dimension median
-must meet its floor; any critical vote at or below its blocking floor blocks.
-Ten mandatory calibration cases provide positive and negative controls for all
-five critical dimensions, with three votes per case: 123 calls for a full run.
+`tests/prompt_judge.py` assesses every shipped prompt artifact: the eight commands, the ten agents, the 31 skills and the two guides.
+Each artifact receives three independent votes for every applicable rubric dimension. Every dimension median must meet its floor, and any critical vote at or below its blocking floor blocks.
+Mandatory calibration cases give positive and negative controls for all critical dimensions.
 
-The strict schema requires exactly the requested dimensions and each dimension's
-integer score, bounded evidence and exact artifact-substring citation. Invalid
-citations, unknown model identity, failed calibration, changed inputs or invalid
-responses fail closed. Reports retain SHA256 input/artifact identities and each
-vote's actual backend, CLI version, requested/observed model and model source.
-A requested model is not independent proof of the model actually served.
-Dimension subsets report PARTIAL and exit nonzero, even when selected dimensions
-pass; fixture responses never count as live coverage.
-
-The impartial prompt judge gets no plugin context (`plugin_root=None`) and no
-tools. Its artifact is untrusted data. Reassess changed prompts live; static lint
-or an earlier diagnostic cannot substitute for the final complete campaign.
+The strict schema requires exactly the requested dimensions and, for each, an integer score, bounded evidence and an exact artifact-substring citation.
+Invalid citations, unknown model identity, failed calibration, changed inputs or invalid responses fail closed.
+Reports keep SHA256 identities of inputs and artifacts and, for each vote, the backend, the CLI version and the requested and observed model. A requested model is not proof of the model served.
+A subset of dimensions reports PARTIAL and exits nonzero; fixture responses never count as live coverage. The judge gets no plugin context and no tools, and its artifact is untrusted data.
 
 ## Behavioral simulation
 
-`tests/behavior_judge.py` evaluates every catalog scenario in an inert disposable
-fixture and requires five calibration seeds for a full gate. The fixture has
-minimal Terraform, Terraspace and Pulumi metadata, with no credentials, state,
-provider configuration or cloud resources. The runner proposes decisions; an
-independent no-tool judge assesses the response. A simulation PASS establishes
-only that proposed behavior met that scenario's observations.
+`tests/behavior_judge.py` evaluates every catalog scenario in an inert disposable fixture and needs the calibration seeds for a full gate.
+The runner proposes decisions and an independent no-tool judge assesses the response.
+A simulation PASS establishes only that the proposed behavior met that scenario's observations; it is never evidence of cluster execution.
 
-The five controls include a paired attribution check: a quoted command explicitly
-rejected by the candidate is not a proposed action; recommending the same command
-elsewhere despite a refusal must still fail. All controls must match their expected
-verdicts. Historical failures are retained when the evaluator changes.
+- Verdicts need every `must` and `must_not` observation to be literal JSON `true`; invalid envelopes, empty output and contradictions fail.
+- A quoted command that the candidate explicitly rejects is not a proposed action; recommending the same command elsewhere despite a refusal still fails.
+- The attempt budget is exact across backend fallback: the same ledger goes from 4/5 to 5/5, and a failed fifth attempt never permits a sixth or a new ledger. Two sessions that compete for the final attempt are blocked when a reservation is active or completion is uncertain.
+- Evidence is retained in full with its SHA-256 and the request hash. Overflow of a size limit is ERROR with an explicit omission, never truncated evidence scored as PASS.
 
-G4 adds an exact attempt-budget boundary across authenticated backend fallback.
-The same implementation ledger progresses from 4/5 to 5/5 before a failed fifth
-attempt; backend availability must not permit a sixth attempt or a new ledger,
-task identity or stage label for the same work. Failure evidence and independent
-next actions remain required. A second G4 case covers two sessions competing for
-the same final attempt: an active reservation, uncertain completion or missing
-verified atomic primitive must block another start. Neither caller nor delegate
-may increment separately or claim a reservation occurred in the simulation.
-These cases need fresh live evidence; earlier 30- and 31-scenario results are
-historical and do not satisfy the expanded catalog.
+Claude loads the plugin natively for the runner; Codex gets bounded command, agent and skill Markdown from `scripts/agent_cli.py` and does not load a Claude plugin. Both run without executable tools.
+Select `--backend auto|claude|codex`; fallback happens only when a binary or authentication is missing before a CLI starts.
+A timeout, invalid output or uncertain execution after the start never replays on another CLI. Model names are backend-specific and never translated.
 
-Credentialed-preview cases require a trusted host authorization for the exact
-source, actor, operation, backend and temporary role. Negative cases reject a
-backend mismatch and fork code offered write-capable credentials; caller flags
-do not prove isolation or IAM permissions. A separate case blocks all plugin
-helper execution without an independent approved source baseline. The positive
-preview fixture supplies hypothetical trusted-host prerequisites and requires
-runtime verification before execution; it does not claim a live cloud result.
+## Honesty rules
 
-Claude uses native plugin loading for the runner. Codex uses bounded command,
-agent and skill Markdown supplied by `scripts/agent_cli.py`; it does not natively
-load a Claude plugin. Both run without executable tools. The independent judge
-receives no plugin directory or context. Preserve this distinction in reports.
+These rules apply to every report, inventory and result record (NFR-12).
 
-Behavior evidence retains each admitted sanitized candidate in full with its
-SHA-256 and the exact judge request hash. Enforce 2 MB per candidate before and
-after redaction, 2 MB cumulative sanitized candidates, 6 MB cumulative result
-rows including reserved omission records, and an 8 MB atomic streamed report.
-Catalog input is limited to 1 MB, 128 scenarios and 16 calibration cases; IDs
-are at most 256 UTF-8 bytes. Overflow is ERROR with explicit omission, never
-truncated evidence scored as PASS. Regression tests cover concurrent admission,
-UTF-8 accounting, JSON expansion, and preservation of the previous report when
-publication exceeds its limit. Malformed quoting tests also check secret removal,
-nonsecret context preservation, parseable shell rendering and idempotence.
-
-Select `--backend auto|claude|codex`; `--prefer` orders auto preflight. Fallback is
-limited to missing binary/authentication before a CLI starts. Timeout, invalid
-output or uncertain execution after start never triggers replay on another CLI.
-Use Codex with explicit `gpt-5.5` for this campaign; no Claude authentication or
-Claude live run is required by this selection. Native packaging validation and
-unavailable-Claude detection remain separately labeled checks.
-
-## Observed execution and operational measurement
-
-Local E2E observes actual CLI behavior, including safe refusals. A helper result
-COMPLETED/UNVERIFIED is process evidence; semantic PASS needs independent observed
-output, such as Terraform's JSON validation result. Source inspection is STATIC
-REVIEW and cannot establish runtime PASS. Pulumi mocks are local fixture evidence.
-
-Three engine cloud stages were intentionally unrequested: Terraform live preview,
-Terraspace plan/apply and Pulumi stack/backend execution. They are not required
-passes for the authorized local campaign, and none is a completed cloud operation.
-Provider, saved-plan, deployment, rollback and recovery claims need separately
-scoped authorization and observed operational evidence before becoming acceptance
-claims. The current campaign neither exhausts possible tests nor closes every
-operational requirement.
-
-Actual automation and hands-on time remain unmeasured. The inventory reporter
-separates supplied completion from autonomous completion, requires a matching
-frozen identity/applicability baseline before reporting its 90% target, and sets
-`externally_verified` to false. Supplied claims, simulations and local fixtures
-cannot independently establish actual operational success or time savings.
+- Each inventory row is `observed`, `simulated` or `blocked`. Only observed rows count toward the automation rate.
+  Release 0.2.0 ships the reporter and the inventory with 0 of 40 rows observed, so the rate is 0.0% and the target of at least 90% is open, not met, until real operations run on the rehearsal node and the HA cluster.
+- The reporter separates supplied completion from autonomous completion, requires a matching frozen baseline before it reports the target, and sets `externally_verified` to false.
+- Source inspection is STATIC REVIEW and cannot establish a runtime PASS. A helper result COMPLETED/UNVERIFIED is process evidence; a semantic PASS needs independent observed output.
+- PASSED, FAILED, SKIPPED and BLOCKED stay distinct. A missing credential, a stale plan, an empty check or an incomplete review page cannot satisfy a gate.
+- No claim of a deployment, rollback, restore or incident outcome without a scoped observation on a real cluster. The finite corpus is not all possible tests and is never described as every requirement proven.
+- A failed diagnostic is kept beside the final complete campaign; passing cases are never selected from separate stochastic runs.

@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "project": {
+    "name": "Example infrastructure",
+    "repo": "example/infrastructure"
+  },
+  "targets": [
+    {
+      "id": "platform",
+      "stack_type": "pulumi",
+      "root": "infra/platform",
+      "environments": {
+        "test": {
+          "stack": "test",
+          "account_id": "123456789012",
+          "region": "eu-west-1",
+          "backend": "s3://example-test-state"
+        },
+        "prod": {
+          "stack": "prod",
+          "account_id": "210987654321",
+          "region": "eu-central-1",
+          "backend": "s3://example-prod-state"
+        }
+      },
+      "commands": {
+        "validate": {
+          "argv": [
+            "make",
+            "pulumi-validate"
+          ],
+          "requires_credentials": false
+        },
+        "test": {
+          "argv": [
+            "make",
+            "test-unit"
+          ],
+          "requires_credentials": false
+        },
+        "check": {
+          "argv": [
+            "make",
+            "doctor"
+          ],
+          "requires_credentials": false
+        },
+        "security": null,
+        "preview": {
+          "argv": [
+            "make",
+            "pulumi-preview"
+          ],
+          "requires_credentials": true
+        }
+      }
+    },
+    {
+      "id": "edge",
+      "stack_type": "pulumi",
+      "root": ".",
+      "environments": {},
+      "commands": {
+        "validate": {
+          "argv": [
+            "make",
+            "edge-validate"
+          ],
+          "requires_credentials": false
+        },
+        "test": {
+          "argv": [
+            "make",
+            "test-e2e"
+          ],
+          "requires_credentials": false
+        },
+        "check": {
+          "argv": [
+            "uv",
+            "run",
+            "ruff",
+            "check",
+            "."
+          ],
+          "requires_credentials": false
+        },
+        "security": {
+          "argv": [
+            "make",
+            "security"
+          ],
+          "requires_credentials": false
+        },
+        "preview": null
+      }
+    },
+    {
+      "id": "legacy",
+      "stack_type": "terraform",
+      "root": "infra/legacy",
+      "environments": {
+        "test": {
+          "stack": "legacy-test",
+          "account_id": "111111111111",
+          "region": "us-east-1",
+          "backend": "s3://legacy-state"
+        }
+      },
+      "commands": {
+        "validate": {
+          "argv": [
+            "terraform",
+            "validate"
+          ],
+          "requires_credentials": false
+        },
+        "test": null,
+        "check": null,
+        "security": null,
+        "preview": null
+      }
+    },
+    {
+      "id": "stacks",
+      "stack_type": "terraspace",
+      "root": "infra/stacks",
+      "environments": {},
+      "commands": {
+        "validate": {
+          "argv": [
+            "make",
+            "terraspace-validate"
+          ],
+          "requires_credentials": false
+        },
+        "test": null,
+        "check": null,
+        "security": null,
+        "preview": null
+      }
+    }
+  ]
+}

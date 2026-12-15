@@ -8,6 +8,7 @@ Claude Code plugin marketplace for VilnaCRM engineering automation.
 claude plugin marketplace add VilnaCRM-Org/claude-plugins
 claude plugin install php-backend-sdlc@vilnacrm-plugins
 claude plugin install rust-backend-sdlc@vilnacrm-plugins
+claude plugin install devops-sdlc@vilnacrm-plugins
 ```
 
 ## Plugins
@@ -17,10 +18,11 @@ claude plugin install rust-backend-sdlc@vilnacrm-plugins
 | [php-backend-sdlc](plugins/php-backend-sdlc/) | Full-SDLC automation for PHP backend engineering: GitHub issue → BMAD planning → bmalph/Ralph implementation → multi-skill review + BMAD FR/NFR gate → QA → CI auto-fix → finished PR. |
 | [react-frontend-sdlc](plugins/react-frontend-sdlc/) | Full-SDLC automation for React/TypeScript frontend engineering: GitHub issue → BMAD planning → bmalph/Ralph implementation → multi-skill review + BMAD FR/NFR gate + mandatory accessibility gate → visual/E2E/Lighthouse QA → CI auto-fix → finished PR. |
 | [rust-backend-sdlc](plugins/rust-backend-sdlc/) | Full-SDLC automation for Rust microservices built from the Rust service template: one-command service creation and bounded-context scaffolding → GitHub issue → BMAD planning → bmalph/Ralph implementation → multi-lens review + BMAD FR/NFR gate → black-box REST/GraphQL QA → CI auto-fix → finished PR. |
+| [devops-sdlc](plugins/devops-sdlc/) | DevOps SDLC automation for the Kubernetes platform and GitOps delivery: Helm, Kustomize, Argo CD and Argo Rollouts, GO Feature Flag, k3d with Tilt, Contabo k3s and Cloudflare through Pulumi, CloudNativePG, Kafka and Valkey, VictoriaMetrics and VictoriaLogs, backup and recovery, supply chain, and a best-practice catalog, from BMAD planning to a ready PR. |
 
 ## Repository layout
 
-```
+```text
 .claude-plugin/marketplace.json   # marketplace manifest
 plugins/<name>/                   # one directory per plugin
 docs/superpowers/specs/           # design documents
@@ -34,4 +36,7 @@ Open an issue before submitting a new plugin or a major change.
 
 ## DevOps automation
 
-[devops-sdlc](plugins/devops-sdlc/README.md) supports Terraform, Terraspace and Python/Pulumi through BMAD planning, BMALPH implementation, independent QA, CI repair and draft PR completion. Its behavioral simulator can use an authenticated Claude or Codex CLI through a no-tool adapter; Codex receives explicit Markdown context and does not natively load the Claude plugin. Operational skills cover state, IAM, delivery, drift, incidents, recovery, cost and onboarding, with explicit evidence and authorization boundaries.
+[devops-sdlc](plugins/devops-sdlc/README.md) version 0.2.0 covers the Kubernetes platform: Helm, Kustomize, Argo CD and Argo Rollouts delivery, GO Feature Flag, k3d with Tilt and the Pulumi hosting layer. Its release is gated by the plugin release gate.
+It also covers the infrastructure: Contabo k3s and Cloudflare hosting, CloudNativePG PostgreSQL, Kafka and Valkey data services, VictoriaMetrics and VictoriaLogs observability, backup and recovery, supply chain, and the component and best-practice catalog.
+It takes one issue through BMAD planning, BMALPH implementation, independent review, QA, CI repair and a pull request marked ready, and ends every run with one result record.
+Its behavioral simulator can use an authenticated Claude or Codex CLI through a no-tool adapter; Codex receives explicit Markdown context and does not natively load the Claude plugin.

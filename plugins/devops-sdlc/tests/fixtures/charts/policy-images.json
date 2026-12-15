@@ -1,0 +1,6 @@
+{
+  "ghcr.io/vilnacrm/billing@sha256:0000000000000000000000000000000000000000000000000000000000000000": "signed",
+  "ghcr.io/vilnacrm/billing@sha256:2222222222222222222222222222222222222222222222222222222222222222": "unsigned",
+  "ghcr.io/vilnacrm/billing:1.4.2": "unsigned",
+  "k3d-registry.localhost:5000/billing:dev": null
+}

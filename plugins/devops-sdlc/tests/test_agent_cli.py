@@ -1,16 +1,22 @@
 """Isolation, authentication, output and no-retry adapter contracts."""
 
+import ast
 import contextlib
 import importlib.util
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+PLUGIN = Path(__file__).resolve().parents[1]
+LOADERS = {"read_plugin_components", "plugin_context"}
 ENTRYPOINT = Path(__file__).resolve().parents[1] / "scripts" / "agent_cli.py"
 SPEC = importlib.util.spec_from_file_location("agent_cli_under_test", ENTRYPOINT)
 adapter = importlib.util.module_from_spec(SPEC)
@@ -272,7 +278,7 @@ class AgentCliTests(unittest.TestCase):
     def test_plugin_sources_and_executable_rejection(self):
         self.assertEqual(adapter.plugin_context(None), (None, "", []))
         plugin = self.plugin()
-        root, context, components = adapter.plugin_context(plugin)
+        root, context, components = adapter.plugin_context(plugin, judge_snapshot=True)
         self.assertEqual(root, plugin)
         self.assertIn("commands/sample.md", context)
         self.assertIn("skills/sample/SKILL.md", context)
@@ -285,31 +291,31 @@ class AgentCliTests(unittest.TestCase):
         for value in ("[]", '{"hooks":{}}', '{"commands":"../outside"}'):
             manifest.write_text(value)
             with self.assertRaises(adapter.AdapterError):
-                adapter.plugin_context(plugin)
+                adapter.plugin_context(plugin, judge_snapshot=True)
         manifest.write_text('{"name":"fixture"}')
         hooks = plugin / "hooks"
         hooks.mkdir()
         with self.assertRaises(adapter.AdapterError):
-            adapter.plugin_context(plugin)
+            adapter.plugin_context(plugin, judge_snapshot=True)
         hooks.rmdir()
         command = plugin / "commands/sample.md"
         command.write_text("Run !`touch /tmp/unsafe`")
         with self.assertRaises(adapter.AdapterError):
-            adapter.plugin_context(plugin)
+            adapter.plugin_context(plugin, judge_snapshot=True)
         command.write_text("x" * 80)
         with mock.patch.object(adapter, "MAX_CONTEXT", 70):
             with self.assertRaises(adapter.AdapterError):
-                adapter.plugin_context(plugin)
+                adapter.plugin_context(plugin, judge_snapshot=True)
 
     def test_component_collection_bounds_count_and_cumulative_context(self):
         plugin = self.plugin()
         self.put("plugin/commands/second.md", "second")
         with mock.patch.object(adapter, "MAX_TRAVERSAL_ENTRIES", 2):
             with self.assertRaisesRegex(adapter.AdapterError, "too many traversal"):
-                adapter.read_plugin_components(plugin)
+                adapter.read_plugin_components(plugin, judge_snapshot=True)
         with mock.patch.object(adapter, "MAX_CONTEXT", 80):
             with self.assertRaisesRegex(adapter.AdapterError, "context exceeds"):
-                adapter.read_plugin_components(plugin)
+                adapter.read_plugin_components(plugin, judge_snapshot=True)
 
     def test_component_walk_stops_before_unbounded_sorting(self):
         plugin = self.plugin()
@@ -342,22 +348,22 @@ class AgentCliTests(unittest.TestCase):
         with mock.patch.object(adapter.os, "scandir", return_value=Entries()):
             with mock.patch.object(adapter, "MAX_TRAVERSAL_ENTRIES", 2):
                 with self.assertRaisesRegex(adapter.AdapterError, "too many traversal"):
-                    adapter.read_plugin_components(plugin)
+                    adapter.read_plugin_components(plugin, judge_snapshot=True)
         self.assertEqual(traversed, candidates)
 
     def test_plugin_symlinks_missing_and_nested(self):
         with self.assertRaises(adapter.AdapterError):
-            adapter.plugin_context(self.root / "missing")
+            adapter.plugin_context(self.root / "missing", judge_snapshot=True)
         plugin = self.plugin()
         linked = self.root / "linked"
         linked.symlink_to(plugin, target_is_directory=True)
         with self.assertRaises(adapter.AdapterError):
-            adapter.plugin_context(linked)
+            adapter.plugin_context(linked, judge_snapshot=True)
         commands = plugin / "commands"
         commands.rename(plugin / "moved")
         commands.symlink_to(plugin / "moved", target_is_directory=True)
         with self.assertRaises(adapter.AdapterError):
-            adapter.plugin_context(plugin)
+            adapter.plugin_context(plugin, judge_snapshot=True)
 
     def test_component_walk_rejects_symlink_entries_and_unreadable_directories(self):
         plugin = self.plugin()
@@ -367,17 +373,17 @@ class AgentCliTests(unittest.TestCase):
         with self.assertRaisesRegex(
             adapter.AdapterError, "entries must not be symlinks"
         ):
-            adapter.read_plugin_components(plugin)
+            adapter.read_plugin_components(plugin, judge_snapshot=True)
         (plugin / "commands" / "linked.md").unlink()
         with mock.patch.object(adapter.os, "scandir", side_effect=OSError("denied")):
             with self.assertRaisesRegex(
                 adapter.AdapterError, "directory is unreadable"
             ):
-                adapter.read_plugin_components(plugin)
+                adapter.read_plugin_components(plugin, judge_snapshot=True)
 
     def test_default_request_limit_counts_utf8_bytes_at_exact_boundary(self):
-        exact = "é" * 165_000
-        self.assertEqual(len(exact.encode("utf-8")), 330_000)
+        exact = "é" * (adapter.MAX_CONTEXT // 2)
+        self.assertEqual(len(exact.encode("utf-8")), adapter.MAX_CONTEXT)
         self.assertEqual(
             adapter.validate_request(exact, SCHEMA, self.root, None, 300), self.root
         )
@@ -544,7 +550,11 @@ class AgentCliTests(unittest.TestCase):
                 mock.patch.object(adapter, "invoke", side_effect=invoke),
             ):
                 result = adapter.run_prompt(
-                    "question", SCHEMA, self.root, plugin_root=plugin
+                    "question",
+                    SCHEMA,
+                    self.root,
+                    plugin_root=plugin,
+                    judge_snapshot=True,
                 )
             self.assertEqual(result["status"], "COMPLETED")
             self.assertEqual(result["output"], {"ok": True})
@@ -617,7 +627,7 @@ class AgentCliTests(unittest.TestCase):
         self.put("plugin/.claude-plugin/plugin.json", "[" * 2000 + "0" + "]" * 2000)
         with mock.patch.object(adapter, "select_backend") as select:
             result = adapter.run_prompt(
-                "question", SCHEMA, self.root, plugin_root=plugin
+                "question", SCHEMA, self.root, plugin_root=plugin, judge_snapshot=True
             )
         self.assertEqual(result["status"], "BLOCKED")
         select.assert_not_called()
@@ -685,6 +695,425 @@ class AgentCliTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(adapter.main(argv), 2)
             self.assertEqual(json.loads(output.getvalue())["status"], "BLOCKED")
+
+
+def codex_invoke(argv, prompt, root, temporary, timeout):
+    (temporary / "answer.json").write_text('{"ok":true}')
+    return 0, ""
+
+
+class SelectionAndCeilingTests(unittest.TestCase):
+    """ADR-46: raised cap, selection by skill and the per-session ceiling."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.plugin = self.root / "plugin"
+        self.put("plugin/.claude-plugin/plugin.json", '{"name":"fixture"}')
+        self.put("plugin/commands/stage.md", "Stage command.")
+        self.put("plugin/agents/worker.md", "Worker agent.")
+        self.put("plugin/skills/AI-AGENT-GUIDE.md", "Guide text.")
+        self.put("plugin/skills/alpha/SKILL.md", "Alpha skill.")
+        self.put("plugin/skills/alpha/docs/more.md", "Alpha support file.")
+        self.put("plugin/skills/alpha/notes.txt", "Not prompt Markdown.")
+        self.put("plugin/skills/beta/SKILL.md", "Beta skill BETA-ONLY.")
+
+    def put(self, name, value):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value, encoding="utf-8")
+        return path
+
+    def selection(self, **values):
+        base = {
+            "command": "commands/stage.md",
+            "agent": "agents/worker.md",
+            "guides": ["skills/AI-AGENT-GUIDE.md"],
+            "skills": ["alpha"],
+        }
+        base.update(values)
+        return base
+
+    def sized_command(self, total):
+        """Make the whole-corpus context exactly `total` bytes in one command."""
+        header = len("\n--- commands/stage.md ---\n")
+        self.put("plugin/commands/stage.md", "x" * (total - header))
+        for extra in ("agents", "skills"):
+            shutil.rmtree(self.plugin / extra, ignore_errors=True)
+        return self.plugin
+
+    def run_codex(self, request, **options):
+        ready = dict(status="READY", backend="codex", version="1", fallback=[])
+        with (
+            mock.patch.object(adapter, "select_backend", return_value=ready),
+            mock.patch.object(adapter.shutil, "which", return_value="cli"),
+            mock.patch.object(adapter, "invoke", side_effect=codex_invoke),
+        ):
+            return adapter.run_prompt(
+                request, SCHEMA, self.root, plugin_root=self.plugin, **options
+            )
+
+    def test_the_cap_and_the_session_ceiling_are_the_adr_values(self):
+        self.assertEqual(adapter.MAX_CONTEXT, 890_000)
+        self.assertEqual(adapter.SESSION_CEILING, 540_000)
+
+    def test_a_selection_reads_the_fixed_part_and_only_selected_skills(self):
+        _, context, components = adapter.plugin_context(self.plugin, self.selection())
+        self.assertEqual(
+            [item["path"] for item in components],
+            [
+                "agents/worker.md",
+                "commands/stage.md",
+                "skills/AI-AGENT-GUIDE.md",
+                "skills/alpha/SKILL.md",
+                "skills/alpha/docs/more.md",
+            ],
+        )
+        self.assertIn("Alpha skill.", context)
+        self.assertEqual(context.count("BETA-ONLY"), 0)
+        self.assertNotIn("skills/beta", context)
+        _, other, _ = adapter.plugin_context(
+            self.plugin, {"skills": ["beta"], "guides": []}
+        )
+        self.assertIn("BETA-ONLY", other)
+        self.assertNotIn("Stage command.", other)
+        self.assertNotIn("Alpha skill.", other)
+
+    def test_an_empty_selection_reads_nothing(self):
+        self.assertEqual(adapter.plugin_context(self.plugin, {})[1:], ("", []))
+
+    def test_an_unknown_skill_names_itself_and_exits_one(self):
+        with self.assertRaisesRegex(adapter.ContextRefusal, "Unknown skill.*gamma"):
+            adapter.plugin_context(self.plugin, self.selection(skills=["gamma"]))
+        selection = self.root / "selection.json"
+        selection.write_text(json.dumps(self.selection(skills=["gamma"])))
+        schema = self.put("schema.json", json.dumps(SCHEMA))
+        argv = [
+            "run",
+            "--schema",
+            str(schema),
+            "--plugin-root",
+            str(self.plugin),
+            "--selection",
+            str(selection),
+        ]
+        with (
+            mock.patch.object(adapter.sys, "stdin", io.StringIO("question")),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(adapter.main(argv), 1)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertIn("gamma", result["reason"])
+
+    def test_invalid_selections_are_refused_with_a_safe_message(self):
+        link = self.root / "link"
+        cases = [
+            ([], "object with command"),
+            ({"extra": 1}, "object with command"),
+            (self.selection(guides="skills/AI-AGENT-GUIDE.md"), "guides must be"),
+            (self.selection(skills=[1]), "skills must be"),
+            (self.selection(command=7), "invalid file: 7"),
+            (self.selection(command="../outside.md"), "invalid file"),
+            (self.selection(command="agents/worker.md"), "invalid file"),
+            (self.selection(guides=["skills/alpha/SKILL.md"]), "invalid file"),
+            (self.selection(command="commands/none.md"), "missing file"),
+            (self.selection(skills=["Alpha"]), "Unknown skill"),
+            (self.selection(skills=["../alpha"]), "Unknown skill"),
+            (self.selection(skills=["notes.txt"]), "Unknown skill"),
+        ]
+        for selection, message in cases:
+            with self.subTest(selection=selection):
+                with self.assertRaisesRegex(adapter.ContextRefusal, message):
+                    adapter.plugin_context(self.plugin, selection)
+        link.symlink_to(self.plugin / "skills" / "alpha", target_is_directory=True)
+        (self.plugin / "skills" / "linked").symlink_to(
+            self.plugin / "skills" / "alpha", target_is_directory=True
+        )
+        with self.assertRaisesRegex(adapter.ContextRefusal, "Unknown skill.*linked"):
+            adapter.plugin_context(self.plugin, self.selection(skills=["linked"]))
+
+    def test_symlinked_component_folders_are_refused_for_a_selection(self):
+        moved = self.plugin / "moved"
+        (self.plugin / "commands").rename(moved)
+        (self.plugin / "commands").symlink_to(moved, target_is_directory=True)
+        with self.assertRaisesRegex(adapter.ContextRefusal, "missing file"):
+            adapter.plugin_context(self.plugin, self.selection())
+        (self.plugin / "commands").unlink()
+        moved.rename(self.plugin / "commands")
+        skills = self.plugin / "skills"
+        skills.rename(self.plugin / "moved-skills")
+        skills.symlink_to(self.plugin / "moved-skills", target_is_directory=True)
+        with self.assertRaisesRegex(adapter.ContextRefusal, "Unknown skill"):
+            adapter.plugin_context(self.plugin, self.selection(guides=[]))
+
+    def test_a_selection_without_a_plugin_root_is_refused(self):
+        with self.assertRaisesRegex(adapter.ContextRefusal, "needs a plugin root"):
+            adapter.plugin_context(None, self.selection())
+        self.assertEqual(adapter.plugin_context(None), (None, "", []))
+
+    def test_a_selection_and_the_judge_snapshot_exclude_each_other(self):
+        with self.assertRaisesRegex(adapter.ContextRefusal, "exclude each other"):
+            adapter.plugin_context(self.plugin, self.selection(), True)
+
+    def test_selected_files_above_the_ceiling_are_refused_naming_adr_46(self):
+        with mock.patch.object(adapter, "SESSION_CEILING", 60):
+            with self.assertRaisesRegex(adapter.ContextRefusal, r"60 bytes.*ADR-46"):
+                adapter.plugin_context(self.plugin, self.selection())
+
+    def test_the_composed_request_is_bounded_at_the_session_ceiling(self):
+        selection = self.selection()
+        _, context, _ = adapter.plugin_context(self.plugin, selection)
+        ceiling = adapter.SESSION_CEILING
+        overhead = len(adapter.codex_evaluation_prompt(context, "x", True).encode()) - 1
+        self.assertLess(len(context.encode()), ceiling)
+        exact = "x" * (ceiling - overhead)
+        result = self.run_codex(exact, selection=selection)
+        self.assertEqual(result["status"], "COMPLETED")
+        over = self.run_codex(exact + "x", selection=selection)
+        self.assertEqual(over["status"], "BLOCKED")
+        self.assertIn("ADR-46", over["reason"])
+        self.assertIn("540000", over["reason"])
+        self.assertEqual(over["refusal"], "context")
+        self.assertEqual(over["text"], "")
+        # The judge snapshot is bound only by MAX_CONTEXT.
+        self.assertEqual(
+            self.run_codex(exact + "x", judge_snapshot=True)["status"], "COMPLETED"
+        )
+
+    def run_claude(self, request, **options):
+        ready = dict(status="READY", backend="claude", version="1", fallback=[])
+        envelope = '{"structured_output":{"ok":true}}'
+        with (
+            mock.patch.object(adapter, "select_backend", return_value=ready),
+            mock.patch.object(adapter.shutil, "which", return_value="cli"),
+            mock.patch.object(adapter, "invoke", return_value=(0, envelope)),
+        ):
+            return adapter.run_prompt(
+                request, SCHEMA, self.root, plugin_root=self.plugin, **options
+            )
+
+    def test_an_empty_selection_is_still_bounded_for_codex(self):
+        ceiling = adapter.SESSION_CEILING
+        overhead = len(adapter.codex_evaluation_prompt("", "x", True).encode()) - 1
+        exact = "x" * (ceiling - overhead)
+        self.assertEqual(self.run_codex(exact, selection={})["status"], "COMPLETED")
+        over = self.run_codex(exact + "x", selection={})
+        self.assertEqual(over["status"], "BLOCKED")
+        self.assertEqual(over["refusal"], "context")
+        self.assertIn("ADR-46", over["reason"])
+
+    def test_the_native_backend_is_bound_by_the_same_ceiling(self):
+        selection = self.selection()
+        _, context, _ = adapter.plugin_context(self.plugin, selection)
+        exact = "x" * (adapter.SESSION_CEILING - len(context.encode()))
+        self.assertEqual(
+            self.run_claude(exact, selection=selection)["status"], "COMPLETED"
+        )
+        over = self.run_claude(exact + "x", selection=selection)
+        self.assertEqual(over["status"], "BLOCKED")
+        self.assertEqual(over["refusal"], "context")
+        self.assertEqual(over["text"], "")
+        # With the judge snapshot the native request is only bound by MAX_CONTEXT.
+        self.assertEqual(
+            self.run_claude(exact + "x", judge_snapshot=True)["status"], "COMPLETED"
+        )
+
+    def test_the_whole_corpus_is_capped_at_the_raised_value(self):
+        plugin = self.sized_command(adapter.MAX_CONTEXT)
+        _, context, _ = adapter.plugin_context(plugin, None, True)
+        self.assertEqual(len(context.encode()), adapter.MAX_CONTEXT)
+        self.sized_command(adapter.MAX_CONTEXT + 1)
+        with self.assertRaisesRegex(adapter.AdapterError, "context exceeds"):
+            adapter.plugin_context(plugin, None, True)
+
+    def test_the_epic_8_worst_case_tree_loads_for_every_caller(self):
+        plugin = self.sized_command(627_604)
+        self.assertGreater(627_604, adapter.SESSION_CEILING)
+        _, context, _ = adapter.plugin_context(plugin, None, True)
+        self.assertEqual(len(context.encode()), 627_604)
+        result = self.run_codex("question", judge_snapshot=True)
+        self.assertEqual(result["status"], "COMPLETED")
+        self.assertEqual(len(result["plugin_components"]), 1)
+
+    def test_the_explicit_context_prompt_holds_no_companion_directory(self):
+        self.put("companion/commands/other.md", "COMPANION-ONLY command.")
+        self.put("plugin/companions/skills/x/SKILL.md", "COMPANION-ONLY nested.")
+        for selection, snapshot in ((None, True), (self.selection(), False)):
+            _, context, components = adapter.plugin_context(
+                self.plugin, selection, snapshot
+            )
+            prompt = adapter.codex_evaluation_prompt(context, "question")
+            self.assertEqual(prompt.count("COMPANION-ONLY"), 0)
+            self.assertFalse(any("companion" in item["path"] for item in components))
+
+    def test_a_plugin_session_with_neither_selection_nor_snapshot_is_refused(self):
+        with self.assertRaisesRegex(adapter.ContextRefusal, "needs a selection"):
+            adapter.plugin_context(self.plugin)
+        with self.assertRaisesRegex(adapter.ContextRefusal, "needs a selection"):
+            adapter.read_plugin_components(self.plugin)
+        result = self.run_codex("question")
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertEqual(result["refusal"], "context")
+        self.assertEqual(result["text"], "")
+        schema = self.put("schema.json", json.dumps(SCHEMA))
+        with (
+            mock.patch.object(adapter.sys, "stdin", io.StringIO("question")),
+            contextlib.redirect_stdout(io.StringIO()) as printed,
+        ):
+            code = adapter.main(
+                ["run", "--schema", str(schema), "--plugin-root", str(self.plugin)]
+            )
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(printed.getvalue())["refusal"], "context")
+
+    def test_the_command_line_passes_selection_and_snapshot_arguments(self):
+        selection = self.put("selection.json", json.dumps(self.selection()))
+        schema = self.put("schema.json", json.dumps(SCHEMA))
+        for extra, expected in (
+            (["--selection", str(selection)], (self.selection(), False)),
+            (["--judge-snapshot"], (None, True)),
+        ):
+            with (
+                mock.patch.object(
+                    adapter, "run_prompt", return_value={"status": "COMPLETED"}
+                ) as run,
+                mock.patch.object(adapter.sys, "stdin", io.StringIO("question")),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code = adapter.main(["run", "--schema", str(schema), *extra])
+            self.assertEqual(code, 0)
+            self.assertEqual(run.call_args.kwargs["selection"], expected[0])
+            self.assertEqual(run.call_args.kwargs["judge_snapshot"], expected[1])
+
+
+def loader_calls(path):
+    """Yield (line, names_a_session, function) for every loader call in one file."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    owner = {}
+    for function in ast.walk(tree):
+        if isinstance(function, ast.FunctionDef):
+            for node in ast.walk(function):
+                if isinstance(node, ast.Call):
+                    owner[id(node)] = function.name  # inner functions come last
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        if name in LOADERS:
+            keywords = {keyword.arg for keyword in node.keywords}
+            named = bool(keywords & {"selection", "judge_snapshot"})
+            yield node.lineno, len(node.args) >= 2 or named, owner.get(id(node), "")
+
+
+class SelectionlessPathRemovalTests(unittest.TestCase):
+    """AM-67: no caller reads the whole corpus without naming why."""
+
+    # Only these refusal tests of this file call a loader without a selection.
+    EXEMPT = {
+        "test_agent_cli.py": {
+            "test_plugin_sources_and_executable_rejection",
+            "test_a_selection_without_a_plugin_root_is_refused",
+            "test_a_plugin_session_with_neither_selection_nor_snapshot_is_refused",
+            "test_a_call_with_neither_raises_and_the_real_tree_passes_epic_7",
+        }
+    }
+
+    def test_every_loader_call_names_a_selection_or_the_judge_snapshot(self):
+        calls = 0
+        for folder in ("scripts", "tests"):
+            for path in sorted((PLUGIN / folder).glob("*.py")):
+                exempt = self.EXEMPT.get(path.name, set())
+                for line, named, function in loader_calls(path):
+                    if function in exempt:
+                        continue
+                    calls += 1
+                    with self.subTest(file=path.name, line=line):
+                        self.assertTrue(named)
+        self.assertGreater(calls, 0)
+
+    def test_agent_cli_forwards_both_arguments_in_its_own_calls(self):
+        own = list(loader_calls(PLUGIN / "scripts" / "agent_cli.py"))
+        self.assertGreaterEqual(len(own), 2)
+        for line, named, _ in own:
+            with self.subTest(line=line):
+                self.assertTrue(named)
+
+    def test_the_call_scanner_sees_a_bare_call_and_both_arguments(self):
+        source = self.root / "calls.py"
+        source.write_text(
+            "a.read_plugin_components(r)\nplugin_context(r, None, True)\n"
+            "a.plugin_context(r, selection=s)\n"
+            "a.plugin_context(r, judge_snapshot=True)\n"
+            "other(r)\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            list(loader_calls(source)),
+            [(1, False, ""), (2, True, ""), (3, True, ""), (4, True, "")],
+        )
+
+    def test_the_call_scanner_names_the_enclosing_function(self):
+        source = self.root / "owned.py"
+        source.write_text(
+            "def outer():\n    def inner():\n        plugin_context(r)\n"
+            "    read_plugin_components(r)\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            sorted(loader_calls(source)),
+            [(3, False, "inner"), (4, False, "outer")],
+        )
+
+    def test_every_command_line_session_names_a_selection_or_the_snapshot(self):
+        runs = 0
+        for folder in ("commands", "skills"):
+            for path in sorted((PLUGIN / folder).rglob("*.md")):
+                text = path.read_text(encoding="utf-8")
+                for line in text.splitlines():
+                    if not re.search(r'scripts/agent_cli\.py" run\b', line):
+                        continue
+                    runs += 1
+                    with self.subTest(file=str(path.relative_to(PLUGIN))):
+                        self.assertRegex(line, r"--(selection|judge-snapshot)\b")
+        self.assertGreater(runs, 0)
+
+    def test_a_call_with_neither_raises_and_the_real_tree_passes_epic_7(self):
+        with self.assertRaises(adapter.ContextRefusal):
+            adapter.read_plugin_components(PLUGIN)
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(PLUGIN / "tests/component_state.py"),
+                "check",
+                "--epic",
+                "7",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(re.search(r"^OK epic 7", done.stdout, re.M))
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+
+class GuideSelectionExampleTests(unittest.TestCase):
+    def test_the_selection_example_of_the_guide_is_accepted_by_the_real_plugin(self):
+        guide = (PLUGIN / "skills" / "AI-AGENT-GUIDE.md").read_text(encoding="utf-8")
+        match = re.search(r'for example `(\{"command":[^`]+\})`', guide)
+        self.assertIsNotNone(match)
+        selection = json.loads(match.group(1))
+        paths = adapter.selected_component_paths(PLUGIN, selection)
+        self.assertTrue(paths)
+        self.assertIn(PLUGIN / selection["command"], paths)
 
 
 if __name__ == "__main__":

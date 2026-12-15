@@ -1,0 +1,51 @@
+[
+  {
+    "apiVersion": "argoproj.io/v1alpha1",
+    "kind": "ClusterAnalysisTemplate",
+    "metadata": {
+      "name": "error-rate",
+      "labels": {
+        "app.kubernetes.io/part-of": "vilna-platform"
+      }
+    },
+    "spec": {
+      "args": [
+        {
+          "name": "service-name"
+        },
+        {
+          "name": "threshold",
+          "value": "0.01"
+        }
+      ],
+      "metrics": [
+        {
+          "name": "http-5xx-ratio",
+          "interval": "1m",
+          "count": 5,
+          "failureLimit": 1,
+          "successCondition": "result[0] <= 0.01",
+          "failureCondition": "result[0] > 0.05",
+          "provider": {
+            "prometheus": {
+              "address": "http://prometheus-operated.monitoring.svc:9090",
+              "query": "sum(rate(http_requests_total{service=\"{{args.service-name}}\",status=~\"5..\"}[2m]))\n/\nsum(rate(http_requests_total{service=\"{{args.service-name}}\"}[2m]))\n"
+            }
+          }
+        },
+        {
+          "name": "latency-p99",
+          "interval": "1m",
+          "count": 5,
+          "successCondition": "result[0] < 0.3",
+          "provider": {
+            "prometheus": {
+              "address": "http://prometheus-operated.monitoring.svc:9090",
+              "query": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service=\"{{args.service-name}}\"}[2m])))"
+            }
+          }
+        }
+      ]
+    }
+  }
+]

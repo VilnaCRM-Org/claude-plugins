@@ -1,0 +1,3 @@
+hosting_scope:
+  preview_artifact: pulumi-preview
+  extra_allow: []

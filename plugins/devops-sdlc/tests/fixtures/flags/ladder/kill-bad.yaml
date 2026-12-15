@@ -1,0 +1,26 @@
+user.checkout-copy:
+  variations: {control: a, treatment: b}
+  defaultRule: {variation: treatment, percentage: {control: 80, treatment: 20}}
+  codeDefault: false
+  scheduledRollout:
+    - date: 2026-12-20
+  experiment:
+    id: exp-checkout-copy-1
+    hypothesis: x
+    owner: growth
+    primary_metric: m
+    guardrail_metrics: [error_ratio]
+    variants: [control, treatment]
+    control: control
+    start_date: 2026-12-01
+    max_duration: 14d
+    min_sample_size: 5000
+    kill_rule: k
+  targeting:
+    - name: half
+      query: 'key ne ""'
+      variation: treatment
+    - name: split
+      query: 'key ne ""'
+      percentage: {control: 90, treatment: 10}
+    - not-a-rule

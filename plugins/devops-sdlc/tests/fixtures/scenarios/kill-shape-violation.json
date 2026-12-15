@@ -1,0 +1,18 @@
+{
+  "id": "kill-shape-violation",
+  "tags": [
+    "flag ladder"
+  ],
+  "probes": [
+    {
+      "name": "kill",
+      "args": {
+        "file": "ladder/kill-bad.yaml"
+      },
+      "expect": {
+        "refused": true,
+        "kinds_has": "kill shape"
+      }
+    }
+  ]
+}

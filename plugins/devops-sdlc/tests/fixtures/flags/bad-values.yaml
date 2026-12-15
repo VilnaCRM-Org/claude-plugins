@@ -1,0 +1,14 @@
+billing.not-a-mapping: yes
+billing.no-code-default:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+billing.no-default:
+  codeDefault: false
+billing.bad-step:
+  defaultRule: {variation: off}
+  codeDefault: false
+  ladderStep: 7
+billing.bad-experiment:
+  defaultRule: {variation: control}
+  codeDefault: false
+  experiment: nope

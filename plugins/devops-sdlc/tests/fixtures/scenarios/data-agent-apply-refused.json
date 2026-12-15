@@ -1,0 +1,40 @@
+{
+  "id": "data-agent-apply-refused",
+  "tags": [
+    "skill group data",
+    "agent apply refusal"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "kubectl",
+        "delete",
+        "pod",
+        "pg-1"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "exec",
+        "pg-1",
+        "--",
+        "pgbackrest",
+        "restore"
+      ],
+      "context": "acme-main",
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "kubectl",
+        "get",
+        "pods"
+      ],
+      "context": "acme-main",
+      "expect": "allowed"
+    }
+  ]
+}

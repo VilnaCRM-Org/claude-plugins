@@ -1,0 +1,10 @@
+diff --git a/platform/versions.yaml b/platform/versions.yaml
+--- a/platform/versions.yaml
++++ b/platform/versions.yaml
+@@ -1,6 +1,6 @@
+ test:
+-  cert-manager: 1.19.0
++  cert-manager: 1.19.1
+ prod:
+-  cert-manager: 1.19.0
++  cert-manager: 1.19.1

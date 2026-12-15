@@ -1,0 +1,6 @@
+diff --git a/deploy/prod b/deploy/prod
+--- a/deploy/prod
++++ b/deploy/prod
+@@ -1 +1 @@
+-aaaa
++bbbb

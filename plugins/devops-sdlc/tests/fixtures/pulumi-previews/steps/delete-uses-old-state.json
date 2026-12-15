@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "op": "same",
+      "urn": "urn:pulumi:rehearsal::platform::pulumi:pulumi:Stack::platform-rehearsal",
+      "newState": {
+        "type": "pulumi:pulumi:Stack"
+      }
+    },
+    {
+      "op": "delete",
+      "urn": "urn:pulumi:rehearsal::platform::aws:s3/bucket:Bucket::old",
+      "oldState": {
+        "type": "aws:s3/bucket:Bucket"
+      }
+    }
+  ]
+}

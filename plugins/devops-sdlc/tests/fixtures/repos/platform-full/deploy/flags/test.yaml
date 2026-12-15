@@ -1,0 +1,3 @@
+checkout-v2:
+  variations: {control: false, treatment: true}
+  defaultRule: {variation: control}

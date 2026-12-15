@@ -1,0 +1,128 @@
+# Platform contract of the VilnaCRM Kubernetes platform, version 1.
+# Read contract_version first. Any change of a value bumps it.
+# Human form: docs/platform-contract.md. Checked by scripts/contract_check.py.
+contract_version: 1
+stack:
+  status: planned
+  commands:
+    - name: stack-up
+      command: make stack-up
+    - name: stack-test
+      command: make stack-test
+    - name: stack-logs
+      command: make stack-logs SERVICE=<name>
+    - name: stack-down
+      command: make stack-down
+  extra_commands:
+    - name: k3d-up
+      command: make k3d-up
+    - name: deploy-local
+      command: make deploy-local
+    - name: rollout-dryrun
+      command: make rollout-dryrun
+    - name: k3d-down
+      command: make k3d-down
+  exit_codes:
+    - code: 0
+      meaning: success
+    - code: 1
+      meaning: failure
+    - code: 2
+      meaning: environment missing
+  last_line_keys: [command, status, services]
+  statuses: [ok, failed]
+environments: [local, test, prod]
+urls:
+  local: "<service>.localhost"
+  remote_hosts: ["app.<domain>", "api.<domain>"]
+  domain_source: profile
+namespaces:
+  prod: "<service>"
+  test: "<service>-test"
+  qa: "qa-<run>"
+  platform: [argocd, argo-rollouts, cosign-system, cert-manager, sealed-secrets, replicator, system-upgrade, observability, edge, cloudflared]
+  test_suffixed: [databases, kafka, valkey, flags]
+labels:
+  workload: [app.kubernetes.io/name, vilna.io/env, vilna.io/team, vilna.io/flag-set]
+  env_values: [local, test, prod]
+  flag_set_without_flags: none
+  namespace_tier: vilna.io/tier=service
+metrics:
+  - name: http_server_requests_total
+    type: counter
+    labels: [service, env, status]
+  - name: http_server_request_duration_seconds
+    type: histogram
+    labels: [service, env]
+  - name: kube_pod_container_status_restarts_total
+    type: counter
+    labels: [service]
+recording_rules:
+  - name: "service:http_error_ratio:rate5m"
+    source: http_server_requests_total
+  - name: "service:http_server_request_duration_seconds:p95_5m"
+    source: http_server_request_duration_seconds
+  - name: "service:container_restarts:increase15m"
+    source: kube_pod_container_status_restarts_total
+logs:
+  format: json
+  fields: [service, env, trace_id, request_id, level, message]
+  levels: [debug, info, warn, error]
+rollout:
+  name_rule: equals-service
+  strategy: canary
+  max_unavailable: 0
+  application_name: "<service>-<env>"
+analysis_templates:
+  - name: error-rate
+    kind: AnalysisTemplate
+    reads: "service:http_error_ratio:rate5m"
+    min_traffic: true
+    no_data: inconclusive
+  - name: latency-p95
+    kind: AnalysisTemplate
+    reads: "service:http_server_request_duration_seconds:p95_5m"
+    min_traffic: true
+    no_data: inconclusive
+  - name: restarts
+    kind: AnalysisTemplate
+    reads: "service:container_restarts:increase15m"
+    min_traffic: true
+    no_data: inconclusive
+workload_names:
+  hpa: equals-service
+  pdb: equals-service
+  servicemonitor: equals-service
+  networkpolicy: equals-service
+images:
+  registry: ghcr.io
+  image_form: "ghcr.io/<org>/<service>@sha256:<64 hex>"
+  local_registry_pattern: "k3d-registry.localhost:*/*"
+  chart_form: "oci://ghcr.io/<org>/charts/<name>"
+  library_chart: vilna-service
+  identical_across_environments: [chart_reference, chart_digest]
+  image_digest_compared: false
+release:
+  path: deploy/chart/release.yaml
+  writer: org-github-app
+  test_follows: main
+  prod_follows: deploy/prod
+  annotations: [vilna.io/source-sha, vilna.io/artifact-digest]
+secrets:
+  test: sealed-secret-only
+  prod: sealed-secret-only
+  local: dev-secret-label
+  dev_secret_label: vilna.io/dev-secret=true
+flags:
+  key_pattern: '^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$'
+  valid_examples: [billing.new-invoice-view, user.two-factor-login]
+  invalid_examples: [Billing.New, billing., .x, a.b.c]
+  definitions: [deploy/flags/test.yaml, deploy/flags/prod.yaml]
+  default: off
+  change_via: pull-request
+  evaluation: fail-closed
+ladder: [qa-cohort, "1", "5", "25", 50-ab, "100"]
+health:
+  liveness: /ping
+  readiness: /api/health
+  startup: /ping

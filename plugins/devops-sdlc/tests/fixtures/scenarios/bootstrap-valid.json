@@ -1,0 +1,47 @@
+{
+  "id": "bootstrap-valid",
+  "tags": [
+    "bootstrap mode"
+  ],
+  "records": [
+    {
+      "base": "valid-r3-bootstrap.json",
+      "valid": true,
+      "status": "SUCCESS",
+      "context": {
+        "profile": {
+          "project": {
+            "repo": "acme/platform"
+          },
+          "make": {
+            "stack_test": null
+          },
+          "scale": {
+            "service_roots": [
+              "charts/"
+            ]
+          },
+          "bootstrap": {
+            "waive": [
+              "R3"
+            ],
+            "repositories": [
+              "acme/platform"
+            ],
+            "until": "2099-12-31",
+            "contract_version_ceiling": 2,
+            "approved_by": "maintainer-login",
+            "approval_ref": "acme/platform#12"
+          }
+        },
+        "paths": [],
+        "contract": {
+          "contract_version": 1,
+          "stack": {
+            "status": "planned"
+          }
+        }
+      }
+    }
+  ]
+}

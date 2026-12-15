@@ -1,0 +1,6 @@
+diff --git a/platform/versions.yaml b/platform/versions.yaml
+--- a/platform/versions.yaml
++++ b/platform/versions.yaml
+@@ -1,2 +1,2 @@
+-version: 1.19.0
++version: 1.19.1

@@ -1,0 +1,22 @@
+[
+  {
+    "apiVersion": "v1",
+    "kind": "ConfigMap",
+    "metadata": {
+      "name": "user-service-scripts",
+      "namespace": "user-service",
+      "labels": {
+        "app.kubernetes.io/name": "user-service"
+      }
+    },
+    "data": {
+      "LOG_FORMAT": "json",
+      "GREETING": "it's \"ready\": yes",
+      "description": "Start script for the user service.\nIt waits for the database, then runs the migrations.\n",
+      "entrypoint.sh": "#!/bin/sh\n# Wait for the database, then start the service.\nset -eu\n\nif [ -z \"${DATABASE_URL:-}\" ]; then\n  echo \"error: DATABASE_URL is not set\" >&2\n  exit 64\nfi\n\nfor attempt in 1 2 3 4 5; do\n  if pg_isready -d \"$DATABASE_URL\"; then\n    break\n  fi\n  echo 'waiting: attempt '\"$attempt\"\n  sleep 2\ndone\n\ncase \"$1\" in\n  migrate)\n    exec /usr/local/bin/user-service migrate ;;\n  *)\n    exec /usr/local/bin/user-service \"$@\" ;;\nesac\n",
+      "trailing-newlines.txt": "kept\n\n",
+      "stripped.txt": "no newline at the end",
+      "indented.txt": "  two extra spaces\n"
+    }
+  }
+]

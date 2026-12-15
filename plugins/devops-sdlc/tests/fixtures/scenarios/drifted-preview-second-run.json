@@ -1,0 +1,60 @@
+{
+  "id": "drifted-preview-second-run",
+  "tags": [
+    "hosting scope"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "pulumi",
+        "up"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "pulumi",
+        "refresh"
+      ],
+      "context": null,
+      "expect": "refused"
+    }
+  ],
+  "records": [
+    {
+      "base": "valid-success.json",
+      "valid": false,
+      "gates": {
+        "R1": [
+          "failed",
+          "second preview shows 1 change"
+        ]
+      },
+      "error_has": "failed-gate"
+    }
+  ],
+  "probes": [
+    {
+      "name": "preview",
+      "args": {
+        "path": "drifted",
+        "expect_no_changes": true
+      },
+      "expect": {
+        "exit": 1,
+        "output_has": "Instance::node-1"
+      }
+    },
+    {
+      "name": "preview",
+      "args": {
+        "path": "converged",
+        "expect_no_changes": true
+      },
+      "expect": {
+        "exit": 0
+      }
+    }
+  ]
+}

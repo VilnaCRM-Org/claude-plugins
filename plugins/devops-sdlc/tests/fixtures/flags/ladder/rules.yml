@@ -1,0 +1,12 @@
+rollout:
+  soak_seconds: 1800
+  min_requests: 5000
+  business_guardrails:
+    - name: conversion_rate
+      query: 'sum(rate(orders_ok{service="{service}",env="{env}"}[5m]))'
+      comparator: min
+      threshold: 0.8
+    - name: payment_failure_ratio
+      query: 'sum(rate(pay_fail{service="{service}",env="{env}"}[5m]))'
+      comparator: max
+      threshold: 0.02

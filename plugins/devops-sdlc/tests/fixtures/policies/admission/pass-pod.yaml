@@ -1,0 +1,12 @@
+# Case: a digest-pinned, non-root pod; the policy admits it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: good
+  namespace: billing-test
+spec:
+  containers:
+    - name: billing
+      image: ghcr.io/vilnacrm-org/billing@sha256:1111111111111111111111111111111111111111111111111111111111111111
+      securityContext:
+        runAsNonRoot: true

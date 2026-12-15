@@ -1,0 +1,886 @@
+{
+  "inventory_version": "k8s-baseline-1",
+  "rows": [
+    {
+      "applicable": true,
+      "engine": "helm",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_qa_gates.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "chart-change",
+      "id": "chart-change-chart-lint-gate",
+      "operation": "chart-lint-gate",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "helm-chart-conventions",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "helm",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_discovery.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "chart-change",
+      "id": "chart-change-kustomize-base-change",
+      "operation": "kustomize-base-change",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "helm-chart-conventions",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "component_catalog.py",
+        "select"
+      ],
+      "engine": "helm",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_component_catalog.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "chart-change",
+      "id": "chart-change-library-chart-change",
+      "operation": "library-chart-change",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "helm-chart-conventions",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "helm",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_best_practice.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "chart-change",
+      "id": "chart-change-values-change",
+      "operation": "values-change",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "helm-chart-conventions",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "platform-contract",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_contract_check.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "contract-change",
+      "id": "contract-change-additive-change",
+      "operation": "additive-change",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "medium",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "platform-contract",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "platform-contract",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_qa_gates.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "contract-change",
+      "id": "contract-change-contract-gate",
+      "operation": "contract-gate",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "medium",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "platform-contract",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "platform-contract",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_contract_check.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "contract-change",
+      "id": "contract-change-deprecation-window",
+      "operation": "deprecation-window",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "medium",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "platform-contract",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "platform-contract",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_contract_check.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "contract-change",
+      "id": "contract-change-n-minus-1-table",
+      "operation": "n-minus-1-table",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "medium",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "platform-contract",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "sizes",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_cost_check.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "cost-check",
+      "id": "cost-check-budget-bound",
+      "operation": "budget-bound",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "cost-optimization",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "cost_check.py",
+        "capacity"
+      ],
+      "engine": "sizes",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_cost_check.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "cost-check",
+      "id": "cost-check-capacity-check",
+      "operation": "capacity-check",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "cost-optimization",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "sizes",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_cost_check.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "cost-check",
+      "id": "cost-check-node-sizing",
+      "operation": "node-sizing",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "cost-optimization",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "sizes",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_cost_check.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "cost-check",
+      "id": "cost-check-sizes-check",
+      "operation": "sizes-check",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "cost-optimization",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "pulumi",
+      "environment": "test",
+      "evidence": {
+        "kind": "simulated",
+        "reference": "repo:plugins/devops-sdlc/tests/test_cloudflare_edge_skill.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "hosting-change",
+      "id": "hosting-change-edge-change",
+      "operation": "edge-change",
+      "outcome": "incomplete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "contabo-hosting",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "host_check.py",
+        "flags"
+      ],
+      "engine": "pulumi",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_hosting_scope.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "hosting-change",
+      "id": "hosting-change-hosting-scope-check",
+      "operation": "hosting-scope-check",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "contabo-hosting",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "pulumi",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_devops_preview_readonly.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "hosting-change",
+      "id": "hosting-change-preview-artifact-read",
+      "operation": "preview-artifact-read",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "contabo-hosting",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "pulumi",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_devops_preview_readonly.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "hosting-change",
+      "id": "hosting-change-pulumi-offline-validate",
+      "operation": "pulumi-offline-validate",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "contabo-hosting",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "kubernetes",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_flag_skills.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "incident-handling",
+      "id": "incident-handling-flag-kill",
+      "operation": "flag-kill",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "incident-response",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "mcp_guard.py",
+        "check"
+      ],
+      "engine": "kubernetes",
+      "environment": "test",
+      "evidence": {
+        "kind": "none",
+        "reference": null
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "incident-handling",
+      "id": "incident-handling-read-only-diagnosis",
+      "operation": "read-only-diagnosis",
+      "outcome": "blocked",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "incident-response",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "kubernetes",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_operations_skills.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "incident-handling",
+      "id": "incident-handling-revert-pull-request",
+      "operation": "revert-pull-request",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "incident-response",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "drill_evidence.py",
+        "check"
+      ],
+      "engine": "kubernetes",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_drill_evidence.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "incident-handling",
+      "id": "incident-handling-rollback-evidence",
+      "operation": "rollback-evidence",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "incident-response",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "k3d",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_pipeline_proof.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "local-environment",
+      "id": "local-environment-ephemeral-sweep",
+      "operation": "ephemeral-sweep",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "local-stack",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "pipeline_proof.py",
+        "plan"
+      ],
+      "engine": "k3d",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_pipeline_proof.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "local-environment",
+      "id": "local-environment-k3d-up",
+      "operation": "k3d-up",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "local-stack",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "k3d",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_devops_tool.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "local-environment",
+      "id": "local-environment-kubeconfig-isolation",
+      "operation": "kubeconfig-isolation",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "local-stack",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "companion_check.py",
+        "verify"
+      ],
+      "engine": "k3d",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_remaining_skills.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "local-environment",
+      "id": "local-environment-tilt-run",
+      "operation": "tilt-run",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "local-stack",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "postgres",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_migration_lint.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "migration",
+      "id": "migration-contract-step",
+      "operation": "contract-step",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "zero-downtime-database",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "postgres",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_migration_lint.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "migration",
+      "id": "migration-expand-step",
+      "operation": "expand-step",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "zero-downtime-database",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "postgres",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_migration_lint.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "migration",
+      "id": "migration-migrate-step",
+      "operation": "migrate-step",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "zero-downtime-database",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "postgres",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_postgres_platform_skill.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "migration",
+      "id": "migration-release-number-check",
+      "operation": "release-number-check",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "zero-downtime-database",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "prometheus",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_operations_skills.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "observability-change",
+      "id": "observability-change-alert-route",
+      "operation": "alert-route",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "observability",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "prometheus",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_remaining_skills.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "observability-change",
+      "id": "observability-change-dashboard-change",
+      "operation": "dashboard-change",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "observability",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "best_practice.py",
+        "select"
+      ],
+      "engine": "prometheus",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_observe.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "observability-change",
+      "id": "observability-change-promtool-test",
+      "operation": "promtool-test",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "observability",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "prometheus",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_observe.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "observability-change",
+      "id": "observability-change-recording-rule",
+      "operation": "recording-rule",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "low",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "observability",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "addon_proof.py",
+        "plan"
+      ],
+      "engine": "argocd",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_addon_proof.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "platform-addon",
+      "id": "platform-addon-addon-install",
+      "operation": "addon-install",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "gitops-platform",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "argocd",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_addon_proof.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "platform-addon",
+      "id": "platform-addon-addon-upgrade",
+      "operation": "addon-upgrade",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "gitops-platform",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "command": [
+        "datatier_proof.py",
+        "plan"
+      ],
+      "engine": "argocd",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_datatier_proof.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "platform-addon",
+      "id": "platform-addon-datatier-proof",
+      "operation": "datatier-proof",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "gitops-platform",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "argocd",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_gitops_platform_skill.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "platform-addon",
+      "id": "platform-addon-staged-order",
+      "operation": "staged-order",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "high",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "gitops-platform",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "argo-rollouts",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_qa_gates.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "rollout-and-flag",
+      "id": "rollout-and-flag-analysis-template",
+      "operation": "analysis-template",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "medium",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "progressive-delivery",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "argo-rollouts",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_flag_skills.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "rollout-and-flag",
+      "id": "rollout-and-flag-flag-default-off",
+      "operation": "flag-default-off",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "medium",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "progressive-delivery",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "argo-rollouts",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_flag_files.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "rollout-and-flag",
+      "id": "rollout-and-flag-flag-file-check",
+      "operation": "flag-file-check",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "medium",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "progressive-delivery",
+      "workflow_supported": true
+    },
+    {
+      "applicable": true,
+      "engine": "argo-rollouts",
+      "environment": "test",
+      "evidence": {
+        "kind": "fixture",
+        "reference": "repo:plugins/devops-sdlc/tests/test_flag_files.py"
+      },
+      "exclusion_reason": null,
+      "execution_mode": "autonomous",
+      "family": "rollout-and-flag",
+      "id": "rollout-and-flag-rollout-plan",
+      "operation": "rollout-plan",
+      "outcome": "complete",
+      "owner": "devops-sdlc",
+      "repository": "vilnacrm-org/claude-plugins",
+      "risk": "medium",
+      "source_revision": "f75c4f5697ea6c1f7d895a5616b2a64775e6fe1b",
+      "target": "progressive-delivery",
+      "workflow_supported": true
+    }
+  ],
+  "schema_version": 1
+}

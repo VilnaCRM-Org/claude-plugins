@@ -1,0 +1,19 @@
+{
+  "steps": [
+    {
+      "op": "same",
+      "urn": "urn:pulumi:rehearsal::platform::pulumi:pulumi:Stack::platform-rehearsal",
+      "newState": {
+        "type": "pulumi:pulumi:Stack"
+      }
+    },
+    {
+      "op": "create",
+      "urn": "urn:pulumi:rehearsal::platform::aws:cloudfront/distribution:Distribution::r",
+      "newState": {
+        "type": "aws:cloudfront/distribution:Distribution",
+        "id": ""
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-fixture
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-fixture
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-fixture
+      annotations:
+        fixture/pin: {{ required "pin is required" .Values.pin | quote }}
+    spec:
+      containers:
+        - name: idle
+          image: registry.k8s.io/pause:3.9@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097

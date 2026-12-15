@@ -1,0 +1,19 @@
+{
+  "id": "static-site-runtime-server",
+  "tags": [
+    "chart rules"
+  ],
+  "records": [
+    {
+      "base": "valid-success.json",
+      "valid": false,
+      "gates": {
+        "G4": [
+          "failed",
+          "static-site chart has a runtime server dependency"
+        ]
+      },
+      "error_has": "failed-gate"
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SDLC result record (worker-neutral core)",
+  "description": "The record every SDLC worker ends a run with. The core keys are read identically by every worker and the team lead; each worker owns one object under extensions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "worker",
+    "plugin_version",
+    "issue",
+    "pr",
+    "branch",
+    "head_sha",
+    "stages",
+    "gates",
+    "evidence",
+    "degrade_notes",
+    "extensions"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "status": { "enum": ["SUCCESS", "ESCALATED"] },
+    "worker": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "plugin_version": { "type": "string", "minLength": 1 },
+    "issue": { "type": "integer", "minimum": 1 },
+    "pr": { "type": ["integer", "null"], "minimum": 1 },
+    "branch": { "type": "string", "minLength": 1 },
+    "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stage", "result", "iterations"],
+        "properties": {
+          "stage": { "type": "string", "minLength": 1 },
+          "result": { "enum": ["PASS", "IN_PROGRESS", "ESCALATED"] },
+          "iterations": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "outcome", "reason"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "outcome": { "enum": ["passed", "failed", "not run"] },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "evidence": { "type": "array", "items": { "type": "string" } },
+    "degrade_notes": { "type": "array", "items": { "type": "string" } },
+    "escalation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "exit_condition",
+        "blocking_finding",
+        "recommended_action",
+        "owner"
+      ],
+      "properties": {
+        "stage": { "type": "string", "minLength": 1 },
+        "exit_condition": { "type": "string", "minLength": 1 },
+        "blocking_finding": { "type": "string", "minLength": 1 },
+        "recommended_action": { "type": "string", "minLength": 1 },
+        "owner": { "type": "string", "minLength": 1 }
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "type": "object" }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "ESCALATED" } } },
+      "then": { "required": ["escalation"] },
+      "else": { "not": { "required": ["escalation"] } }
+    }
+  ]
+}

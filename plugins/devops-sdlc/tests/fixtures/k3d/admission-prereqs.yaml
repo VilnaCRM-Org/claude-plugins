@@ -1,0 +1,28 @@
+# What the admission cases need in the k3d smoke cluster: the labelled namespace that the
+# policy bindings select and a minimal KafkaTopic CRD, so the topic cases reach admission.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: billing-test
+  labels:
+    vilna.io/policy-test: "true"
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: kafkatopics.kafka.strimzi.io
+spec:
+  group: kafka.strimzi.io
+  scope: Namespaced
+  names:
+    kind: KafkaTopic
+    plural: kafkatopics
+    singular: kafkatopic
+  versions:
+    - name: v1beta2
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true

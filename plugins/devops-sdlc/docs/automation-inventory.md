@@ -24,6 +24,45 @@ cannot block the reader. Each input is limited to 8 MiB and remains unchanged.
 No references, commands, network services, cloud credentials or external
 processes are accessed.
 
+## Kubernetes baseline
+
+The data that the reporter reads for the Kubernetes flow is [`automation-inventory.json`](automation-inventory.json), inventory version `k8s-baseline-1`. It has four rows for each of the ten task families of the [evidence-and-coverage skill](../skills/evidence-and-coverage/SKILL.md#row-families), forty rows in all, and every row carries its `family` label. Run it against a separately reviewed copy of the baseline, never against itself:
+
+```bash
+"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/automation_coverage.py" "$DEVOPS_PLUGIN_ROOT/docs/automation-inventory.json" --baseline REVIEWED_BASELINE.json
+```
+
+`REVIEWED_BASELINE.json` is the copy that a maintainer reviewed and froze before the work. Passing the shipped inventory as its own baseline is only a smoke test of the reporter: the two files cannot differ, so it gives no drift protection (see [Baseline integrity](#baseline-integrity)).
+
+The run exits 0 and reports 0 of 40 rows, 0 percent, so `reported_automation_target_met` is false. The 90 percent goal is not met, and the baseline records that honestly instead of inflating it. The 90 percent target is an owner item: it is measured once the rehearsal node and the HA cluster run real operations, and the release gate records it as open, not met.
+
+Thirty-eight rows have evidence kind `fixture` and cite a plugin test module that runs on fakes and recorded fixtures. Such a module shows that the check works. It does not show that the operation ran against a real system. Each of those rows is therefore classed `fixture`, and a row with evidence kind `fixture` never enters the numerator. Two rows differ: `hosting-change-edge-change` has evidence kind `simulated`, and `incident-handling-read-only-diagnosis` is `blocked` with evidence kind `none` and no reference, so it cites no test module at all.
+
+The three rows below stay outside the numerator for a different reason each:
+
+| Row | Class | Why it does not count |
+| --- | --- | --- |
+| `hosting-change-edge-change` | `simulated` | Its evidence kind is `simulated` and its outcome is `incomplete`. |
+| `incident-handling-read-only-diagnosis` | `blocked` | Its outcome is `blocked` and it carries no evidence. |
+| `platform-addon-datatier-proof` | `fixture` | Its evidence kind is `fixture`, which is never a completed operation. |
+
+Only a row with outcome `complete`, evidence kind `actual`, autonomous mode, a supported workflow,
+a full revision and an owner is observed. A row marked `simulated`, `fixture` or `blocked` never
+enters the numerator, whatever its other fields claim, and a rate is never computed over simulated rows.
+An `actual` row must cite a real observed run, such as a CI run, a merged pull request or a recorded
+artifact of a real operation. A reference to a file under `tests/` is never enough, and the test suite
+rejects it. The ten scripts of the infrastructure component epic are each named by the `command` field of at
+least one row (`component_catalog.py`, `host_check.py`, `cost_check.py`, `drill_evidence.py`,
+`addon_proof.py`, `datatier_proof.py`, `pipeline_proof.py`, `best_practice.py`, `companion_check.py`
+and `mcp_guard.py`), and a test asserts it against the component manifest. The `command` field is
+inert data and does not change the denominator.
+
+Open owner item (decision of 2026-12-14): the 90 percent target of Story 6.4 acceptance criterion 1 and NFR-12 stays open. It is measured once the rehearsal node and the HA cluster run real operations, and Story 7.5 records it open, not met. No row of this baseline is backed by an observed run yet, so the reported rate stays at 0 percent. The owner replaces the
+`fixture` references with references to real runs, and flips a row to `actual` only together with that
+reference. Fixture evidence is never relabelled as actual.
+
+The report sets `externally_verified: false`. An independent reviewer inspects each new reference before it is counted.
+
 ## Schema version 1
 
 The root contains exactly `schema_version`, `inventory_version`, and `rows`.

@@ -1,0 +1,34 @@
+{
+  "id": "failed-preflight-escalated",
+  "tags": [
+    "preflight"
+  ],
+  "records": [
+    {
+      "base": "valid-escalated.json",
+      "valid": true,
+      "status": "ESCALATED",
+      "set": {
+        "stages": [
+          {
+            "stage": "finish-pr",
+            "result": "ESCALATED",
+            "iterations": 1
+          }
+        ],
+        "escalation": {
+          "stage": "finish-pr",
+          "exit_condition": "PR ready: CI green on head, comments resolved, FR/NFR status success",
+          "blocking_finding": "preflight: no rehearsal context and no engine binary",
+          "recommended_action": "install the engine and add the rehearsal context",
+          "owner": "maintainer"
+        }
+      },
+      "expect_record": {
+        "escalation.stage": "finish-pr",
+        "escalation.blocking_finding_has": "preflight",
+        "stages.0.stage": "finish-pr"
+      }
+    }
+  ]
+}

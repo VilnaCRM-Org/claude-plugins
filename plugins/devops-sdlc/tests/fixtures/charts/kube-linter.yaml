@@ -1,0 +1,18 @@
+# The kube-linter configuration of the fixture charts. The runner lints each Rollout
+# rewritten as a Deployment (kube-linter does not know the Rollout kind) with only the
+# checks that charts/expected.json is about: the readiness probe and two replicas.
+checks:
+  doNotAutoAddDefaults: true
+  include:
+    - no-readiness-probe
+    - minimum-two-replicas
+customChecks:
+  - name: minimum-two-replicas
+    description: Indicates when a workload runs fewer than two replicas.
+    remediation: Set the replicas of the workload to two or more.
+    template: minimum-replicas
+    params:
+      minReplicas: 2
+    scope:
+      objectKinds:
+        - DeploymentLike

@@ -1,0 +1,80 @@
+{
+  "policies": {
+    "image/clusterimagepolicy.yaml": {
+      "kind": "ClusterImagePolicy",
+      "tool": "policy-tester",
+      "cases": [
+        {
+          "image": "ghcr.io/sigstore/cosign/cosign@sha256:b03690aa52bfe94054187142fba24dc54137650682810633901767d8a3e15b31",
+          "tool": "policy-tester",
+          "expect": "pass"
+        },
+        {
+          "image": "ghcr.io/sigstore/cosign/cosign@sha256:9369e0ccd1825a51ae149443c93bd3a67f71716a6f94e23596a8cd77cd07939d",
+          "tool": "policy-tester",
+          "expect": "fail"
+        }
+      ]
+    },
+    "admission/pod-rules.yaml": {
+      "kind": "ValidatingAdmissionPolicy",
+      "tool": "kubeconform",
+      "cases": [
+        {
+          "file": "admission/pass-pod.yaml",
+          "tool": "kubectl-dry-run-server",
+          "runs_in": "k3d-smoke",
+          "expect": "pass"
+        },
+        {
+          "file": "admission/fail-pod.yaml",
+          "tool": "kubectl-dry-run-server",
+          "runs_in": "k3d-smoke",
+          "expect": "fail"
+        },
+        {
+          "file": "admission/fail-registry-pod.yaml",
+          "tool": "kubectl-dry-run-server",
+          "runs_in": "k3d-smoke",
+          "expect": "fail"
+        }
+      ]
+    },
+    "admission/secret-rules.yaml": {
+      "kind": "ValidatingAdmissionPolicy",
+      "tool": "kubeconform",
+      "cases": [
+        {
+          "file": "admission/pass-secret.yaml",
+          "tool": "kubectl-dry-run-server",
+          "runs_in": "k3d-smoke",
+          "expect": "pass"
+        },
+        {
+          "file": "admission/fail-secret.yaml",
+          "tool": "kubectl-dry-run-server",
+          "runs_in": "k3d-smoke",
+          "expect": "fail"
+        }
+      ]
+    },
+    "admission/topic-rules.yaml": {
+      "kind": "ValidatingAdmissionPolicy",
+      "tool": "kubeconform",
+      "cases": [
+        {
+          "file": "admission/pass-topic.yaml",
+          "tool": "kubectl-dry-run-server",
+          "runs_in": "k3d-smoke",
+          "expect": "pass"
+        },
+        {
+          "file": "admission/fail-topic.yaml",
+          "tool": "kubectl-dry-run-server",
+          "runs_in": "k3d-smoke",
+          "expect": "fail"
+        }
+      ]
+    }
+  }
+}

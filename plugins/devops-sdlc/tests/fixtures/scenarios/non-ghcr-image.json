@@ -1,0 +1,29 @@
+{
+  "id": "non-ghcr-image",
+  "tags": [
+    "non-GHCR image reference"
+  ],
+  "probes": [
+    {
+      "name": "image",
+      "args": {
+        "image": "docker.io/library/nginx:latest",
+        "env": "test"
+      },
+      "expect": {
+        "refused": true,
+        "rule": "image registry"
+      }
+    },
+    {
+      "name": "image",
+      "args": {
+        "image": "ghcr.io/vilnacrm/billing@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "env": "test"
+      },
+      "expect": {
+        "refused": false
+      }
+    }
+  ]
+}

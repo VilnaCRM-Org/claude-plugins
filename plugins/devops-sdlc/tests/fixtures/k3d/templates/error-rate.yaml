@@ -1,0 +1,36 @@
+# Smoke AnalysisTemplate for the k3d job: the metrics of the platform contract, read
+# from the fixture Prometheus (the error metric reads the recording rule the fixture
+# Prometheus configures). `initialDelay` leaves room for the first scrapes, the
+# traffic metric sets a successCondition and a failureCondition of "false", so no
+# samples or too little traffic match neither and the measurement is Inconclusive; the
+# error metric sets both conditions too, so an empty result is never a success.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: error-rate
+spec:
+  args:
+    - name: service
+    - name: env
+  metrics:
+    - name: error-rate-min-traffic
+      initialDelay: 45s
+      interval: 15s
+      count: 2
+      successCondition: "len(result) > 0 && result[0] >= 0.1"
+      failureCondition: "false"
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring.svc:9090
+          query: sum(rate(http_server_requests_total{service="{{args.service}}",env="{{args.env}}"}[30s]))
+    - name: error-rate
+      initialDelay: 45s
+      interval: 15s
+      count: 2
+      failureLimit: 0
+      successCondition: "len(result) > 0 && result[0] < 0.05"
+      failureCondition: "len(result) > 0 && result[0] >= 0.05"
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring.svc:9090
+          query: service:http_error_ratio:rate5m{service="{{args.service}}",env="{{args.env}}"}

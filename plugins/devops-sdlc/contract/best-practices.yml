@@ -1,0 +1,1098 @@
+# Infrastructure best-practice catalog (ADR-58): 68 rules in eight areas (Stories 8.25 and 8.26).
+# One owner for each rule. A rule is never deleted: a retired rule keeps its id and a reason.
+# Sources are public standards or vendor guidance; every source version or date is confirmed
+# (read on 2026-12-13). No pin of a platform add-on is stated here: pins live in platform/versions.yaml.
+catalog_version: 1
+rules:
+  - id: BP-K8S-01
+    area: K8S
+    title: "Requests and a memory limit"
+    statement: "Every container sets CPU and memory requests and a memory limit; kube-linter unset-memory-requirements and unset-cpu-requirements must pass."
+    source: {name: "Kubernetes docs: resource management for pods and containers", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/"}
+    severity: blocking
+    applies_to:
+      - "C-18"
+      - "C-35"
+      - "C-37"
+      - "C-23"
+      - "C-24"
+      - "C-25"
+      - "C-26"
+      - "C-27"
+      - "C-29"
+      - "C-30"
+      - "C-32"
+      - "C-33"
+      - "charts/**"
+      - "platform/addons/**"
+    check: {kind: "gate", gate: "G3"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-K8S-02
+    area: K8S
+    title: "Readiness and liveness probes"
+    statement: "Every long-running container declares a readiness probe, and a liveness or startup probe where a hang needs a restart."
+    source: {name: "Kubernetes docs: liveness, readiness and startup probes", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/"}
+    severity: major
+    applies_to:
+      - "C-18"
+      - "C-35"
+      - "C-37"
+      - "C-23"
+      - "C-24"
+      - "C-25"
+      - "C-26"
+      - "C-27"
+      - "C-29"
+      - "C-30"
+      - "C-32"
+      - "C-33"
+      - "charts/**"
+      - "platform/addons/**"
+    check: {kind: "gate", gate: "G3"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-K8S-03
+    area: K8S
+    title: "PodDisruptionBudget for replicas"
+    statement: "A workload with more than one replica ships a PodDisruptionBudget that still allows a node drain."
+    source: {name: "Kubernetes docs: disruptions", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/workloads/pods/disruptions/"}
+    severity: major
+    applies_to:
+      - "C-18"
+      - "C-35"
+      - "C-37"
+      - "C-23"
+      - "C-24"
+      - "C-25"
+      - "C-26"
+      - "C-27"
+      - "C-29"
+      - "C-30"
+      - "C-32"
+      - "C-33"
+      - "charts/**"
+      - "platform/addons/**"
+    check: {kind: "review", reviewer: "k8s-quality-reviewer", evidence: "the PodDisruptionBudget template or manifest and the replica count"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-K8S-04
+    area: K8S
+    title: "Non-root, read-only root file system"
+    statement: "Pods run as a non-root user with a read-only root file system; writable paths are explicit volumes."
+    source: {name: "Kubernetes docs: Pod Security Standards", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/security/pod-security-standards/"}
+    severity: blocking
+    applies_to:
+      - "C-18"
+      - "C-35"
+      - "C-37"
+      - "C-23"
+      - "C-24"
+      - "C-25"
+      - "C-26"
+      - "C-27"
+      - "C-29"
+      - "C-30"
+      - "C-32"
+      - "C-33"
+      - "charts/**"
+      - "platform/addons/**"
+    check: {kind: "gate", gate: "G3"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-K8S-05
+    area: K8S
+    title: "No privilege, capabilities dropped"
+    statement: "No container is privileged or allows privilege escalation, and every container drops all capabilities."
+    source: {name: "Kubernetes docs: security context", version: "2026-12-13", url: "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"}
+    severity: blocking
+    applies_to:
+      - "C-18"
+      - "C-35"
+      - "C-37"
+      - "C-23"
+      - "C-24"
+      - "C-25"
+      - "C-26"
+      - "C-27"
+      - "C-29"
+      - "C-30"
+      - "C-32"
+      - "C-33"
+      - "charts/**"
+      - "platform/addons/**"
+    check: {kind: "gate", gate: "G3"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-K8S-06
+    area: K8S
+    title: "Immutable image reference"
+    statement: "An image names a fixed tag or a digest, never a latest or empty tag, and the pull policy fits it."
+    source: {name: "Kubernetes docs: images", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/containers/images/"}
+    severity: blocking
+    applies_to:
+      - "C-18"
+      - "C-35"
+      - "C-37"
+      - "C-23"
+      - "C-24"
+      - "C-25"
+      - "C-26"
+      - "C-27"
+      - "C-29"
+      - "C-30"
+      - "C-32"
+      - "C-33"
+      - "charts/**"
+      - "platform/addons/**"
+    check: {kind: "gate", gate: "G3"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-K8S-07
+    area: K8S
+    title: "Default-deny NetworkPolicy"
+    statement: "Each namespace has a default-deny NetworkPolicy and each workload opens only the ingress and egress it needs."
+    source: {name: "Kubernetes docs: network policies", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/services-networking/network-policies/"}
+    severity: major
+    applies_to:
+      - "C-35"
+      - "C-37"
+      - "C-23"
+      - "C-24"
+      - "C-25"
+      - "C-26"
+      - "C-27"
+      - "C-29"
+      - "C-30"
+      - "C-32"
+      - "C-33"
+      - "platform/addons/**"
+    check: {kind: "review", reviewer: "k8s-quality-reviewer", evidence: "the NetworkPolicy manifests of the namespace and the ports the workload serves"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-K8S-08
+    area: K8S
+    title: "Spread across nodes"
+    statement: "A workload with more than one replica sets a topology spread constraint or pod anti-affinity."
+    source: {name: "Kubernetes docs: topology spread constraints", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/"}
+    severity: advisory
+    applies_to:
+      - "C-35"
+      - "C-37"
+      - "C-23"
+      - "C-24"
+      - "C-25"
+      - "C-26"
+      - "C-27"
+      - "C-29"
+      - "C-30"
+      - "C-32"
+      - "C-33"
+      - "platform/addons/**"
+    check: {kind: "gate", gate: "G3"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-K8S-09
+    area: K8S
+    title: "Dedicated service account"
+    statement: "A workload runs under its own service account, not the default one, and mounts the token only when it calls the API."
+    source: {name: "Kubernetes docs: service accounts", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/security/service-accounts/"}
+    severity: major
+    applies_to:
+      - "C-18"
+      - "C-35"
+      - "C-37"
+      - "C-23"
+      - "C-24"
+      - "C-25"
+      - "C-26"
+      - "C-27"
+      - "C-29"
+      - "C-30"
+      - "C-32"
+      - "C-33"
+      - "charts/**"
+      - "platform/addons/**"
+    check: {kind: "gate", gate: "G3"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-K8S-10
+    area: K8S
+    title: "Namespace Pod Security level"
+    statement: "Every workload namespace carries Pod Security admission labels that enforce the restricted level or record the reason for a lower one."
+    source: {name: "Kubernetes docs: Pod Security admission", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/security/pod-security-admission/"}
+    severity: major
+    applies_to:
+      - "C-09"
+      - "C-35"
+      - "C-37"
+      - "platform/addons/**"
+    check: {kind: "review", reviewer: "k8s-quality-reviewer", evidence: "the namespace manifest and its pod-security labels"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-HELM-01
+    area: HELM
+    title: "Complete chart metadata"
+    statement: "Chart.yaml sets name, version, appVersion, description and type, and the chart folder holds a README."
+    source: {name: "Helm chart best practices: general conventions", version: "2026-12-13", url: "https://helm.sh/docs/chart_best_practices/conventions/"}
+    severity: major
+    applies_to:
+      - "C-17"
+      - "C-18"
+      - "C-35"
+      - "charts/**"
+    check: {kind: "review", reviewer: "k8s-quality-reviewer", evidence: "Chart.yaml and the chart README"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-HELM-02
+    area: HELM
+    title: "Values schema and strict lint"
+    statement: "Values have a schema and defaults render with helm lint --strict for every environment values file."
+    source: {name: "Helm documentation: schema files", version: "2026-12-13", url: "https://helm.sh/docs/topics/charts/#schema-files"}
+    severity: blocking
+    applies_to:
+      - "C-17"
+      - "C-18"
+      - "C-35"
+      - "charts/**"
+    check: {kind: "gate", gate: "G1"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-HELM-03
+    area: HELM
+    title: "Standard labels"
+    statement: "Every rendered object carries the app.kubernetes.io labels from one shared helper, and selectors use only the immutable ones."
+    source: {name: "Helm chart best practices: labels and annotations", version: "2026-12-13", url: "https://helm.sh/docs/chart_best_practices/labels/"}
+    severity: major
+    applies_to:
+      - "C-17"
+      - "C-18"
+      - "C-35"
+      - "charts/**"
+    check: {kind: "review", reviewer: "k8s-quality-reviewer", evidence: "the labels helper and a rendered object of each kind"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-HELM-04
+    area: HELM
+    title: "No fixed names or namespaces"
+    statement: "Templates build names from the release and never hard-code a namespace, so a chart installs twice side by side."
+    source: {name: "Helm chart best practices: templates", version: "2026-12-13", url: "https://helm.sh/docs/chart_best_practices/templates/"}
+    severity: major
+    applies_to:
+      - "C-17"
+      - "C-18"
+      - "C-35"
+      - "charts/**"
+    check: {kind: "review", reviewer: "k8s-quality-reviewer", evidence: "template lines that set metadata name or namespace"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-HELM-05
+    area: HELM
+    title: "Locked dependencies"
+    statement: "Chart dependencies use an exact version range and a committed Chart.lock; no dependency floats."
+    source: {name: "Helm documentation: chart dependencies", version: "2026-12-13", url: "https://helm.sh/docs/topics/charts/#chart-dependencies"}
+    severity: blocking
+    applies_to:
+      - "C-17"
+      - "charts/vilna-platform/**"
+    check: {kind: "review", reviewer: "k8s-quality-reviewer", evidence: "Chart.yaml dependencies and the Chart.lock diff"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-HELM-06
+    area: HELM
+    title: "Render matrix covered by schemas"
+    statement: "Every kind that the local, test and prod values render belongs to a schema family of the catalog."
+    source: {name: "kubeconform documentation", version: "2026-12-13", url: "https://github.com/yannh/kubeconform#readme"}
+    severity: blocking
+    applies_to:
+      - "C-17"
+      - "C-18"
+      - "C-35"
+      - "charts/**"
+    check: {kind: "gate", gate: "G2"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-HELM-07
+    area: HELM
+    title: "Safe hooks and jobs"
+    statement: "A hook or Job is idempotent, sets a delete policy and a time to live after finish, and never holds a secret in its arguments."
+    source: {name: "Helm documentation: chart hooks", version: "2026-12-13", url: "https://helm.sh/docs/topics/charts_hooks/"}
+    severity: advisory
+    applies_to:
+      - "C-17"
+      - "C-18"
+      - "C-35"
+      - "charts/**"
+    check: {kind: "review", reviewer: "k8s-quality-reviewer", evidence: "the hook annotations and the Job spec"}
+    owner: k8s-quality-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SEC-01
+    area: SEC
+    title: "No secret in values or env literals"
+    statement: "No password, token or key appears in values files, ConfigMaps or env literals; workloads read a Secret reference."
+    source: {name: "Kubernetes docs: Secrets good practices", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/security/secrets-good-practices/"}
+    severity: blocking
+    applies_to:
+      - "L4"
+      - "L5"
+      - "L6"
+      - "L7"
+      - "charts/**"
+      - "platform/**"
+    check: {kind: "gate", gate: "G5"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SEC-02
+    area: SEC
+    title: "Sealed secrets only in git"
+    statement: "No plaintext secret is committed; the only secret objects in git are SealedSecret resources."
+    source: {name: "Sealed Secrets project", version: "2026-12-13", url: "https://github.com/bitnami-labs/sealed-secrets#readme"}
+    severity: blocking
+    applies_to:
+      - "C-20"
+      - "platform/addons/sealed-secrets/**"
+    check: {kind: "gate", gate: "G5"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SEC-03
+    area: SEC
+    title: "Sealing key backup and rotation"
+    statement: "The sealing key is backed up outside the cluster, its restore is documented, and a rotation date is recorded."
+    source: {name: "Sealed Secrets project", version: "2026-12-13", url: "https://github.com/bitnami-labs/sealed-secrets#readme"}
+    severity: major
+    applies_to:
+      - "C-20"
+    check: {kind: "review", reviewer: "security-reviewer", evidence: "the key backup record and the restore runbook"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SEC-04
+    area: SEC
+    title: "Strict sealing scope"
+    statement: "A SealedSecret uses the strict scope, bound to one namespace and name, unless a rule names the reason for a wider one."
+    source: {name: "Sealed Secrets project", version: "2026-12-13", url: "https://github.com/bitnami-labs/sealed-secrets#readme"}
+    severity: major
+    applies_to:
+      - "C-20"
+      - "platform/addons/sealed-secrets/**"
+    check: {kind: "review", reviewer: "security-reviewer", evidence: "the sealed-secrets.bitnami.com scope annotations of the changed SealedSecrets"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SEC-05
+    area: SEC
+    title: "Image scan is clean"
+    statement: "Every image and manifest scan reports zero high or critical findings and zero secrets."
+    source: {name: "Kubernetes docs: images", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/containers/images/"}
+    severity: blocking
+    applies_to:
+      - "C-21"
+      - "C-22"
+      - "C-35"
+    check: {kind: "gate", gate: "G5"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SEC-06
+    area: SEC
+    title: "Signed images, verified at admission"
+    statement: "Images are signed, and an admission policy verifies the signature of every image that a workload runs."
+    source: {name: "Sigstore policy-controller", version: "2026-12-13", url: "https://docs.sigstore.dev/policy-controller/overview/"}
+    severity: blocking
+    applies_to:
+      - "C-21"
+      - "C-22"
+      - "platform/policies/**"
+    check: {kind: "gate", gate: "G4"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SEC-07
+    area: SEC
+    title: "SBOM and provenance attached"
+    statement: "Each published image has an SBOM and a build provenance attestation that cosign can verify."
+    source: {name: "SLSA specification", version: "1.0", url: "https://slsa.dev/spec/v1.0/"}
+    severity: major
+    applies_to:
+      - "C-22"
+      - "C-36"
+      - ".github/workflows/service-publish.yml"
+    check: {kind: "review", reviewer: "security-reviewer", evidence: "the publish workflow run and the cosign verify-attestation output"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SEC-08
+    area: SEC
+    title: "Least-privilege workflows"
+    statement: "Workflows set explicit minimal permissions and pin every third-party action to a full commit SHA."
+    source: {name: "GitHub Actions security hardening", version: "2026-12-13", url: "https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions"}
+    severity: blocking
+    applies_to:
+      - "C-03"
+      - "C-22"
+      - "C-36"
+      - "C-24"
+      - ".github/workflows/**"
+    check: {kind: "gate", gate: "G7"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SEC-09
+    area: SEC
+    title: "Least-privilege RBAC"
+    statement: "No Role or ClusterRole grants wildcard verbs or resources, and no workload is bound to cluster-admin."
+    source: {name: "Kubernetes docs: RBAC good practices", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/security/rbac-good-practices/"}
+    severity: blocking
+    applies_to:
+      - "C-18"
+      - "C-16"
+      - "C-20"
+      - "C-21"
+      - "charts/**"
+      - "platform/addons/**"
+    check: {kind: "gate", gate: "G3"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-GITOPS-01
+    area: GITOPS
+    title: "Git is the only way to change the cluster"
+    statement: "Every cluster change reaches main by a reviewed pull request; no manual apply or edit of a managed object."
+    source: {name: "OpenGitOps principles", version: "1.0.0", url: "https://opengitops.dev/"}
+    severity: blocking
+    applies_to:
+      - "C-16"
+      - "C-17"
+      - "platform/**"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the pull request and the Argo CD sync history of the change"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-GITOPS-02
+    area: GITOPS
+    title: "Declarative apps in scoped projects"
+    statement: "Each Application lives in git under an AppProject that limits its sources, destinations and kinds."
+    source: {name: "Argo CD documentation: projects", version: "2026-12-13", url: "https://argo-cd.readthedocs.io/en/stable/user-guide/projects/"}
+    severity: major
+    applies_to:
+      - "C-16"
+      - "platform/projects/**"
+      - "platform/applicationsets/**"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the AppProject spec and the Application that uses it"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-GITOPS-03
+    area: GITOPS
+    title: "One add-on pin per pull request"
+    statement: "A pull request changes one add-on pin, and the rehearsal cluster runs it before main does."
+    source: {name: "Argo CD documentation: best practices", version: "2026-12-13", url: "https://argo-cd.readthedocs.io/en/stable/user-guide/best_practices/"}
+    severity: blocking
+    applies_to:
+      - "C-17"
+      - "C-16"
+      - "platform/versions.yaml"
+    check: {kind: "gate", gate: "lint-deploy-diff"}
+    owner: rollout-safety-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-GITOPS-04
+    area: GITOPS
+    title: "Promote by digest in order"
+    statement: "A release promotes the same image digest through rehearsal and then main; it is never rebuilt and no step is skipped."
+    source: {name: "OpenGitOps principles", version: "1.0.0", url: "https://opengitops.dev/"}
+    severity: blocking
+    applies_to:
+      - "C-36"
+      - "C-22"
+      - ".github/workflows/service-promote.yml"
+    check: {kind: "review", reviewer: "rollout-safety-reviewer", evidence: "the promote workflow run and the digest at each step"}
+    owner: rollout-safety-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-GITOPS-05
+    area: GITOPS
+    title: "Rollback by revert"
+    statement: "Each promotion can be undone by a revert commit or the rollback workflow, with the target recorded before the change."
+    source: {name: "Argo CD documentation: automated sync", version: "2026-12-13", url: "https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/"}
+    severity: blocking
+    applies_to:
+      - "C-36"
+      - "C-19"
+      - ".github/workflows/service-rollback.yml"
+    check: {kind: "review", reviewer: "rollout-safety-reviewer", evidence: "the rollback workflow and the previous revision recorded in the promotion"}
+    owner: rollout-safety-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-GITOPS-06
+    area: GITOPS
+    title: "Canary has analysis and rollback"
+    statement: "A canary step sequence has an analysis step with a failure limit and an abort path that restores the stable version."
+    source: {name: "Argo Rollouts documentation: canary", version: "2026-12-13", url: "https://argo-rollouts.readthedocs.io/en/stable/features/canary/"}
+    severity: blocking
+    applies_to:
+      - "C-19"
+      - "C-37"
+      - "charts/vilna-service/templates/rollout*"
+    check: {kind: "review", reviewer: "rollout-safety-reviewer", evidence: "the Rollout steps, the AnalysisTemplate and its failure limit"}
+    owner: rollout-safety-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-GITOPS-07
+    area: GITOPS
+    title: "Ordered sync waves"
+    statement: "CRDs and shared objects sync before the resources that use them, ordered by sync waves or Application dependencies."
+    source: {name: "Argo CD documentation: sync waves", version: "2026-12-13", url: "https://argo-cd.readthedocs.io/en/stable/user-guide/sync-waves/"}
+    severity: major
+    applies_to:
+      - "C-16"
+      - "C-17"
+      - "C-19"
+      - "platform/**"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the sync-wave annotations of the changed objects"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-GITOPS-08
+    area: GITOPS
+    title: "Pinned target revisions"
+    statement: "An Application targets a tag or a commit of a chart, never a moving branch or HEAD, except the one revision of the app-of-apps root."
+    source: {name: "Argo CD documentation: best practices", version: "2026-12-13", url: "https://argo-cd.readthedocs.io/en/stable/user-guide/best_practices/"}
+    severity: major
+    applies_to:
+      - "C-16"
+      - "C-17"
+      - "platform/**"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the targetRevision of each changed Application"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-IAC-01
+    area: IAC
+    title: "One stack for each environment"
+    statement: "Each environment has its own Pulumi stack and its own config; no stack is shared between test and prod."
+    source: {name: "Pulumi documentation: projects and stacks", version: "2026-12-13", url: "https://www.pulumi.com/docs/iac/concepts/stacks/"}
+    severity: major
+    applies_to:
+      - "C-01"
+      - "C-02"
+      - "C-03"
+      - "C-04"
+      - "C-10"
+      - "C-11"
+      - "C-12"
+      - "C-13"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the stack names and the Pulumi config files of the changed project"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-IAC-02
+    area: IAC
+    title: "Preview before apply"
+    statement: "Every hosting change has a Pulumi preview that the pull request shows, and the apply step uses the previewed plan only."
+    source: {name: "Pulumi documentation: pulumi preview", version: "2026-12-13", url: "https://www.pulumi.com/docs/iac/cli/commands/pulumi_preview/"}
+    severity: blocking
+    applies_to:
+      - "C-01"
+      - "C-02"
+      - "C-03"
+      - "C-04"
+      - "C-10"
+      - "C-11"
+      - "C-12"
+      - "C-13"
+      - "pulumi/**"
+    check: {kind: "gate", gate: "G7-pulumi"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-IAC-03
+    area: IAC
+    title: "Pinned providers, encrypted secrets"
+    statement: "Pulumi stacks pin every provider version and keep each secret config value encrypted; no plaintext secret is in a stack file."
+    source: {name: "Pulumi documentation: secrets", version: "2026-12-13", url: "https://www.pulumi.com/docs/iac/concepts/secrets/"}
+    severity: blocking
+    applies_to:
+      - "C-01"
+      - "C-02"
+      - "C-03"
+      - "C-04"
+      - "C-10"
+      - "C-11"
+      - "C-12"
+      - "C-13"
+      - "pulumi/**"
+    check: {kind: "gate", gate: "G7-pulumi"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-IAC-04
+    area: IAC
+    title: "State exported and escrowed"
+    statement: "Stack state is exported on every apply to an escrow location that the pipeline can read and a restore of it is documented."
+    source: {name: "Pulumi documentation: state and backends", version: "2026-12-13", url: "https://www.pulumi.com/docs/iac/concepts/state-and-backends/"}
+    severity: blocking
+    applies_to:
+      - "C-03"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the state export step of the hosting pipeline and the escrow record"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-IAC-05
+    area: IAC
+    title: "No change outside code"
+    statement: "A resource that code manages is never edited by hand; a refresh that shows drift is fixed in code or the drift is recorded."
+    source: {name: "Pulumi documentation: pulumi refresh", version: "2026-12-13", url: "https://www.pulumi.com/docs/iac/cli/commands/pulumi_refresh/"}
+    severity: major
+    applies_to:
+      - "C-01"
+      - "C-02"
+      - "C-03"
+      - "C-04"
+      - "C-10"
+      - "C-11"
+      - "C-12"
+      - "C-13"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the refresh output and the pull request that resolves the drift"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-IAC-06
+    area: IAC
+    title: "Protected stateful resources"
+    statement: "A server, a bucket or a database resource sets protect or retain on delete, so a replace or delete needs an explicit edit."
+    source: {name: "Pulumi documentation: protect resource option", version: "2026-12-13", url: "https://www.pulumi.com/docs/iac/concepts/options/protect/"}
+    severity: blocking
+    applies_to:
+      - "C-01"
+      - "C-13"
+      - "pulumi/**"
+    check: {kind: "gate", gate: "G7-pulumi"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-IAC-07
+    area: IAC
+    title: "Host files only through the pipeline"
+    statement: "Firewall, VPN and node settings are code that the pipeline applies; a host file is never edited by hand on a server."
+    source: {name: "Pulumi documentation: organizing projects and stacks", version: "2026-12-13", url: "https://www.pulumi.com/docs/iac/using-pulumi/organizing-projects-stacks/"}
+    severity: major
+    applies_to:
+      - "C-01"
+      - "C-02"
+      - "C-05"
+      - "C-06"
+      - "C-07"
+      - "pulumi/**"
+    check: {kind: "gate", gate: "G7-host"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-IAC-08
+    area: IAC
+    title: "Named, labelled resources"
+    statement: "Every cloud resource has a stable name that tells its environment and role, so a listing shows what it is for."
+    source: {name: "Pulumi documentation: resource names", version: "2026-12-13", url: "https://www.pulumi.com/docs/iac/concepts/resources/names/"}
+    severity: advisory
+    applies_to:
+      - "C-01"
+      - "C-02"
+      - "C-03"
+      - "C-04"
+      - "C-10"
+      - "C-11"
+      - "C-12"
+      - "C-13"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the resource names in the Pulumi program or the preview"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-CF-01
+    area: CF
+    title: "DNS records as code"
+    statement: "Every DNS record of a zone is declared in code; a record that exists only in the dashboard is drift."
+    source: {name: "Cloudflare documentation: DNS", version: "2026-12-13", url: "https://developers.cloudflare.com/dns/"}
+    severity: major
+    applies_to:
+      - "C-10"
+      - "C-15"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the zone declaration and the record list of the preview"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-CF-02
+    area: CF
+    title: "Tunnel is the only ingress"
+    statement: "Public traffic enters through the Cloudflare Tunnel only; no origin port is open on a server and no origin address is published in DNS."
+    source: {name: "Cloudflare documentation: Cloudflare Tunnel", version: "2026-12-13", url: "https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/"}
+    severity: blocking
+    applies_to:
+      - "C-02"
+      - "C-10"
+      - "C-11"
+      - "C-14"
+      - "pulumi/**"
+    check: {kind: "gate", gate: "G7-host"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-CF-03
+    area: CF
+    title: "Admin hosts behind Access"
+    statement: "Every admin and operator host is protected by a Cloudflare Access application; none is reachable without a policy."
+    source: {name: "Cloudflare documentation: Access applications", version: "2026-12-13", url: "https://developers.cloudflare.com/cloudflare-one/applications/"}
+    severity: blocking
+    applies_to:
+      - "C-12"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "security-reviewer", evidence: "the Access application of each changed admin host and its policy"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-CF-04
+    area: CF
+    title: "Locked buckets, scoped tokens"
+    statement: "Backup and log buckets use bucket locks, and an R2 token is scoped to one bucket with the least rights its job needs."
+    source: {name: "Cloudflare documentation: R2 bucket locks", version: "2026-12-13", url: "https://developers.cloudflare.com/r2/buckets/bucket-locks/"}
+    severity: blocking
+    applies_to:
+      - "C-13"
+      - "C-26"
+      - "C-31"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "security-reviewer", evidence: "the bucket lock rules and the token scopes in the preview"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-CF-05
+    area: CF
+    title: "Access policies name groups"
+    statement: "An Access policy names groups or identity attributes; an individual email address is never written into code."
+    source: {name: "Cloudflare documentation: Access policies", version: "2026-12-13", url: "https://developers.cloudflare.com/cloudflare-one/policies/access/"}
+    severity: major
+    applies_to:
+      - "C-12"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "security-reviewer", evidence: "the include and exclude rules of each changed Access policy"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-CF-06
+    area: CF
+    title: "Strict TLS to the origin"
+    statement: "Zones use the full strict TLS mode and certificates come from cert-manager with a DNS-01 token that is scoped to one zone."
+    source: {name: "Cloudflare documentation: SSL and TLS encryption modes", version: "2026-12-13", url: "https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/"}
+    severity: blocking
+    applies_to:
+      - "C-10"
+      - "C-14"
+      - "C-15"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "security-reviewer", evidence: "the zone TLS setting and the scope of the cert-manager token"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-CF-07
+    area: CF
+    title: "Cache rules skip private responses"
+    statement: "A cache rule never caches an authenticated, API or admin response and states its edge TTL in the rule."
+    source: {name: "Cloudflare documentation: cache rules", version: "2026-12-13", url: "https://developers.cloudflare.com/cache/how-to/cache-rules/"}
+    severity: major
+    applies_to:
+      - "C-10"
+      - "C-14"
+      - "pulumi/**"
+    check: {kind: "review", reviewer: "security-reviewer", evidence: "the expression and the cache setting of each changed cache rule"}
+    owner: security-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-DATA-01
+    area: DATA
+    title: "Expand then contract migrations"
+    statement: "A schema change is split into an additive step and a later removal step, so the old and the new release both run on the schema."
+    source: {name: "Parallel change (Fowler)", version: "2026-12-13", url: "https://martinfowler.com/bliki/ParallelChange.html"}
+    severity: blocking
+    applies_to:
+      - "C-18"
+      - "C-29"
+      - "migrations/**"
+      - "db/migrations/**"
+    check: {kind: "review", reviewer: "rollout-safety-reviewer", evidence: "the migration files and their lint result"}
+    owner: rollout-safety-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-DATA-02
+    area: DATA
+    title: "Bounded, repeatable migration jobs"
+    statement: "A migration runs as one job with a lock timeout and a statement timeout, and running it twice leaves the same schema."
+    source: {name: "PostgreSQL documentation: ALTER TABLE", version: "2026-12-13", url: "https://www.postgresql.org/docs/current/sql-altertable.html"}
+    severity: major
+    applies_to:
+      - "C-18"
+      - "C-29"
+      - "migrations/**"
+      - "db/migrations/**"
+    check: {kind: "review", reviewer: "rollout-safety-reviewer", evidence: "the migration job spec and the timeouts in the migration file"}
+    owner: rollout-safety-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-DATA-03
+    area: DATA
+    title: "Backups restored in a drill"
+    statement: "Each backup set is restored in a drill that the profile age limit allows, and the drill record names the backup and the result."
+    source: {name: "CloudNativePG documentation: recovery", version: "2026-12-13", url: "https://cloudnative-pg.io/documentation/current/recovery/"}
+    severity: blocking
+    applies_to:
+      - "C-08"
+      - "C-29"
+      - "C-31"
+      - "C-32"
+      - "C-33"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the drill evidence record with its date and the restored backup"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-DATA-04
+    area: DATA
+    title: "Continuous archive of the log"
+    statement: "A database archives its write-ahead log to the object store and a retention window for point-in-time recovery is set."
+    source: {name: "CloudNativePG documentation: backup", version: "2026-12-13", url: "https://cloudnative-pg.io/documentation/current/backup/"}
+    severity: blocking
+    applies_to:
+      - "C-29"
+      - "C-31"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the backup section of the cluster and the archive status"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-DATA-05
+    area: DATA
+    title: "Backups encrypted and locked"
+    statement: "Backup files are encrypted and written to a bucket with a lock, so one stolen token cannot delete or read them."
+    source: {name: "CloudNativePG documentation: backup on object stores", version: "2026-12-13", url: "https://cloudnative-pg.io/documentation/current/backup_barmanobjectstore/"}
+    severity: blocking
+    applies_to:
+      - "C-08"
+      - "C-13"
+      - "C-29"
+      - "C-31"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the encryption setting and the bucket lock of the backup target"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-DATA-06
+    area: DATA
+    title: "State and loss budget declared"
+    statement: "Each data store declares its state class and how much loss it accepts, and a cache or history store is never the only copy."
+    source: {name: "Valkey documentation: persistence", version: "2026-12-13", url: "https://valkey.io/topics/persistence/"}
+    severity: major
+    applies_to:
+      - "C-32"
+      - "C-33"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the data state field of the component and the store settings"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-DATA-07
+    area: DATA
+    title: "Restore into a new cluster"
+    statement: "A restore creates a new cluster from the backup and a switch follows; it never overwrites the cluster that serves traffic."
+    source: {name: "CloudNativePG documentation: bootstrap from a backup", version: "2026-12-13", url: "https://cloudnative-pg.io/documentation/current/bootstrap/"}
+    severity: blocking
+    applies_to:
+      - "C-29"
+      - "C-31"
+    check: {kind: "review", reviewer: "rollout-safety-reviewer", evidence: "the restore runbook step and the recovery cluster spec"}
+    owner: rollout-safety-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-DATA-08
+    area: DATA
+    title: "Restore point chosen and recorded"
+    statement: "A point-in-time restore names its target time, and the recovery check compares row counts or a checksum before the switch."
+    source: {name: "CloudNativePG documentation: point in time recovery", version: "2026-12-13", url: "https://cloudnative-pg.io/documentation/current/recovery/"}
+    severity: blocking
+    applies_to:
+      - "C-29"
+      - "C-31"
+    check: {kind: "review", reviewer: "rollout-safety-reviewer", evidence: "the recovery target and the check output of the restore"}
+    owner: rollout-safety-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-01
+    area: SRE
+    title: "An SLO and an alert for each service"
+    statement: "Every user-facing service has a service level objective and an alert that is tied to it."
+    source: {name: "Google SRE workbook: implementing SLOs", version: "2026-12-13", url: "https://sre.google/workbook/implementing-slos/"}
+    severity: major
+    applies_to:
+      - "C-18"
+      - "C-19"
+      - "C-25"
+      - "C-35"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the SLO definition and the alert rule that names it"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-02
+    area: SRE
+    title: "Alert rules tested"
+    statement: "Alert and recording rules pass promtool check and have a unit test for each alert."
+    source: {name: "Prometheus documentation: unit testing for rules", version: "2026-12-13", url: "https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/"}
+    severity: blocking
+    applies_to:
+      - "C-25"
+      - "C-28"
+      - "platform/rules/**"
+    check: {kind: "gate", gate: "G6"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-03
+    area: SRE
+    title: "Alerts reach a person"
+    statement: "Each alert has a severity and a route in the notification config, and a page severity ends at a person or a channel that is watched."
+    source: {name: "Prometheus documentation: Alertmanager configuration", version: "2026-12-13", url: "https://prometheus.io/docs/alerting/latest/configuration/"}
+    severity: blocking
+    applies_to:
+      - "C-24"
+      - "C-25"
+      - "C-28"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the Alertmanager route of each changed alert and its receiver"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-04
+    area: SRE
+    title: "Every alert links a runbook"
+    statement: "Each alert carries a runbook link in its annotations and the linked page exists in the repository."
+    source: {name: "Prometheus documentation: alerting practices", version: "2026-12-13", url: "https://prometheus.io/docs/practices/alerting/"}
+    severity: major
+    applies_to:
+      - "C-25"
+      - "C-28"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the runbook annotation of each changed alert"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-05
+    area: SRE
+    title: "Dashboards as code"
+    statement: "A dashboard is a file in git that the pipeline applies; a dashboard that was saved only in the UI is drift."
+    source: {name: "Perses project documentation", version: "2026-12-13", url: "https://perses.dev/"}
+    severity: advisory
+    applies_to:
+      - "C-27"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the dashboard files of the change"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-06
+    area: SRE
+    title: "A probe for each public host"
+    statement: "Every public host has a synthetic probe that checks the real user path, and a failed probe raises an alert."
+    source: {name: "Google SRE book: monitoring distributed systems", version: "2026-12-13", url: "https://sre.google/sre-book/monitoring-distributed-systems/"}
+    severity: major
+    applies_to:
+      - "C-10"
+      - "C-11"
+      - "C-28"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the probe definitions and the alert on a failed probe"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-07
+    area: SRE
+    title: "Canary analysis reads SLO metrics"
+    statement: "A canary analysis uses the same indicators as the SLO, with a threshold and a failure limit."
+    source: {name: "Google SRE workbook: canarying releases", version: "2026-12-13", url: "https://sre.google/workbook/canarying-releases/"}
+    severity: major
+    applies_to:
+      - "C-19"
+      - "C-25"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the analysis template metrics and the SLO they follow"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-08
+    area: SRE
+    title: "Log archive kept and locked"
+    statement: "Logs are kept for the profile retention period and archived to a locked bucket, and sensitive fields are removed before storage."
+    source: {name: "VictoriaLogs documentation", version: "2026-12-13", url: "https://docs.victoriametrics.com/victorialogs/"}
+    severity: blocking
+    applies_to:
+      - "C-26"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the retention setting and the archive bucket lock"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-09
+    area: SRE
+    title: "Cost stays under the cap"
+    statement: "The monthly cost stays under the cap in the worst-case scenario of the cost check."
+    source: {name: "FinOps Foundation: FinOps Framework", version: "2026-12-13", url: "https://www.finops.org/framework/"}
+    severity: blocking
+    applies_to:
+      - "C-01"
+      - "C-05"
+      - "C-09"
+      - "C-13"
+      - "C-31"
+      - "pulumi/**"
+      - "platform/versions.yaml"
+    check: {kind: "gate", gate: "cost-check"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-10
+    area: SRE
+    title: "Capacity headroom"
+    statement: "Quotas and requests leave room for the loss of one node, and a capacity alert fires before the headroom is gone."
+    source: {name: "Kubernetes documentation: resource quotas", version: "2026-12-13", url: "https://kubernetes.io/docs/concepts/policy/resource-quotas/"}
+    severity: blocking
+    applies_to:
+      - "C-05"
+      - "C-09"
+      - "C-25"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the quota objects and the capacity alert rule"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active
+  - id: BP-SRE-11
+    area: SRE
+    title: "Incidents end in a review"
+    statement: "A change that follows an incident links the post-incident review and its actions."
+    source: {name: "Google SRE book: postmortem culture", version: "2026-12-13", url: "https://sre.google/sre-book/postmortem-culture/"}
+    severity: advisory
+    applies_to:
+      - "C-24"
+      - "C-25"
+      - "C-28"
+    check: {kind: "review", reviewer: "fr-nfr-reviewer", evidence: "the post-incident review that the pull request links"}
+    owner: fr-nfr-reviewer
+    org_ref: ""
+    status: active

@@ -1,0 +1,16 @@
+{
+  "signals": {
+    "S1": 3,
+    "S2": false,
+    "S3": "additive",
+    "S4": false,
+    "S5": false,
+    "S6": false,
+    "S7": 640
+  },
+  "scale": "enterprise",
+  "reason": "enterprise: S1 services touched 3 reaches 3",
+  "label": null,
+  "label_ignored": false,
+  "degrade_notes": []
+}

@@ -15,7 +15,7 @@ and a guarded use of three MCP servers. The plugin authors and verifies infrastr
 | Target skills            | 20                           | 31 (10 new components, 1 best-practice skill; 6 Epic 4 skills extended)               |
 | Skill folders at 5.4     | 24 listed (14 + 10), 20 kept | 35 listed (14 + 10 + 11), 31 kept after 4 retire (AM-43)                              |
 | Scripts                  | 26                           | 36 (+10)                                                                              |
-| Test modules             | 30                           | 44 (+14)                                                                              |
+| Test modules             | 30                           | 77 (+47, exact pin; re-pinned at release)                                             |
 | Contract files           | 2                            | 5 (+3: component catalog, best practices, MCP servers)                                |
 | Plugin-root notices file | 0                            | 1 (`THIRD_PARTY_NOTICES.md`, only when adapted content exists; the pinned count is 1) |
 | Commands, agents, guides | 8, 10, 2                     | unchanged                                                                             |
@@ -744,7 +744,7 @@ Extended 0.2.0 modules (additive, tests extended): `allowlist.py` (forms in AM-4
 
 ## Test Architecture delta
 
-New test modules (14): `test_component_catalog`, `test_component_coverage`, `test_skill_apply_rules`, `test_version_literals`, `test_cost_check`, `test_host_check`, `test_addon_proof`, `test_datatier_proof`, `test_pipeline_proof`, `test_drill_evidence`, `test_org_findings`, `test_companion_check`, `test_best_practice`, `test_mcp_guard`. Total test modules: 44. The two files
+The first plan named these 14 new test modules; the stories later added more, so this list is the first draft and not the full set: `test_component_catalog`, `test_component_coverage`, `test_skill_apply_rules`, `test_version_literals`, `test_cost_check`, `test_host_check`, `test_addon_proof`, `test_datatier_proof`, `test_pipeline_proof`, `test_drill_evidence`, `test_org_findings`, `test_companion_check`, `test_best_practice`, `test_mcp_guard`. The total is 77 test modules, the exact pin of Story 6.8 (owner decision 2026-12-14; the 44 first planned were a floor and the full set is the `tests/test_*.py` files of the plugin). The two files
 that the first drafts named as new are not new modules: the `devops_k8s.py` tests extend `test_devops_tool.py` (0.2.0 Story 2.6, extended by Story 8.34) and the workflow-text assertions of the fixtures workflow extend `test_component_state.py` (Story 1.14, extended by Stories 8.2 and 8.52).
 
 - `test_component_coverage`: every component has exactly one owning skill with a section; every need N1..N10 has one line; the sum of component sections matches the catalog.
@@ -756,7 +756,10 @@ that the first drafts named as new are not new modules: the `devops_k8s.py` test
 - Fault injection for each new runtime row: missing tool, crash, timeout, malformed artifact; each ends `ESCALATED` or a recorded `not run` that blocks `SUCCESS`.
 - Fixtures: all stored fixtures together at most 120 files and 600,000 bytes (NFR-29): at most 60 CRD schema files, one recorded-output file per runtime proof, three profile fixture folders, the registry fixtures, `org-plan-ids.txt`, `version-literals.allow`, a small SeaweedFS manifest, a fake webhook receiver script and drill artifact samples.
 
-Pinned counts that tests assert (AM-51): skills 31, scripts 36 (including `companion_check.py`, `best_practice.py` and `mcp_guard.py`), test modules 44, contract files 5 (the two 0.2.0 files plus `component-catalog.yml`, `best-practices.yml` and `mcp-servers.yml`), prompt-judge artifacts 51, commands 8, agents 10, guides 2, plugin-root notices file 1 (`THIRD_PARTY_NOTICES.md`).
+Pinned counts that tests assert (AM-51): skills 31, scripts 36 (including `companion_check.py`, `best_practice.py` and `mcp_guard.py`), test modules 77 (exact pin, owner decision 2026-12-14: the 44 first planned were a floor that the stories exceeded; the count is re-pinned at release in Story 7.5 to the final number),
+contract files 5 (the two 0.2.0 files plus `component-catalog.yml`, `best-practices.yml` and `mcp-servers.yml`), prompt-judge artifacts 51, commands 8, agents 10, guides 2,
+plugin-root notices file 1 (`THIRD_PARTY_NOTICES.md`).
+The script count is reached after the Story 7.1 cutover, because `devops.py` is still present until then and is not counted.
 
 ## Degrade Matrix delta
 

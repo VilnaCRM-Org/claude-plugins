@@ -1,0 +1,74 @@
+[
+  {
+    "op": "create"
+  },
+  {
+    "op": "nodes",
+    "file": "nodes-ready.json"
+  },
+  {
+    "op": "state",
+    "file": "state-a.json"
+  },
+  {
+    "op": "snapshot"
+  },
+  {
+    "op": "nodes",
+    "file": "nodes-ready.json"
+  },
+  {
+    "op": "state",
+    "file": "state-a.json"
+  },
+  {
+    "op": "restore"
+  },
+  {
+    "op": "nodes",
+    "file": "nodes-ready.json"
+  },
+  {
+    "op": "state",
+    "file": "state-b.json"
+  },
+  {
+    "op": "upgrade"
+  },
+  {
+    "op": "nodes",
+    "file": "nodes-ready.json"
+  },
+  {
+    "op": "state",
+    "file": "state-b.json"
+  },
+  {
+    "op": "upgrade"
+  },
+  {
+    "op": "nodes",
+    "file": "nodes-ready.json"
+  },
+  {
+    "op": "state",
+    "file": "state-b.json"
+  },
+  {
+    "op": "upgrade"
+  },
+  {
+    "op": "nodes",
+    "file": "nodes-ready.json"
+  },
+  {
+    "op": "state",
+    "file": "state-b.json"
+  },
+  {
+    "op": "delete"
+  },
+  {
+    "op": "delete"
+  }
+]

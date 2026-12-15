@@ -1,0 +1,24 @@
+user.checkout-copy:
+  variations: {control: a, treatment: b}
+  defaultRule: {variation: control, percentage: {control: 100, treatment: 0}}
+  codeDefault: false
+  ladderStep: kill
+  experiment:
+    id: exp-checkout-copy-1
+    hypothesis: The shorter copy raises checkout completion.
+    owner: growth
+    primary_metric: checkout_completion_ratio
+    guardrail_metrics: [error_ratio, conversion_rate, payment_failure_ratio]
+    variants: [control, treatment]
+    control: control
+    start_date: 2026-12-01
+    max_duration: 14d
+    min_sample_size: 5000
+    kill_rule: error_ratio above 0.01 for 5m
+  targeting:
+    - name: everyone
+      query: 'key ne ""'
+      variation: control
+    - name: qa-forced-treatment
+      query: 'cohort eq "qa"'
+      variation: treatment

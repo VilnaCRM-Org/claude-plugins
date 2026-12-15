@@ -1,0 +1,11 @@
+diff --git a/platform/versions.yaml b/platform/versions.yaml
+--- a/platform/versions.yaml
++++ b/platform/versions.yaml
+@@ -1,7 +1,7 @@
+ cert-manager:
+   chart: jetstack
+   values:
+-    replicas: 1
++    replicas: 2
+ argo-rollouts:
+   version: 1.8.0

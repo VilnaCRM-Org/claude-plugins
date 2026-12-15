@@ -1,0 +1,31 @@
+{
+  "kind": "List",
+  "items": [
+    {
+      "kind": "Deployment",
+      "metadata": {
+        "namespace": "kube-system",
+        "name": "coredns"
+      },
+      "spec": {
+        "replicas": 1
+      },
+      "status": {
+        "readyReplicas": 1
+      }
+    },
+    {
+      "kind": "Deployment",
+      "metadata": {
+        "namespace": "kube-system",
+        "name": "sealed-secrets-controller"
+      },
+      "spec": {
+        "replicas": 1
+      },
+      "status": {
+        "readyReplicas": 0
+      }
+    }
+  ]
+}

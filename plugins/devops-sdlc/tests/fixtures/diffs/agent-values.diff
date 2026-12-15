@@ -1,0 +1,13 @@
+diff --git a/deploy/values-test.yaml b/deploy/values-test.yaml
+--- a/deploy/values-test.yaml
++++ b/deploy/values-test.yaml
+@@ -1,2 +1,2 @@
+ replicas: 2
+-logLevel: info
++logLevel: debug
+diff --git a/deploy/flags/test.yaml b/deploy/flags/test.yaml
+--- a/deploy/flags/test.yaml
++++ b/deploy/flags/test.yaml
+@@ -1 +1 @@
+-x: 1
++x: 2

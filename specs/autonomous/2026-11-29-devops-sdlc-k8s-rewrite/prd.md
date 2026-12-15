@@ -40,7 +40,7 @@ backups to R2. The delivery scale (Quick Flow, BMad Method, Enterprise) is chose
 
 Inventory (v0.2.0, with the delta bundle of 2026-12-12; the original 0.2.0 plan had 20 skills and 26 modules, AM-37 of the delta PRD): 8 commands, 10 agents, 31 skills plus 2 guides (the 20 skills of Epics 1 to 7 and the 11 skills of Epic 8), 36 standard-library Python modules under `scripts/` (the 26 below and ten for the infrastructure components) (among them `devops.py`,
 `devops_k8s.py`, `agent_cli.py`, `automation_coverage.py`, `fr_nfr_gate.py`, `result_record.py`, `scale_select.py`, `contract_check.py`, `validate_profile.py`, `inject_governance.py`, `pin_versions.py`; AM-1, AM-3), the platform-contract
-file and the vendored result-record core schema (`contract/platform-contract.yml`, `contract/result-record.core.schema.json`) and the three contract files of Epic 8 (component catalog, best practices, MCP servers), the notices file `THIRD_PARTY_NOTICES.md`, 44 test modules, re-baselined tests and docs, and the manifest and marketplace updates.
+file and the vendored result-record core schema (`contract/platform-contract.yml`, `contract/result-record.core.schema.json`) and the three contract files of Epic 8 (component catalog, best practices, MCP servers), the notices file `THIRD_PARTY_NOTICES.md`, 77 test modules (exact pin, re-pinned at release), re-baselined tests and docs, and the manifest and marketplace updates.
 
 Infrastructure component delta (2026-12-12): the delta bundle `specs/autonomous/2026-12-12-devops-sdlc-infra-components/` extends this PRD with FR-41 to FR-84, NFR-22 to NFR-38 and the amendments AM-30 to AM-41 and AM-59 to AM-67. It makes the plugin able to author, verify and review the pull requests that build, change, upgrade and document every platform component, while
 every apply on a hosted target stays with CI, Argo CD, the org GitHub App or a human (AM-30). The wording of this PRD that the delta replaces is stated in the subsection 'Infrastructure component delta (2026-12-12)' of the Product Scope.
@@ -484,8 +484,9 @@ Verification: `contract_check.py lint-manifests` compares chart reference and ch
 
 #### NFR-12 — Automation honesty
 
-The automation inventory is re-baselined on k8s task families; each row is `observed`, `simulated` or `blocked`; only observed rows count toward the rate; the observed rate is at least 90%.
-Verification: `automation_coverage.py` exits 0 and prints a rate of at least 90% with zero rows counted from a simulated source.
+The automation inventory is re-baselined on k8s task families; each row is `observed`, `simulated` or `blocked`; only observed rows count toward the rate; the observed rate is reported honestly. Plan correction (owner decision 2026-12-14): release 0.2.0 ships the reporter and the honest inventory (0 of 40 observed, 0.0%, since no cluster exists yet);
+the target of at least 90% becomes an owner item measured once the rehearsal node and the HA cluster run real operations, and the release gate records it as open, not met.
+Verification: `automation_coverage.py` exits 0 and prints the observed rate with zero rows counted from a simulated or fixture source, and reports the 90% target as not met while no observed rows exist.
 
 #### NFR-13 — Dependencies
 
@@ -604,7 +605,7 @@ The machine-readable form is `contract/platform-contract.yml` (FR-24). Values:
 >
 > Assumption A13 (full-stack gate scope): gate R3 and `make stack-test` bind the repositories this plugin governs; the php, rust and react sibling plugins adopt `make stack-test` as a required gate in org phase P3 or, at the latest, when the team lead plugin exists (see "Scope of the full-stack gate").
 >
-> Assumption: NFR values only tighten the existing bars (100% script coverage, 0 lint findings, at most 5 iterations per stage, 90% automation) or add new checks; no existing threshold is lowered.
+> Assumption: NFR values only tighten the existing bars (100% script coverage, 0 lint findings, at most 5 iterations per stage, 90% automation) or add new checks; no existing threshold is lowered, with one owner-approved amendment: on 2026-12-14 the owner changed the 90% automation target of NFR-12 into an open owner item. It is measured on the real cluster, and Story 7.5 records it open, not met, never as a pass, so the check reports the rate and the bar is not lowered silently.
 >
 > Assumption: "measurable" in NFRs means each Verification line names a command, a test, a gate, a file or a GitHub artifact whose result is pass or fail without judgement.
 

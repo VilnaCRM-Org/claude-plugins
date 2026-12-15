@@ -17,6 +17,12 @@ import unittest
 
 PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN / "tests"))
+import component_state  # noqa: E402
+
+sys.path.insert(0, str(PLUGIN / "scripts"))
+import qa_gates  # noqa: E402
+import validate_profile  # noqa: E402
+
 REFERENCE = importlib.import_module("ledger_reference")
 STORAGE = importlib.import_module("ledger_reference.storage")
 if (
@@ -89,46 +95,132 @@ def contract_violations(text: str, kind: str) -> list[str]:
     ]
 
 
+GROUP_COUNTS = {"command": 8, "agent": 7, "skill": 14, "guide": 2}
+
+
+def unchanged_violations(root, base=None):
+    """Contract violations of the components still identical to the 0.1.0 base."""
+    states = component_state.classify(root, base)
+    found = {}
+    for path in component_state.components(states):
+        kind = component_state.kind_of(path)
+        if kind != "guide" and states.get(path) == component_state.UNCHANGED:
+            missing = contract_violations((root / path).read_text(), kind)
+            if missing:
+                found[path] = missing
+    return found
+
+
+# Components that a retained assertion reads by path: each text comes from
+# component_state.base_or_current, so the detector keeps a pinned input at every
+# release point (ADR-37).
+PINNED = {
+    "commands/do-sdlc-qa.md": ("command", "active owner"),
+    "agents/ci-fixer.md": ("agent", "real atomic host"),
+    "skills/security-iam/SKILL.md": ("skill", "active owner/token"),
+}
+
+
+def pinned_violations(root, base=None):
+    """Contract violations of the pinned texts, read from the base or the tree."""
+    found = {}
+    for path, (kind, _needle) in PINNED.items():
+        missing = contract_violations(
+            component_state.base_or_current(path, root, base), kind
+        )
+        if missing:
+            found[path] = missing
+    return found
+
+
+def escalated_agents(root, base=None):
+    """Agents that still carry the 0.1.0 vocabulary; only unchanged agents count."""
+    states = component_state.classify(root, base)
+    return sorted(
+        path
+        for path, state in states.items()
+        if path.startswith("agents/")
+        and state == component_state.UNCHANGED
+        and "ESCALATED" in (root / path).read_text()
+    )
+
+
+def suite_problems(root, base=None):
+    """Every path-specific assertion of this module, run on one plugin tree."""
+    return {
+        "unchanged": unchanged_violations(root, base),
+        "pinned": pinned_violations(root, base),
+        "escalated": escalated_agents(root, base),
+    }
+
+
+def description_of(path):
+    line = next(
+        line
+        for line in path.read_text().splitlines()
+        if line.startswith("description:")
+    )
+    return json.loads(line.split(":", 1)[1].strip())
+
+
+def guide_mismatches(root, base=None):
+    """Guide inventories: unchanged skills until a guide differs, every skill after."""
+    states = component_state.classify(root, base)
+    descriptions = {
+        path.parent.name: description_of(path)
+        for path in (root / "skills").glob("*/SKILL.md")
+    }
+    unchanged = {
+        name: text
+        for name, text in descriptions.items()
+        if states.get(f"skills/{name}/SKILL.md") == component_state.UNCHANGED
+    }
+    found = []
+    for name in ("AI-AGENT-GUIDE.md", "SKILL-DECISION-GUIDE.md"):
+        text = re.sub(r"\n  (?=\S)", " ", (root / "skills" / name).read_text())
+        pairs = re.findall(r"^- \[([^]]+)\]\([^)]*/SKILL\.md\) — (.+)$", text, re.M)
+        if len({name for name, _ in pairs}) != len(pairs):
+            found.append(name)
+            continue
+        entries = dict(pairs)
+        if states.get(f"skills/{name}") == component_state.UNCHANGED:
+            entries = {k: v for k, v in entries.items() if k in unchanged}
+            expected = unchanged
+        else:
+            expected = descriptions
+        if entries != expected:
+            found.append(name)
+    return found
+
+
 class PromptContractTests(unittest.TestCase):
-    def test_each_standalone_prompt_retains_shared_safety_contract(self):
-        groups = {
-            "command": (list((PLUGIN / "commands").glob("*.md")), 8),
-            "agent": (list((PLUGIN / "agents").glob("*.md")), 7),
-            "skill": (list((PLUGIN / "skills").glob("*/SKILL.md")), 14),
-        }
-        for kind, (paths, expected) in groups.items():
-            self.assertEqual(len(paths), expected)
-            for path in paths:
-                with self.subTest(kind=kind, path=path.relative_to(PLUGIN)):
-                    self.assertEqual(contract_violations(path.read_text(), kind), [])
+    def test_base_set_read_from_the_ref_has_the_0_1_0_counts(self):
+        base = component_state.base_set(PLUGIN)
+        self.assertEqual({k: len(v) for k, v in base.items()}, GROUP_COUNTS)
+
+    def test_no_component_is_undeclared_and_retirements_are_atomic(self):
+        self.assertEqual(component_state.undeclared(PLUGIN), [])
+        manifest = component_state.load_manifest()
+        retiring = [
+            (PLUGIN / entry["path"]).is_file() for entry in manifest["retiring"]
+        ]
+        self.assertIn(sum(retiring), (0, len(retiring)))
+
+    def test_each_unchanged_prompt_retains_shared_safety_contract(self):
+        self.assertEqual(unchanged_violations(PLUGIN), {})
 
     def test_both_routing_inventories_match_every_skill_description(self):
-        descriptions = {}
-        for path in (PLUGIN / "skills").glob("*/SKILL.md"):
-            line = next(
-                line
-                for line in path.read_text().splitlines()
-                if line.startswith("description:")
-            )
-            descriptions[path.parent.name] = json.loads(line.split(":", 1)[1].strip())
-        for name in ("AI-AGENT-GUIDE.md", "SKILL-DECISION-GUIDE.md"):
-            text = (PLUGIN / "skills" / name).read_text()
-            entries = re.findall(
-                r"^- \[([^]]+)\]\([^)]*/SKILL\.md\) — (.+)$", text, re.M
-            )
-            with self.subTest(guide=name):
-                self.assertEqual(len(entries), len(descriptions))
-                self.assertEqual(dict(entries), descriptions)
+        self.assertEqual(guide_mismatches(PLUGIN), [])
 
     def test_counter_and_status_drift_is_detected(self):
-        command = (PLUGIN / "commands/do-sdlc.md").read_text()
+        command = component_state.base_or_current("commands/do-sdlc.md", PLUGIN)
         self.assertIn(
             "attempt limit",
             contract_violations(
                 command.replace("MAX_ITERATIONS=5", "MAX_ITERATIONS=6"), "command"
             ),
         )
-        skill = (PLUGIN / "skills/terraform-terraspace/SKILL.md").read_text()
+        skill = component_state.base_or_current("skills/security-iam/SKILL.md", PLUGIN)
         self.assertIn(
             "status vocabulary",
             contract_violations(
@@ -138,6 +230,32 @@ class PromptContractTests(unittest.TestCase):
                 "skill",
             ),
         )
+
+    def test_no_prompt_path_is_read_except_through_the_component_state(self):
+        tree = ast.parse(pathlib.Path(__file__).read_text(encoding="utf-8"))
+        allowed = set()
+        for node in ast.walk(tree):
+            reads = (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "base_or_current"
+            )
+            pinned = isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "PINNED"
+                for target in node.targets
+            )
+            if reads or pinned:
+                allowed.update(id(part) for part in ast.walk(node))
+        literal = re.compile(r"^(commands|agents|skills)/.+")
+        stray = [
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and literal.match(node.value)
+            and id(node) not in allowed
+        ]
+        self.assertEqual(stray, [])
 
 
 REFERENCE_MODULES = (
@@ -258,7 +376,7 @@ class AtomicLedgerReferenceTests(unittest.TestCase):
         self.identity = [
             "fixture",
             "do-sdlc-qa",
-            "qa-infrastructure-tester",
+            "k8s-qa-tester",
             "app",
             "dev",
         ]
@@ -554,8 +672,7 @@ class AtomicLedgerReferenceTests(unittest.TestCase):
                 before = (self.path / "attempts.json").read_bytes()
                 self.assertEqual(self.call("reserve")["decision"], expected)
                 self.assertEqual((self.path / "attempts.json").read_bytes(), before)
-        for path in (PLUGIN / "agents").glob("*.md"):
-            self.assertNotIn("ESCALATED", path.read_text())
+        self.assertEqual(escalated_agents(PLUGIN), [])
 
     def test_current_observation_under_lock_blocks_start_and_retains_stop(self):
         self.initialize()
@@ -788,17 +905,985 @@ class AtomicLedgerReferenceTests(unittest.TestCase):
                 self.assertEqual(self.read_entry()[1]["ralph"], "completed")
 
     def test_active_marker_and_atomic_contract_removal_is_detected(self):
-        for kind, path, needle in (
-            ("command", "commands/do-sdlc-qa.md", "active owner"),
-            ("agent", "agents/qa-infrastructure-tester.md", "real atomic host"),
-            ("skill", "skills/terraform-terraspace/SKILL.md", "active owner/token"),
-        ):
-            text = (PLUGIN / path).read_text()
+        for path, (kind, needle) in PINNED.items():
+            text = component_state.base_or_current(path, PLUGIN)
             self.assertEqual(contract_violations(text, kind), [])
             self.assertIn(
                 "atomic reservation",
                 contract_violations(text.replace(needle, "counter"), kind),
             )
+        self.assertEqual(pinned_violations(PLUGIN), {})
+
+
+def skill_text(name):
+    path = PLUGIN / "skills" / name / "SKILL.md"
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def raw_skill_text(name):
+    return (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def table_row(text, prefix):
+    """The one line of a raw table that starts with ``prefix``."""
+    return text[text.index(prefix) :].split("\n", 1)[0]
+
+
+class K8sGateSkillTests(unittest.TestCase):
+    """Statements of the skills k8s-static-gates and k8s-qa (Story 4.2)."""
+
+    def test_static_gates_lists_g1_to_g8_in_order_with_make_keys(self):
+        text = raw_skill_text("k8s-static-gates")
+        positions = [text.index(f"| G{n} |") for n in range(1, 9)]
+        self.assertEqual(positions, sorted(positions))
+        rows = {n: table_row(text, f"| G{n} |") for n in range(1, 9)}
+        for n in range(1, 7):
+            for key in qa_gates.MAKE_STEPS[f"G{n}"]:
+                self.assertIn(f"`{key}`", rows[n])
+        for key in ("conftest", "pulumi_validate"):
+            self.assertIn(f"`{key}`", rows[7])
+        self.assertIn("`contract_lint`", rows[8])
+        # A key belongs to its own gate's row only.
+        self.assertNotIn("`helm_template`", rows[8])
+        self.assertNotIn("`contract_lint`", rows[1])
+
+    def test_static_gates_states_the_closed_not_run_reasons(self):
+        raw = raw_skill_text("k8s-static-gates")
+        section = raw.split("| Reason | Meaning |", 1)[1].split("\n\n", 1)[0]
+        reasons = {
+            line.split("|")[1].strip().strip("`")
+            for line in section.splitlines()
+            if line.startswith("| `")
+        }
+        self.assertEqual(reasons, set(qa_gates.REASONS))
+        self.assertIn(
+            "A `not run` gate is never `passed`", skill_text("k8s-static-gates")
+        )
+
+    def test_table_row_reads_one_row_of_the_raw_text(self):
+        self.assertEqual(
+            table_row("a\n| G1 | x |\n| G2 | y |\n", "| G1 |"), "| G1 | x |"
+        )
+
+    def test_static_gates_has_a_pulumi_gates_subsection(self):
+        text = skill_text("k8s-static-gates")
+        self.assertIn("## Pulumi gates", text)
+        pulumi = text.split("## Pulumi gates", 1)[1]
+        for needle in (
+            "The offline `pulumi_validate` make target.",
+            "`hosting_scope.py check DIR`",
+            "`hosting_scope.py check DIR --expect-no-changes`",
+            "The CI preview artifact",
+            "The agent never runs a Pulumi command",
+        ):
+            self.assertIn(needle, pulumi)
+
+    def test_qa_lists_r1_to_r4_and_rs(self):
+        text = skill_text("k8s-qa")
+        for gate in ("R1", "R2", "RS", "R3", "R4"):
+            self.assertIn(f"| {gate} |", text)
+        self.assertIn("The order is R1, R2, RS, the boundary, R3, R4", text)
+        self.assertIn("`QA_DOWN=cluster`", text)
+
+    def test_qa_states_the_dry_run_cases(self):
+        text = skill_text("k8s-qa")
+        for needle in (
+            "`good` is `Successful`",
+            "`bad` is `Failed`",
+            "`nodata` is `Inconclusive`",
+            "missing data is inconclusive, never success",
+            "`not run (capability absent)`",
+            "RS is never waived.",
+        ):
+            self.assertIn(needle, text)
+
+    def test_qa_states_escalation_cleanup_and_verdicts(self):
+        text = skill_text("k8s-qa")
+        for needle in (
+            "`not run (no container engine)`",
+            "never fall back to a remote cluster, a mock or the main cluster",
+            "R4 runs on every path",
+            "`SIGTERM` or `SIGINT`",
+            "| `PASS` |",
+            "| `ESCALATED` |",
+            "| `FAILED` |",
+            "`not run (not applicable: bootstrap, stack not yet available)`",
+        ):
+            self.assertIn(needle, text)
+
+    def test_no_prose_line_of_either_skill_exceeds_400_characters(self):
+        for name in ("k8s-static-gates", "k8s-qa"):
+            path = PLUGIN / "skills" / name / "SKILL.md"
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                self.assertLessEqual(len(line), 400, f"{name}:{number}")
+
+    def test_both_skills_start_with_use_when_and_agree_with_their_folder(self):
+        for name in ("k8s-static-gates", "k8s-qa"):
+            path = PLUGIN / "skills" / name / "SKILL.md"
+            self.assertTrue(description_of(path).startswith("Use when"))
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(f"name: {name}\n", text)
+            heading = {
+                "k8s-static-gates": "Kubernetes static gates",
+                "k8s-qa": "Kubernetes QA",
+            }
+            self.assertEqual(re.findall(r"^# (.+)$", text, re.M), [heading[name]])
+
+    def test_static_gates_pins_the_five_lens_rows_and_new_rows(self):
+        raw = raw_skill_text("k8s-static-gates")
+        section = raw.split("## Host rows, CRD families and review lenses", 1)[1]
+        rows = [line for line in section.splitlines() if line.startswith("| `")]
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(
+            [row.split("|")[1].strip() for row in rows],
+            [
+                "`CQ-n` unowned path",
+                "`CQ-n` missing component",
+                "`CQ-n` or `RS-n` rule violated",
+                "`SEC-n` apply instruction",
+                "`FRN-n` missing proof",
+            ],
+        )
+        for needle in (
+            "unowned path",
+            "missing component",
+            "rule violated",
+            "apply instruction",
+            "missing proof",
+        ):
+            self.assertEqual(sum(needle in row for row in rows), 1, needle)
+        for needle in ("`G7-host`", "the quality block of the profile", "- DE:"):
+            self.assertIn(needle, section)
+        for family in validate_profile.DEFAULT_CRD_FAMILIES:
+            self.assertIn(family, section)
+        self.assertEqual(len(validate_profile.DEFAULT_CRD_FAMILIES), 12)
+
+    def test_qa_states_the_conditional_rows_and_the_mcp_rules(self):
+        raw = raw_skill_text("k8s-qa")
+        for row in ("R5", "R5-cluster", "R6", "R7", "DE"):
+            self.assertIn(f"- {row}:", raw)
+        self.assertIn("`G7-host`, R5, R5-cluster, R6, R7, DE", raw)
+        mcp = raw.split("## MCP rules", 1)[1]
+        for needle in (
+            "Read tools against `local` and the shared targets",
+            "Write tools against `local` only",
+            "target/do-sdlc/mcp-calls.jsonl",
+            "is denied",
+            "A refusal is recorded",
+        ):
+            self.assertIn(needle, mcp)
+
+    def test_the_new_text_adds_no_more_than_the_story_bounds(self):
+        static = raw_skill_text("k8s-static-gates")
+        qa = raw_skill_text("k8s-qa")
+        added_static = static.split("## Host rows, CRD families", 1)[1]
+        added_qa = qa.split("## Conditional proof rows", 1)[1]
+        self.assertLessEqual(len(added_static.encode()), 2800)
+        self.assertLessEqual(len(added_qa.encode()), 6000)
+        self.assertLessEqual(len(qa.split("## MCP rules", 1)[1].encode()), 2400)
+        self.assertLessEqual(len(added_qa.split("## MCP rules", 1)[0].encode()), 3600)
+
+
+# Story 6.2: the structural contract of the final component set. The classes below
+# read the real tree; the retiring components of the manifest are tolerated together,
+# all or none, until Story 7.1 removes them.
+COMMANDS = PLUGIN / "commands"
+AGENTS = PLUGIN / "agents"
+SKILLS = PLUGIN / "skills"
+GUIDE = SKILLS / "AI-AGENT-GUIDE.md"
+DECISION_GUIDE = SKILLS / "SKILL-DECISION-GUIDE.md"
+READER_LINK = "AI-AGENT-GUIDE.md#claude-and-codex-backend-contract"
+H2S = (
+    "Inputs",
+    "Procedure",
+    "Loop & exit condition",
+    "Iteration guard",
+    "Failure escalation",
+)
+ESCALATION_FIELDS = (
+    "stage",
+    "iteration",
+    "exit_condition",
+    "status",
+    "blocking_finding",
+    "iteration_log",
+    "recommended_action",
+)
+COMMAND_NAMES = {
+    "do-sdlc",
+    "do-sdlc-issue",
+    "do-sdlc-plan",
+    "do-sdlc-implement",
+    "do-sdlc-review",
+    "do-sdlc-qa",
+    "do-sdlc-finish-pr",
+    "do-sdlc-setup",
+}
+# Commands that run a `make` target: each one polls it in the background (NFR-7).
+RUNS_MAKE = {
+    "do-sdlc",
+    "do-sdlc-implement",
+    "do-sdlc-review",
+    "do-sdlc-qa",
+    "do-sdlc-finish-pr",
+}
+NO_WRITE_COMMANDS = {"do-sdlc-review", "do-sdlc-qa"}
+READ_ONLY = {"Read", "Glob", "Grep"}
+READ_WRITE = READ_ONLY | {"Bash", "Write", "Edit"}
+REVIEWER = READ_ONLY | {"Bash"}
+ROSTER = {
+    "platform-planner": ("sonnet", READ_WRITE),
+    "platform-implementer": ("sonnet", READ_WRITE),
+    "k8s-qa-tester": ("opus", REVIEWER),
+    "ci-fixer": ("sonnet", READ_WRITE),
+    "pr-comment-resolver": ("sonnet", READ_WRITE),
+    "fr-nfr-reviewer": ("opus", READ_ONLY),
+    "security-reviewer": ("opus", REVIEWER),
+    "k8s-quality-reviewer": ("opus", REVIEWER),
+    "rollout-safety-reviewer": ("opus", REVIEWER),
+    "sdlc-orchestrator": ("opus", REVIEWER | {"Task"}),
+}
+SKILL_NAMES = {
+    "alert-path",
+    "backup-recovery",
+    "bmad-autonomous-planning",
+    "cloudflare-edge",
+    "cluster-operations",
+    "contabo-hosting",
+    "cost-optimization",
+    "drift-management",
+    "edge-gateway",
+    "environment-lifecycle",
+    "evidence-and-coverage",
+    "feature-flags",
+    "gitops-platform",
+    "gitops-promotion",
+    "helm-chart-conventions",
+    "incident-response",
+    "infrastructure-best-practices",
+    "k3s-cluster",
+    "k8s-qa",
+    "k8s-static-gates",
+    "local-stack",
+    "messaging-and-cache",
+    "observability",
+    "observability-stack",
+    "platform-contract",
+    "postgres-platform",
+    "progressive-delivery",
+    "python-pulumi",
+    "security-iam",
+    "supply-chain",
+    "zero-downtime-database",
+}
+EPIC8_SKILLS = {
+    "contabo-hosting",
+    "k3s-cluster",
+    "cluster-operations",
+    "cloudflare-edge",
+    "edge-gateway",
+    "gitops-platform",
+    "observability-stack",
+    "alert-path",
+    "postgres-platform",
+    "messaging-and-cache",
+    "infrastructure-best-practices",
+}
+CONTRACT_FILES = (
+    "component-catalog.yml",
+    "best-practices.yml",
+    "mcp-servers.yml",
+    "platform-contract.yml",
+)
+COMMIT_LITERAL = re.compile(
+    r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)\(#[0-9]+\): \S.*"
+)
+COMMIT_PLACEHOLDER = "type(#N): subject"
+COMMIT_TEMPLATE = re.compile(
+    r"^(feat|fix|refactor|build|chore|ci|docs|style|perf|test)"
+    r"\(#<issue>\): [^<]*<[a-z]+>\S*$"
+)
+PROHIBITION = re.compile(
+    r"\b(never|no|not|refus\w*|den(?:y|ied|ies)|forbid\w*|prohibit\w*|without|"
+    r"must not|blocked|reject\w*|cannot|outside|do not|stops?)\b",
+    re.I,
+)
+GIT_FLAG = re.compile(r"(?<![\w-])(-n|-f|--force(?:-with-lease)?)(?![\w-])")
+ALWAYS_FORBIDDEN = re.compile(r"--no-verify|core\.hooksPath")
+
+
+def unguarded_span(line: str) -> bool:
+    """A mutating command span whose own sentence holds no prohibition word."""
+    for match in MUTATING_SPAN.finditer(line):
+        start = max(line.rfind(". ", 0, match.start()) + 1, 0)
+        end = line.find(". ", match.end())
+        sentence = line[start : end if end >= 0 else len(line)]
+        if not PROHIBITION.search(sentence):
+            return True
+    return False
+
+
+def is_prohibition(line: str) -> bool:
+    """A prohibition word left once the forbidden tokens and flags are removed."""
+    return bool(PROHIBITION.search(ALWAYS_FORBIDDEN.sub("", GIT_FLAG.sub("", line))))
+
+
+RAW_TOOLS = (
+    "helm|kubectl|kubeconform|kube-linter|trivy|pulumi|terraform|terraspace|"
+    "conftest|promtool|k3d|docker|argocd|flux|kustomize|cosign|tflint|checkov|"
+    "kubescape|curl|wget|npm|pip|uv|uvx|cargo|aws|gcloud|az|ssh|scp|rsync|psql|"
+    "valkey-cli|redis-cli|k6|ansible|packer|vault|sops"
+)
+RAW_PREFIX = (
+    r"(?:(?:env|command|exec|sudo|nohup|time)\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*"
+    r"|[A-Z_][A-Z0-9_]*=\S*\s+)*"
+)
+RAW_FENCE_LINE = re.compile(rf"^\s*(?:\$ |! )?{RAW_PREFIX}(?:{RAW_TOOLS})\b")
+MUTATING_SPAN = re.compile(
+    r"`(?:pulumi (?:up|destroy|import|refresh|cancel)|"
+    r"helm (?:install|upgrade|rollback|uninstall)|"
+    r"kubectl (?:apply|delete|patch|replace|create|edit|scale|autoscale|rollout|"
+    r"drain|cordon|annotate|label)|argocd app (?:sync|edit|rollback|delete|set)|"
+    r"terraform (?:apply|destroy)|gh workflow run|gh pr merge)\b[^`]*`"
+)
+LATEST_TAG = re.compile(r":latest\b|\btag[:=] *latest\b|\blatest tag\b")
+BARE_PYTHON = re.compile(r"(?<![\w$\"/-])python3\b")
+# The one place that runs `python3` on purpose: the workflow template of the platform
+# repository, executed by a GitHub runner that holds no host trust contract.
+WORKFLOW_PYTHON = "python3 -I devops-sdlc-plugin/plugins/devops-sdlc/scripts/"
+FLAG_STATEMENTS = {
+    "feature-flags": (
+        "Every new behaviour ships behind a flag",
+        "Evaluation fails closed",
+        "never through a vendor SDK",
+        "The agent holds no flag credential",
+        "`qa-cohort`, `1`, `5`, `25`, `50-ab`, `100`",
+        "Soak note:",
+        "Never add `ignoreWarnings` or `skipChecklist`",
+    ),
+    "progressive-delivery": ("canary",),
+}
+SUPPLY_STATEMENTS = {
+    "supply-chain": (
+        "ghcr.io/<org>/<service>@sha256:<64 hex>",
+        "A reference to any registry other than GHCR is a blocking finding",
+        "A tag-only image, with no digest, is a blocking finding",
+        "Dual cosign signing",
+        "never holds a signing key",
+        "A Kyverno resource of any kind in a diff is a blocking finding",
+        "A plain `Secret` with data in a test or prod render set is a blocking finding",
+    ),
+}
+OPERATIONAL_STATEMENTS = {
+    "incident-response": (
+        "Never runs `kubectl` with a write verb",
+        "Never runs `argocd app sync`",
+        "Never dispatches `flag-kill.yml`",
+        "Never reads, prints or rotates a secret",
+    ),
+    "backup-recovery": (
+        "Backup is proven by a restore, not by a schedule",
+        "an archive gap or a failing archive command is a blocking finding",
+    ),
+    "drift-management": (
+        "Git is the source of truth",
+        "never accepted silently",
+        "never changed to hide a drift",
+    ),
+    "cost-optimization": (
+        "125 USD a month",
+        "a fourth main node fails",
+    ),
+}
+
+
+def flat_text(path):
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def fenced(text):
+    """Yield (line, inside_fence, fence_info) for every line of a Markdown text."""
+    inside, info = False, ""
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            inside = not inside
+            info = line.lstrip()[3:].strip() if inside else ""
+            continue
+        yield line, inside, info
+
+
+def prompt_files():
+    """Every Markdown file of the commands, the agents and the skills."""
+    return sorted(
+        path
+        for group in (COMMANDS, AGENTS, SKILLS)
+        for path in group.rglob("*.md")
+        if "__pycache__" not in path.parts
+    )
+
+
+def frontmatter(path):
+    head = path.read_text(encoding="utf-8").split("---")[1]
+    found = {}
+    for line in head.strip().splitlines():
+        key, _, value = line.partition(": ")
+        found[key] = value.strip()
+    return found
+
+
+def description(path):
+    return json.loads(frontmatter(path)["description"])
+
+
+def manifest_retiring(kind):
+    manifest = component_state.load_manifest()
+    return [e["path"] for e in manifest["retiring"] if e["kind"] == kind]
+
+
+def retiring_present():
+    """True when the retiring components are on disk; the test makes it all or none."""
+    flags = {
+        (PLUGIN / entry["path"]).is_file()
+        for entry in component_state.load_manifest()["retiring"]
+    }
+    if len(flags) > 1:
+        raise AssertionError("retiring components must be present all or none")
+    return flags == {True}
+
+
+def retiring_names(kind):
+    return {
+        pathlib.Path(p).parent.name if kind == "skill" else pathlib.Path(p).stem
+        for p in manifest_retiring(kind)
+    }
+
+
+def first_helper(text):
+    match = re.search(
+        r'"\$TRUSTED_PYTHON" -I "\$DEVOPS_PLUGIN_ROOT/scripts/(\w+)\.py"', text
+    )
+    return match.group(1) if match else None
+
+
+def escalation_fields(text):
+    block = text.split("=== SDLC ESCALATION ===", 1)[1].split("=== END ===", 1)[0]
+    return [line.split(":", 1)[0] for line in block.strip().splitlines()]
+
+
+def h2_titles(text):
+    return [
+        line[3:]
+        for line, inside, _ in fenced(text)
+        if line.startswith("## ") and not inside
+    ]
+
+
+class CommandStructureTests(unittest.TestCase):
+    """The eight commands (Story 6.2, FR-1, NFR-7)."""
+
+    def commands(self):
+        return {path.stem: path for path in sorted(COMMANDS.glob("*.md"))}
+
+    def test_exactly_the_eight_command_files_exist(self):
+        self.assertEqual(set(self.commands()), COMMAND_NAMES)
+
+    def test_frontmatter_has_description_argument_hint_and_tools(self):
+        for name, path in self.commands().items():
+            with self.subTest(name=name):
+                meta = frontmatter(path)
+                self.assertGreaterEqual(len(description(path)), 20)
+                self.assertTrue(meta["argument-hint"])
+                self.assertIn("Bash", json.loads(meta["allowed-tools"]))
+
+    def test_five_h2s_the_attempt_limit_and_the_seven_escalation_fields(self):
+        for name, path in self.commands().items():
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertEqual(h2_titles(text), list(H2S))
+                self.assertIn("MAX_ITERATIONS=5", text)
+                self.assertEqual(escalation_fields(text), list(ESCALATION_FIELDS))
+                self.assertIn(f"stage: {name}", text)
+
+    def test_every_command_links_the_single_reader_block(self):
+        for name, path in self.commands().items():
+            with self.subTest(name=name):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn(READER_LINK, " ".join(text.split()))
+                self.assertNotIn("<<'PY'", text)
+
+    def test_profile_validation_is_the_first_helper_except_in_setup(self):
+        for name, path in self.commands().items():
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertIn(
+                    '"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/scripts/'
+                    'validate_profile.py"',
+                    text,
+                )
+                if name == "do-sdlc-setup":
+                    self.assertIn("skips only `validate_profile.py`", flat_text(path))
+                else:
+                    self.assertEqual(first_helper(text), "validate_profile")
+
+    def test_review_and_qa_hold_neither_write_nor_edit(self):
+        for name in sorted(NO_WRITE_COMMANDS):
+            tools = json.loads(frontmatter(self.commands()[name])["allowed-tools"])
+            with self.subTest(name=name):
+                self.assertFalse({"Write", "Edit"} & set(tools))
+
+    def test_make_runs_in_the_background_with_a_log_path_and_a_poll(self):
+        for name in sorted(RUNS_MAKE):
+            text = flat_text(self.commands()[name])
+            with self.subTest(name=name):
+                self.assertRegex(text, r"in the background")
+                self.assertIn("target/do-sdlc/logs/", text)
+                self.assertRegex(text, r"\bpoll")
+
+    def test_the_detectors_name_each_missing_part(self):
+        text = self.commands()["do-sdlc-qa"].read_text(encoding="utf-8")
+        broken = text.replace("recommended_action:", "next:")
+        self.assertNotEqual(escalation_fields(broken), list(ESCALATION_FIELDS))
+        self.assertNotEqual(
+            h2_titles(text.replace("## Procedure", "## Steps")), list(H2S)
+        )
+        self.assertIsNone(first_helper("no helper here"))
+
+
+class CommitAndFlagLiteralTests(unittest.TestCase):
+    """Commit literals and forbidden flags (Story 6.2, FR-3)."""
+
+    def test_every_commit_literal_matches_the_commit_regex(self):
+        found = []
+        for path in prompt_files():
+            for literal in re.findall(r"`([a-z]+\(#[^`]*)`", flat_text(path)):
+                found.append(literal)
+                with self.subTest(path=path.name, literal=literal):
+                    self.assertTrue(
+                        literal == COMMIT_PLACEHOLDER
+                        or COMMIT_LITERAL.match(literal)
+                        or COMMIT_TEMPLATE.match(literal)
+                    )
+        self.assertIn("feat(#31): add canary rollout", found)
+
+    def test_forbidden_flags_occur_only_on_prohibition_lines(self):
+        for path in prompt_files():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                flagged = ALWAYS_FORBIDDEN.search(line) or (
+                    re.search(r"\bgit\b", line) and GIT_FLAG.search(line)
+                )
+                if flagged:
+                    with self.subTest(path=path.name, line=number):
+                        self.assertTrue(is_prohibition(line), line)
+
+    def test_the_matchers_catch_an_unguarded_line(self):
+        self.assertTrue(ALWAYS_FORBIDDEN.search("git commit --no-verify"))
+        self.assertTrue(GIT_FLAG.search("git push -f origin"))
+        self.assertFalse(GIT_FLAG.search("git push --follow-tags"))
+        self.assertFalse(PROHIBITION.search("git commit -n"))
+        self.assertFalse(is_prohibition("Then run git commit --no-verify -m x."))
+        self.assertFalse(is_prohibition("Then set core.hooksPath to a new folder."))
+        self.assertTrue(is_prohibition("Never run git commit --no-verify."))
+        self.assertFalse(COMMIT_LITERAL.match("update(#3): x"))
+        self.assertFalse(COMMIT_LITERAL.match("feat(#<issue>): real subject"))
+        self.assertFalse(COMMIT_LITERAL.match("feat(#3): "))
+        self.assertFalse(COMMIT_TEMPLATE.match("feat(#<issue>): real subject"))
+        self.assertTrue(COMMIT_TEMPLATE.match("docs(#<issue>): add story <n>"))
+        self.assertTrue(COMMIT_LITERAL.match("feat(#3): add a rollout"))
+
+    def test_raw_tool_and_mutating_span_matchers_see_wrapped_commands(self):
+        for line in (
+            "env HELM_DEBUG=1 helm upgrade x",
+            "command kubectl apply -f a",
+            "! kubectl get pods",
+            "$ sudo kubectl get pods",
+            "sudo -n kubectl apply -f a",
+            "env -i helm upgrade x",
+            "time -p sudo -n kubectl get pods",
+            "KUBECONFIG=k kubectl get pods",
+            "sudo -u root kubectl get pods",
+            "env -u X helm upgrade x",
+            "$ sudo -u root -n env -u X kubectl apply -f a",
+            "exec kubectl apply -f a",
+            "nohup helm upgrade x",
+        ):
+            self.assertTrue(RAW_FENCE_LINE.match(line), line)
+        self.assertFalse(RAW_FENCE_LINE.match("$ sudo -n true"))
+        self.assertFalse(RAW_FENCE_LINE.match("sudo -u root true"))
+        self.assertFalse(RAW_FENCE_LINE.match("echo helm"))
+        self.assertTrue(unguarded_span("Never merge. Then run `kubectl apply -f a`."))
+        self.assertFalse(unguarded_span("Never run `kubectl apply -f a`. Then wait."))
+        self.assertFalse(unguarded_span("No span here."))
+
+
+class AgentRosterTests(unittest.TestCase):
+    """The ten agents (Story 6.2, FR-22, FR-23, NFR-9)."""
+
+    def agents(self):
+        return {path.stem: path for path in sorted(AGENTS.glob("*.md"))}
+
+    def test_the_agent_files_are_the_roster_plus_the_retiring_three(self):
+        expected = set(ROSTER)
+        if retiring_present():
+            expected |= retiring_names("agent")
+        self.assertEqual(set(self.agents()), expected)
+        self.assertEqual(len(retiring_names("agent")), 3)
+
+    def test_each_agent_has_its_model_and_tool_set(self):
+        for name, (model, tools) in ROSTER.items():
+            meta = frontmatter(self.agents()[name])
+            with self.subTest(name=name):
+                self.assertEqual(meta["model"], model)
+                self.assertEqual(set(meta["tools"].split(", ")), tools)
+
+    def test_only_sonnet_and_opus_occur(self):
+        models = {frontmatter(path)["model"] for path in self.agents().values()}
+        self.assertLessEqual(models, {"sonnet", "opus"})
+
+    def test_reviewers_the_qa_tester_and_the_lead_hold_no_write_or_edit(self):
+        for name in (
+            "k8s-qa-tester",
+            "fr-nfr-reviewer",
+            "security-reviewer",
+            "k8s-quality-reviewer",
+            "rollout-safety-reviewer",
+            "sdlc-orchestrator",
+        ):
+            with self.subTest(name=name):
+                tools = set(frontmatter(self.agents()[name])["tools"].split(", "))
+                self.assertFalse({"Write", "Edit"} & tools)
+
+    def test_name_heading_and_file_agree_and_the_budget_is_five(self):
+        for name in ROSTER:
+            path = self.agents()[name]
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertEqual(frontmatter(path)["name"], name)
+                self.assertEqual(text.split("\n# ", 1)[1].split("\n", 1)[0], name)
+                self.assertIn("## Iteration discipline", text)
+                self.assertIn("MAX_ITERATIONS=5", text)
+
+    def test_every_description_is_one_sentence_that_names_a_role(self):
+        for name in ROSTER:
+            text = description(self.agents()[name])
+            with self.subTest(name=name):
+                self.assertTrue(text.startswith("Use when "))
+                self.assertTrue(text.endswith("."))
+                self.assertIsNone(re.search(r"[.!?]\s+\S", text))
+                self.assertRegex(text, r"\brole\b")
+
+    def test_removed_agent_names_stay_inside_the_allowed_files(self):
+        names = retiring_names("agent")
+        documents = {
+            pathlib.Path(p).stem
+            for p in json.loads(
+                (PLUGIN / "tests/component_manifest.json").read_text("utf-8")
+            )["retired_documents"]
+        }
+        self.assertEqual(documents, {"preview-" + "authorization"})
+        retired = names | retiring_names("skill") | documents
+        allowed = {PLUGIN / "tests/component_manifest.json"}
+        found = []
+        for path in sorted(PLUGIN.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts or path in allowed:
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            if any(name in text for name in retired):
+                found.append(path.relative_to(PLUGIN).as_posix())
+        self.assertEqual(found, [])
+        rows = [
+            line
+            for line in DECISION_GUIDE.read_text(encoding="utf-8").splitlines()
+            if any(name in line for name in retired)
+        ]
+        self.assertEqual(rows, [])
+
+    def test_the_retired_json_profile_stays_inside_the_migration_files(self):
+        # NFR-17, narrowed by the W38 plan amendment: the 0.1.0 path is named only by
+        # the migration document, the setup command's migration step, tests/fixtures
+        # and the tests of these.
+        allowed = {
+            "docs/migration-from-0.1.md",
+            "/".join(("commands", "do-sdlc-setup.md")),
+            "tests/test_prompt_contracts.py",
+        }
+        found = []
+        for path in sorted(PLUGIN.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            rel = path.relative_to(PLUGIN).as_posix()
+            if rel in allowed or rel.startswith("tests/fixtures/"):
+                continue
+            if "devops-sdlc.json" in path.read_text(encoding="utf-8", errors="ignore"):
+                found.append(rel)
+        self.assertEqual(found, [])
+
+
+class SkillSetTests(unittest.TestCase):
+    """The skill folders, the guides and the statements (Story 6.2)."""
+
+    def folders(self):
+        return {path.parent.name for path in SKILLS.glob("*/SKILL.md")}
+
+    def test_the_folders_are_the_31_skills_plus_the_four_retiring(self):
+        expected = set(SKILL_NAMES)
+        if retiring_present():
+            expected |= retiring_names("skill")
+        self.assertEqual(self.folders(), expected)
+        self.assertEqual(len(SKILL_NAMES), 31)
+        self.assertEqual(len(retiring_names("skill")), 4)
+        self.assertLessEqual(EPIC8_SKILLS, self.folders())
+
+    def test_names_descriptions_and_the_reader_link(self):
+        for name in sorted(self.folders()):
+            path = SKILLS / name / "SKILL.md"
+            with self.subTest(name=name):
+                self.assertEqual(frontmatter(path)["name"], name)
+                self.assertTrue(description(path).startswith("Use when "))
+                self.assertIn("claude-and-codex-backend-contract", flat_text(path))
+
+    def test_every_skill_is_in_the_decision_guide_and_the_agent_guide(self):
+        for guide in (DECISION_GUIDE, GUIDE):
+            rows = re.findall(
+                r"^- \[([^]]+)\]\([^)]*/SKILL\.md\)", guide.read_text("utf-8"), re.M
+            )
+            with self.subTest(guide=guide.name):
+                self.assertEqual(sorted(rows), sorted(self.folders()))
+
+    def test_the_guides_hold_exactly_one_reader_block_that_commands_link(self):
+        text = GUIDE.read_text(encoding="utf-8")
+        self.assertEqual(text.count("<<'PY'"), 1)
+        self.assertEqual(text.count("\n## Claude and Codex backend contract\n"), 1)
+        others = [
+            path.name
+            for path in prompt_files()
+            if path != GUIDE and "<<'PY'" in path.read_text("utf-8")
+        ]
+        self.assertEqual(others, [])
+
+    def test_the_guard_flags_occur_only_on_prohibition_lines(self):
+        for path in prompt_files():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                if "ignoreWarnings" in line or "skipChecklist" in line:
+                    with self.subTest(path=path.name, line=number):
+                        self.assertRegex(line, PROHIBITION)
+
+    def test_the_flag_supply_chain_and_operational_statements_exist(self):
+        for table in (FLAG_STATEMENTS, SUPPLY_STATEMENTS, OPERATIONAL_STATEMENTS):
+            for name, needles in table.items():
+                text = flat_text(SKILLS / name / "SKILL.md")
+                for needle in needles:
+                    with self.subTest(skill=name, needle=needle):
+                        self.assertIn(needle, text)
+
+    def test_the_three_new_contract_files_and_the_platform_contract_exist(self):
+        for name in CONTRACT_FILES:
+            path = PLUGIN / "contract" / name
+            with self.subTest(name=name):
+                self.assertTrue(path.is_file())
+                self.assertGreater(path.stat().st_size, 0)
+
+
+class GrepTests(unittest.TestCase):
+    """No shell, raw tool, bare interpreter or floating tag (NFR-5, NFR-10, NFR-16)."""
+
+    def test_scripts_use_no_shell_and_no_os_system(self):
+        for path in sorted((PLUGIN / "scripts").glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                shell = (
+                    isinstance(node, ast.keyword)
+                    and node.arg == "shell"
+                    and (
+                        isinstance(node.value, ast.Constant)
+                        and node.value.value is True
+                    )
+                )
+                system = (
+                    isinstance(node, ast.Attribute)
+                    and node.attr in {"system", "popen"}
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id == "os"
+                )
+                with self.subTest(path=path.name, line=getattr(node, "lineno", 0)):
+                    self.assertFalse(shell or system)
+
+    def test_prompts_name_no_shell_escape_on_an_unguarded_line(self):
+        for path in prompt_files():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                if "shell=True" in line or "os.system" in line:
+                    with self.subTest(path=path.name, line=number):
+                        self.assertRegex(line, PROHIBITION)
+
+    def test_no_raw_tool_invocation_in_a_prompt(self):
+        for path in prompt_files():
+            for number, (line, inside, _) in enumerate(
+                fenced(path.read_text("utf-8")), 1
+            ):
+                raw = (inside and RAW_FENCE_LINE.match(line)) or unguarded_span(line)
+                with self.subTest(path=path.name, line=number):
+                    self.assertFalse(raw)
+
+    def test_no_bare_python3_outside_a_prohibition_or_the_workflow_template(self):
+        for path in prompt_files():
+            for number, (line, inside, info) in enumerate(
+                fenced(path.read_text("utf-8")), 1
+            ):
+                if not BARE_PYTHON.search(line) or PROHIBITION.search(line):
+                    continue
+                template = (
+                    path.parent.name == "gitops-promotion"
+                    and inside
+                    and info == "yaml"
+                    and line.strip().startswith(WORKFLOW_PYTHON)
+                )
+                with self.subTest(path=path.name, line=number):
+                    self.assertTrue(template)
+
+    def test_no_latest_image_tag_outside_a_prohibition_line(self):
+        for path in prompt_files():
+            for number, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+                if LATEST_TAG.search(line):
+                    with self.subTest(path=path.name, line=number):
+                        self.assertRegex(line, PROHIBITION)
+
+    def test_the_grep_matchers_catch_a_planted_violation(self):
+        self.assertTrue(RAW_FENCE_LINE.match("  kubectl apply -f x.yaml"))
+        self.assertFalse(
+            RAW_FENCE_LINE.match('"$TRUSTED_PYTHON" -I x.py -- kubectl get')
+        )
+        self.assertTrue(MUTATING_SPAN.search("run `helm upgrade x` now"))
+        self.assertTrue(BARE_PYTHON.search("python3 -I x.py"))
+        self.assertFalse(BARE_PYTHON.search('"$TRUSTED_PYTHON" -I x.py'))
+        self.assertTrue(LATEST_TAG.search("image: nginx:latest"))
+        self.assertFalse(LATEST_TAG.search("runs-on: ubuntu-latest"))
+
+
+class PluginQualityConformanceTests(unittest.TestCase):
+    """The prompt-quality lint and the manifest checks (Story 6.7, NFR-1, FR-33)."""
+
+    REPO = PLUGIN.parents[1]
+    LINT = REPO / "tools/plugin-quality/lint/lint_all.py"
+
+    def lint(self, *paths):
+        return subprocess.run(
+            [sys.executable, "-I", str(self.LINT), "--json", *paths],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=self.REPO,
+        )
+
+    def test_the_lint_reports_no_finding_for_the_plugin_and_the_repository(self):
+        for paths in (("plugins/devops-sdlc",), ()):
+            result = self.lint(*paths)
+            with self.subTest(paths=paths):
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout), [])
+
+    def escalation_module(self):
+        lint_dir = str(self.REPO / "tools/plugin-quality/lint")
+        if lint_dir not in sys.path:
+            sys.path.insert(0, lint_dir)
+        import _model
+        import check_escalation
+
+        return _model, check_escalation
+
+    def test_the_escalation_rules_ran_over_the_plugin(self):
+        model, escalation = self.escalation_module()
+        artifacts = model.discover(PLUGIN)
+        commands = [art for art in artifacts if art.kind == "command"]
+        self.assertGreaterEqual(len(commands), 8)
+        guarded = [
+            art
+            for art in commands
+            if model.section_text(art.body, escalation.GUARD_SECTION["command"])
+            is not None
+        ]
+        self.assertTrue(guarded)  # L26 evaluated these guard sections
+        for art in guarded:
+            section = model.section_text(art.body, "Iteration guard")
+            with self.subTest(command=art.rel):
+                self.assertTrue(escalation._has_iteration_bound(section))
+        banners = [
+            block
+            for art in commands
+            for block in escalation._escalation_blocks(art.body)
+            if block[1] == escalation.ESCALATION_BANNER
+        ]
+        self.assertTrue(banners)  # L27 evaluated these blocks
+        for _, _, fields in banners:
+            self.assertTrue(set(escalation.REQUIRED_FIELDS) <= fields)
+        self.assertEqual(escalation.check(PLUGIN), [])
+
+    def test_the_escalation_rules_flag_a_planted_violation(self):
+        _, escalation = self.escalation_module()
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "commands").mkdir()
+            (root / "commands" / "x.md").write_text(
+                "---\ndescription: x\n---\n\n## Iteration guard\n\n"
+                "No cap is stated here.\n\n## Failure escalation\n\n"
+                "=== SDLC ESCALATION ===\nstage: x\n=== END ===\n",
+                encoding="utf-8",
+            )
+            checks = {finding.check for finding in escalation.check(root)}
+        self.assertEqual(checks, {"L26", "L27"})
+
+    def test_no_prompt_file_carries_a_lint_suppression(self):
+        pattern = re.compile(r"plugin-quality\s*:\s*(ignore|disable|skip)", re.I)
+        found = [
+            path.name
+            for path in prompt_files()
+            if pattern.search(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(found, [])
+
+    def test_the_manifest_names_the_plugin_and_the_component_folders_exist(self):
+        manifest = json.loads(
+            (PLUGIN / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest["name"], PLUGIN.name)
+        for key in ("version", "description", "license"):
+            self.assertTrue(manifest[key])
+        for key in ("commands", "agents", "skills"):
+            with self.subTest(key=key):
+                self.assertTrue((PLUGIN / key).is_dir())
+
+    def test_command_agent_and_skill_names_agree_with_their_files(self):
+        commands = sorted(COMMANDS.glob("*.md"))
+        self.assertTrue(commands)
+        for path in commands:
+            meta = frontmatter(path)
+            with self.subTest(command=path.stem):
+                self.assertTrue(path.stem.startswith("do-sdlc"))
+                self.assertTrue(description(path).endswith("."))
+                self.assertIn("allowed-tools", meta)
+                heading = path.read_text(encoding="utf-8").split("\n# ", 1)[1]
+                self.assertTrue(heading.startswith("/" + path.stem))
+        for path in sorted(AGENTS.glob("*.md")):
+            with self.subTest(agent=path.stem):
+                self.assertEqual(frontmatter(path)["name"], path.stem)
+        for path in sorted(SKILLS.glob("*/SKILL.md")):
+            with self.subTest(skill=path.parent.name):
+                self.assertEqual(frontmatter(path)["name"], path.parent.name)
+                self.assertTrue(description(path).endswith("."))
+
+    def test_the_model_values_are_the_routing_table(self):
+        sonnet = {n for n, (model, _) in ROSTER.items() if model == "sonnet"}
+        self.assertEqual(
+            sonnet,
+            {
+                "platform-planner",
+                "platform-implementer",
+                "ci-fixer",
+                "pr-comment-resolver",
+            },
+        )
+        for name, (model, _) in ROSTER.items():
+            with self.subTest(name=name):
+                self.assertEqual(frontmatter(AGENTS / f"{name}.md")["model"], model)
+        self.assertEqual(len(set(ROSTER) - sonnet), 6)
 
 
 if __name__ == "__main__":

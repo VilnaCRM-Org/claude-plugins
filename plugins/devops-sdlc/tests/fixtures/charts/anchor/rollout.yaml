@@ -1,0 +1,4 @@
+base: &base
+  replicas: 2
+kind: Rollout
+spec: *base

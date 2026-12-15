@@ -1,0 +1,26 @@
+[
+  {
+    "op": "create"
+  },
+  {
+    "op": "install"
+  },
+  {
+    "op": "health",
+    "file": "health-ready.json"
+  },
+  {
+    "op": "apps",
+    "file": "apps-synced.json"
+  },
+  {
+    "op": "upgrade",
+    "status": "TIMEOUT"
+  },
+  {
+    "op": "delete"
+  },
+  {
+    "op": "delete"
+  }
+]

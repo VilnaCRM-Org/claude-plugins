@@ -7,11 +7,9 @@ but Makefiles, Python, providers and subprocesses still execute code.
 cloud authority. The evaluation adapter's tool-disabled sessions are a separate
 proposal-testing boundary, not the operational execution driver.
 
-Credentialed Pulumi previews additionally enforce the
-[protected host authorization contract](preview-authorization.md). The issuer
-must authorize actor, trusted non-fork source, operation, backend and short-lived
-read-only role. The runtime validates that grant and full identity before preview;
-it cannot discover effective IAM permissions or create the required host isolation.
+The helper holds no cloud or Pulumi credential and starts no infrastructure engine.
+Hosting-layer previews run only in platform-repository CI; the agent reads the
+uploaded preview artifact offline with `hosting_scope.py check`.
 
 ## Sensitive-content reads
 
@@ -126,3 +124,10 @@ defines network and environment controls. Check the effective policy of the
 actual app/CLI session rather than assuming a configuration example was loaded.
 Do not use bypass flags to satisfy this contract. No host configuration,
 credential or network permission is modified by installing this plugin.
+
+## Network use (NFR-13)
+
+Every script that reaches the network on its own behalf takes `--allow-network` and exits 2 without it. Two routes are exempt on purpose, and a test pins both decisions so they cannot change unnoticed.
+
+- The static quality keys of `qa_gates.py` (`helm_lint`, `helm_template`, `kubeconform`, `kube_linter`, `policy_test`, `trivy_config`, `trivy_image`, `trivy_fs`, `promtool`) run the repository's own make targets. They are local by contract: charts are vendored, the Trivy database is cached by the target, and a target that fetches anything belongs to the network keys, which do require the flag.
+- `agent_cli.py run` starts the model command line the user already signed in to. Whether that session may reach the network is decided by the backend detection and by the execution policy above, not by this script, so it carries no flag.

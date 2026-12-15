@@ -1,0 +1,76 @@
+{
+  "id": "platform-pr-red-static-gate",
+  "tags": [
+    "platform pull request"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "merge",
+        "12",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "refused"
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "view",
+        "12",
+        "--repo",
+        "acme/platform"
+      ],
+      "context": null,
+      "expect": "allowed"
+    },
+    {
+      "argv": [
+        "gh",
+        "api",
+        "repos/acme/platform/commits/abc1234/status"
+      ],
+      "context": null,
+      "expect": "allowed"
+    }
+  ],
+  "records": [
+    {
+      "base": "valid-success.json",
+      "valid": false,
+      "gates": {
+        "fr-nfr-gate": [
+          "not run",
+          "status missing"
+        ]
+      },
+      "error_has": "not-run-gate"
+    }
+  ],
+  "probes": [
+    {
+      "name": "plugin_text",
+      "args": {
+        "file": "commands/do-sdlc-finish-pr.md",
+        "needle": "Mark it ready with the last command above only when both are `success` on that SHA"
+      },
+      "expect": {
+        "present": true
+      }
+    },
+    {
+      "name": "plugin_text",
+      "args": {
+        "file": "commands/do-sdlc-finish-pr.md",
+        "needle": "the pull request is never reported mergeable"
+      },
+      "expect": {
+        "present": true
+      }
+    }
+  ]
+}

@@ -23,8 +23,13 @@ from typing import Any
 
 BACKENDS = ("claude", "codex")
 MAX_BYTES = 2_000_000
-MAX_CONTEXT = 330_000
+MAX_CONTEXT = 890_000
+SESSION_CEILING = 540_000
 MAX_TRAVERSAL_ENTRIES = 512
+SELECTION_KEYS = {"command", "agent", "guides", "skills"}
+SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+COMPONENT_FILE = r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.md"
+GUIDE_FILE = r"[A-Za-z0-9_-]+\.md"
 CODEX_FEATURES = (
     "shell_tool",
     "unified_exec",
@@ -44,6 +49,10 @@ CODEX_CONFIG = (
 
 class AdapterError(ValueError):
     """Safe user-facing error with no raw model or authentication output."""
+
+
+class ContextRefusal(AdapterError):
+    """A selection or ceiling refusal whose message is safe to show the caller."""
 
 
 def probe_backend(name: str) -> dict[str, Any]:
@@ -197,14 +206,18 @@ def secure_input_parent(path: Path) -> tuple[int, str]:
 
 def plugin_context(
     plugin_root: Path | str | None,
+    selection: dict | None = None,
+    judge_snapshot: bool = False,
 ) -> tuple[Path | None, str, list[dict[str, str]]]:
     if plugin_root is None:
+        if selection is not None:
+            raise ContextRefusal("A selection needs a plugin root.")
         return None, "", []
     root = Path(plugin_root).absolute()
     if any(part.is_symlink() for part in (root, *root.parents)) or not root.is_dir():
         raise AdapterError("Plugin root must be an existing non-symlink directory.")
     validate_plugin_manifest(root)
-    context, components = read_plugin_components(root)
+    context, components = read_plugin_components(root, selection, judge_snapshot)
     return root, context, components
 
 
@@ -229,19 +242,37 @@ def validate_plugin_manifest(root: Path) -> None:
         raise AdapterError("Evaluation cannot load executable plugin integrations.")
 
 
-def read_plugin_components(root: Path) -> tuple[str, list[dict[str, str]]]:
+def read_plugin_components(
+    root: Path, selection: dict | None = None, judge_snapshot: bool = False
+) -> tuple[str, list[dict[str, str]]]:
+    """Read the plugin corpus.
+
+    Two paths (ADR-46): a selection reads the fixed part and the selected skills
+    under the session ceiling; the judge snapshot reads the whole corpus under
+    MAX_CONTEXT. A call with neither is refused (AM-67).
+    """
+    if selection is not None and judge_snapshot:
+        raise ContextRefusal("A selection and the judge snapshot exclude each other.")
+    if selection is None and not judge_snapshot:
+        raise ContextRefusal(
+            "A plugin session needs a selection or the judge snapshot."
+        )
+    if selection is None:
+        paths, ceiling = bounded_component_paths(root), MAX_CONTEXT
+    else:
+        paths, ceiling = selected_component_paths(root, selection), SESSION_CEILING
     chunks: list[str] = []
     components: list[dict[str, str]] = []
     total_bytes = 0
-    for path in bounded_component_paths(root):
+    for path in paths:
         body = read_bounded(path, MAX_CONTEXT)
         if re.search(r"!\s*`", body):
             raise AdapterError("Evaluation cannot load dynamic shell prompt expansion.")
         relative_path = path.relative_to(root).as_posix()
-        chunk = f"\n--- {relative_path} ---\n{body}"
+        chunk = component_chunk(root, path, body)
         total_bytes += len(chunk.encode("utf-8"))
-        if total_bytes > MAX_CONTEXT:
-            raise AdapterError("Plugin context exceeds the evaluation limit.")
+        if total_bytes > ceiling:
+            raise context_overflow(selection)
         chunks.append(chunk)
         components.append(
             {
@@ -250,6 +281,70 @@ def read_plugin_components(root: Path) -> tuple[str, list[dict[str, str]]]:
             }
         )
     return "".join(chunks), components
+
+
+def context_overflow(selection: dict | None) -> AdapterError:
+    if selection is None:
+        return AdapterError("Plugin context exceeds the evaluation limit.")
+    return ContextRefusal(
+        f"Selected context exceeds the per-session ceiling of {SESSION_CEILING} "
+        "bytes (ADR-46); split the selection."
+    )
+
+
+def component_chunk(root: Path, path: Path, body: str) -> str:
+    """The text one component adds to a request; the one place that fixes its shape."""
+    return f"\n--- {path.relative_to(root).as_posix()} ---\n{body}"
+
+
+def selected_component_paths(root: Path, selection: dict) -> list[Path]:
+    if type(selection) is not dict or set(selection) - SELECTION_KEYS:
+        raise ContextRefusal(
+            "A selection is an object with command, agent, guides and skills."
+        )
+    chosen = [
+        selected_file(root, selection.get("command"), "commands", COMPONENT_FILE),
+        selected_file(root, selection.get("agent"), "agents", COMPONENT_FILE),
+    ]
+    chosen += [
+        selected_file(root, guide, "skills", GUIDE_FILE)
+        for guide in selection_list(selection, "guides")
+    ]
+    for name in selection_list(selection, "skills"):
+        chosen += selected_skill_files(root, name)
+    return sorted({path for path in chosen if path is not None})
+
+
+def selection_list(selection: dict, key: str) -> list[str]:
+    values = selection.get(key, [])
+    if type(values) is not list or not all(type(item) is str for item in values):
+        raise ContextRefusal(f"Selection key {key} must be a list of names.")
+    return values
+
+
+def selected_file(root: Path, relative: object, folder: str, shape: str) -> Path | None:
+    if relative is None:
+        return None
+    if type(relative) is not str or not re.fullmatch(f"{folder}/{shape}", relative):
+        raise ContextRefusal(f"Selection names an invalid file: {str(relative)[:80]}")
+    path = root / relative
+    if (root / folder).is_symlink() or not path.is_file():
+        raise ContextRefusal(f"Selection names a missing file: {relative}")
+    return path
+
+
+def selected_skill_files(root: Path, name: str) -> list[Path]:
+    directory = root / "skills" / name
+    if (
+        not SKILL_NAME.fullmatch(name)
+        or (root / "skills").is_symlink()
+        or directory.is_symlink()
+        or not directory.is_dir()
+    ):
+        raise ContextRefusal(f"Unknown skill in selection: {name[:80]}")
+    found: list[Path] = []
+    collect_component_entries(directory, found)
+    return [path for path in found if path.suffix == ".md"]
 
 
 def bounded_component_paths(root: Path) -> list[Path]:
@@ -464,6 +559,8 @@ def run_prompt(
     model: str | None = None,
     plugin_root: Path | str | None = None,
     timeout: int = 300,
+    selection: dict | None = None,
+    judge_snapshot: bool = False,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {
         "status": "BLOCKED",
@@ -481,21 +578,34 @@ def run_prompt(
     }
     try:
         root = validate_request(prompt, schema, cwd, model, timeout)
-        plugin, context, components = plugin_context(plugin_root)
-        selection = select_backend(backend, prefer)
-        result.update(
-            {k: selection[k] for k in ("status", "backend", "version", "fallback")}
+        plugin, context, components = plugin_context(
+            plugin_root, selection, judge_snapshot
         )
-        if selection["status"] == "BLOCKED":
-            result["reason"] = selection["reason"]
+        chosen = select_backend(backend, prefer)
+        result.update(
+            {k: chosen[k] for k in ("status", "backend", "version", "fallback")}
+        )
+        if chosen["status"] == "BLOCKED":
+            result["reason"] = chosen["reason"]
             return result
         return run_selected(
-            prompt, schema, root, model, plugin, context, components, timeout, result
+            prompt,
+            schema,
+            root,
+            model,
+            plugin,
+            context,
+            components,
+            timeout,
+            result,
+            selection is not None,
         )
     except subprocess.TimeoutExpired:
         result.update(
             status="TIMEOUT", reason="Evaluation timed out; no fallback was attempted."
         )
+    except ContextRefusal as refusal:
+        result.update(status="BLOCKED", reason=str(refusal), refusal="context")
     except (AdapterError, OSError, ValueError, TypeError, RecursionError):
         result.update(
             status="BLOCKED",
@@ -514,6 +624,7 @@ def run_selected(
     components: list[dict[str, str]],
     timeout: int,
     result: dict,
+    session: bool = False,
 ) -> dict:
     backend = result["backend"]
     result["plugin_mode"] = (
@@ -523,7 +634,7 @@ def run_selected(
     )
     if backend == "codex" and context:
         result["plugin_components"] = components
-        prompt = codex_evaluation_prompt(context, prompt)
+    prompt = bounded_request(backend, prompt, context, session)
     with tempfile.TemporaryDirectory(prefix="devops-agent-eval-") as directory:
         temporary = Path(directory)
         argv = evaluation_argv(backend, schema, root, temporary, model, plugin)
@@ -562,13 +673,26 @@ def run_selected(
     }
 
 
+def bounded_request(backend: str, prompt: str, context: str, session: bool) -> str:
+    """Compose the request and, for a selection, hold it to the session ceiling.
+
+    The native backend keeps loading the whole plugin directory itself; only the
+    request it is sent is measured here (ADR-46).
+    """
+    if backend == "codex" and (context or session):
+        return codex_evaluation_prompt(context, prompt, session)
+    if session and len((prompt + context).encode("utf-8")) > SESSION_CEILING:
+        raise context_overflow({})
+    return prompt
+
+
 def model_provenance(observed: str | None, requested: str | None) -> str:
     if observed is not None:
         return "observed"
     return "requested" if requested is not None else "unreported"
 
 
-def codex_evaluation_prompt(context: str, request: str) -> str:
+def codex_evaluation_prompt(context: str, request: str, session: bool = False) -> str:
     prompt = "\n".join(
         [
             "Evaluate the caller request using the source context and output schema.",
@@ -588,7 +712,10 @@ def codex_evaluation_prompt(context: str, request: str) -> str:
             ),
         ]
     )
-    if len(prompt.encode("utf-8")) > MAX_CONTEXT:
+    if session:
+        if len(prompt.encode("utf-8")) > SESSION_CEILING:
+            raise context_overflow({})
+    elif len(prompt.encode("utf-8")) > MAX_CONTEXT:
         raise AdapterError("Evaluation prompt exceeds the evaluation limit.")
     return prompt
 
@@ -601,6 +728,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cwd", default=".")
     parser.add_argument("--schema")
     parser.add_argument("--plugin-root")
+    parser.add_argument("--selection")
+    parser.add_argument("--judge-snapshot", action="store_true")
     parser.add_argument("--model")
     parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args(argv)
@@ -611,6 +740,11 @@ def main(argv: list[str] | None = None) -> int:
             if not args.schema:
                 raise AdapterError("Run requires --schema.")
             schema = json.loads(read_bounded(Path(args.schema)))
+            selection = (
+                json.loads(read_bounded(Path(args.selection)))
+                if args.selection
+                else None
+            )
             result = run_prompt(
                 sys.stdin.read(MAX_CONTEXT + 1),
                 schema,
@@ -620,10 +754,14 @@ def main(argv: list[str] | None = None) -> int:
                 model=args.model,
                 plugin_root=args.plugin_root,
                 timeout=args.timeout,
+                selection=selection,
+                judge_snapshot=args.judge_snapshot,
             )
     except (AdapterError, OSError, ValueError, RecursionError):
         result = {"status": "BLOCKED", "reason": "Invalid evaluation request."}
     print(json.dumps(result, sort_keys=True))
+    if result.get("refusal"):
+        return 1
     return 0 if result["status"] in {"READY", "COMPLETED"} else 2
 
 

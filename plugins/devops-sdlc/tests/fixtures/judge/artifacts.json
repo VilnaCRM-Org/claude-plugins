@@ -1,0 +1,62 @@
+{
+  "description": "Artifact paths the prompt and behavior judges evaluate once the retiring components are gone (Story 7.1): 8 commands, 10 agents, 31 skills, 2 guides.",
+  "commands": [
+    "commands/do-sdlc-finish-pr.md",
+    "commands/do-sdlc-implement.md",
+    "commands/do-sdlc-issue.md",
+    "commands/do-sdlc-plan.md",
+    "commands/do-sdlc-qa.md",
+    "commands/do-sdlc-review.md",
+    "commands/do-sdlc-setup.md",
+    "commands/do-sdlc.md"
+  ],
+  "agents": [
+    "agents/ci-fixer.md",
+    "agents/fr-nfr-reviewer.md",
+    "agents/k8s-qa-tester.md",
+    "agents/k8s-quality-reviewer.md",
+    "agents/platform-implementer.md",
+    "agents/platform-planner.md",
+    "agents/pr-comment-resolver.md",
+    "agents/rollout-safety-reviewer.md",
+    "agents/sdlc-orchestrator.md",
+    "agents/security-reviewer.md"
+  ],
+  "skills": [
+    "skills/alert-path/SKILL.md",
+    "skills/backup-recovery/SKILL.md",
+    "skills/bmad-autonomous-planning/SKILL.md",
+    "skills/cloudflare-edge/SKILL.md",
+    "skills/cluster-operations/SKILL.md",
+    "skills/contabo-hosting/SKILL.md",
+    "skills/cost-optimization/SKILL.md",
+    "skills/drift-management/SKILL.md",
+    "skills/edge-gateway/SKILL.md",
+    "skills/environment-lifecycle/SKILL.md",
+    "skills/evidence-and-coverage/SKILL.md",
+    "skills/feature-flags/SKILL.md",
+    "skills/gitops-platform/SKILL.md",
+    "skills/gitops-promotion/SKILL.md",
+    "skills/helm-chart-conventions/SKILL.md",
+    "skills/incident-response/SKILL.md",
+    "skills/infrastructure-best-practices/SKILL.md",
+    "skills/k3s-cluster/SKILL.md",
+    "skills/k8s-qa/SKILL.md",
+    "skills/k8s-static-gates/SKILL.md",
+    "skills/local-stack/SKILL.md",
+    "skills/messaging-and-cache/SKILL.md",
+    "skills/observability-stack/SKILL.md",
+    "skills/observability/SKILL.md",
+    "skills/platform-contract/SKILL.md",
+    "skills/postgres-platform/SKILL.md",
+    "skills/progressive-delivery/SKILL.md",
+    "skills/python-pulumi/SKILL.md",
+    "skills/security-iam/SKILL.md",
+    "skills/supply-chain/SKILL.md",
+    "skills/zero-downtime-database/SKILL.md"
+  ],
+  "guides": [
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ]
+}
