@@ -501,6 +501,16 @@ class FetchTests(NoNetworkCase):
         hosting_scope.unpack(make_zip({edge: b"{}"}), self.out)
         self.assertEqual([path.name for path in self.out.iterdir()], [edge])
 
+    def test_the_name_limit_comes_from_the_disk_with_a_fallback(self):
+        self.assertEqual(hosting_scope._name_max(self.tmp / "new" / "deep"), 255)
+        with unittest.mock.patch.object(
+            hosting_scope.os, "pathconf", side_effect=OSError("no")
+        ):
+            self.assertEqual(hosting_scope._name_max(self.out), 255)
+        with unittest.mock.patch.object(hosting_scope.os, "pathconf", return_value=10):
+            with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "name part"):
+                hosting_scope.unpack(make_zip({"a" * 11: b"{}"}), self.out)
+
     def test_existing_symbolic_link_under_the_out_directory_is_refused(self):
         outside = self.tmp / "outside"
         outside.mkdir()

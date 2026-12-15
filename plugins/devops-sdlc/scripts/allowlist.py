@@ -74,6 +74,7 @@ or usage error.
 from __future__ import annotations
 
 import argparse
+import contextvars
 import fnmatch
 import json
 import os
@@ -458,33 +459,97 @@ def _prefix(
     return None
 
 
-HELM_VALUE_GETS = frozenset(("values", "all", "manifest"))
+HELM_SAFE_GETS = frozenset(("notes", "metadata"))
+HELM_VALUE_FLAGS = frozenset(
+    ("-n", "--namespace", "--kube-context", "--kubeconfig", "--revision", "-o")
+    + ("--output", "--kube-as-user", "--kube-as-group", "--kube-apiserver")
+    + ("--kube-token", "--kube-ca-file", "--kube-tls-server-name", "--burst-limit")
+    + ("--qps", "--registry-config", "--repository-config", "--repository-cache")
+)
+KUBECTL_QUIET = frozenset(("explain", "version", "api-resources", "auth", "events"))
+KUBECTL_FILE_VERBS = frozenset(("get", "describe"))
+# Short letters of kubectl that take a value: the rest of the token is that value.
+KUBECTL_SHORT_VALUES = frozenset("onlLsc")
+
+
+def _helm_subverb(args: tuple[str, ...]) -> str | None:
+    """The first word after ``get`` that is not a flag or the value of a flag."""
+    skip = False
+    for token in args:
+        if skip:
+            skip = False
+        elif token.startswith("-"):
+            skip = "=" not in token and token in HELM_VALUE_FLAGS
+        else:
+            return token
+    return None
+
+
+def _helm_output(args: tuple[str, ...]) -> str | None:
+    """The value of ``-o``/``--output`` in any form, ``""`` when it has none."""
+    for token, following in zip(args, [*args[1:], ""]):
+        if token in ("-o", "--output"):
+            return following
+        if token.startswith("--output="):
+            return token.partition("=")[2]
+        if token.startswith("-o") and not token.startswith("--"):
+            return token[2:].lstrip("=")
+    return None
+
+
+def _helm_secret_read(words: tuple[str, ...]) -> str | None:
+    if words[0] == "get":
+        sub = _helm_subverb(words[1:])
+        if sub is not None and sub not in HELM_SAFE_GETS:
+            return f"helm get {sub} can print secret values"
+    if words[0] == "status":
+        output = _helm_output(words[1:])
+        if output is not None and output != "table":
+            return "helm status with an output format dumps values and the manifest"
+    return None
+
+
+def _kubectl_file_flag(token: str) -> bool:
+    """True for ``-f``/``-k``/``--filename``/``--kustomize`` in any form."""
+    if token.startswith("--"):
+        return token.partition("=")[0] in ("--filename", "--kustomize", "--raw")
+    for letter in token[1:] if token.startswith("-") else "":
+        if letter in "fk":
+            return True
+        if letter in KUBECTL_SHORT_VALUES:
+            return False
+    return False
 
 
 def _secrets_word(token: str) -> bool:
-    """True for a resource word that names the kind Secret, or a secrets API path."""
-    if "/secrets" in token.lower() and token.lstrip("-").startswith(("raw", "/")):
-        return True
+    """True for a resource word that names the kind Secret."""
     kinds = (item.partition("/")[0].partition(".")[0] for item in token.split(","))
     return any(kind.lower() in ("secret", "secrets") for kind in kinds)
+
+
+def _kubectl_secret_read(words: tuple[str, ...]) -> str | None:
+    if words[0] in KUBECTL_QUIET:
+        return None
+    if words[0] in KUBECTL_FILE_VERBS and any(
+        _kubectl_file_flag(token) for token in words[1:]
+    ):
+        return f"kubectl {words[0]} with a file, kustomization or --raw path"
+    if any(_secrets_word(token) for token in words[1:]):
+        return f"kubectl {words[0]} of a Secret resource"
+    return None
 
 
 def _secret_read(tool: str, words: tuple[str, ...]) -> str | None:
     """Name the secret read in a read verb, as the MCP guard denies the kind Secret.
 
     A resource word is a kind, a ``kind/name`` pair or a comma list of either; a
-    ``.version.group`` suffix is dropped. ``helm get`` of the values, the
-    manifest or everything can print a secret value.
+    ``.version.group`` suffix is dropped. A file, a kustomization or a raw API
+    path can name a Secret without saying so, and ``helm get`` and ``helm status``
+    can print one, so those are refused on a shared context.
     """
     if tool == "helm":
-        if words[0] == "get" and words[1:2] and words[1] in HELM_VALUE_GETS:
-            return f"helm get {words[1]} can print secret values"
-        return None
-    if tool != "kubectl" or words[0] in ("explain", "version", "api-resources"):
-        return None
-    if any(_secrets_word(token) for token in words[1:]):
-        return f"kubectl {words[0]} of a Secret resource or a secrets path"
-    return None
+        return _helm_secret_read(words)
+    return _kubectl_secret_read(words) if tool == "kubectl" else None
 
 
 def _read_only(tool: str, words: tuple[str, ...], context: str, kind: str) -> Decision:
@@ -642,6 +707,38 @@ def _credential_path(path: str) -> str | None:
     return None
 
 
+RUN_ROOT: contextvars.ContextVar[Path | None] = contextvars.ContextVar(
+    "run_root", default=None
+)
+DEVICE_ROOTS = ("/proc", "/dev", "/sys")
+
+
+def _confined(path: str) -> str | None:
+    """Refuse a path that is a device or resolves outside the run root.
+
+    The path is read below the directory the command runs in (``decide``'s
+    ``root``, else the working directory) with every symlink followed, so a link
+    inside the repository that points elsewhere is judged by its target.
+    """
+    base = os.path.realpath(RUN_ROOT.get() or os.getcwd())
+    real = os.path.realpath(os.path.join(base, path))
+    if real in DEVICE_ROOTS or real.startswith(tuple(f"{r}/" for r in DEVICE_ROOTS)):
+        return f"path {path} is a device or process file"
+    if real != base and not real.startswith(base + os.sep):
+        return f"path {path} resolves outside the repository"
+    return _credential_path(real)
+
+
+def _body_path(path: str) -> str | None:
+    """Refuse a body path that is a credential, a device or outside the repository.
+
+    ``-`` is standard input.
+    """
+    if path == "-":
+        return None
+    return _credential_path(path) or _confined(path)
+
+
 PLUGIN_SCRIPTS_DIR = Path(__file__).resolve().parent
 PLUGIN_CONTRACT_DIR = PLUGIN_SCRIPTS_DIR.parent / "contract"
 
@@ -741,27 +838,36 @@ def _pair_paths(value: str) -> list[str]:
     return [pair.partition("=")[2] for pair in value.split(",") if "=" in pair]
 
 
-def _candidate_paths(args: list[str]) -> list[str]:
-    """Every path-like word of an argument list, ``key=path`` values included."""
-    found: list[str] = []
+def _candidate_paths(args: list[str]) -> list[tuple[str, bool]]:
+    """Every path-like word of an argument list with whether it is a key=path value."""
+    found: list[tuple[str, bool]] = []
     for before, token in zip(["", *args], args):
         keyed = token.partition("=")[0] in KEY_PATH_FLAGS or before in KEY_PATH_FLAGS
         path = _flag_value(token) if token.startswith("-") else token
         if not path:
             continue
-        found.append(path)
+        found.append((path, keyed))
         if keyed:
-            found.extend(_pair_paths(path))
+            found.extend((pair, False) for pair in _pair_paths(path))
     return found
 
 
+def _arg_refusal(path: str, keyed: bool, repo_only: bool) -> str | None:
+    if keyed and ("{" in path or "}" in path):
+        return f"a --set-file value with a list {path} is refused"
+    reason = _credential_path(path)
+    if reason or not repo_only:
+        return reason
+    if path.startswith(("/", "~")):
+        return f"path {path} is outside the repository; use a relative path"
+    return _confined(path)
+
+
 def _paths_clean(args: list[str], repo_only: bool = False) -> Decision | None:
-    for path in _candidate_paths(args):
-        reason = _credential_path(path)
+    for path, keyed in _candidate_paths(args):
+        reason = _arg_refusal(path, keyed, repo_only)
         if reason:
             return _no(reason)
-        if repo_only and path.startswith(("/", "~")):
-            return _no(f"path {path} is outside the repository; use a relative path")
     return None
 
 
@@ -1563,30 +1669,19 @@ def _foreign_target(argv: list[str], repo: str | None) -> str | None:
 
 
 BODY_FILE_FLAGS = ("--body-file", "-F")
-DEVICE_ROOTS = ("/proc", "/dev", "/sys")
+GH_VALUE_LETTERS = frozenset("RFbtBHlamrpfXqL")
 
 
-def _body_path(path: str) -> str | None:
-    """Refuse a body path that is a credential, a device or outside the repository.
+def _gh_cluster(args: list[str]) -> str | None:
+    """A short-flag cluster whose first letter takes no value (``-dF/etc/x``).
 
-    ``-`` is standard input. Every other path is resolved against the working
-    directory with its symlinks followed, so a link inside the repository that
-    points elsewhere is judged by its target.
+    A value-taking first letter owns the rest of the token (``-Ro/r``, ``-F/x``);
+    any other cluster could hide a second flag, so it is refused.
     """
-    if path == "-":
-        return None
-    reason = _credential_path(path)
-    if reason:
-        return reason
-    real = os.path.realpath(path)
-    root = os.path.realpath(os.getcwd())
-    if real.startswith(tuple(f"{base}/" for base in DEVICE_ROOTS)) or real in (
-        DEVICE_ROOTS
-    ):
-        return f"path {path} is a device or process file"
-    if real != root and not real.startswith(root + os.sep):
-        return f"path {path} resolves outside the repository"
-    return _credential_path(real)
+    for token in args:
+        if re.fullmatch(r"-[^-].+", token) and token[1] not in GH_VALUE_LETTERS:
+            return token
+    return None
 
 
 def _gh_body_files(argv: list[str]) -> str | None:
@@ -1639,6 +1734,9 @@ def _gh(argv: list[str], _context: str | None, profile: Any) -> Decision:
     if index is None:
         return _no("gh has no verb, or an unknown flag precedes the verb")
     words = tuple(argv[index:])
+    cluster = _gh_cluster(argv[index:])
+    if cluster:
+        return _no(f"gh short-flag cluster {cluster} is refused; give one flag each")
     repo = _approved_repo(profile)
     if words[0] == "api":
         leaked = _api_files(argv[index + 1 :])
@@ -1700,7 +1798,11 @@ def decide(
         return _no(f"{tool} is not on the tool allowlist")
     if tool == "git":
         return _git(argv, root)
-    return _HANDLERS.get(tool, _offline)(argv, context, profile)
+    marker = RUN_ROOT.set(root)
+    try:
+        return _HANDLERS.get(tool, _offline)(argv, context, profile)
+    finally:
+        RUN_ROOT.reset(marker)
 
 
 MCP_CLASSES = {"read": "mcp-read", "write": "mcp-write-local"}

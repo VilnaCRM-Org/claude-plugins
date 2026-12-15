@@ -356,13 +356,25 @@ def _member_parts(name: str) -> tuple[str, ...]:
 NAME_MAX = 255
 
 
+def _name_max(out: Path) -> int:
+    """The longest name the disk under ``out`` holds; 255 when it cannot say."""
+    existing = os.path.abspath(out)
+    while not os.path.exists(existing):
+        existing = os.path.dirname(existing)
+    try:
+        return os.pathconf(existing, "PC_NAME_MAX")
+    except (OSError, ValueError):
+        return NAME_MAX
+
+
 def _path_max() -> int:
     return os.pathconf("/", "PC_PATH_MAX")
 
 
 def _refuse_long(out: Path, name: str, parts: tuple[str, ...]) -> None:
     """Refuse a name the disk would fail on in the write phase, before any write."""
-    if any(len(os.fsencode(part)) > NAME_MAX for part in parts):
+    limit = _name_max(out)
+    if any(len(os.fsencode(part)) > limit for part in parts):
         raise UnsafeZipError(f"zip entry {name!r} has a name part the disk cannot hold")
     total = len(os.fsencode(os.path.abspath(out))) + len(os.fsencode(name)) + 1
     if total >= _path_max():
