@@ -41,8 +41,9 @@ refuses with exit 2 before it starts ``gh`` (NFR-13). ``--out`` must not pass th
 a symbolic link (for example a temp folder that is itself a symbolic link); the
 error names the resolved path to use instead.
 
-Exit codes: 0 pass, 1 blocking finding or missing or unsafe artifact, 2 input or
-``gh`` error. No Pulumi command and no credential is used (NFR-4, NFR-13).
+Exit codes: 0 pass, 1 blocking finding or missing, unsafe or unreadable artifact, 2
+input, ``gh`` or write error (a failed write leaves nothing under ``--out``).
+No Pulumi command and no credential is used (NFR-4, NFR-13).
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ import subprocess  # nosec B404
 import sys
 import unicodedata
 import zipfile
+import zlib
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path, PurePosixPath
@@ -537,9 +539,45 @@ def _refuse_collisions(members: list[zipfile.ZipInfo]) -> None:
         )
 
 
+_ARCHIVE_ERRORS = (
+    zipfile.BadZipFile,
+    zlib.error,
+    EOFError,
+    RuntimeError,
+    NotImplementedError,
+)
+
+
+def _read_members(
+    archive: zipfile.ZipFile, members: list[zipfile.ZipInfo]
+) -> list[bytes]:
+    """Decompress and CRC-check every member in memory, before anything is written.
+
+    A member is read only up to its declared size, so a forged size cannot make the
+    decompressor build a huge buffer; the read to the end of the stream checks the
+    CRC, and a member that has more data than it declares is refused.
+    """
+    try:
+        return [_bounded(archive, info) for info in members]
+    except _ARCHIVE_ERRORS as error:
+        raise UnsafeZipError(f"unreadable zip entry: {error}") from error
+
+
+def _bounded(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    with archive.open(info) as stream:
+        data = stream.read(info.file_size)
+        if stream.read(1):
+            raise UnsafeZipError(f"zip entry {info.filename!r} exceeds its size")
+    return data
+
+
 def unpack(data: bytes, out: Path) -> list[str]:
     """Unpack a preview zip below ``out``; an unsafe entry writes nothing.
 
+    Every member is decompressed and checked in memory first (the size cap bounds
+    it), so a bad checksum, a truncated stream, an encrypted or unsupported member
+    stops the unpack before the first write. A failure while writing removes what
+    this unpack created and is raised as it is (an ``OSError`` exits 2).
     The checks of the first pass (names, links, size) are a preflight. The writes
     themselves go through directory descriptors opened with ``O_NOFOLLOW`` and files
     created with ``O_EXCL``, so a link planted between the check and the write is
@@ -552,16 +590,15 @@ def unpack(data: bytes, out: Path) -> list[str]:
         _refuse_collisions(members)
         if sum(info.file_size for info in members) > MAX_UNPACKED_BYTES:
             raise UnsafeZipError("the zip unpacks to more than the size limit")
+        payloads = _read_members(archive, members)
         root = _open_out(out)
         made: Made = []
         try:
-            for info in members:
-                _write_member(root, info.filename, archive.read(info), made)
-        except (OSError, UnsafeZipError) as error:
+            for info, payload in zip(members, payloads):
+                _write_member(root, info.filename, payload, made)
+        except BaseException:
             _rollback(root, made)
-            if isinstance(error, UnsafeZipError):
-                raise
-            raise UnsafeZipError(f"writing the zip failed: {error}") from error
+            raise
         finally:
             os.close(root)
     return [info.filename for info in members]

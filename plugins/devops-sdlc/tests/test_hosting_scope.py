@@ -14,9 +14,11 @@ import socket
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 import unittest
 import unittest.mock
 import zipfile
+import zlib
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1]
@@ -572,12 +574,12 @@ class FetchTests(NoNetworkCase):
             real(root, name, payload, made)
 
         with unittest.mock.patch.object(hosting_scope, "_write_member", flaky):
-            with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "disk full"):
+            with self.assertRaisesRegex(OSError, "disk full"):
                 hosting_scope.unpack(archive, self.out)
         left = sorted(str(p.relative_to(self.out)) for p in self.out.rglob("*"))
         self.assertEqual(left, ["keep.json", "old"])
 
-    def test_a_failed_write_through_the_command_exits_one_with_nothing_left(self):
+    def test_a_failed_write_through_the_command_exits_two_with_nothing_left(self):
         archive = make_zip({"a/x.json": b"{}", "b.json": b"{}"})
         real = hosting_scope._write_member
         calls = []
@@ -590,9 +592,78 @@ class FetchTests(NoNetworkCase):
 
         with unittest.mock.patch.object(hosting_scope, "_write_member", flaky):
             code, out, err = self.run_fetch(FakeGh(listing(artifact(1)), archive))
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("writing the zip failed", err)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("cannot fetch the preview", err)
         self.assertEqual(self.files(), ["profile.yml"])
+
+    def test_a_bad_member_stops_the_unpack_before_the_first_write(self):
+        good = make_zip({"a/first.json": b"{}", "b/second.json": b'{"k": 1}'})
+        flipped = bytearray(good)
+        crc = zlib.crc32(b'{"k": 1}').to_bytes(4, "little")
+        for _ in range(2):  # the local header and the central directory
+            at = bytes(flipped).index(crc)
+            flipped[at] ^= 0xFF
+            flipped[at + 4 : at + 4] = b""
+        encrypted = bytearray(good)
+        for marker in (b"PK\x03\x04", b"PK\x01\x02"):
+            at = bytes(encrypted).rindex(marker)
+            offset = 6 if marker == b"PK\x03\x04" else 8
+            encrypted[at + offset] |= 1
+        for name, archive in (("crc", bytes(flipped)), ("encrypted", bytes(encrypted))):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "unreadable"):
+                    hosting_scope.unpack(archive, self.out)
+                self.assertEqual(list(self.tmp.glob("out/**/*")), [])
+                code, out, err = self.run_fetch(FakeGh(listing(artifact(1)), archive))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("unusable preview artifact", err)
+                self.assertEqual(self.files(), ["profile.yml"])
+
+    def test_a_forged_size_cannot_make_the_unpack_buffer_the_real_data(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("bomb.json", bytes(64 * 1024 * 1024))
+        forged = bytearray(buffer.getvalue())
+        size = (64 * 1024 * 1024).to_bytes(4, "little")
+        for _ in range(2):  # the local header, then the central directory
+            at = bytes(forged).index(size)
+            forged[at : at + 4] = (10).to_bytes(4, "little")
+        tracemalloc.start()
+        try:
+            with self.assertRaises(hosting_scope.UnsafeZipError):
+                hosting_scope.unpack(bytes(forged), self.out)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 16 * 1024 * 1024)
+        self.assertEqual(list(self.tmp.glob("out/**/*")), [])
+
+    def test_a_member_with_more_data_than_it_declares_is_refused(self):
+        member = zipfile.ZipInfo("x.json")
+        member.file_size = 2
+        extra = unittest.mock.MagicMock()
+        extra.__enter__.return_value = extra
+        extra.read.side_effect = [b"{}", b"x"]
+        archive = unittest.mock.Mock()
+        archive.open.return_value = extra
+        with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "exceeds"):
+            hosting_scope._read_members(archive, [member])
+
+    def test_any_error_while_writing_rolls_back_and_is_raised(self):
+        real = hosting_scope._write_member
+        calls = []
+
+        def interrupted(root, name, payload, made):
+            calls.append(name)
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            real(root, name, payload, made)
+
+        archive = make_zip({"a/x.json": b"{}", "b.json": b"{}"})
+        with unittest.mock.patch.object(hosting_scope, "_write_member", interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                hosting_scope.unpack(archive, self.out)
+        self.assertEqual(list(self.out.rglob("*")), [])
 
     def test_existing_symbolic_link_under_the_out_directory_is_refused(self):
         outside = self.tmp / "outside"
@@ -619,7 +690,7 @@ class FetchTests(NoNetworkCase):
         with unittest.mock.patch.object(hosting_scope, "_target"):
             with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "symbolic link"):
                 hosting_scope.unpack(archive, self.out)
-            with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "writing"):
+            with self.assertRaises(FileExistsError):
                 hosting_scope.unpack(make_zip({"leaf.json": b"{}"}), self.out)
         self.assertEqual(list(outside.iterdir()), [])
 
@@ -633,7 +704,7 @@ class FetchTests(NoNetworkCase):
             with unittest.mock.patch.object(
                 hosting_scope.os, "mkdir", side_effect=PermissionError("no")
             ):
-                with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "writing"):
+                with self.assertRaises(PermissionError):
                     hosting_scope.unpack(make_zip({"new/a.json": b"{}"}), self.out)
 
     def test_unpacking_on_a_non_posix_system_is_refused_clearly(self):
