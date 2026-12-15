@@ -611,8 +611,13 @@ class FetchTests(NoNetworkCase):
             encrypted[at + offset] |= 1
         for name, archive in (("crc", bytes(flipped)), ("encrypted", bytes(encrypted))):
             with self.subTest(name=name):
-                with self.assertRaisesRegex(hosting_scope.UnsafeZipError, "unreadable"):
-                    hosting_scope.unpack(archive, self.out)
+                write = unittest.mock.Mock()
+                with unittest.mock.patch.object(hosting_scope, "_write_member", write):
+                    with self.assertRaisesRegex(
+                        hosting_scope.UnsafeZipError, "unreadable"
+                    ):
+                        hosting_scope.unpack(archive, self.out)
+                write.assert_not_called()
                 self.assertEqual(list(self.tmp.glob("out/**/*")), [])
                 code, out, err = self.run_fetch(FakeGh(listing(artifact(1)), archive))
                 self.assertEqual((code, out), (1, ""))
@@ -637,6 +642,32 @@ class FetchTests(NoNetworkCase):
             tracemalloc.stop()
         self.assertLess(peak, 16 * 1024 * 1024)
         self.assertEqual(list(self.tmp.glob("out/**/*")), [])
+
+    def test_a_member_shorter_than_its_declared_size_is_refused(self):
+        content = b'{"k": 1}'
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", method) as archive:
+                archive.writestr("x.json", content)
+            forged = bytearray(buffer.getvalue())
+            declared = (len(content) + 100).to_bytes(4, "little")
+            forged[22:26] = declared  # the local header
+            central = bytes(forged).rindex(b"PK\x01\x02")
+            forged[central + 24 : central + 28] = declared
+            with self.subTest(method=method):
+                write = unittest.mock.Mock()
+                with unittest.mock.patch.object(hosting_scope, "_write_member", write):
+                    with self.assertRaisesRegex(
+                        hosting_scope.UnsafeZipError, "shorter than its declared"
+                    ):
+                        hosting_scope.unpack(bytes(forged), self.out)
+                write.assert_not_called()
+                self.assertEqual(list(self.tmp.glob("out/**/*")), [])
+                code, out, _ = self.run_fetch(
+                    FakeGh(listing(artifact(1)), bytes(forged))
+                )
+                self.assertEqual((code, out), (1, ""))
+                self.assertEqual(self.files(), ["profile.yml"])
 
     def test_a_member_with_more_data_than_it_declares_is_refused(self):
         member = zipfile.ZipInfo("x.json")

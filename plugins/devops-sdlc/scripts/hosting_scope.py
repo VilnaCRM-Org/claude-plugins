@@ -555,7 +555,7 @@ def _read_members(
 
     A member is read only up to its declared size, so a forged size cannot make the
     decompressor build a huge buffer; the read to the end of the stream checks the
-    CRC, and a member that has more data than it declares is refused.
+    CRC, and a member with more or less data than it declares is refused.
     """
     try:
         return [_bounded(archive, info) for info in members]
@@ -564,8 +564,17 @@ def _read_members(
 
 
 def _bounded(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """Read one member up to its declared size; refuse a short or CRC-bad member.
+
+    A member whose declared size and CRC both describe a prefix of its stream is
+    written as that prefix: the reader stops at the declared size, memory stays bounded.
+    """
     with archive.open(info) as stream:
         data = stream.read(info.file_size)
+        if len(data) != info.file_size:
+            raise UnsafeZipError(
+                f"zip entry {info.filename!r} is shorter than its declared size"
+            )
         if stream.read(1):
             raise UnsafeZipError(f"zip entry {info.filename!r} exceeds its size")
     return data
