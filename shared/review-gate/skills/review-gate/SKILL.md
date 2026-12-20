@@ -55,9 +55,23 @@ implementer agent, which runs on sonnet.
 4. On the new head, re-run each reviewer that failed or had open conditions in
    full mode, and each reviewer that passed in delta mode (`reviewed_commit..head`
    only). Every re-run writes a new verdict on the new head.
-5. Run the check command. Repeat from step 3 until it exits 0.
-6. The round cap is 5. A fifth failing round ends the run as `BLOCKED` with the
-   last failing verdicts.
+5. Run the checker. Repeat from step 3 until it exits 0.
+6. Rounds are capped at 5 (see [Rounds](#rounds)). A failing round 5 ends the
+   run as `BLOCKED` with the last failing verdicts.
+
+## Rounds
+
+One rule for every plugin:
+
+- A target is one pull request or one task. Each target gets at most 5 gate
+  rounds, counted by the record's `round` field (1 to 5). The checker rejects any
+  other value.
+- A new head commit never resets the count: round 2 on a new head is still round 2
+  of the same target. Records for a different `target` never count towards it.
+- A failing round 5 ends the run as `BLOCKED`. The plugin stops and a human
+  decides what happens next. The plugin must not start round 6, must not edit
+  `round` to get under the cap and must not open a fresh target to restart the
+  count.
 
 ## Record
 
@@ -67,29 +81,40 @@ private evidence stays local. Its fields, the allowed verdict strings, the
 routing defaults and the reviewer reply format are in
 [the record format](references/record-format.md).
 
-## Check and render
+## Checker command
 
-Verify the record on the current head:
+Run the checker with the exact command that the plugin lens map
+[references/plugin-lenses.md](references/plugin-lenses.md) gives under its
+"Checker command" heading. That command fixes the interpreter and the script
+path for the plugin; never substitute an interpreter or path of your own. Below,
+`<checker command>` stands for that command. Both subcommands take the record and
+the full 40-hex head sha:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+<checker command> check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+<checker command> render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
 ```
 
-Exit 0 prints `REVIEW_GATE: PASS (6/6 on <short sha>)`. Exit 1 prints one
+`check` exit 0 prints `REVIEW_GATE: PASS (6/6 on <sha12>)`. Exit 1 prints one
 `REVIEW_GATE_FAIL: <role>: <reason>` line per failure and a
-`REVIEW_GATE_RERUN: <roles>` line naming the reviewers to run again. Exit 2 is
-an unreadable record or bad arguments.
+`REVIEW_GATE_RERUN: <roles>` line naming the reviewers to run again. Exit 2 prints
+`REVIEW_GATE_ERROR: <reason>` on stderr: an unreadable record, bad arguments or a
+`--head` that is not 40 lowercase hex characters.
 
-Render the public table for the pull request body or the close-out record:
-
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
-```
+`render` prints the public Markdown table for the pull request body or the
+close-out record, and only when the record passes `check` for that head; otherwise
+it exits 1 with no table. The table shows validated values only (role, agent,
+verdict, model name), the escaped and capped session and summary, and never the
+evidence, conditions or findings of any role.
 
 ## Rules
 
 - A security vulnerability's details never go into a PR body, a comment or a
   commit message. Only the counts-only summary is public.
+- Private detail stays local. Escalation and `BLOCKED` text, and any iteration log
+  or progress comment, carry only `REVIEW_GATE_FAIL` lines and finding ids and
+  roles, never security finding text. The implementer reads the detail from the
+  local record.
 - Every PARTIAL FR or NFR needs a recorded owner decision.
 - The finish step is blocked on a non-zero check. Never edit the record to make
   it pass; re-run the reviewer instead.
@@ -100,6 +125,6 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" 
 End with `## Review Gate: PASS` or `## Review Gate: BLOCKED`, followed by:
 
 - the rendered table;
-- the rounds used, as `rounds: <n>/5`;
+- the rounds used, as `rounds: <n>/5` (the record's `round`);
 - for `BLOCKED`, the failing roles with their reasons and the next action
   (usually the owner decision or fix that is missing).

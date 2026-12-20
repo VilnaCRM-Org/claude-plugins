@@ -31,12 +31,15 @@ class FakeRepo(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         shared = self.root / "shared/review-gate"
-        put(shared / "skill/SKILL.md", "skill\n")
-        put(shared / "skill/references/record-format.md", "fmt\n")
-        put(shared / "skill/scripts/check.py", "#!/usr/bin/env python3\n", 0o755)
-        put(shared / "skill/scripts/__pycache__/junk.pyc", "junk")
-        put(shared / "agents/gate-code-reviewer.md", "agent\n")
+        skill = shared / "skills/review-gate"
+        put(skill / "SKILL.md", "skill\n")
+        put(skill / "references/record-format.md", "fmt\n")
+        put(skill / "scripts/check.py", "#!/usr/bin/env python3\n", 0o755)
+        put(skill / "scripts/__pycache__/junk.pyc", "junk")
+        for name in sync.GATE_AGENTS:
+            put(shared / "agents" / name, "agent\n")
         put(shared / "agents/notes.txt", "ignored\n")
+        self.shared = shared
         self.plugin = self.make_plugin("alpha")
 
     def make_plugin(self, name: str) -> Path:
@@ -91,15 +94,13 @@ class WriteTests(FakeRepo):
 
     def test_write_removes_stale_files_but_keeps_lenses(self):
         lenses = self.add_lenses(self.plugin)
-        stale_agent = put(self.plugin / "agents/gate-old-reviewer.md")
         stale_skill = put(self.plugin / "skills/review-gate/old.md")
         other = put(self.plugin / "agents/own-agent.md")
         _, out = self.run_sync("--write")
-        self.assertFalse(stale_agent.exists())
         self.assertFalse(stale_skill.exists())
         self.assertTrue(other.exists())
         self.assertTrue(lenses.exists())
-        self.assertIn("gate-old-reviewer.md (removed)", out)
+        self.assertIn("old.md (removed)", out)
 
     def test_dirs_without_manifest_are_ignored(self):
         (self.root / "plugins/not-a-plugin").mkdir()
@@ -110,6 +111,148 @@ class WriteTests(FakeRepo):
         empty = self.root / "empty"
         empty.mkdir()
         self.assertEqual(sync.plugin_dirs(empty), [])
+
+
+class OwnershipTests(FakeRepo):
+    def test_plugin_owned_gate_prefixed_agent_is_untouched(self):
+        own = put(self.plugin / "agents/gate-custom.md", "mine\n")
+        self.add_lenses(self.plugin)
+        self.run_sync("--write")
+        self.assertEqual(own.read_text(), "mine\n")
+        self.assertEqual(self.run_sync("--check")[0], 0)
+
+    def test_only_the_six_gate_agents_are_managed(self):
+        put(self.shared / "agents/gate-extra-reviewer.md")
+        self.run_sync("--write")
+        self.assertFalse((self.plugin / "agents/gate-extra-reviewer.md").exists())
+        self.assertEqual(len(list((self.plugin / "agents").glob("*.md"))), 6)
+
+
+class SourceRefusalTests(FakeRepo):
+    def refused(self, expected: str):
+        for mode in ("--write", "--check"):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code, _ = self.run_sync(mode)
+            self.assertEqual(code, 2)
+            self.assertIn(expected, err.getvalue())
+        self.assertFalse((self.plugin / "skills").exists())
+
+    def test_missing_skill_md(self):
+        (self.shared / "skills/review-gate/SKILL.md").unlink()
+        self.refused("lacks skills/review-gate/SKILL.md")
+
+    def test_missing_agent(self):
+        (self.shared / "agents" / sync.GATE_AGENTS[0]).unlink()
+        self.refused(f"lacks agents/{sync.GATE_AGENTS[0]}")
+
+    def test_no_agents_at_all(self):
+        for name in sync.GATE_AGENTS:
+            (self.shared / "agents" / name).unlink()
+        self.refused("lacks agents/")
+
+    def test_shared_lens_map_rejected(self):
+        put(self.shared / "skills/review-gate/references/plugin-lenses.md")
+        self.refused("must not contain plugin-owned")
+
+    def test_symlinked_source_file_rejected(self):
+        link = self.shared / "skills/review-gate/link.md"
+        link.symlink_to(self.shared / "skills/review-gate/SKILL.md")
+        self.refused("is a symlink")
+
+
+class SymlinkTests(FakeRepo):
+    def setUp(self):
+        super().setUp()
+        self.outside = self.root / "outside"
+        self.outside.mkdir()
+
+    def test_symlinked_skill_directory_is_drift_and_never_written(self):
+        (self.plugin / "skills").mkdir()
+        (self.plugin / "skills/review-gate").symlink_to(self.outside)
+        code, out = self.run_sync("--check", "--allow-missing-lenses")
+        self.assertEqual(code, 1)
+        self.assertIn("SKILL.md: symlinked path", out)
+        code, out = self.run_sync("--write")
+        self.assertEqual(code, 1)
+        self.assertIn("refused alpha/skills/review-gate/SKILL.md", out)
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_symlinked_destination_file_not_written_through(self):
+        target = put(self.outside / "target.md", "keep\n")
+        agents = self.plugin / "agents"
+        agents.mkdir()
+        (agents / sync.GATE_AGENTS[0]).symlink_to(target)
+        code, out = self.run_sync("--write")
+        self.assertEqual(code, 1)
+        self.assertEqual(target.read_text(), "keep\n")
+        self.assertIn("incomplete", out)
+
+    def test_symlinked_agents_directory(self):
+        (self.plugin / "agents").symlink_to(self.outside)
+        self.assertEqual(self.run_sync("--write")[0], 1)
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_stale_symlink_is_not_followed_or_removed_when_dir(self):
+        self.run_sync("--write")
+        link = self.plugin / "skills/review-gate/extra"
+        link.symlink_to(self.outside)
+        code, out = self.run_sync("--check", "--allow-missing-lenses")
+        self.assertEqual(code, 1)
+        self.assertIn("review-gate/extra: stale", out)
+        self.run_sync("--write")
+        self.assertTrue(link.is_symlink())
+        self.assertTrue(self.outside.is_dir())
+
+    def test_symlinked_plugin_directory_refused(self):
+        real = self.root / "real"
+        real.mkdir()
+        (self.root / "plugins/beta").symlink_to(real)
+        put(real / ".claude-plugin/plugin.json", "{}")
+        code, _ = self.run_sync("--write")
+        self.assertEqual(code, 1)
+        self.assertFalse((real / "skills").exists())
+
+    def test_symlinked_plugins_directory_refused(self):
+        moved = self.root / "moved"
+        (self.root / "plugins").rename(moved)
+        (self.root / "plugins").symlink_to(moved)
+        code, _ = self.run_sync("--write")
+        self.assertEqual(code, 1)
+        self.assertFalse((moved / "alpha/skills").exists())
+
+
+class AtomicWriteTests(FakeRepo):
+    def test_write_uses_replace_and_leaves_no_temp_files(self):
+        calls = []
+        real = os.replace
+
+        def spy(src, dst):
+            calls.append(Path(dst).name)
+            return real(src, dst)
+
+        os.replace = spy
+        try:
+            self.run_sync("--write")
+        finally:
+            os.replace = real
+        self.assertIn("SKILL.md", calls)
+        leftovers = list(self.plugin.rglob(".sync-*"))
+        self.assertEqual(leftovers, [])
+
+    def test_failed_replace_cleans_temp_file(self):
+        real = os.replace
+
+        def boom(src, dst):
+            raise OSError("disk full")
+
+        os.replace = boom
+        try:
+            with self.assertRaises(OSError):
+                self.run_sync("--write")
+        finally:
+            os.replace = real
+        self.assertEqual(list(self.plugin.rglob(".sync-*")), [])
 
 
 class CheckTests(FakeRepo):
@@ -147,10 +290,10 @@ class CheckTests(FakeRepo):
 
     def test_stale_file_reported(self):
         self.synced()
-        put(self.plugin / "agents/gate-old-reviewer.md")
+        put(self.plugin / "skills/review-gate/old.md")
         code, out = self.run_sync("--check")
         self.assertEqual(code, 1)
-        self.assertIn("gate-old-reviewer.md: stale", out)
+        self.assertIn("review-gate/old.md: stale", out)
 
     def test_missing_lenses_fails_by_default(self):
         self.run_sync("--write")

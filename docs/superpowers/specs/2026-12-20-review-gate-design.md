@@ -59,13 +59,26 @@ the implementer's summary, conclusions, or another reviewer's verdict.
 5. Repeat until `review_gate_check.py check` exits 0, or the round cap (5) is
    reached, which ends the run as `BLOCKED` with the last failing verdicts.
 
+### Rounds
+
+One rule for every plugin. A target is one pull request or one task and gets at
+most 5 rounds, counted by the record's `round` (the checker rejects anything
+outside 1 to 5). A new head never resets the count, and records for a different
+`target` never count. After `BLOCKED` at round 5 the run stops and a human
+decides; the plugin must not start round 6.
+
 ### Record
 
 The gate record is JSON at `$(git rev-parse --git-dir)/review-gate/<head-sha>.json`.
 It lives inside the git directory, so it is never committed or pushed: the
 security reviewer's private evidence stays local. The public table rendered from
-it (`render`) shows each reviewer's `summary` only; the security summary is
-counts-only (for example `0 open, 3 re-verified fixed`).
+it (`render`) shows each reviewer's escaped, capped `summary` only. The security
+summary is counts-only and must fullmatch
+`<n> open[, <n> blocking][, <n> re-verified fixed]` (for example
+`0 open, 3 re-verified fixed`); prose fails the check. Escalation and `BLOCKED`
+text and any iteration log carry only `REVIEW_GATE_FAIL` lines and finding ids and
+roles, never security finding text; the implementer reads detail from the local
+record.
 
 ```json
 {
@@ -102,22 +115,51 @@ A reviewer whose model differs from the routing table must carry a non-empty
 
 ### Checker
 
-`skills/review-gate/scripts/review_gate_check.py` (Python 3.10+, stdlib only):
+`skills/review-gate/scripts/review_gate_check.py` (Python 3.10+, stdlib only).
+`--head` is required, must be 40 lowercase hex characters, and is compared with
+the record's `head_sha` and every reviewer's `commit`.
 
-- `check --record FILE --head SHA` → prints `REVIEW_GATE: PASS` and exits 0, or
-  prints one `REVIEW_GATE_FAIL: <reason>` line per failure plus
-  `REVIEW_GATE_RERUN: <role,…>` and exits 1. Exit 2 on usage or parse errors.
-- `render --record FILE` → the Markdown verdict table for the PR body or the
-  task close-out (role, agent, model, session, commit, verdict, summary).
+Output contract (the implemented strings):
+
+| Command | Exit | Output |
+| --- | --- | --- |
+| `check --record FILE --head SHA` | 0 | `REVIEW_GATE: PASS (6/6 on <sha12>)` |
+| `check` | 1 | one `REVIEW_GATE_FAIL: <role>: <reason>` line per failure (`<role>` is a reviewer role or `record`), then `REVIEW_GATE_RERUN: <role,…>` when reviewers need a re-run |
+| `render --record FILE --head SHA` | 0 | the Markdown table, only when the record passes `check` for that head |
+| `render` | 1 | no table; `REVIEW_GATE_ERROR: render refused…` and the fail lines on stderr |
+| any | 2 | `REVIEW_GATE_ERROR: <reason>` on stderr: bad arguments, malformed `--head`, unreadable or invalid JSON record |
+
+The check fails closed. Record: `schema`, a 40-hex `head_sha` equal to `--head`,
+non-empty `plugin` and `target`, `round` an integer 1 to 5. Reviewer: exactly one
+per role, the expected agent, a 40-hex `commit` equal to `--head`, `mode` `full`
+or `delta` (delta needs a 40-hex `reviewed_commit`), a routed model or a
+`model_override_reason` of at least 10 characters, non-empty session, summary and
+evidence, a security summary in the counts-only grammar, `fr_nfr` only on the
+`fr-nfr` role, no `blocking` finding under `PASS` or `PASS WITH CONDITIONS`, and
+every condition resolved with evidence.
+
+`render` prints only validated values: role, agent, verdict and model name come
+from fixed enums (an overridden model outside the known names shows as `other`),
+the session and summary cells are capped at 200 characters and escaped
+(backslash, backtick, `*`, `_`, `[`, `]`, `<`, `>`, `&`, `!`, `@`, `#` and `|`
+are backslash-escaped, newlines collapsed; `@` and `#` also get a
+zero-width space so mentions and issue references do not link). Evidence,
+conditions and findings are never printed for any role.
 
 ### Shipping one definition in every plugin
 
 Plugins install independently, so each plugin carries its own copy. The single
 source of truth is `shared/review-gate/`; `tools/review-gate/sync.py` copies it
 into every plugin (`--write`) and CI fails when any copy drifts (`--check`).
+The source mirrors the installed layout (`shared/review-gate/skills/review-gate/**`
+and `shared/review-gate/agents/*.md`), so relative links resolve in the source as
+they do in a plugin. `sync.py` manages exactly the six gate agent files, refuses a
+source without `SKILL.md` or without the agents, never writes through symlinks, and
+writes through a temp file and `os.replace`.
 Each plugin owns exactly one non-synced file,
 `skills/review-gate/references/plugin-lenses.md`, which maps the six roles to
-that plugin's own skills, agents, make targets, and finish step.
+that plugin's own skills, agents, make targets, and finish step, plus a
+"Checker command" heading with the exact command that runs the checker there.
 
 ### Wiring
 
@@ -128,3 +170,41 @@ that plugin's own skills, agents, make targets, and finish step.
 - Every plugin adds a `<prefix>-review-gate` command to run the gate on its own.
 - The managed CLAUDE.md governance block each plugin writes names the gate as a
   required step before finish.
+
+## ADR
+
+Status: accepted · Date: 2026-12-20
+
+1. **The gate is a finish prerequisite in every plugin.** One reviewer set and
+   one pass bar for php, react, rust and devops, instead of per-plugin lens
+   subsets.
+2. **Shared source plus sync.** Plugins install independently, so each carries a
+   copy; `shared/review-gate/` is the only place to edit, `tools/review-gate/sync.py`
+   copies it, and CI fails on drift. Only `references/plugin-lenses.md` is
+   plugin-owned.
+3. **Routing exception.** The gate's `fr-nfr` and `security` reviewers run on
+   fable; the other four reviewers and orchestration run on opus and fixes on
+   sonnet. This is the one deliberate exception to the usual model routing, because
+   requirement traceability and vulnerability search are the two judgements where a
+   weaker reviewer is most costly. Any other model needs a recorded
+   `model_override_reason`.
+4. **Interpreter.** The checker is stdlib-only and each plugin runs it with the
+   exact command its lens map gives under "Checker command". devops runs it through
+   its hash-verified trusted interpreter, `"$TRUSTED_PYTHON" -I`; the checker is
+   inside its verified set. php, react and rust run
+   `python3 "<plugin root>/skills/review-gate/scripts/review_gate_check.py"`,
+   matching their path-scoped allowlist entry. The shared skill text never
+   hard-codes a bare `python3` command.
+5. **Round semantics.** 5 rounds per target (a pull request or a task), counted by
+   the record's `round`. A new head never resets it, and records for another
+   `target` never count. After `BLOCKED` at round 5 the run stops, a human decides,
+   and the plugin does not start round 6. The checker enforces the cap by
+   rejecting `round` above 5.
+6. **Private detail stays local.** The record lives in the git directory.
+   Escalation text, `BLOCKED` text and iteration logs carry only
+   `REVIEW_GATE_FAIL` lines and finding ids and roles.
+7. **Self-attestation limit.** The orchestrator writes the record, so the checker
+   validates its shape and internal consistency, not its truth. A dishonest or
+   mistaken orchestrator can still write a passing record. The controls are the
+   independent reviewer sessions, the rendered table in the PR body, and the CI
+   gate on this repository that reviews the shared gate itself.

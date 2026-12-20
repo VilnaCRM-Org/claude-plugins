@@ -1,4 +1,4 @@
-"""Tests for shared/review-gate/skill/scripts/review_gate_check.py."""
+"""Tests for shared/review-gate/skills/review-gate/scripts/review_gate_check.py."""
 
 from __future__ import annotations
 
@@ -7,13 +7,14 @@ import copy
 import importlib.util
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "shared/review-gate/skill/scripts/review_gate_check.py"
+SCRIPT = ROOT / "shared/review-gate/skills/review-gate/scripts/review_gate_check.py"
 SPEC = importlib.util.spec_from_file_location("review_gate_check", SCRIPT)
 gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
@@ -31,7 +32,9 @@ def reviewer(role: str) -> dict:
         "commit": HEAD,
         "mode": "full",
         "verdict": "PASS",
-        "summary": f"{role} ok",
+        "summary": "0 open, 3 re-verified fixed"
+        if role == "security"
+        else f"{role} ok",
         "evidence": "read the diff",
         "conditions": [],
     }
@@ -130,11 +133,13 @@ class CheckFailTests(CliCase):
     def test_record_head_mismatch(self):
         rec = record()
         rec["head_sha"] = "f" * 40
-        self.assert_fails(rec, "record", "head_sha does not match")
+        self.assert_fails(rec, "record", "head_sha must be the 40-hex head")
 
     def test_reviewer_commit_mismatch_requests_rerun(self):
         out = self.assert_fails(
-            self.mutate("code", commit="f" * 40), "code", "commit does not match"
+            self.mutate("code", commit="f" * 40),
+            "code",
+            "commit must be the 40-hex head",
         )
         self.assertIn("REVIEW_GATE_RERUN: code", out)
 
@@ -294,9 +299,9 @@ class CheckFailTests(CliCase):
         rec["reviewers"][0]["fr_nfr"]["partial_decisions"] = ["x"]
         self.assert_fails(rec, "fr-nfr", "partial decision is not an object")
 
-    def test_fr_nfr_block_only_for_fr_nfr_role(self):
-        rec = self.mutate("code", fr_nfr={"gap": 9})
-        self.assertEqual(self.check(rec)[0], 0)
+    def test_fr_nfr_block_on_other_role_fails(self):
+        rec = self.mutate("code", fr_nfr={"gap": 0})
+        self.assert_fails(rec, "code", "fr_nfr is only allowed for the fr-nfr role")
 
     def test_multiple_roles_listed_in_rerun_order(self):
         rec = self.mutate("security", verdict="FAIL")
@@ -307,8 +312,166 @@ class CheckFailTests(CliCase):
     def test_head_argument_mismatch(self):
         code, out, _ = self.check(record(), head="f" * 40)
         self.assertEqual(code, 1)
-        self.assertIn("head_sha does not match", out)
+        self.assertIn("head_sha must be the 40-hex head", out)
         self.assertIn("REVIEW_GATE_RERUN: fr-nfr,code,security", out)
+
+
+class ProbeRuleTests(CliCase):
+    def assert_fails(self, rec, role, fragment, head=HEAD):
+        code, out, _ = self.check(rec, head)
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"REVIEW_GATE_FAIL: {role}: ", out)
+        self.assertIn(fragment, out)
+
+    def rev(self, rec, role):
+        return next(r for r in rec["reviewers"] if r["role"] == role)
+
+    def test_bad_head_arguments_exit_2(self):
+        for head in ("", HEAD[:7], HEAD.upper(), HEAD + "0", "g" * 40, "HEAD"):
+            with self.subTest(head=head):
+                code, out, err = self.check(record(), head)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("REVIEW_GATE_ERROR:", err)
+                self.assertIn("40-hex", err)
+
+    def test_empty_or_short_record_head(self):
+        for value in ("", HEAD[:7], None, 5):
+            with self.subTest(value=value):
+                rec = record()
+                rec["head_sha"] = value
+                self.assert_fails(rec, "record", "head_sha must be the 40-hex head")
+
+    def test_abbreviated_reviewer_commit(self):
+        rec = record()
+        self.rev(rec, "code")["commit"] = HEAD[:7]
+        self.assert_fails(rec, "code", "commit must be the 40-hex head")
+
+    def test_non_string_reviewer_commit(self):
+        rec = record()
+        self.rev(rec, "code")["commit"] = 12
+        self.assert_fails(rec, "code", "commit must be the 40-hex head")
+
+    def test_plugin_and_target_must_be_non_empty_strings(self):
+        for key in ("plugin", "target"):
+            for value in ("", "  ", None, 3):
+                with self.subTest(key=key, value=value):
+                    rec = record()
+                    rec[key] = value
+                    self.assert_fails(rec, "record", f"{key} must be a non-empty")
+
+    def test_round_must_be_int_1_to_5(self):
+        for value in (0, 6, 99, -1, "2", 2.0, True, None):
+            with self.subTest(value=value):
+                rec = record()
+                rec["round"] = value
+                self.assert_fails(rec, "record", "round must be an integer 1 to 5")
+        for value in (1, 5):
+            rec = record()
+            rec["round"] = value
+            self.assertEqual(self.check(rec)[0], 0)
+
+    def test_mode_must_be_full_or_delta(self):
+        for value in ("partial", "", None):
+            with self.subTest(value=value):
+                rec = record()
+                self.rev(rec, "code")["mode"] = value
+                self.assert_fails(rec, "code", "mode must be full or delta")
+
+    def test_delta_needs_40_hex_reviewed_commit(self):
+        for value in (None, "", HEAD[:7], 5):
+            with self.subTest(value=value):
+                rec = record()
+                self.rev(rec, "code").update(mode="delta", reviewed_commit=value)
+                self.assert_fails(rec, "code", "delta mode needs a 40-hex")
+
+    def test_delta_with_reviewed_commit_passes(self):
+        rec = record()
+        self.rev(rec, "code").update(mode="delta", reviewed_commit="a" * 40)
+        self.assertEqual(self.check(rec)[0], 0)
+
+    def test_pass_with_blocking_finding_fails(self):
+        for verdict in ("PASS", "PASS WITH CONDITIONS"):
+            with self.subTest(verdict=verdict):
+                rec = record()
+                rev = self.rev(rec, "code")
+                rev["verdict"] = verdict
+                rev["findings"] = [{"id": "F1", "severity": "blocking"}]
+                if verdict != "PASS":
+                    rev["conditions"] = [condition()]
+                self.assert_fails(
+                    rec, "code", "blocking finding F1 under a passing verdict"
+                )
+
+    def test_blocking_finding_without_id_labelled(self):
+        rec = record()
+        self.rev(rec, "code")["findings"] = [{"severity": "blocking"}]
+        self.assert_fails(rec, "code", "blocking finding ? under")
+
+    def test_non_blocking_findings_pass(self):
+        rec = record()
+        self.rev(rec, "code")["findings"] = [{"id": "F1", "severity": "non-blocking"}]
+        self.assertEqual(self.check(rec)[0], 0)
+
+    def test_malformed_findings_fail(self):
+        rec = record()
+        self.rev(rec, "code")["findings"] = "none"
+        self.assert_fails(rec, "code", "findings must be a list")
+        rec = record()
+        self.rev(rec, "code")["findings"] = ["x"]
+        self.assert_fails(rec, "code", "finding is not an object")
+
+    def test_override_reason_needs_ten_characters(self):
+        for reason in ("short", "         x", None):
+            with self.subTest(reason=reason):
+                rec = record()
+                self.rev(rec, "code").update(
+                    model="sonnet", model_override_reason=reason
+                )
+                self.assert_fails(rec, "code", "model must be opus")
+
+    def test_override_reason_of_ten_characters_passes(self):
+        rec = record()
+        self.rev(rec, "code").update(model="sonnet", model_override_reason="x" * 10)
+        self.assertEqual(self.check(rec)[0], 0)
+
+    def test_security_summary_grammar(self):
+        good = (
+            "0 open",
+            "2 open, 1 blocking",
+            "0 open, 3 re-verified fixed",
+            "1 open, 1 blocking, 4 re-verified fixed",
+        )
+        bad = (
+            "SQLi in handler.py",
+            "0 open, 3 re-verified fixed.",
+            "0 open\n",
+            "0 open, 1 re-verified fixed, 1 blocking",
+            "open",
+            "-1 open",
+            "\u0663 open",
+            "0 open; rotate key",
+            " 0 open",
+        )
+        for text in good:
+            with self.subTest(text=text):
+                rec = record()
+                self.rev(rec, "security")["summary"] = text
+                self.assertEqual(self.check(rec)[0], 0)
+        for text in bad:
+            with self.subTest(text=text):
+                rec = record()
+                self.rev(rec, "security")["summary"] = text
+                self.assertEqual(self.check(rec)[0], 1)
+
+    def test_security_summary_non_string(self):
+        rec = record()
+        self.rev(rec, "security")["summary"] = 5
+        self.assert_fails(rec, "security", "security summary must be counts only")
+
+    def test_prose_security_summary_message(self):
+        rec = record()
+        self.rev(rec, "security")["summary"] = "found SQLi"
+        self.assert_fails(rec, "security", "security summary must be counts only")
 
 
 class ErrorTests(CliCase):
@@ -328,7 +491,9 @@ class ErrorTests(CliCase):
         self.assertIn("not valid JSON", err)
 
     def test_not_an_object(self):
-        code, _, err = self.run_cli("render", "--record", self.write("[1]"))
+        code, _, err = self.run_cli(
+            "render", "--record", self.write("[1]"), "--head", HEAD
+        )
         self.assertEqual(code, 2)
         self.assertIn("must be a JSON object", err)
 
@@ -355,8 +520,11 @@ class ErrorTests(CliCase):
 
 
 class RenderTests(CliCase):
+    def render_raw(self, rec, head=HEAD):
+        return self.run_cli("render", "--record", self.write(rec), "--head", head)
+
     def render(self, rec):
-        code, out, _ = self.run_cli("render", "--record", self.write(rec))
+        code, out, _ = self.render_raw(rec)
         self.assertEqual(code, 0)
         return out.splitlines()
 
@@ -372,13 +540,94 @@ class RenderTests(CliCase):
         self.assertIn(f"| {HEAD[:12]} | PASS | fr-nfr ok |", lines[2])
         self.assertNotIn(HEAD, lines[2])
 
+    def test_rows_follow_routing_order_whatever_the_record_order(self):
+        rec = record()
+        rec["reviewers"].reverse()
+        roles = [line.split(" | ")[0][2:] for line in self.render(rec)[2:]]
+        self.assertEqual(roles, list(gate.ROUTING))
+
+    def test_refuses_failing_record_without_table(self):
+        rec = self.mutate_verdict("code", "FAIL")
+        code, out, err = self.render_raw(rec)
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("render refused", err)
+        self.assertIn("REVIEW_GATE_FAIL: code: verdict is FAIL", err)
+
+    def test_refuses_other_head(self):
+        code, out, _ = self.render_raw(record(), head="f" * 40)
+        self.assertEqual((code, out), (1, ""))
+
+    def test_refuses_probe_records(self):
+        probes = {
+            "round 99": lambda r: r.update(round=99),
+            "empty head": lambda r: r.update(head_sha=""),
+            "abbreviated": lambda r: r["reviewers"][0].update(commit=HEAD[:7]),
+            "prose security": lambda r: r["reviewers"][2].update(
+                summary="Found SQLi in handler.py"
+            ),
+        }
+        for name, mutate in probes.items():
+            with self.subTest(name):
+                rec = record()
+                mutate(rec)
+                code, out, _ = self.render_raw(rec)
+                self.assertEqual((code, out), (1, ""))
+
+    def mutate_verdict(self, role, verdict):
+        rec = record()
+        next(r for r in rec["reviewers"] if r["role"] == role)["verdict"] = verdict
+        return rec
+
+    def test_markup_and_mentions_are_escaped(self):
+        payload = (
+            "<img src=x onerror=alert(1)> @octocat #12 [a](http://x) `c` *b* _i_ !"
+        )
+        rec = record()
+        rec["reviewers"][1]["summary"] = payload
+        rec["reviewers"][1]["session"] = payload.replace("octocat", "evil")
+        row = self.render(rec)[3]
+        self.assertIsNone(re.search(r"(?<!\\)[<>]", row))
+        self.assertIsNone(re.search(r"(?<!\\)[\[\]`*_!]", row))
+        for token in ("@octocat", "@evil", "#12"):
+            self.assertNotIn(token, row)
+        self.assertIn("\\<img", row)
+        self.assertIn("\\@\u200boctocat", row)
+        self.assertIn("\\#\u200b12", row)
+        self.assertEqual(len(row.splitlines()), 1)
+
+    def test_every_special_character_is_escaped(self):
+        for ch in "\\`*_[]<>&!@#|":
+            with self.subTest(ch=ch):
+                self.assertTrue(gate._cell(f"a{ch}b").startswith("a\\" + ch))
+
     def test_pipes_and_newlines_escaped(self):
         rec = record()
-        rec["reviewers"][1]["summary"] = "a | b\nc"
-        rec["reviewers"][1]["session"] = None
+        rec["reviewers"][1]["summary"] = "a | b\nc\r\nd"
         row = self.render(rec)[3]
-        self.assertTrue(row.endswith("| a \\| b c |"))
-        self.assertIn("|  |", row)
+        self.assertTrue(row.endswith("| a \\| b c d |"))
+
+    def test_cells_are_capped(self):
+        rec = record()
+        rec["reviewers"][1]["summary"] = "x" * 500
+        rec["reviewers"][1]["session"] = "y" * 500
+        row = self.render(rec)[3]
+        self.assertIn("x" * 200 + " |", row)
+        self.assertNotIn("x" * 201, row)
+        self.assertNotIn("y" * 201, row)
+
+    def test_unknown_model_with_override_renders_as_other(self):
+        rec = record()
+        rec["reviewers"][1]["model"] = "weird|model"
+        rec["reviewers"][1]["model_override_reason"] = "routed model unavailable"
+        row = self.render(rec)[3]
+        self.assertIn("| gate-code-reviewer | other |", row)
+
+    def test_known_override_model_renders_by_name(self):
+        rec = record()
+        rec["reviewers"][1]["model"] = "sonnet"
+        rec["reviewers"][1]["model_override_reason"] = "routed model unavailable"
+        self.assertIn("| sonnet |", self.render(rec)[3])
 
     def test_security_details_never_rendered(self):
         rec = record()
@@ -395,10 +644,21 @@ class RenderTests(CliCase):
             self.assertNotIn(leaked, text)
         self.assertIn("1 open, 2 re-verified fixed", text)
 
-    def test_render_missing_commit(self):
+    def test_evidence_conditions_findings_never_rendered_for_any_role(self):
         rec = record()
-        del rec["reviewers"][0]["commit"]
-        self.assertEqual(len(self.render(rec)), 8)
+        for rev in rec["reviewers"]:
+            rev["evidence"] = "SECRET-EVIDENCE"
+            rev["findings"] = [
+                {"id": "F9", "severity": "non-blocking", "fix": "SECRET-FIX"}
+            ]
+        text = "\n".join(self.render(rec))
+        self.assertNotIn("SECRET", text)
+        self.assertNotIn("F9", text)
+
+    def test_render_requires_head(self):
+        code, _, err = self.run_cli("render", "--record", self.write(record()))
+        self.assertEqual(code, 2)
+        self.assertIn("REVIEW_GATE_ERROR:", err)
 
 
 class ExecutableTests(unittest.TestCase):
@@ -412,7 +672,14 @@ class ExecutableTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as ctx:
                 saved = sys.argv
-                sys.argv = [str(SCRIPT), "render", "--record", "/nonexistent.json"]
+                sys.argv = [
+                    str(SCRIPT),
+                    "render",
+                    "--record",
+                    "/nonexistent.json",
+                    "--head",
+                    HEAD,
+                ]
                 try:
                     runpy.run_path(str(SCRIPT), run_name="__main__")
                 finally:

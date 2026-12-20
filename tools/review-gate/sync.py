@@ -1,29 +1,50 @@
 #!/usr/bin/env python3
 """Sync the shared review gate into every plugin, or check for drift.
 
-Source of truth: ``shared/review-gate/``
+Source of truth: ``shared/review-gate/``, laid out like an installed plugin:
 
-* ``skill/**``    -> ``plugins/<p>/skills/review-gate/**``
-* ``agents/*.md`` -> ``plugins/<p>/agents/``
+* ``skills/review-gate/**`` -> ``plugins/<p>/skills/review-gate/**``
+* ``agents/<gate agent>.md`` -> ``plugins/<p>/agents/`` (the six gate agents
+  only; any other file in a plugin's ``agents/`` is plugin-owned and untouched)
 
 ``skills/review-gate/references/plugin-lenses.md`` is plugin-owned: it is never
-written, compared or removed (``--check`` only requires that it exists).
+written, compared or removed (``--check`` only requires that it exists), and a
+shared file at that path is refused.
 
-Exit codes: 0 in sync, 1 drift found (``--check``), 2 usage error.
+Safety: the tool refuses (exit 2) a shared source without ``SKILL.md`` or
+without all six gate agents, with a symlink, or with a lens-map file. A
+destination that is a symlink, or sits below one, is reported as drift and never
+written through. Writes go through a temp file and ``os.replace`` and stay
+under ``<root>/plugins``.
+
+Exit codes: 0 in sync, 1 drift found (``--check``) or a write refused,
+2 usage error or unusable shared source.
 Standard library only (Python 3.10+).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 SKILL_DIR = Path("skills") / "review-gate"
 AGENT_DIR = Path("agents")
 LENSES = SKILL_DIR / "references" / "plugin-lenses.md"
-AGENT_GLOB = "gate-*.md"
+GATE_AGENTS = tuple(
+    f"gate-{role}-reviewer.md"
+    for role in (
+        "fr-nfr",
+        "code",
+        "security",
+        "performance",
+        "architecture",
+        "qa-ops",
+    )
+)
 IGNORED_PARTS = {"__pycache__"}
 
 
@@ -43,23 +64,66 @@ def plugin_dirs(root: Path) -> list[Path]:
     ]
 
 
-def _files(base: Path, pattern: str) -> list[Path]:
-    return sorted(
-        p
-        for p in base.glob(pattern)
-        if p.is_file() and not IGNORED_PARTS & set(p.parts)
-    )
+def walk(base: Path) -> list[Path]:
+    """Files and symlinks below ``base``; symlinked directories are not entered."""
+    found: list[Path] = []
+    for here, dirs, names in os.walk(base, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if d not in IGNORED_PARTS)
+        found += [Path(here) / n for n in names]
+        found += [Path(here) / d for d in dirs if (Path(here) / d).is_symlink()]
+    return sorted(found)
+
+
+def shared_dir(root: Path) -> Path:
+    return root / "shared" / "review-gate"
 
 
 def source_map(root: Path) -> dict[Path, Path]:
     """Map plugin-relative destination path -> shared source file."""
-    shared = root / "shared" / "review-gate"
+    shared = shared_dir(root)
+    skill = shared / SKILL_DIR
     mapping: dict[Path, Path] = {}
-    for src in _files(shared / "skill", "**/*"):
-        mapping[SKILL_DIR / src.relative_to(shared / "skill")] = src
-    for src in _files(shared / "agents", "*.md"):
-        mapping[AGENT_DIR / src.name] = src
+    for src in walk(skill):
+        mapping[SKILL_DIR / src.relative_to(skill)] = src
+    for name in GATE_AGENTS:
+        mapping[AGENT_DIR / name] = shared / "agents" / name
     return mapping
+
+
+def source_errors(root: Path) -> list[str]:
+    """Reasons the shared source cannot be synced (empty list means usable)."""
+    shared = shared_dir(root)
+    errors = []
+    if not (shared / SKILL_DIR / "SKILL.md").is_file():
+        errors.append(f"shared source lacks {SKILL_DIR / 'SKILL.md'}")
+    for name in GATE_AGENTS:
+        if not (shared / "agents" / name).is_file():
+            errors.append(f"shared source lacks agents/{name}")
+    if not errors:
+        errors += _mapping_errors(source_map(root))
+    return errors
+
+
+def _mapping_errors(mapping: dict[Path, Path]) -> list[str]:
+    errors = []
+    if LENSES in mapping:
+        errors.append(f"shared source must not contain plugin-owned {LENSES}")
+    for rel, src in mapping.items():
+        if src.is_symlink():
+            errors.append(f"shared source file is a symlink: {rel}")
+    return errors
+
+
+def unsafe_reason(plugin: Path, rel: Path) -> str | None:
+    """Why ``plugin/rel`` must not be written: a symlink in its path."""
+    current = plugin
+    if plugin.parent.is_symlink() or plugin.is_symlink():
+        return "symlinked plugin directory"
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            return "symlinked path"
+    return None
 
 
 def _is_exec(path: Path) -> bool:
@@ -77,9 +141,8 @@ def _file_problem(src: Path, dst: Path) -> str | None:
 
 
 def stale_files(plugin: Path, mapping: dict[Path, Path]) -> list[Path]:
-    """Synced-area files in a plugin that the shared source no longer has."""
-    found = _files(plugin / SKILL_DIR, "**/*") + _files(plugin / AGENT_DIR, AGENT_GLOB)
-    rels = (p.relative_to(plugin) for p in found)
+    """Skill-area files in a plugin that the shared source no longer has."""
+    rels = (p.relative_to(plugin) for p in walk(plugin / SKILL_DIR))
     return [r for r in rels if r not in mapping and r != LENSES]
 
 
@@ -89,7 +152,8 @@ def plugin_problems(
     """Human-readable drift lines for one plugin."""
     problems = []
     for rel, src in mapping.items():
-        problem = _file_problem(src, plugin / rel)
+        unsafe = unsafe_reason(plugin, rel)
+        problem = unsafe or _file_problem(src, plugin / rel)
         if problem:
             problems.append(f"{plugin.name}/{rel}: {problem}")
     problems += [f"{plugin.name}/{r}: stale" for r in stale_files(plugin, mapping)]
@@ -98,21 +162,37 @@ def plugin_problems(
     return problems
 
 
-def write_plugin(plugin: Path, mapping: dict[Path, Path]) -> list[str]:
-    """Copy the shared files into one plugin; return the paths changed."""
-    changed = []
+def atomic_copy(src: Path, dst: Path) -> None:
+    """Copy ``src`` over ``dst`` through a temp file in the same directory."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=dst.parent, prefix=".sync-")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(src.read_bytes())
+        shutil.copymode(src, tmp)
+        os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def write_plugin(
+    plugin: Path, mapping: dict[Path, Path]
+) -> tuple[list[str], list[str]]:
+    """Copy the shared files into one plugin; return (changed, refused)."""
+    changed, refused = [], []
     for rel, src in mapping.items():
-        dst = plugin / rel
-        if _file_problem(src, dst) is None:
-            continue
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dst)
-        shutil.copymode(src, dst)
-        changed.append(f"{plugin.name}/{rel}")
+        unsafe = unsafe_reason(plugin, rel)
+        if unsafe:
+            refused.append(f"{plugin.name}/{rel}: {unsafe}")
+        elif _file_problem(src, plugin / rel) is not None:
+            atomic_copy(src, plugin / rel)
+            changed.append(f"{plugin.name}/{rel}")
     for rel in stale_files(plugin, mapping):
-        (plugin / rel).unlink()
-        changed.append(f"{plugin.name}/{rel} (removed)")
-    return changed
+        if unsafe_reason(plugin, rel) is None:
+            (plugin / rel).unlink()
+            changed.append(f"{plugin.name}/{rel} (removed)")
+    return changed, refused
 
 
 def run_check(root: Path, allow_missing_lenses: bool) -> int:
@@ -131,11 +211,16 @@ def run_check(root: Path, allow_missing_lenses: bool) -> int:
 
 def run_write(root: Path) -> int:
     mapping = source_map(root)
+    refused: list[str] = []
     for plugin in plugin_dirs(root):
-        for line in write_plugin(plugin, mapping):
+        changed, plugin_refused = write_plugin(plugin, mapping)
+        refused += plugin_refused
+        for line in changed:
             print(f"wrote {line}")
-    print("REVIEW_GATE_SYNC: done")
-    return 0
+    for line in refused:
+        print(f"REVIEW_GATE_SYNC: refused {line}")
+    print("REVIEW_GATE_SYNC: done" if not refused else "REVIEW_GATE_SYNC: incomplete")
+    return 1 if refused else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -155,6 +240,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     root = (args.root or default_root()).resolve()
+    errors = source_errors(root)
+    for line in errors:
+        print(f"REVIEW_GATE_SYNC: {line}", file=sys.stderr)
+    if errors:
+        return 2
     if args.write:
         return run_write(root)
     return run_check(root, args.allow_missing_lenses)

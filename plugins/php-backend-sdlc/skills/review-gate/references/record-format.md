@@ -10,10 +10,10 @@ directory, so it is never committed or pushed.
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `schema` | string | yes | Exactly `review-gate/v1` |
-| `plugin` | string | yes | Name of the plugin that ran the gate |
-| `target` | string | yes | What was reviewed, for example `PR #123` or a task id |
-| `head_sha` | string | yes | Full 40-hex head commit; must equal `--head` |
-| `round` | integer | yes | Gate round, 1 to 5 |
+| `plugin` | string | yes | Non-empty name of the plugin that ran the gate |
+| `target` | string | yes | Non-empty: what was reviewed, for example `PR #123` or a task id |
+| `head_sha` | string | yes | Full 40 lowercase hex head commit; must equal `--head` |
+| `round` | integer | yes | Gate round for this `target`, 1 to 5 (see Rounds) |
 | `reviewers` | array | yes | Exactly one entry per role, six in total |
 
 ## Reviewer entry
@@ -23,16 +23,16 @@ directory, so it is never committed or pushed.
 | `role` | string | yes | One of `fr-nfr`, `code`, `security`, `performance`, `architecture`, `qa-ops` |
 | `agent` | string | yes | The gate agent name for the role (table below) |
 | `model` | string | yes | Model the reviewer ran on |
-| `model_override_reason` | string | when `model` is not the routed default | Why the routed model was not used |
+| `model_override_reason` | string | when `model` is not the routed default | Why the routed model was not used; at least 10 characters |
 | `session` | string | yes | Where it ran: `claude-p:<session or process id>`, `remote:<session id>` or `subagent:<agent>` |
-| `commit` | string | yes | Full head commit the verdict applies to; must equal `--head` |
+| `commit` | string | yes | Full 40-hex head commit the verdict applies to; must equal `--head` |
 | `mode` | string | yes | `full` or `delta` |
 | `verdict` | string | yes | Exactly `PASS`, `PASS WITH CONDITIONS` or `FAIL` |
-| `summary` | string | yes | One line for the public table. For `security`: counts only |
+| `summary` | string | yes | One line for the public table (escaped and capped at 200 characters when rendered). For `security`: counts only, see Security summary |
 | `evidence` | string | yes | Private evidence: where and how the reviewer verified. Never rendered |
 | `conditions` | array | when verdict is `PASS WITH CONDITIONS` | At least one condition (below) |
-| `findings` | array | no | Findings behind a `FAIL` or a condition; kept for the fix loop |
-| `reviewed_commit` | string | in delta mode | Commit the earlier verdict covered; the delta is `reviewed_commit..commit` |
+| `findings` | array | no | Findings behind a `FAIL` or a condition; kept for the fix loop. A finding with `severity` `blocking` fails the gate under `PASS` and `PASS WITH CONDITIONS` |
+| `reviewed_commit` | string | in delta mode | Full 40-hex commit the earlier verdict covered; the delta is `reviewed_commit..commit` |
 | `fr_nfr` | object | for `fr-nfr` only | Requirement counts (below) |
 
 A condition is `{"id": "C1", "text": "...", "resolved": true, "evidence": "..."}`.
@@ -55,7 +55,42 @@ accepts it.
 | `architecture` | `gate-architecture-reviewer` | `opus` |
 | `qa-ops` | `gate-qa-ops-reviewer` | `opus` |
 
-A different model needs a non-empty `model_override_reason`.
+A different model needs a `model_override_reason` of at least 10 characters.
+
+## Security summary
+
+The `security` reviewer's `summary` must fullmatch this counts-only grammar
+(ASCII digits, no other text, no trailing newline):
+
+```text
+<n> open[, <n> blocking][, <n> re-verified fixed]
+```
+
+Examples: `0 open`, `2 open, 1 blocking`, `0 open, 3 re-verified fixed`. Prose,
+reordered clauses or any extra text fail the check.
+
+## Rounds
+
+Each target (one pull request or one task) gets at most 5 gate rounds, counted by
+`round`. A new head never resets the count and records for a different `target`
+never count. The checker rejects `round` outside 1 to 5. After `BLOCKED` at round 5
+the run stops and a human decides; the plugin must not start round 6.
+
+## Checker
+
+Run the checker with the exact command the plugin lens map gives under its
+"Checker command" heading, never an interpreter command of your own:
+
+```text
+<checker command> check  --record <record file> --head <40-hex sha>
+<checker command> render --record <record file> --head <40-hex sha>
+```
+
+`--head` must be 40 lowercase hex characters, else exit 2 (`REVIEW_GATE_ERROR`).
+`check` exits 0 on `REVIEW_GATE: PASS (6/6 on <sha12>)` and 1 with
+`REVIEW_GATE_FAIL: <role>: <reason>` lines plus `REVIEW_GATE_RERUN: <roles>`.
+`render` prints the table only for a record that passes `check` for that head,
+and never prints evidence, conditions or findings.
 
 ## Example
 
@@ -132,6 +167,7 @@ Rules for the reply:
 - `commit` is the head the reviewer actually checked out and read.
 - `FAIL` lists at least one blocking finding; `PASS WITH CONDITIONS` lists at
   least one condition; `PASS` lists neither blocking findings nor open conditions.
-- `security` puts counts in `summary` (for example `0 open, 3 re-verified fixed`)
-  and every detail in `evidence` and `findings` only.
+- `security` puts counts in `summary` (for example `0 open, 3 re-verified fixed`,
+  grammar above) and every detail in `evidence` and `findings` only. Escalation
+  text and iteration logs never repeat that detail.
 - `fr_nfr` appears for `fr-nfr` and for no other role.

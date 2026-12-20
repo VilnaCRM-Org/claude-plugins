@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Verify and render a review-gate record (schema ``review-gate/v1``).
 
-Subcommands:
+Subcommands (``--head`` is the full 40-hex head commit):
 
 * ``check --record FILE --head SHA`` exits 0 when all six reviewers pass on SHA.
-* ``render --record FILE`` prints the Markdown verdict table.
+* ``render --record FILE --head SHA`` prints the Markdown verdict table, but only
+  when the record passes ``check`` for that head.
 
-Exit codes: 0 success, 1 gate failed, 2 usage or unreadable/invalid record.
+The security reviewer's ``summary`` must fullmatch the counts-only grammar
+``<n> open[, <n> blocking][, <n> re-verified fixed]`` (ASCII digits).
+
+Exit codes: 0 success, 1 gate failed (or render refused), 2 usage error,
+unreadable or invalid record, or a malformed ``--head``.
 Standard library only (Python 3.10+).
 """
 
@@ -14,12 +19,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 SCHEMA = "review-gate/v1"
 VERDICTS = ("PASS", "PASS WITH CONDITIONS", "FAIL")
+MODES = ("full", "delta")
+MAX_ROUND = 5
+MIN_REASON = 10
+CELL_CAP = 200
 SHORT_SHA = 12
+SHA_RE = re.compile(r"[0-9a-f]{40}")
+SECURITY_SUMMARY_RE = re.compile(
+    r"[0-9]+ open(, [0-9]+ blocking)?(, [0-9]+ re-verified fixed)?"
+)
+ESCAPED = set("\\`*_[]<>&!@#|")
+ZERO_WIDTH = "\u200b"
 
 # role id -> (expected agent name, routed model). Order is the table order.
 ROUTING = {
@@ -30,6 +46,7 @@ ROUTING = {
     "architecture": ("gate-architecture-reviewer", "opus"),
     "qa-ops": ("gate-qa-ops-reviewer", "opus"),
 }
+KNOWN_MODELS = ("fable", "opus", "sonnet", "haiku")
 
 RECORD_ROLE = "record"
 COLUMNS = ("Reviewer", "Agent", "Model", "Session", "Commit", "Verdict", "Summary")
@@ -72,24 +89,56 @@ def _is_count(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _check_identity(rev: dict, role: str, head: str) -> list[str]:
+def _is_sha(value) -> bool:
+    return isinstance(value, str) and SHA_RE.fullmatch(value) is not None
+
+
+def _check_agent_model(rev: dict, role: str) -> list[str]:
     reasons = []
     agent, model = ROUTING[role]
     if _text(rev.get("agent")) != agent:
         reasons.append(f"agent must be {agent}")
-    if _text(rev.get("commit")) != head:
-        reasons.append("commit does not match head")
-    if _text(rev.get("model")) != model and not _text(rev.get("model_override_reason")):
-        reasons.append(f"model must be {model} (or give model_override_reason)")
-    for key in ("session", "summary", "evidence"):
-        if not _text(rev.get(key)):
-            reasons.append(f"{key} is empty")
+    if _text(rev.get("model")) == model:
+        return reasons
+    if len(_text(rev.get("model_override_reason"))) < MIN_REASON:
+        reasons.append(
+            f"model must be {model} (or give model_override_reason of "
+            f"{MIN_REASON}+ characters)"
+        )
     return reasons
 
 
-def _conditions(rev: dict) -> list:
-    conds = rev.get("conditions")
-    return conds if isinstance(conds, list) else []
+def _check_commits(rev: dict, head: str) -> list[str]:
+    reasons = []
+    if not _is_sha(rev.get("commit")) or rev["commit"] != head:
+        reasons.append("commit must be the 40-hex head")
+    mode = rev.get("mode")
+    if mode not in MODES:
+        reasons.append("mode must be full or delta")
+    elif mode == "delta" and not _is_sha(rev.get("reviewed_commit")):
+        reasons.append("delta mode needs a 40-hex reviewed_commit")
+    return reasons
+
+
+def _check_identity(rev: dict, role: str, head: str) -> list[str]:
+    reasons = _check_agent_model(rev, role) + _check_commits(rev, head)
+    for key in ("session", "summary", "evidence"):
+        if not _text(rev.get(key)):
+            reasons.append(f"{key} is empty")
+    if role == "security" and not _security_summary_ok(rev.get("summary")):
+        reasons.append("security summary must be counts only")
+    return reasons
+
+
+def _security_summary_ok(summary) -> bool:
+    if not isinstance(summary, str):
+        return False
+    return SECURITY_SUMMARY_RE.fullmatch(summary) is not None
+
+
+def _list_of(rev: dict, key: str) -> list:
+    value = rev.get(key)
+    return value if isinstance(value, list) else []
 
 
 def _condition_reasons(cond, with_evidence: bool) -> list[str]:
@@ -103,18 +152,32 @@ def _condition_reasons(cond, with_evidence: bool) -> list[str]:
     return []
 
 
+def _finding_reasons(rev: dict) -> list[str]:
+    reasons = []
+    if "findings" in rev and not isinstance(rev["findings"], list):
+        return ["findings must be a list"]
+    for finding in _list_of(rev, "findings"):
+        if not isinstance(finding, dict):
+            reasons.append("finding is not an object")
+        elif finding.get("severity") == "blocking":
+            label = _text(finding.get("id")) or "?"
+            reasons.append(f"blocking finding {label} under a passing verdict")
+    return reasons
+
+
 def _check_verdict(rev: dict) -> list[str]:
     verdict = rev.get("verdict")
     if verdict not in VERDICTS:
         return ["verdict must be PASS, PASS WITH CONDITIONS or FAIL"]
-    conds = _conditions(rev)
     if verdict == "FAIL":
         return ["verdict is FAIL"]
-    reasons = []
-    if verdict == "PASS WITH CONDITIONS" and not conds:
+    conds = _list_of(rev, "conditions")
+    with_conditions = verdict == "PASS WITH CONDITIONS"
+    reasons = _finding_reasons(rev)
+    if with_conditions and not conds:
         reasons.append("PASS WITH CONDITIONS needs at least one condition")
     for cond in conds:
-        reasons += _condition_reasons(cond, verdict == "PASS WITH CONDITIONS")
+        reasons += _condition_reasons(cond, with_conditions)
     return reasons
 
 
@@ -132,8 +195,7 @@ def _check_fr_nfr(rev: dict) -> list[str]:
     reasons = []
     if not _is_count(block.get("gap")) or block["gap"] != 0:
         reasons.append("fr_nfr.gap must be the integer 0")
-    decisions = block.get("partial_decisions")
-    decisions = decisions if isinstance(decisions, list) else []
+    decisions = _list_of(block, "partial_decisions")
     if not _is_count(block.get("partial")) or block["partial"] != len(decisions):
         reasons.append("fr_nfr.partial must equal the number of partial_decisions")
     for decision in decisions:
@@ -146,6 +208,8 @@ def review_reasons(rev: dict, role: str, head: str) -> list[str]:
     reasons = _check_identity(rev, role, head) + _check_verdict(rev)
     if role == "fr-nfr":
         reasons += _check_fr_nfr(rev)
+    elif "fr_nfr" in rev:
+        reasons.append("fr_nfr is only allowed for the fr-nfr role")
     return reasons
 
 
@@ -156,13 +220,30 @@ def _group_by_role(reviewers: list[dict]) -> dict[str, list[dict]]:
     return grouped
 
 
+def _round_reasons(value) -> list[str]:
+    if _is_count(value) and 1 <= value <= MAX_ROUND:
+        return []
+    return [f"round must be an integer 1 to {MAX_ROUND}"]
+
+
 def _record_reasons(record: dict, head: str) -> list[str]:
     reasons = []
     if record.get("schema") != SCHEMA:
         reasons.append(f"schema must be {SCHEMA}")
-    if _text(record.get("head_sha")) != head:
-        reasons.append("head_sha does not match --head")
-    return reasons
+    if not _is_sha(record.get("head_sha")) or record["head_sha"] != head:
+        reasons.append("head_sha must be the 40-hex head")
+    for key in ("plugin", "target"):
+        if not _text(record.get(key)):
+            reasons.append(f"{key} must be a non-empty string")
+    return reasons + _round_reasons(record.get("round"))
+
+
+def _role_reasons(entries: list[dict], role: str, head: str) -> list[str]:
+    if not entries:
+        return ["reviewer is missing"]
+    if len(entries) > 1:
+        return ["reviewer appears more than once"]
+    return review_reasons(entries[0], role, head)
 
 
 def evaluate(record: dict, head: str) -> tuple[list[tuple[str, str]], list[str]]:
@@ -174,20 +255,24 @@ def evaluate(record: dict, head: str) -> tuple[list[tuple[str, str]], list[str]]
         if role not in ROUTING:
             failures.append((role or "?", "unknown reviewer role"))
     for role in ROUTING:
-        entries = grouped.get(role, [])
-        reasons = _role_reasons(entries, role, head)
+        reasons = _role_reasons(grouped.get(role, []), role, head)
         failures += [(role, reason) for reason in reasons]
         if reasons:
             rerun.append(role)
     return failures, rerun
 
 
-def _role_reasons(entries: list[dict], role: str, head: str) -> list[str]:
-    if not entries:
-        return ["reviewer is missing"]
-    if len(entries) > 1:
-        return ["reviewer appears more than once"]
-    return review_reasons(entries[0], role, head)
+def _head_arg(value: str) -> str:
+    if not SHA_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError("--head must be a full 40-hex commit sha")
+    return value
+
+
+def _print_failures(failures: list[tuple[str, str]], rerun: list[str], file) -> None:
+    for role, reason in failures:
+        print(f"REVIEW_GATE_FAIL: {role}: {reason}", file=file)
+    if rerun:
+        print(f"REVIEW_GATE_RERUN: {','.join(rerun)}", file=file)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -199,51 +284,62 @@ def cmd_check(args: argparse.Namespace) -> int:
             f"{args.head[:SHORT_SHA]})"
         )
         return 0
-    for role, reason in failures:
-        print(f"REVIEW_GATE_FAIL: {role}: {reason}")
-    if rerun:
-        print(f"REVIEW_GATE_RERUN: {','.join(rerun)}")
+    _print_failures(failures, rerun, sys.stdout)
     return 1
 
 
 def _cell(value) -> str:
-    text = " ".join(str(value if value is not None else "").split())
-    return text.replace("|", "\\|")
+    """Escape untrusted text for a Markdown table cell, capped at CELL_CAP chars."""
+    text = " ".join(str(value).split())[:CELL_CAP]
+    out = []
+    for ch in text:
+        if ch in ESCAPED:
+            out.append("\\" + ch + (ZERO_WIDTH if ch in "@#" else ""))
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
-def _row(rev: dict) -> str:
-    commit = _text(rev.get("commit"))[:SHORT_SHA]
+def _row(role: str, rev: dict) -> str:
+    model = _text(rev["model"])
     cells = (
-        rev.get("role"),
-        rev.get("agent"),
-        rev.get("model"),
-        rev.get("session"),
-        commit,
-        rev.get("verdict"),
-        rev.get("summary"),
+        role,
+        ROUTING[role][0],
+        model if model in KNOWN_MODELS else "other",
+        _cell(rev["session"]),
+        rev["commit"][:SHORT_SHA],
+        rev["verdict"],
+        _cell(rev["summary"]),
     )
-    return "| " + " | ".join(_cell(c) for c in cells) + " |"
+    return "| " + " | ".join(cells) + " |"
 
 
 def cmd_render(args: argparse.Namespace) -> int:
     record = load_record(args.record)
+    failures, rerun = evaluate(record, args.head)
+    if failures:
+        print("REVIEW_GATE_ERROR: render refused, record fails check", file=sys.stderr)
+        _print_failures(failures, rerun, sys.stderr)
+        return 1
+    by_role = {_text(rev["role"]): rev for rev in record["reviewers"]}
     print("| " + " | ".join(COLUMNS) + " |")
     print("| " + " | ".join("---" for _ in COLUMNS) + " |")
-    for rev in record["reviewers"]:
-        print(_row(rev))
+    for role in ROUTING:
+        print(_row(role, by_role[role]))
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="review_gate_check.py", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
-    check = sub.add_parser("check", help="verify the gate record on a head commit")
-    check.add_argument("--record", required=True)
-    check.add_argument("--head", required=True)
-    check.set_defaults(func=cmd_check)
-    render = sub.add_parser("render", help="print the Markdown verdict table")
-    render.add_argument("--record", required=True)
-    render.set_defaults(func=cmd_render)
+    for name, func, text in (
+        ("check", cmd_check, "verify the gate record on a head commit"),
+        ("render", cmd_render, "print the Markdown verdict table (validated)"),
+    ):
+        cmd = sub.add_parser(name, help=text)
+        cmd.add_argument("--record", required=True)
+        cmd.add_argument("--head", required=True, type=_head_arg)
+        cmd.set_defaults(func=func)
     return parser
 
 

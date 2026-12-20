@@ -25,6 +25,8 @@ claude plugin install devops-sdlc@vilnacrm-plugins
 ```text
 .claude-plugin/marketplace.json   # marketplace manifest
 plugins/<name>/                   # one directory per plugin
+shared/review-gate/               # single source of the shared reviewer gate
+tools/                            # repository tooling (review-gate sync, plugin quality)
 docs/superpowers/specs/           # design documents
 ```
 
@@ -33,6 +35,7 @@ docs/superpowers/specs/           # design documents
 Plugins follow the [Claude Code plugin format](https://docs.claude.com/en/docs/claude-code/plugins):
 `.claude-plugin/plugin.json` plus `commands/`, `agents/`, `skills/`, `hooks/`, `scripts/`.
 Open an issue before submitting a new plugin or a major change.
+The shared reviewer gate lives in `shared/review-gate/`: edit it there and run `python3 tools/review-gate/sync.py --write` instead of editing a plugin's copy.
 
 ## DevOps automation
 
