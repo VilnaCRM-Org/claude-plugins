@@ -108,3 +108,10 @@ Each release appends one entry at the end of this section, headed `### X.Y.Z —
 - Thirteen scripts and the `scripts/lib/common.sh` library, among them the profile generator and validator (profile schema v1), the governance injector, the local permission allowlist merge, the new-service source and customization script, the isolated BMAD FR/NFR gate and the pull-request state sensor.
 - Four workflows with the hand-back contract, and 16 hermetic bats suites.
 - Nine docs: the profile schema, the setup and new-service walkthroughs, the SDLC loop, permissions, the degrade matrix, this release process, workflows and the test strategy.
+
+### 0.2.0 — 2026-12-20
+
+- Required review gate: every finish step now waits for the shared six-reviewer gate (FR/NFR, code, security, performance, architecture and QA/ops) to pass on the head commit. /rs-sdlc-finish-pr runs it after the confirmed `READY` and before the conclusion comment and `## Status: ALL-GREEN`, /rs-sdlc proves it before `result: SUCCESS`, and the `rs-sdlc-pr-until-green` and `rs-sdlc-feature` workflows require its evidence. A failing gate goes to `rust-implementer`, is pushed and re-runs on the new head, at most five rounds, then `BLOCKED` (`iteration: 5/5 (review_gate)`).
+- New command /rs-sdlc-review-gate (eleven commands), six read-only reviewer agents `gate-fr-nfr-reviewer`, `gate-code-reviewer`, `gate-security-reviewer`, `gate-performance-reviewer`, `gate-architecture-reviewer` and `gate-qa-ops-reviewer` (thirteen agents), and the `review-gate` skill with its lens map and `review_gate_check.py` (29 skill directories). The skill, the script and the agents are synced from `shared/review-gate/` and never edited here.
+- The managed governance block names the review gate as required before any finish step; run /rs-sdlc-setup again in every repository to restore the block. The verdict table is written to the pull-request body under `## Review gate`.
+- The permission allowlist is unchanged: a headless session needs the `python3` entry for `review_gate_check.py` that [the permissions guide](permissions.md#review-gate-calls) names.

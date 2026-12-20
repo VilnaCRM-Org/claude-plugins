@@ -2,6 +2,19 @@
   "args": "https://github.com/acme/billing-service/pull/7 --reviewers coderabbit",
   "replies": [
     {
+      "match": "^review-gate [0-9]",
+      "reply": {
+        "status": "PASS",
+        "round": 1,
+        "head": "b2c3d4e000000000000000000000000000000000",
+        "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | fable | subagent:gate-fr-nfr-reviewer | b2c3d4e | PASS | 3 READY, 0 GAP |",
+        "failing": [],
+        "findings": [],
+        "blocking_finding": null,
+        "degrade_notes": []
+      }
+    },
+    {
       "match": "^(pr-state|wait )",
       "reply": [
         {

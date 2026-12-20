@@ -310,7 +310,7 @@ Every non-make command each command issues, with the entry that covers it. How t
 - Programs a plugin script starts itself (`gh`, `git`, `python3`, `curl` inside `http_probe`, `claude` inside the gate) are not separate Bash tool calls, so Claude Code checks only the script's own entry.
 - **Wrapper** means the background form `{ <command>; echo "RUST_SDLC_EXIT=$?"; } > target/rust-sdlc/logs/<stage>-<UTC>.log 2>&1` run with `run_in_background: true`; the entry of `<command>` covers it, and `echo` only prints the exit code. Whether Claude Code approves the brace group through that entry is unverified (risk R1 of the architecture): when the runtime prompts for it, the commands issue the same call as `<command> > <log> 2>&1` and take the exit status from the background-task completion notice.
 - **No entry** marks a read-only call no plugin entry covers. Claude Code runs it without a prompt only when it treats the call as read-only itself; otherwise it asks, and a headless run gets a denial. Where the command names a fallback, the table says so.
-- `make` calls are covered by row 1 (row 2 for the prefix spelling) and limited by M1–M10; they are not repeated per command. Agents are listed after the ten commands.
+- `make` calls are covered by row 1 (row 2 for the prefix spelling) and limited by M1–M10; they are not repeated per command. Agents are listed after the eleven commands.
 
 ### /rs-sdlc
 
@@ -347,6 +347,8 @@ The orchestrator runs each stage's procedure itself, in the same session, so eve
 | `docker info`, `docker compose ps --status running --quiet app` (container mode) | 28, 29 |
 | `common.sh state_cache_update …`, `common.sh state_comment_body …` | 27 → `state_cache_update`, `state_comment_body` |
 | `common.sh redact --in target/rust-sdlc/tmp/state.raw.md --out target/rust-sdlc/tmp/state.md` | 27 → `redact` |
+| `git rev-parse --git-dir`, `git rev-parse HEAD` (the review gate record path and head) | 13 |
+| `python3 "<root>/skills/review-gate/scripts/review_gate_check.py" check --record … --head …`, the same with `render --record …` | no entry; see "Review gate calls" |
 | `gh api repos/{owner}/{repo}/issues/comments/<id> --jq .updated_at`, the same with `--jq .body` | 20 |
 | `gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@target/rust-sdlc/tmp/state.md` | 20 |
 | `gh api repos/{owner}/{repo}/issues/<N>/comments -F body=@target/rust-sdlc/tmp/state.md` | 20 |
@@ -605,11 +607,31 @@ It dispatches `qa-manual-tester` (see "Agents"). It never stops the shared stack
 | `git add -- <path> …` | 8 |
 | `git diff --cached --name-only` | 6 |
 | wrapper around `git commit -F <path>` (container mode: `RUN_IN_CONTAINER=1 git commit -F <path>`) | 9 (3); G1–G3 |
+| `git rev-parse --git-dir` (the review gate record path) | 13 |
+| `python3 "<root>/skills/review-gate/scripts/review_gate_check.py" check --record … --head …`, the same with `render --record …` | no entry; see "Review gate calls" |
 | `common.sh state_cache_update …`, `common.sh state_comment_body …` | 27 → `state_cache_update`, `state_comment_body` |
 | `gh api repos/{owner}/{repo}/issues/comments/<id> --jq .updated_at` | 20 |
 | `gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@target/rust-sdlc/tmp/state.md`, `gh api repos/{owner}/{repo}/issues/<N>/comments -F body=@target/rust-sdlc/tmp/state.md` | 20 |
 
-It dispatches `ci-fixer`, `pr-comment-resolver` and `rust-implementer` (see "Agents"). It never merges (H3), never changes the draft state and never applies a label.
+It dispatches `ci-fixer`, `pr-comment-resolver`, `rust-implementer` and, through the review gate, the six `gate-*-reviewer` agents (see "Agents"). The gate record is written with the Write tool under `$(git rev-parse --git-dir)/review-gate/`, inside the git directory, which is never committed. It never merges (H3), never changes the draft state and never applies a label.
+
+### /rs-sdlc-review-gate
+
+| Call | Covered by |
+| --- | --- |
+| `validate-profile.sh` | 27 |
+| `git rev-parse HEAD`, `git rev-parse --git-dir`, `git merge-base <ci.base_ref> HEAD`, `git rev-parse --verify <ci.base_ref>` | 13, 14 |
+| `git fetch origin <project.default_branch>` | 12 |
+| `git status --porcelain --untracked-files=no` | 5 |
+| `gh pr view <n> --json number,state,headRefOid` | 20 |
+| `python3 "<root>/skills/review-gate/scripts/review_gate_check.py" check --record … --head …`, the same with `render --record …` | no entry; see "Review gate calls" |
+| `docker info`, `docker compose ps --status running --quiet app` (container mode) | 28, 29 |
+
+It changes no tracked file, never commits or pushes, and dispatches only the six `gate-*-reviewer` agents (see "Agents").
+
+#### Review gate calls
+
+The script is run as `python3 "<root>/skills/review-gate/scripts/review_gate_check.py"`, and the plugin allowlist (39 rows, 66 entries) has no `python3` entry: version 0.2.0 leaves `merge-settings.sh` unchanged. In an interactive session Claude Code asks once; a headless session needs the entry `Bash(python3 "<root>/skills/review-gate/scripts/review_gate_check.py":*)` added by hand to `.claude/settings.local.json`, and without it the call is denied and the finish step ends `BLOCKED`, never passed. The script reads and prints only; it never writes the record.
 
 ### Agents
 
@@ -622,6 +644,7 @@ Agents run through the Task tool in the session that dispatches them and are hel
 | `fr-nfr-reviewer` | `fr-nfr-gate.sh --spec-path <SPECS_DIR> --iteration <n> [--pr <n>] [--advisory]` in the wrapper (27); `gh pr view <n> --json number,body,closingIssuesReferences`, `gh issue view <m> --json title,body`, `gh pr view --json number --jq .number` (20); git reads (5, 6, 7, 13, 14, 16); `docker info`, `docker compose ps --status running --quiet app` (28, 29); `mkdir -p target/rust-sdlc/logs` once per dispatch, in the foreground, before the first background target (38); `common.sh wait_log` (27) |
 | `security-auditor` | `common.sh http_probe` (27, the only network path); `git diff --name-only <base>...HEAD` and the git reads (6, 5, 7, 13, 14, 16); `docker info`, `docker compose ps --status running --quiet app` (28, 29); `id -u`, `id -g` (39); `cargo tree -i <crate>` on the host (template allow rule) or through the container route (31); `mkdir -p target/rust-sdlc/logs` once per dispatch, in the foreground, before the first background target (38); `common.sh wait_log` (27) |
 | `qa-manual-tester` | `common.sh http_probe <METHOD> <PATH> …` (27, the only network path); `docker compose logs --no-log-prefix --tail 200 app` (30); `git diff <ci.base_ref> HEAD -- <service.openapi_snapshot> <service.graphql_snapshot>` (6) |
+| `gate-fr-nfr-reviewer`, `gate-code-reviewer`, `gate-security-reviewer`, `gate-performance-reviewer`, `gate-architecture-reviewer`, `gate-qa-ops-reviewer` | read-only: Read, Glob, Grep and Bash only for git reads (`git diff`, `git log`, `git show`, `git rev-parse`; 5, 6, 7, 13) and the verification targets the lens map lists (row 1, in the background). They never edit, commit, push, label or comment |
 | `ci-fixer` | `pr-state.sh --pr <n> --json …` (27); `gh pr checks`, `gh pr view`, `gh run list`, `gh run view --log-failed --job <job-id>` (20); `gh run rerun --failed <run-id>`, at most once per head and never for a human-gated check (20); git reads (5, 6, 7, 13, 14, 16); `docker info`, `docker compose ps --status running --quiet app` (28, 29); `id -u`, `id -g` (39); `cargo tree -i <crate>` (template allow rule, container route 31); `mkdir -p target/rust-sdlc/logs` once per dispatch, in the foreground, before the first background target (38); `common.sh wait_log`, `common.sh protected_changes` (27) |
 | `pr-comment-resolver` | `get-pr-comments.sh --unresolved-only --json --pr <n>` and `ai-review-loop.sh --max-iterations 1 --diff-base <merge-base sha>` (27); `gh api graphql …` for the thread list, the reply and the resolve mutation, `gh api user`, `gh pr view`, `gh repo view` (20); git reads (5, 6, 7, 14, 16); `docker info`, `docker compose ps --status running --quiet app` (28, 29); `id -u`, `id -g` (39); `mkdir -p target/rust-sdlc/logs` once per dispatch, in the foreground, before the first background target (38); `common.sh redact`, `common.sh wait_log`, `common.sh protected_changes` (27) |
 
