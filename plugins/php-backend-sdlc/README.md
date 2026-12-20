@@ -17,6 +17,8 @@ remediation):
 - bmalph ≥ 2.11.0, and a healthy `_bmad/` workspace when one already
   exists (`bmalph doctor`; fresh repos are bootstrapped by `/sdlc-setup`)
 - `yq`, or `python3` with PyYAML
+- `python3` ≥ 3.10 (the review gate checker requires it, even when `yq` and
+  `jq` are installed)
 
 ## Install
 
@@ -68,10 +70,10 @@ triage plus the shared `review-gate` skill.
 Before a PR is marked ready, `/sdlc-finish-pr` and `/sdlc` require the
 shared review gate to pass on the head commit: six independent reviewers
 (FR/NFR, code, security, performance, architecture, QA/ops) each return
-`PASS`, with fixes routed to `php-implementer` for up to five rounds, else
-BLOCKED. The record lives in the git directory and is verified by
+`PASS`, with fixes routed to `php-implementer` for up to five rounds per PR
+(counted by the record's `round`, never reset by a new head), else BLOCKED. The record lives in the git directory and is verified by
 `skills/review-gate/scripts/review_gate_check.py`; the verdict table goes
-into the PR description. The gate is additional to the per-stage
+into the PR description (`render --head "$(git rev-parse HEAD)"`). The gate is additional to the per-stage
 reviewers. Run it alone with `/sdlc-review-gate`; the per-role lens map is
 `skills/review-gate/references/plugin-lenses.md`.
 

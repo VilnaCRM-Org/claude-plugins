@@ -64,10 +64,10 @@ creating, so a duplicate cannot be opened even on a racing re-run.
 | no managed open issue (`gh issue list --label php-backend-sdlc` matching the task) | stage 1 |
 | issue exists; `specs/<slug>/` incomplete or readiness not PASS | stage 2 |
 | readiness PASS; stories not all done (no Ralph `EXIT_SIGNAL` success) | stage 3 |
-| stories done; no zero-findings review-gate record | stage 4 |
+| stories done; no zero-findings review-stage record | stage 4 |
 | review clean; QA verdict absent | stage 5 |
 | review clean; QA verdict FAIL (loop-back, stage 3 budget remaining) | stage 3 |
-| QA PASS; PR missing, checks not green, comments unresolved, or no passing review-gate record for the current head | stage 6 |
+| QA PASS; PR missing, checks not green, comments unresolved, or no passing six-reviewer gate record for the current head | stage 6 |
 | finish-pr exit condition met | nothing to do → SUCCESS report |
 
 ### Stage 0 — setup-check
@@ -105,12 +105,21 @@ standalone as `/sdlc-review-gate`). Before the run report says
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
 ```
 
+The record names `plugin` `php-backend-sdlc`, the PR as `target`, the `round`
+(1 to 5 for that target), each reviewer's `mode` (`full` or `delta`) and a
+counts-only `security` summary; see the
+[lens map](../skills/review-gate/references/plugin-lenses.md#checker-command).
+
 A non-zero exit is not SUCCESS: if stage 6 budget remains, re-enter stage 6
 (which reruns the gate); otherwise the run ends ESCALATED with
-`blocking_finding: review-gate BLOCKED — <failing roles>`. A push after the
+`blocking_finding: review-gate BLOCKED — <failing roles>`. Gate rounds are
+counted per PR by the record's `round`, never reset by a new head or a new
+invocation, and a failing round 5 ends the run BLOCKED (never a round 6).
+Escalation text carries only `REVIEW_GATE_FAIL` lines and finding ids and
+roles, never security finding text. A push after the
 gate (a later fix, a loop-back to stage 3) changes the head and invalidates
 the record, so the gate reruns. The run report carries the gate's `render`
-table. The existing stage 4 review and the per-stage reviewers stay; the
+table (`render ... --head "$(git rev-parse HEAD)"`). The existing stage 4 review and the per-stage reviewers stay; the
 gate is additional and final.
 
 ### QA loop-back rule

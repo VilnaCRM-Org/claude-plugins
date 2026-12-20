@@ -7,6 +7,18 @@ target before running it, run it inside the project containers, and record
 a `null` mapping as capability-absent in `evidence` instead of skipping the
 role. A thresholds failure is a finding: never lower a `quality.*` value.
 
+## Checker command
+
+```text
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py"
+```
+
+This is the `<checker command>` of the review-gate skill; it matches the quoted
+allow entry that `/sdlc-setup` writes. The record this plugin writes carries
+`plugin` `php-backend-sdlc`, a `target` (`PR #<n>` for a pull request, else the
+task or issue id), the `round` for that target, a `mode` per reviewer, and a
+counts-only `security` summary.
+
 ## Requirement source
 
 - The spec bundle `specs/<slug>/` written by `/sdlc-plan` (PRD, epics,

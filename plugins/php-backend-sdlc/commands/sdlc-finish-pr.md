@@ -143,18 +143,30 @@ report instead of failing (NFR-4).
    to `php-implementer`; this command commits and pushes the fix, then
    re-polls `gh pr checks` once (re-enter counter A if it regressed and
    has budget) and re-runs the gate on the new head. Each gate round is
-   one iteration of counter C (`review_gate iteration <c>/5`). Then run:
+   one iteration of counter C (`review_gate iteration <c>/5`). C is the
+   `round` of the records for this PR (`target` `PR #<n>`) under
+   `$(git rev-parse --git-dir)/review-gate/`: the next round is the highest
+   existing `round` plus one (1 when none). It is never reset by a new head
+   or a new invocation, and after a failing round 5 the run is BLOCKED —
+   never start round 6. Write each record with `plugin`
+   `php-backend-sdlc`, that `target` and `round`, a `mode` per reviewer and
+   a counts-only `security` summary (see the
+   [lens map](../skills/review-gate/references/plugin-lenses.md#checker-command)).
+   Then run:
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
    Non-zero exit is BLOCKED: escalate with
-   `blocking_finding: review-gate BLOCKED — <failing roles>`. A push after
+   `blocking_finding: review-gate BLOCKED — <failing roles>` (only
+   `REVIEW_GATE_FAIL` lines and finding ids and roles, never security
+   finding text). A push after
    the gate invalidates it (the head changed), so any later push reruns
    the gate. On exit 0, refresh the PR description with `gh pr edit`,
    appending the output of `review_gate_check.py render --record
-   "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"`
+   "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+   --head "$(git rev-parse HEAD)"`
    as the "Review gate" table (security row is counts-only). The
    existing `fr-nfr-reviewer`, `code-quality-reviewer` and
    `security-auditor` results stay required; the gate is additional and
@@ -185,7 +197,9 @@ comment source when no reviewer app exists (NFR-4).
 THREE separate counters, `MAX_ITERATIONS=5` EACH: `ci_fix <a>/5`,
 `comment_resolution <b>/5` and `review_gate <c>/5`. Restate the active
 counter every turn. Budgets are independent — spending one never
-consumes another, and exhausting any one escalates.
+consumes another, and exhausting any one escalates. Counter C is the
+exception to "restart per invocation": it is read from the record's `round`
+for this PR, so a rerun resumes it.
 
 ## Failure escalation
 

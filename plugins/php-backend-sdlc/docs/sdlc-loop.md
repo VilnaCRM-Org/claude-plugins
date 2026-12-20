@@ -26,8 +26,8 @@ user: /sdlc "task text"
         ├─ ci-fixer loop <=5 ──► checks green (or skip-with-report)
         ├─ pr-comment-resolver loop <=5 (get-pr-comments.sh) ──► 0 unresolved
         │     └─[no reviewer app]── ai-review-loop.sh findings as source
-        ├─ review gate (six isolated reviewers, php-implementer fixes) loop <=5
-        │     └─ review_gate_check.py check on HEAD ──[non-zero]──► BLOCKED
+        ├─ review gate (six isolated reviewers, php-implementer fixes) <=5 rounds per PR
+        │     └─ review_gate_check.py check --head HEAD ──[non-zero]──► BLOCKED
         └─ exit: SUCCESS run report (issue, specs, PR, gate table linked)
 ```
 

@@ -20,7 +20,8 @@ The command runs the following in order, aborting on the first hard failure.
 1. **Preflight** — runs `scripts/setup-preflight.sh --report`. Checks the git
    work tree, the `claude` and `gh` CLIs (with version floors), `gh`
    authentication, the bmalph version/doctor state, the YAML toolchain
-   (`yq` or `python3` + PyYAML), and the JSON toolchain (`jq` or `python3`).
+   (`yq` or `python3` + PyYAML), the JSON toolchain (`jq` or `python3`), and
+   `python3` ≥ 3.10 for the review gate checker.
    On any FAIL the command aborts before
    touching the repository (see [failing preflight](#what-a-failing-preflight-looks-like)).
 2. **BMAD bootstrap (fresh repo only)** — if `_bmad/` is absent, runs

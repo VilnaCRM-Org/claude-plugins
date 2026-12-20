@@ -51,7 +51,7 @@ not ready until it passes on the current head commit.
 4. Print the result table:
 
    ```bash
-   python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+   python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
 ## Loop & exit condition
@@ -62,13 +62,18 @@ record is keyed by head sha, so a new head needs a new run.
 
 ## Iteration guard
 
-`MAX_ITERATIONS=5`: one iteration is one gate round (reviewers, then the
-implementer fix and push). Restate `review_gate iteration <n>/5` every
-turn. A fifth failing round ends the run as BLOCKED.
+`MAX_ITERATIONS=5` per target (the PR, or the task id): one iteration is
+one gate round (reviewers, then the implementer fix and push). The counter
+`<n>` is the record's `round` for this target: before starting, read the
+highest `round` among the records under `$(git rev-parse --git-dir)/review-gate/`
+whose `target` matches and use that plus one (1 when none). A new head or a
+new invocation never resets it. Restate `review_gate iteration <n>/5` every
+turn. A failing round 5 ends the run as BLOCKED; never start round 6, edit
+`round`, or open a fresh target to restart the count.
 
 ## Failure escalation
 
-On a fifth failing round, a reviewer that cannot run, or a missing
+On a failing round 5, a reviewer that cannot run, or a missing
 requirement source, emit the canonical report and stop:
 
 ```text
@@ -77,9 +82,11 @@ stage: review-gate       iteration: <n>/5
 exit_condition: review_gate_check.py exits 0 on the current head
 status: NOT MET
 blocking_finding: <first failing role and its REVIEW_GATE_FAIL reason>
-iteration_log: <one line per round: failing roles + remediation summary>
+iteration_log: <one line per round: failing roles + finding ids>
 recommended_action: <human next step, e.g. owner decision for a PARTIAL requirement>
 === END ===
 ```
 
-Never include security finding details in the report; counts only.
+The report, `iteration_log` and any progress comment carry only
+`REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding
+text.
