@@ -5,7 +5,9 @@ Claude Code plugin: GitHub issue creation, BMAD-method planning,
 bmalph/Ralph autonomous implementation, multi-skill code review with an
 FR/NFR gate and a mandatory accessibility gate, black-box visual / E2E /
 Lighthouse QA, CI auto-fix, and AI review-comment resolution — looping
-until the PR is finished.
+until the PR is finished. A shared six-reviewer review gate (FR/NFR, code,
+security, performance, architecture, QA/ops) is the final blocking step before
+any finish: the PR is not finished until it passes on the head commit.
 
 The frontend twin of `php-backend-sdlc`: same staged loop, gates, and
 guards, retargeted to a React 18 + TypeScript + Material UI v7 + Emotion
@@ -64,7 +66,8 @@ the [schema reference](docs/profile-schema.md) for every key.
 | `/fe-sdlc-implement` | 3 | bmalph/Ralph implementation, parallel story dispatch, breaker safety |
 | `/fe-sdlc-review` | 4 | Skill triage, multi-lens review, FR/NFR + accessibility gate loop |
 | `/fe-sdlc-qa` | 5 | Black-box visual + E2E + Lighthouse + a11y verification against the acceptance criteria |
-| `/fe-sdlc-finish-pr` | 6 | PR creation, CI-fix loop, comment-resolution loop |
+| `/fe-sdlc-finish-pr` | 6 | PR creation, CI-fix loop, comment-resolution loop, then the blocking review gate |
+| `/fe-sdlc-review-gate` | 6 | Run the six-reviewer review gate (FR/NFR, code, security, performance, architecture, QA/ops) on a PR or branch head and print the verdict table |
 | `/fe-sdlc-request-reviews` | 6 | Ask CodeRabbit / cubic for a (re-)review with the exact mentions and the one-per-hour cadence; report reviewers no mention can reach |
 | `/fe-sdlc-skill-compile` | — | Compile a repository-learned skill (e.g. autoharness) into a shape-generalized, lint-clean plugin skill |
 
@@ -76,7 +79,7 @@ benefit from fan-out and unattended repetition (see
 
 | Workflow | Purpose |
 | --- | --- |
-| `/react-frontend-sdlc:fe-sdlc-pr-until-green` | Run the mandatory BMAD FR/NFR gate on the PR head, request CodeRabbit / cubic with the right mentions, wait, fix CI and review threads, push, repeat until every reachable reviewer approves the head and CI and the FR/NFR gate are green |
+| `/react-frontend-sdlc:fe-sdlc-pr-until-green` | Run the mandatory BMAD FR/NFR gate on the PR head, request CodeRabbit / cubic with the right mentions, wait, fix CI and review threads, push, repeat until every reachable reviewer approves the head and CI and the FR/NFR gate are green, then run the six-reviewer review gate on the final head before reporting SUCCESS |
 | `/react-frontend-sdlc:fe-sdlc-review-panel` | Stage-4 review as parallel lenses (quality, FR/NFR, a11y per family, technique skills) with three-refuter verification and fix rounds until zero new findings |
 | `/react-frontend-sdlc:fe-sdlc-fr-nfr-review` | The BMAD FR/NFR review gate as a bounded loop, mandatory for every PR: verify against the `specs/<slug>/` bundle, or the PR description and linked issues when there is none (plus the baseline NFR catalog), run fr-nfr-reviewer once per iteration, fix every new finding at its root cause, repeat until zero new findings with verdict PASS; an untraceable change or a gate that could not run escalates, never skips |
 | `/react-frontend-sdlc:fe-sdlc-feature` | The whole loop for one planned feature: setup check, plan resolution, parallel story implementation, review panel, FR/NFR gate, QA, PR, then pr-until-green |
@@ -86,16 +89,17 @@ deterministic sensor that classifies every AI reviewer against the current
 head (`APPROVED`, `NOT_APPROVED`, `REQUESTED`, `STALE`, `NONE`, `SKIPPED`) and
 renders one verdict — `BLOCKED`, `FIX`, `REQUEST`, `WAIT`, or `READY`.
 
-Commands delegate to seven subagents (react-implementer,
+Commands delegate to thirteen subagents (react-implementer,
 code-quality-reviewer, fr-nfr-reviewer, qa-visual-tester, ci-fixer,
-pr-comment-resolver, accessibility-auditor) and an 86-skill library with
+pr-comment-resolver, accessibility-auditor, and the six `gate-*-reviewer`
+agents of the review gate) and an 87-skill library with
 applicability triage — `skills/AI-AGENT-GUIDE.md` and
 `skills/SKILL-DECISION-GUIDE.md` decide which skills load per task and
 require every skill verdict to be recorded (no silent skips). The library
 spans architecture, code organization, complexity, frontend component
 development, quality, testing, performance/accessibility, CI, review,
 documentation, observability, load testing, Figma design check, plus the
-BMAD planning and FR/NFR-gate skills — those 19 are the **process skills**.
+BMAD planning and FR/NFR-gate skills — those 20 are the **process skills**.
 The other 67 are the **technique library**: gotchas learned by agents while
 working in the reference repositories (Stryker, Storybook, Playwright, qlty,
 dependency-cruiser, Bats, GitHub PR flow, CI diagnosis, MUI/a11y details),

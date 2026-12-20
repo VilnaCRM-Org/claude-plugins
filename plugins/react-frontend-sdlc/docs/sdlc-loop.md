@@ -33,7 +33,9 @@ user: /fe-sdlc "task text | issue URL"
         ├─ FR/NFR gate loop <=3 (counter C, fe-sdlc-fr-nfr-review on the head) ──► gate green
         ├─ pr-comment-resolver loop <=5 (counter B, get-pr-comments.sh) ──► 0 unresolved
         │     └─[no reviewer app]── ai-review-loop.sh findings as the comment source
-        └─ exit: SUCCESS run report (issue, specs, PR, reports linked)
+        ├─ review gate loop <=5 (counter D, review-gate skill: six isolated reviewers on the final head,
+        │     fixes via react-implementer, review_gate_check.py exit 0) ──► gate PASS
+        └─ exit: SUCCESS run report (issue, specs, PR, review-gate table linked)
 ```
 
 ## Exit conditions and guards
@@ -43,15 +45,15 @@ verifiably met — `/fe-sdlc` re-checks each condition itself (re-reads the
 issue, re-checks `readiness.md`, re-runs the review/a11y gate, re-runs
 `gh pr checks`) rather than trusting the stage's own success report.
 
-| #   | Stage       | Exit condition                                                                   | Guard                                                                      |
-| --- | ----------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| 0   | setup-check | valid `.claude/react-sdlc.yml`, preflight fresh                                  | halt → instruct `/fe-sdlc-setup` (never auto-generate the profile in-loop) |
-| 1   | issue       | GitHub issue URL exists with testable AC + `react-frontend-sdlc` label           | 5 iterations                                                               |
-| 2   | plan        | `specs/<slug>/` chain complete, readiness PASS                                   | 5 iterations                                                               |
-| 3   | implement   | Ralph `EXIT_SIGNAL` success, all stories done                                    | 5 iterations + circuit breaker                                             |
-| 4   | review      | zero new findings in last gate iteration AND a11y gate clean AND quality PASS    | 5 iterations                                                               |
-| 5   | qa          | QA verdict PASS — visual + E2E + Lighthouse + a11y (FAIL routes back to stage 3) | 5 iterations                                                               |
-| 6   | finish-pr   | CI green (or skip-with-note) + FR/NFR gate green on head + 0 open AI comments    | 5 iterations (three counters: CI fix, comments, FR/NFR gate max 3)         |
+| #   | Stage       | Exit condition                                                                                           | Guard                                                                                |
+| --- | ----------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 0   | setup-check | valid `.claude/react-sdlc.yml`, preflight fresh                                                          | halt → instruct `/fe-sdlc-setup` (never auto-generate the profile in-loop)           |
+| 1   | issue       | GitHub issue URL exists with testable AC + `react-frontend-sdlc` label                                   | 5 iterations                                                                         |
+| 2   | plan        | `specs/<slug>/` chain complete, readiness PASS                                                           | 5 iterations                                                                         |
+| 3   | implement   | Ralph `EXIT_SIGNAL` success, all stories done                                                            | 5 iterations + circuit breaker                                                       |
+| 4   | review      | zero new findings in last gate iteration AND a11y gate clean AND quality PASS                            | 5 iterations                                                                         |
+| 5   | qa          | QA verdict PASS — visual + E2E + Lighthouse + a11y (FAIL routes back to stage 3)                         | 5 iterations                                                                         |
+| 6   | finish-pr   | CI green (or skip-with-note) + FR/NFR gate green on head + 0 open AI comments + review gate PASS on head | 5 iterations (four counters: CI fix, comments, FR/NFR gate max 3, review gate max 5) |
 
 ## Loop-backs
 
@@ -78,9 +80,9 @@ bound the run. Two stages carry more than one counter:
   attempts/resumes) plus Ralph's own circuit breaker; EITHER tripping
   ends the stage. A breaker trip is terminal even on iteration 1 and does
   NOT consume the remaining stage iterations.
-- **finish-pr** — three independent counters: CI-fix (A) and
-  comment-resolution (B) at `MAX_ITERATIONS=5` each, and the FR/NFR gate
-  (C) at 3; spending one never consumes another, and exhausting any of them
+- **finish-pr** — four independent counters: CI-fix (A) and
+  comment-resolution (B) at `MAX_ITERATIONS=5` each, the FR/NFR gate
+  (C) at 3, and the review gate (D) at 5; spending one never consumes another, and exhausting any of them
   escalates.
 
 The QA→implement loop-back does not refresh stage 3's budget: the
@@ -104,12 +106,16 @@ recommended_action: <human next step>
 === END ===
 ```
 
-Two invariants make the block non-negotiable. The accessibility gate is
+Three invariants make the block non-negotiable. The accessibility gate is
 mandatory: an `accessibility-auditor` WCAG 2.2 AA finding blocks the
 stage-4 verdict exactly like an FR/NFR finding and never silently defers
 to stage 5 QA. The Ralph circuit breaker is surfaced, never reset,
 restarted around, or tampered with — a trip is a human-attention signal,
-and resetting it discards the evidence.
+and resetting it discards the evidence. The review gate is the third: no
+finish step, ready-for-review mark or SUCCESS report exists until
+`review_gate_check.py check` exits 0 on the current head; a push after the
+check changes the head and invalidates it. It is additional to the FR/NFR and
+accessibility gates and never replaces them.
 
 ## Resumability
 
@@ -137,9 +143,9 @@ resumes at stage 3 (loop-back) while stage 3 budget remains.
 
 - **SUCCESS** — stage 6's exit condition met (CI green, or skip-with-note when
   CI is absent, + the `BMAD FR/NFR Review Gate` status green on the PR head,
-  never skipped, + zero unresolved AI review comments); the run report links the
-  issue, the specs chain,
-  and the PR.
+  never skipped, + zero unresolved AI review comments, + the review gate passing
+  on the head, never skipped); the run report links the issue, the specs chain,
+  and the PR and carries the review-gate table.
 - **ESCALATED** — a guard breached, Ralph's circuit breaker tripped
   (never reset by the plugin), or setup-check failed. The run report
   embeds the failing stage's escalation block.
@@ -164,7 +170,10 @@ benefit from fan-out and unattended repetition — see
   their reviews, dispatches `ci-fixer` and `pr-comment-resolver`, pushes,
   runs the mandatory FR/NFR gate on any head whose gate status is missing or failed,
   and repeats until every reachable reviewer approves the head and CI and
-  the FR/NFR gate are green. Its exit condition is stage 6's, made verifiable.
+  the FR/NFR gate are green, then runs the six-reviewer review gate on the final
+  head (a gate that pushes fixes moves the head, so the PR is re-read and the
+  gate re-runs) before reporting SUCCESS. Its exit condition is stage 6's, made
+  verifiable.
 - `/react-frontend-sdlc:fe-sdlc-review-panel` runs stage 4 with every
   lens in parallel and three refuters per finding.
 - `/react-frontend-sdlc:fe-sdlc-fr-nfr-review` runs the stage-4 BMAD

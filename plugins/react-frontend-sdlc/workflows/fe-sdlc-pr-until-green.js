@@ -1,7 +1,7 @@
 export const meta = {
   name: 'fe-sdlc-pr-until-green',
   description:
-    'Finish a pull request with its AI reviewers and the mandatory BMAD FR/NFR gate: run the FR/NFR review gate on every PR head that lacks a green gate status, request CodeRabbit and cubic with the exact mentions, wait for their reviews, fix CI failures and review threads, push, and repeat until CI and the FR/NFR gate are green on the head and every reachable reviewer approves it',
+    'Finish a pull request with its AI reviewers and the mandatory BMAD FR/NFR gate: run the FR/NFR review gate on every PR head that lacks a green gate status, request CodeRabbit and cubic with the exact mentions, wait for their reviews, fix CI failures and review threads, push, and repeat until CI and the FR/NFR gate are green on the head and every reachable reviewer approves it, then pass the six-reviewer review gate on the final head before reporting SUCCESS',
   whenToUse:
     'After a feature is implemented and pushed to a PR branch. Give it the PR number or URL; it loops request → wait → fix → push with bounded counters and ends SUCCESS, SUCCESS-WITH-REPORT, or ESCALATED.',
   phases: [
@@ -11,13 +11,15 @@ export const meta = {
     { title: 'Fix', detail: 'ci-fixer, then pr-comment-resolver' },
     { title: 'FR/NFR gate', detail: 'fe-sdlc-fr-nfr-review on the PR head — mandatory for every PR' },
     { title: 'Publish', detail: 'commit and push the working tree' },
+    { title: 'Review gate', detail: 'six-reviewer review-gate skill on the final head — blocking before SUCCESS' },
   ],
 }
 
 // ---------------------------------------------------------------------------
 // Arguments: a PR number, a PR URL, "<n> --reviewers cubic", or an object
 // { pr, reviewers, requiredChecks, maxFixRounds, maxWaitRounds, maxGateRounds,
-// waitSeconds }. The FR/NFR gate has no opt-out: it is required on every PR.
+// waitSeconds, maxReviewGateRounds }. The FR/NFR gate and the review gate have no
+// opt-out: both are required on every PR.
 // ---------------------------------------------------------------------------
 const OPTS = {
   pr: null,
@@ -27,6 +29,7 @@ const OPTS = {
   maxWaitRounds: 6,
   maxRequestRounds: 3,
   maxGateRounds: 3,
+  maxReviewGateRounds: 3,
   waitSeconds: 540,
 }
 function readArgs(raw) {
@@ -220,10 +223,64 @@ function publishPrompt(state, iteration, changes) {
   ].join('\n')
 }
 
+const REVIEW_GATE_SCHEMA = {
+  type: 'object',
+  required: ['result', 'head', 'rounds', 'check_exit'],
+  properties: {
+    result: { type: 'string', enum: ['PASS', 'BLOCKED'] },
+    head: { type: 'string' },
+    rounds: { type: 'integer' },
+    check_exit: { type: 'integer' },
+    table: { type: 'string' },
+    failing: { type: 'array', items: { type: 'string' } },
+  },
+}
+
+function reviewGatePrompt(state, round) {
+  return [
+    PLUGIN_ROOT,
+    '',
+    `review_gate run ${round}/${OPTS.maxReviewGateRounds} on PR #${state.pr} (${state.url || ''}), head ${state.head}.`,
+    'Run the review-gate skill as "$P/skills/review-gate/SKILL.md" describes: six isolated reviewers (fr-nfr, code, security, performance, architecture, qa-ops) on the head commit, with the lens map in "$P/skills/review-gate/references/plugin-lenses.md".',
+    'Route every FAIL finding and open condition to the react-implementer agent, commit with hooks enabled and push (never force-push, never --no-verify), then re-run the reviewers per the skill loop. Stop at the skill round cap of 5.',
+    'When the loop ends, verify the record on the CURRENT head:',
+    '  python3 "$P/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"',
+    'Then render the table with the same script (`render --record ...`).',
+    'Return result PASS only when the check exits 0; otherwise BLOCKED with the failing REVIEW_GATE_FAIL lines in `failing`. Return head = `git rev-parse HEAD`, rounds used, check_exit = the check exit code, and table = the rendered Markdown. Never edit the record to make it pass and never post vulnerability details.',
+  ].join('\n')
+}
+
+// The six-reviewer review gate is the final blocking step: SUCCESS requires a
+// PASS recorded on the head the sensor reported. A gate that pushed fixes moved
+// the head, so the loop re-reads the PR (CI, threads, FR/NFR gate, reviewers)
+// and the gate runs again on the new head.
+async function runReviewGate() {
+  if (counters.review >= OPTS.maxReviewGateRounds) {
+    return report('ESCALATED', {
+      escalation: escalation(`review gate did not settle on a stable head after ${OPTS.maxReviewGateRounds} runs (last head ${String(state.head).slice(0, 7)})`, 'read the review-gate record under .git/review-gate/, resolve the failing reviewers by hand, then re-run'),
+    })
+  }
+  counters.review += 1
+  phase('Review gate')
+  const rg = await agent(reviewGatePrompt(state, counters.review), {
+    label: `review-gate ${counters.review}/${OPTS.maxReviewGateRounds}`,
+    phase: 'Review gate',
+    schema: REVIEW_GATE_SCHEMA,
+  })
+  if (!rg || rg.result !== 'PASS' || rg.check_exit !== 0) {
+    return report('ESCALATED', {
+      escalation: escalation(`review gate BLOCKED on head ${String(state.head).slice(0, 7)} — ${(rg?.failing || []).join('; ') || 'no result'}`, 'resolve the failing reviewers (owner decision or fix), then re-run; the review gate is mandatory and cannot be skipped'),
+      review_gate: rg || null,
+    })
+  }
+  note(`review gate ${counters.review}/${OPTS.maxReviewGateRounds} → PASS rounds=${rg.rounds} head=${String(rg.head).slice(0, 7)}`)
+  return { passed: rg }
+}
+
 // ---------------------------------------------------------------------------
 // The loop.
 // ---------------------------------------------------------------------------
-const counters = { fix: 0, wait: 0, request: 0, gate: 0 }
+const counters = { fix: 0, wait: 0, request: 0, gate: 0, review: 0 }
 const journal = []
 const degradeNotes = new Set()
 let unreachable = new Set()
@@ -234,8 +291,8 @@ function note(line) { journal.push(line); log(line) }
 function escalation(finding, action) {
   return [
     '=== SDLC ESCALATION ===',
-    `stage: pr-until-green   iteration: fix ${counters.fix}/${OPTS.maxFixRounds}, gate ${counters.gate}/${OPTS.maxGateRounds}, wait ${counters.wait}/${OPTS.maxWaitRounds}, request ${counters.request}/${OPTS.maxRequestRounds}`,
-    'exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved review threads + every reachable AI reviewer approves the head',
+    `stage: pr-until-green   iteration: fix ${counters.fix}/${OPTS.maxFixRounds}, gate ${counters.gate}/${OPTS.maxGateRounds}, wait ${counters.wait}/${OPTS.maxWaitRounds}, request ${counters.request}/${OPTS.maxRequestRounds}, review_gate ${counters.review}/${OPTS.maxReviewGateRounds}`,
+    'exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved review threads + every reachable AI reviewer approves the head + review gate PASS on the head',
     'status: NOT MET',
     `blocking_finding: ${finding}`,
     `iteration_log: ${journal.join(' | ')}`,
@@ -362,9 +419,16 @@ while (true) {
     if (!['green', 'none'].includes(state.ci.status) || state.fr_nfr?.status !== 'success' || state.unresolved.total > 0 || state.reviewers.some((r) => !['APPROVED', 'SKIPPED'].includes(r.status))) {
       return report('ESCALATED', { escalation: escalation('sensor reported READY with contradicting facts', 'upgrade the plugin; the sensor and the workflow disagree') })
     }
+    const gated = await runReviewGate()
+    if (!gated.passed) return gated
+    if (gated.passed.head !== state.head) {
+      note(`review gate moved the head ${String(state.head).slice(0, 7)} → ${String(gated.passed.head).slice(0, 7)}; re-reading the PR`)
+      state = await snapshot(0)
+      continue
+    }
     const skipped = (state.reviewers || []).filter((r) => r.status === 'SKIPPED')
     const result = degradeNotes.size || skipped.length || unreachable.size ? 'SUCCESS-WITH-REPORT' : 'SUCCESS'
-    return report(result, { exit_condition: 'met' })
+    return report(result, { exit_condition: 'met', review_gate: gated.passed })
   }
 
   if (state.verdict === 'BLOCKED') {

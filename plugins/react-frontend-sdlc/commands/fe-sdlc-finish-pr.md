@@ -1,11 +1,12 @@
 ---
-description: "Create or update the PR, then drive the CI-fix, mandatory BMAD FR/NFR gate and comment-resolution loops until checks and the FR/NFR gate are green on the head and zero AI review comments remain unresolved"
+description: "Create or update the PR, then drive the CI-fix, mandatory BMAD FR/NFR gate and comment-resolution loops until checks and the FR/NFR gate are green on the head and zero AI review comments remain unresolved, then pass the six-reviewer review gate before reporting the PR finished"
 argument-hint: "[slug | PR-URL]"
 ---
 
 # /fe-sdlc-finish-pr — PR finishing loops (FR-8)
 
-Stage 6 of the SDLC loop. Three independent bounded loops finish the PR:
+Stage 6 of the SDLC loop. Three independent bounded loops finish the PR,
+and the six-reviewer review gate closes it:
 `ci-fixer` until all checks are green, the BMAD FR/NFR gate until its
 `BMAD FR/NFR Review Gate` commit status is green on the current head, and
 `pr-comment-resolver` until zero review comments remain unresolved. Each
@@ -13,8 +14,12 @@ loop keeps its OWN iteration counter. Counter A owns every check EXCEPT
 the `BMAD FR/NFR Review Gate` status: a red gate is never handed to
 `ci-fixer`, it is routed through counter C. The FR/NFR gate is **mandatory for
 every PR** — spec-planned or not — and has no degrade path: a PR whose
-head lacks a green gate status is never finished. Every other missing external capability degrades with a
-report instead of failing (NFR-4).
+head lacks a green gate status is never finished. The
+[review gate](../skills/review-gate/SKILL.md) is the final blocking step
+(step 6): no SUCCESS report, ready-for-review mark or PR close-out is produced
+until it passes on the current head, and it has no degrade path either. Every
+other missing external capability degrades with a report instead of failing
+(NFR-4).
 
 ## Inputs
 
@@ -169,9 +174,10 @@ report instead of failing (NFR-4).
    on regression, re-enter the CI loop if counter A still has budget,
    otherwise escalate.
 
-5. **Final status** — SUCCESS when checks are green (or CI was
+5. **Final status** — ready for the review gate when checks are green (or CI was
    skipped-with-report) AND the `BMAD FR/NFR Review Gate` status is
-   `success` on the current head AND zero comments remain unresolved. Confirm the
+   `success` on the current head AND zero comments remain unresolved (SUCCESS
+   additionally needs step 6). Confirm the
    claim with the bundled sensor rather than from memory — its `READY`
    verdict is the exit condition, and its `REVIEWER:` lines show whether
    each AI reviewer approved the current head:
@@ -217,47 +223,78 @@ report instead of failing (NFR-4).
 
    Either route may instead hand the PR to the
    `fe-sdlc-pr-until-green` workflow, which drives this loop unattended. If ANY
-   degrade path was taken, the status is SUCCESS-WITH-REPORT and the
-   summary lists every degrade note (the FR/NFR gate is never one).
-   Always print: PR URL, checks state, FR/NFR gate state, unresolved
-   count, counters used (`A <a>/5`, `B <b>/5`, `C <c>/3`), degrade notes.
+   degrade path was taken, the final status is SUCCESS-WITH-REPORT and the
+   summary lists every degrade note (neither the FR/NFR gate nor the review
+   gate is ever one). A `READY` verdict is not yet SUCCESS: continue to
+   step 6.
+
+6. **Review gate — counter D** — the last blocking step, run after the last
+   code change is pushed and before the PR is marked ready or reported
+   finished. Run the [review-gate skill](../skills/review-gate/SKILL.md)
+   (lens map `skills/review-gate/references/plugin-lenses.md`; requirement
+   source `specs/<slug>/`, else the PR description and its linked issues) on
+   the current head. It is additional to the FR/NFR gate, the accessibility
+   gate and `/fe-sdlc-review`, which stay in force. Route every gate finding
+   to `react-implementer`; THE COMMAND commits and pushes the fixes. Then
+   verify the record on the current head:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+   ```
+
+   - Exit 0 — the gate passed on this head. Render the table with the same
+     script (`render --record ...`) and put it in the PR description
+     (`gh pr edit`). Only now is the PR finished.
+   - Non-zero — BLOCKED for this head: route the findings, push, and run the
+     gate again. A push after the gate (including the gate's own fixes)
+     changes the head and invalidates the record, so re-run step 5 on the new
+     head first (CI, the FR/NFR gate and comments can move), then step 6
+     again. One gate run-fix-push cycle is one iteration of counter D
+     (`review_gate iteration <d>/5`). An exhausted counter, or a gate that
+     ends `## Review Gate: BLOCKED`, escalates — the gate is never skipped
+     and its record is never edited to pass.
+
+   Always print: PR URL, checks state, FR/NFR gate state, review gate state
+   with the rendered table, unresolved count, counters used (`A <a>/5`,
+   `B <b>/5`, `C <c>/3`, `D <d>/5`), degrade notes.
 
 ## Loop & exit condition
 
 Three independent loops, re-checked per their own iterations: counter A
 re-polls checks, counter B re-fetches unresolved threads, counter C
-re-runs the FR/NFR gate on the current head. Exit condition (FR-1 stage
+re-runs the FR/NFR gate on the current head; counter D re-runs the review
+gate after them. Exit condition (FR-1 stage
 table): **CI green + BMAD FR/NFR Review Gate green on the head + 0
-unresolved AI review comments** — where "CI green" is
+unresolved AI review comments + review gate PASS on the head** — where "CI green" is
 satisfied-with-report when no checks exist (the FR/NFR gate never is), and the agent-run AI review loop substitutes as the comment
 source when no reviewer app exists (NFR-4).
 
 ## Iteration guard
 
-THREE separate counters: `ci_fix <a>/5` and `comment_resolution <b>/5`
-(`MAX_ITERATIONS=5` each), and `fr_nfr_gate <c>/3`. Restate the active counter every turn.
+FOUR separate counters: `ci_fix <a>/5` and `comment_resolution <b>/5`
+(`MAX_ITERATIONS=5` each), `fr_nfr_gate <c>/3`, and `review_gate <d>/5`. Restate the active counter every turn.
 Budgets are independent — spending one never consumes the other, and
 exhausting any one escalates.
 
 ## Failure escalation
 
 Escalate — emit the canonical report and stop — on ANY of: any counter
-breaching (A, B, or C); a step-1 PR-state/create blocking finding
+breaching (A, B, C, or D); a review gate that ends BLOCKED; a step-1 PR-state/create blocking finding
 (merged, closed, or `gh pr create` failure); a `ci-fixer` `BLOCKED`
 return in step 2; or an escalated FR/NFR gate run (no requirement
 source, a runner that could not run and post its status, a checkout not
 at the PR head, or the gate's own iteration budget). The escalation is
 identical in form for every case; the `blocking_finding` line names the
 cause, and the `iteration` line carries whatever counter values had been
-reached (`A 0/5, B 0/5, C 0/3` for a pre-loop step-1/step-2 block):
+reached (`A 0/5, B 0/5, C 0/3, D 0/5` for a pre-loop step-1/step-2 block):
 
 ```text
 === SDLC ESCALATION ===
-stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/3
-exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved AI review comments
+stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/3, D <d>/5
+exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved AI review comments + review gate PASS on the head
 status: NOT MET
-blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>">
-iteration_log: <one line per iteration, all three counters>
+blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>", OR "review gate BLOCKED — <failing roles>">
+iteration_log: <one line per iteration, all four counters>
 recommended_action: <human next step>
 === END ===
 ```

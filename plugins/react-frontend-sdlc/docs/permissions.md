@@ -12,6 +12,17 @@ automatically, while Bash commands still need to be covered by the
 allowlist below. This is the plugin-wide default and the only mode its
 scripts use.
 
+## Review gate
+
+The review gate runs its reviewers as isolated subagents or fresh `claude -p`
+sessions and writes its record under `$(git rev-parse --git-dir)/review-gate/`,
+so it never publishes a commit status and needs no extra token. The checker
+(`skills/review-gate/scripts/review_gate_check.py`) is run with `python3` and
+reads only that record. It is a plain `python3` call outside the six-entry
+allowlist below, so a repository that wants it unprompted adds
+`Bash(python3 *review_gate_check.py:*)` itself. Fixes are committed and
+pushed by the finish step, never by a reviewer.
+
 ## Publishing the FR/NFR gate status
 
 `scripts/fr-nfr-gate.sh` posts the mandatory `BMAD FR/NFR Review Gate`

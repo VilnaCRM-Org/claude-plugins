@@ -24,15 +24,15 @@ each with the structured run report below.
 
 ### Stage table (FR-1)
 
-| #   | Stage       | Delegates to                   | Exit condition                                                                   | Guard                                                                  |
-| --- | ----------- | ------------------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 0   | setup-check | profile + preflight validation | valid `.claude/react-sdlc.yml`, preflight fresh                                  | halt → instruct `/fe-sdlc-setup` (never auto-generate profile in-loop) |
-| 1   | issue       | `/fe-sdlc-issue`               | GitHub issue URL exists with testable AC                                         | 5 iterations                                                           |
-| 2   | plan        | `/fe-sdlc-plan`                | `specs/` chain complete, readiness PASS                                          | 5 iterations                                                           |
-| 3   | implement   | `/fe-sdlc-implement`           | Ralph `EXIT_SIGNAL` success, all stories done                                    | 5 iterations + circuit breaker                                         |
-| 4   | review      | `/fe-sdlc-review`              | zero new findings in last gate iteration; a11y gate clean                        | 5 iterations                                                           |
-| 5   | qa          | `/fe-sdlc-qa`                  | QA verdict PASS — visual + E2E + Lighthouse + a11y (FAIL routes back to stage 3) | 5 iterations                                                           |
-| 6   | finish-pr   | `/fe-sdlc-finish-pr`           | CI green + FR/NFR gate green on the head + 0 unresolved AI review comments       | 5 iterations (FR/NFR gate: 3)                                          |
+| #   | Stage       | Delegates to                   | Exit condition                                                                                            | Guard                                                                  |
+| --- | ----------- | ------------------------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 0   | setup-check | profile + preflight validation | valid `.claude/react-sdlc.yml`, preflight fresh                                                           | halt → instruct `/fe-sdlc-setup` (never auto-generate profile in-loop) |
+| 1   | issue       | `/fe-sdlc-issue`               | GitHub issue URL exists with testable AC                                                                  | 5 iterations                                                           |
+| 2   | plan        | `/fe-sdlc-plan`                | `specs/` chain complete, readiness PASS                                                                   | 5 iterations                                                           |
+| 3   | implement   | `/fe-sdlc-implement`           | Ralph `EXIT_SIGNAL` success, all stories done                                                             | 5 iterations + circuit breaker                                         |
+| 4   | review      | `/fe-sdlc-review`              | zero new findings in last gate iteration; a11y gate clean                                                 | 5 iterations                                                           |
+| 5   | qa          | `/fe-sdlc-qa`                  | QA verdict PASS — visual + E2E + Lighthouse + a11y (FAIL routes back to stage 3)                          | 5 iterations                                                           |
+| 6   | finish-pr   | `/fe-sdlc-finish-pr`           | CI green + FR/NFR gate green on the head + 0 unresolved AI review comments + review gate PASS on the head | 5 iterations (FR/NFR gate: 3, review gate: 5)                          |
 
 ### Resumability — artifact → stage detection
 
@@ -56,18 +56,19 @@ stage 2. Only when no managed issue matches does the run enter stage 1,
 and stage 1 itself (`/fe-sdlc-issue`) repeats this dedup search before
 creating, so a duplicate cannot be opened even on a racing re-run.
 
-| Observed state                                                                        | Resume at                              |
-| ------------------------------------------------------------------------------------- | -------------------------------------- |
-| profile invalid/missing or preflight stale                                            | stage 0 → HALT: "run `/fe-sdlc-setup`" |
-| no managed open issue (`gh issue list --label react-frontend-sdlc` matching the task) | stage 1                                |
-| issue exists; `specs/<slug>/` incomplete or readiness not PASS                        | stage 2                                |
-| readiness PASS; stories not all done (no Ralph `EXIT_SIGNAL` success)                 | stage 3                                |
-| stories done; no zero-findings review-gate record (or a11y gate not clean)            | stage 4                                |
-| review clean; QA verdict absent                                                       | stage 5                                |
-| review clean; QA verdict FAIL (loop-back, stage 3 budget remaining)                   | stage 3                                |
-| QA PASS; PR missing, checks not green, or comments unresolved                         | stage 6                                |
-| QA PASS; `BMAD FR/NFR Review Gate` status missing or red on the current PR head       | stage 6                                |
-| finish-pr exit condition met                                                          | nothing to do → SUCCESS report         |
+| Observed state                                                                                         | Resume at                              |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| profile invalid/missing or preflight stale                                                             | stage 0 → HALT: "run `/fe-sdlc-setup`" |
+| no managed open issue (`gh issue list --label react-frontend-sdlc` matching the task)                  | stage 1                                |
+| issue exists; `specs/<slug>/` incomplete or readiness not PASS                                         | stage 2                                |
+| readiness PASS; stories not all done (no Ralph `EXIT_SIGNAL` success)                                  | stage 3                                |
+| stories done; no zero-findings review-gate record (or a11y gate not clean)                             | stage 4                                |
+| review clean; QA verdict absent                                                                        | stage 5                                |
+| review clean; QA verdict FAIL (loop-back, stage 3 budget remaining)                                    | stage 3                                |
+| QA PASS; PR missing, checks not green, or comments unresolved                                          | stage 6                                |
+| QA PASS; `BMAD FR/NFR Review Gate` status missing or red on the current PR head                        | stage 6                                |
+| QA PASS; no passing review-gate record for the current PR head (`review_gate_check.py check` non-zero) | stage 6                                |
+| finish-pr exit condition met (review gate PASS on the head included)                                   | nothing to do → SUCCESS report         |
 
 ### Stage 0 — setup-check
 
@@ -82,7 +83,7 @@ decision point (FR-1).
 For each stage in order, starting at the detected resume point:
 
 1. Announce the stage and its guard counter (`stage <name>,
-   iteration <n>/5`).
+iteration <n>/5`).
 2. Execute the stage by following the named command's full procedure
    (its own Inputs/Procedure/Loop/Guard/Escalation contract applies
    inside the stage).
@@ -94,6 +95,24 @@ For each stage in order, starting at the detected resume point:
 4. Only then start the next stage. On verification failure, the stage
    is not done: consume one more of its iterations or escalate at the
    guard.
+
+### Review gate (final, blocking)
+
+Stage 6 ends with the [review gate](../skills/review-gate/SKILL.md): six
+isolated reviewers on the final head, required before this command may
+report `result: SUCCESS` or post any close-out. `/fe-sdlc-finish-pr` runs it
+as its step 6; the run then re-verifies the record independently (the stage's
+own claim is not the gate):
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+```
+
+A non-zero exit is BLOCKED: the run ends ESCALATED, never SUCCESS. Any push
+after the check changes the head and invalidates it, so the gate is re-run on
+the new head before the report. The mandatory accessibility gate and the
+FR/NFR gate stay in force; the review gate is additional. The final run
+report carries the `render` table.
 
 ### QA loop-back rule
 
@@ -112,7 +131,8 @@ with the breaker (NFR-6) — surface it.
 
 The run loops over stages with gated transitions as above. Run-level
 exit condition: **finish-pr exit condition met** — stage 6's
-"CI green + FR/NFR gate green on the head + 0 unresolved AI review comments" — then SUCCESS. The only
+"CI green + FR/NFR gate green on the head + 0 unresolved AI review comments +
+review gate PASS on the head" — then SUCCESS. The only
 other terminal state is ESCALATED (guard breach, breaker trip, or
 unmet setup-check). Both produce the final run report.
 
@@ -126,7 +146,7 @@ stage budgets bound the run.
 
 ## Failure escalation
 
-On any guard breach, breaker trip, or setup-check halt, emit the
+On any guard breach, breaker trip, setup-check halt, or BLOCKED review gate, emit the
 canonical stage escalation block (from the failing stage) followed by
 the final run report with `result: ESCALATED`.
 
@@ -145,8 +165,9 @@ stages:
 | implement | <n>/5 (+breaker state) | Ralph EXIT_SIGNAL success, all stories done | yes/no |
 | review | <n>/5 | zero new findings in last gate iteration; a11y gate clean | yes/no |
 | qa | <n>/5 (loop-backs: <k>) | QA verdict PASS — visual + E2E + Lighthouse + a11y | yes/no |
-| finish-pr | A <a>/5, B <b>/5, C <c>/3 | CI green + FR/NFR gate green on the head + 0 unresolved AI review comments | yes/no |
+| finish-pr | A <a>/5, B <b>/5, C <c>/3, D <d>/5 | CI green + FR/NFR gate green on the head + 0 unresolved AI review comments + review gate PASS on the head | yes/no |
 artifacts: <issue URL> | <SPECS_DIR> | <PR URL>
+review_gate: <the review_gate_check.py render table, or BLOCKED with the failing roles>
 degrade_notes: <every NFR-4 note collected across stages, or none>
 escalation: <the failing stage's === SDLC ESCALATION === block, when ESCALATED>
 === END ===

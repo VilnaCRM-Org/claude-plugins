@@ -1,15 +1,15 @@
 #!/usr/bin/env bats
 # Component-count + load-integrity tests (NFR-1).
 #
-# Asserts the exact install-cache layout — 10 commands / 7 agents /
-# 86 skills + 2 loose meta-guides / 4 workflows — so the suite fails when any
+# Asserts the exact install-cache layout — 11 commands / 13 agents /
+# 87 skills + 2 loose meta-guides / 4 workflows — so the suite fails when any
 # component file is removed or added. Also checks the load-integrity
 # invariants the CI frontmatter-check and manifest-validate jobs
 # enforce, so a broken component is caught locally before push.
 #
 # `claude plugin` listing smoke (NFR-1): after
 # `claude plugin install react-frontend-sdlc@vilnacrm-plugins`, the
-# `/plugin` manager must list all 10 commands, 7 agents, 86 skills and
+# `/plugin` manager must list all 11 commands, 13 agents, 87 skills and
 # 4 workflows;
 # these counts are the canonical reference for that manual check.
 
@@ -50,22 +50,22 @@ assert_frontmatter_keys() {
 
 # --- exact component counts (NFR-1) ---------------------------------------
 
-@test "exactly 10 command markdown files" {
+@test "exactly 11 command markdown files" {
   run bash -c "ls '$PLUGIN_ROOT'/commands/*.md | wc -l"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 10 ]
+  [ "$output" -eq 11 ]
 }
 
-@test "exactly 7 agent markdown files" {
+@test "exactly 13 agent markdown files" {
   run bash -c "ls '$PLUGIN_ROOT'/agents/*.md | wc -l"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 7 ]
+  [ "$output" -eq 13 ]
 }
 
-@test "exactly 86 skills (skills/*/SKILL.md)" {
+@test "exactly 87 skills (skills/*/SKILL.md)" {
   run bash -c "ls '$PLUGIN_ROOT'/skills/*/SKILL.md | wc -l"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 86 ]
+  [ "$output" -eq 87 ]
 }
 
 @test "exactly 4 workflow scripts (workflows/*.js)" {
@@ -167,4 +167,74 @@ assert_frontmatter_keys() {
     "$marketplace"
   [ "$status" -eq 0 ]
   [ "$output" = "true" ]
+}
+
+# --- review gate (required, blocking before any finish) ----------------------
+
+@test "review-gate: skill, checker, record format, lens map, six gate agents and the command ship" {
+  [ -f "$PLUGIN_ROOT/skills/review-gate/SKILL.md" ]
+  [ -f "$PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" ]
+  [ -f "$PLUGIN_ROOT/skills/review-gate/references/record-format.md" ]
+  [ -f "$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md" ]
+  for r in fr-nfr code security performance architecture qa-ops; do
+    [ -f "$PLUGIN_ROOT/agents/gate-$r-reviewer.md" ] || { echo "missing gate-$r-reviewer"; return 1; }
+  done
+  [ -f "$PLUGIN_ROOT/commands/fe-sdlc-review-gate.md" ]
+}
+
+@test "review-gate: every relative link in the lens map resolves" {
+  f="$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md"
+  for l in $(grep -o '](\.\./[^)#]*' "$f" | sed 's/^](//'); do
+    [ -e "$(dirname "$f")/$l" ] || { echo "broken link: $l"; return 1; }
+  done
+}
+
+@test "review-gate: the lens map names all six roles, the implementer and the accessibility gate" {
+  f="$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md"
+  for r in fr-nfr code security performance architecture qa-ops; do
+    grep -q "^| \`$r\` |" "$f" || { echo "missing role row: $r"; return 1; }
+  done
+  grep -q 'react-implementer' "$f"
+  grep -q 'fr-nfr-gate' "$f"
+  grep -qi 'accessibility gate stays in force' "$f"
+}
+
+@test "review-gate: /fe-sdlc-finish-pr requires the gate and its checker before SUCCESS" {
+  f="$PLUGIN_ROOT/commands/fe-sdlc-finish-pr.md"
+  grep -q 'review-gate/SKILL.md' "$f"
+  grep -q 'review_gate_check.py\" check --record' "$f"
+  grep -q 'review_gate_check.py\" render --record\|(`render --record' "$f"
+  grep -q 'review_gate iteration <d>/5' "$f"
+  grep -q 'review gate PASS on the head' "$f"
+  grep -q 'review gate BLOCKED' "$f"
+  # the gate step comes after the final-status sensor step
+  [ "$(grep -n '^5\. \*\*Final status' "$f" | cut -d: -f1)" -lt "$(grep -n '^6\. \*\*Review gate' "$f" | cut -d: -f1)" ]
+}
+
+@test "review-gate: /fe-sdlc cannot report SUCCESS without the gate" {
+  f="$PLUGIN_ROOT/commands/fe-sdlc.md"
+  grep -q 'review gate PASS on the head' "$f"
+  grep -q 'review_gate_check.py\" check --record' "$f"
+  grep -q 'review_gate:' "$f"
+  grep -q 'ESCALATED, never SUCCESS' "$f"
+}
+
+@test "review-gate: the standalone command runs the skill, the checker and render" {
+  f="$PLUGIN_ROOT/commands/fe-sdlc-review-gate.md"
+  grep -q '^description:' "$f"
+  grep -q '^argument-hint:' "$f"
+  grep -q 'review_gate_check.py\" check --record' "$f"
+  grep -q 'review_gate_check.py\" render --record' "$f"
+  grep -q 'react-implementer' "$f"
+}
+
+@test "review-gate: finishing workflows require the gate (pr-until-green runs it, feature checks it)" {
+  grep -q "review-gate/SKILL.md" "$PLUGIN_ROOT/workflows/fe-sdlc-pr-until-green.js"
+  grep -q "review_gate_check.py" "$PLUGIN_ROOT/workflows/fe-sdlc-pr-until-green.js"
+  grep -q "review_gate" "$PLUGIN_ROOT/workflows/fe-sdlc-feature.js"
+}
+
+@test "review-gate: the mandatory accessibility gate is still documented alongside it" {
+  grep -q 'accessibility' "$PLUGIN_ROOT/commands/fe-sdlc-review-gate.md"
+  grep -q 'Mandatory accessibility gate' "$PLUGIN_ROOT/scripts/inject-governance.sh"
 }
