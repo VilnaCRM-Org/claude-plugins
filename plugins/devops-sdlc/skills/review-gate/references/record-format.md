@@ -1,0 +1,137 @@
+# Review gate record format
+
+The gate record is one JSON file per head commit, written by the orchestrator
+and read by `scripts/review_gate_check.py`. It lives at
+`$(git rev-parse --git-dir)/review-gate/<head-sha>.json`, inside the git
+directory, so it is never committed or pushed.
+
+## Record
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `schema` | string | yes | Exactly `review-gate/v1` |
+| `plugin` | string | yes | Name of the plugin that ran the gate |
+| `target` | string | yes | What was reviewed, for example `PR #123` or a task id |
+| `head_sha` | string | yes | Full 40-hex head commit; must equal `--head` |
+| `round` | integer | yes | Gate round, 1 to 5 |
+| `reviewers` | array | yes | Exactly one entry per role, six in total |
+
+## Reviewer entry
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `role` | string | yes | One of `fr-nfr`, `code`, `security`, `performance`, `architecture`, `qa-ops` |
+| `agent` | string | yes | The gate agent name for the role (table below) |
+| `model` | string | yes | Model the reviewer ran on |
+| `model_override_reason` | string | when `model` is not the routed default | Why the routed model was not used |
+| `session` | string | yes | Where it ran: `claude-p:<session or process id>`, `remote:<session id>` or `subagent:<agent>` |
+| `commit` | string | yes | Full head commit the verdict applies to; must equal `--head` |
+| `mode` | string | yes | `full` or `delta` |
+| `verdict` | string | yes | Exactly `PASS`, `PASS WITH CONDITIONS` or `FAIL` |
+| `summary` | string | yes | One line for the public table. For `security`: counts only |
+| `evidence` | string | yes | Private evidence: where and how the reviewer verified. Never rendered |
+| `conditions` | array | when verdict is `PASS WITH CONDITIONS` | At least one condition (below) |
+| `findings` | array | no | Findings behind a `FAIL` or a condition; kept for the fix loop |
+| `reviewed_commit` | string | in delta mode | Commit the earlier verdict covered; the delta is `reviewed_commit..commit` |
+| `fr_nfr` | object | for `fr-nfr` only | Requirement counts (below) |
+
+A condition is `{"id": "C1", "text": "...", "resolved": true, "evidence": "..."}`.
+`resolved` must be the boolean `true` and `evidence` non-empty before the gate
+accepts it.
+
+`fr_nfr` is `{"ready": 18, "partial": 1, "gap": 0, "partial_decisions": [...]}`.
+`gap` must be the integer `0`, `partial` must equal the number of
+`partial_decisions`, and each decision is `{"id": "NFR-4", "owner": "@maintainer",
+"decision": "..."}` with all three fields non-empty.
+
+## Routing table
+
+| Role id | Agent | Default model |
+| --- | --- | --- |
+| `fr-nfr` | `gate-fr-nfr-reviewer` | `fable` |
+| `code` | `gate-code-reviewer` | `opus` |
+| `security` | `gate-security-reviewer` | `fable` |
+| `performance` | `gate-performance-reviewer` | `opus` |
+| `architecture` | `gate-architecture-reviewer` | `opus` |
+| `qa-ops` | `gate-qa-ops-reviewer` | `opus` |
+
+A different model needs a non-empty `model_override_reason`.
+
+## Example
+
+```json
+{
+  "schema": "review-gate/v1",
+  "plugin": "example-plugin",
+  "target": "PR #123",
+  "head_sha": "0123456789abcdef0123456789abcdef01234567",
+  "round": 2,
+  "reviewers": [
+    {
+      "role": "fr-nfr",
+      "agent": "gate-fr-nfr-reviewer",
+      "model": "fable",
+      "session": "subagent:gate-fr-nfr-reviewer",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "mode": "full",
+      "verdict": "PASS WITH CONDITIONS",
+      "summary": "18 READY, 1 PARTIAL (owner decision recorded), 0 GAP",
+      "evidence": "spec bundle path, requirement-to-test table",
+      "conditions": [
+        {"id": "C1", "text": "Record a load baseline", "resolved": true,
+         "evidence": "commit abc123, test x"}
+      ],
+      "fr_nfr": {
+        "ready": 18, "partial": 1, "gap": 0,
+        "partial_decisions": [
+          {"id": "NFR-4", "owner": "@maintainer", "decision": "Accepted for now"}
+        ]
+      }
+    }
+  ]
+}
+```
+
+The example shows one entry; a real record carries all six.
+
+## Reviewer reply format
+
+Every gate agent ends its reply with exactly one fenced `review-gate-reply`
+block. The orchestrator transcribes it into the record and adds `agent`,
+`model`, `session` and `round` itself.
+
+```review-gate-reply
+role: <role id>
+verdict: PASS | PASS WITH CONDITIONS | FAIL
+commit: <full head sha reviewed>
+mode: full | delta
+reviewed_commit: <earlier commit, delta mode only>
+summary: <one line, public; security: counts only>
+evidence: <private: what was read, run and compared>
+conditions:
+  - id: C1
+    text: <what must be done before the condition is resolved>
+findings:
+  - id: F1
+    severity: blocking | non-blocking
+    location: <file:line>
+    failure: <the concrete input or state that goes wrong>
+    fix: <the root-cause correction>
+fr_nfr:                      # fr-nfr only
+  ready: <n>
+  partial: <n>
+  gap: <n>
+  partial_decisions:
+    - id: <requirement id>
+      owner: <who decided>
+      decision: <the recorded decision>
+```
+
+Rules for the reply:
+
+- `commit` is the head the reviewer actually checked out and read.
+- `FAIL` lists at least one blocking finding; `PASS WITH CONDITIONS` lists at
+  least one condition; `PASS` lists neither blocking findings nor open conditions.
+- `security` puts counts in `summary` (for example `0 open, 3 re-verified fixed`)
+  and every detail in `evidence` and `findings` only.
+- `fr_nfr` appears for `fr-nfr` and for no other role.
