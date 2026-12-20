@@ -108,6 +108,12 @@ package-manager entry is filled from the profile's
 instead. `bypassPermissions` is a Ralph-driver opt-in only —
 `/fe-sdlc-setup` never writes it and nothing in this plugin defaults to it.
 
+Step 6 also merges the review-gate checker into the git-ignored
+`.claude/settings.local.json`, two entries for the one script at its absolute
+plugin path (`Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)`
+and its quoted spelling) and never a blanket `python3` rule; see
+[Permissions](permissions.md). Re-run `/fe-sdlc-setup` after a plugin update.
+
 ## `--refresh` semantics
 
 - **Without `--refresh`** (default): an existing `.claude/react-sdlc.yml` is
@@ -187,7 +193,8 @@ degrades to a warning, is never retried, and never counts against
 
 Setup is complete when `setup-preflight.sh` exits 0, `validate-profile.sh`
 exits 0, the governance block exists in `CLAUDE.md` and `AGENTS.md`, and
-`.claude/settings.json` carries the six allowlist entries. The companion-skills
-install is best-effort and intentionally outside the exit condition — its
+`.claude/settings.json` carries the six allowlist entries (and
+`.claude/settings.local.json` the two review-gate checker entries). The
+companion-skills install is best-effort and intentionally outside the exit condition — its
 failure degrades to a warning and never blocks setup. After that the repository
 is ready for `/fe-sdlc` and the per-stage commands.

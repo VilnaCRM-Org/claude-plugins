@@ -33,7 +33,7 @@ The template's `.claude/settings.json` adds its own rules, which keep applying n
 
 ## Allow entries
 
-`merge-settings.sh` writes these 39 rows as 66 entries, in table order. `<root>` is the absolute plugin root (`resolve_plugin_root`: `CLAUDE_PLUGIN_ROOT` when set, made absolute, including the version directory of the plugin cache); `<uid>` and `<gid>` are the output of `id -u` and `id -g` when the merge runs, written as literal numbers.
+`merge-settings.sh` writes these 40 rows as 68 entries, in table order. `<root>` is the absolute plugin root (`resolve_plugin_root`: `CLAUDE_PLUGIN_ROOT` when set, made absolute, including the version directory of the plugin cache); `<uid>` and `<gid>` are the output of `id -u` and `id -g` when the merge runs, written as literal numbers.
 
 | # | Entry | Covers |
 | --- | --- | --- |
@@ -76,10 +76,11 @@ The template's `.claude/settings.json` adds its own rules, which keep applying n
 | 37 | `Bash(scripts/set-version.sh:*)` | FR-1 raw call (4), host |
 | 38 | `Bash(mkdir -p target/rust-sdlc/logs)` | exact; the log directory of the background wrapper (state, ledger, tmp and archive directories are created by `common.sh`) |
 | 39 | `Bash(id -u)` and `Bash(id -g)` (two entries) | uid/gid resolution for the container route |
+| 40 | `Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)` and `Bash(python3 "<root>/skills/review-gate/scripts/review_gate_check.py":*)` (two entries) | the review gate checker run by the finish step (`check`, `render`), unquoted and quoted spelling; this one script only, never a blanket `python3` |
 
 The 13 executables of row 25 are a fixed list, written in that order, never read from a directory and never checked for existence; row 27 repeats them quoted, followed by the library. No entry is `Bash(bmalph:*)`, no entry ends in `/*)` after the plugin root, and no entry names `curl`.
 
-The 66 entries exactly as `merge-settings.sh` writes them, in order:
+The 68 entries exactly as `merge-settings.sh` writes them, in order:
 
 ```text
 Bash(make:*)
@@ -148,6 +149,8 @@ Bash(scripts/set-version.sh:*)
 Bash(mkdir -p target/rust-sdlc/logs)
 Bash(id -u)
 Bash(id -g)
+Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)
+Bash(python3 "<root>/skills/review-gate/scripts/review_gate_check.py":*)
 ```
 
 ## Deny entries
@@ -348,7 +351,7 @@ The orchestrator runs each stage's procedure itself, in the same session, so eve
 | `common.sh state_cache_update …`, `common.sh state_comment_body …` | 27 → `state_cache_update`, `state_comment_body` |
 | `common.sh redact --in target/rust-sdlc/tmp/state.raw.md --out target/rust-sdlc/tmp/state.md` | 27 → `redact` |
 | `git rev-parse --git-dir`, `git rev-parse HEAD` (the review gate record path and head) | 13 |
-| `python3 "<root>/skills/review-gate/scripts/review_gate_check.py" check --record … --head …`, the same with `render --record …` | no entry; see "Review gate calls" |
+| `python3 "<root>/skills/review-gate/scripts/review_gate_check.py" check --record … --head …`, the same with `render --record …` | 40 |
 | `gh api repos/{owner}/{repo}/issues/comments/<id> --jq .updated_at`, the same with `--jq .body` | 20 |
 | `gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@target/rust-sdlc/tmp/state.md` | 20 |
 | `gh api repos/{owner}/{repo}/issues/<N>/comments -F body=@target/rust-sdlc/tmp/state.md` | 20 |
@@ -608,7 +611,7 @@ It dispatches `qa-manual-tester` (see "Agents"). It never stops the shared stack
 | `git diff --cached --name-only` | 6 |
 | wrapper around `git commit -F <path>` (container mode: `RUN_IN_CONTAINER=1 git commit -F <path>`) | 9 (3); G1–G3 |
 | `git rev-parse --git-dir` (the review gate record path) | 13 |
-| `python3 "<root>/skills/review-gate/scripts/review_gate_check.py" check --record … --head …`, the same with `render --record …` | no entry; see "Review gate calls" |
+| `python3 "<root>/skills/review-gate/scripts/review_gate_check.py" check --record … --head …`, the same with `render --record …` | 40 |
 | `common.sh state_cache_update …`, `common.sh state_comment_body …` | 27 → `state_cache_update`, `state_comment_body` |
 | `gh api repos/{owner}/{repo}/issues/comments/<id> --jq .updated_at` | 20 |
 | `gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@target/rust-sdlc/tmp/state.md`, `gh api repos/{owner}/{repo}/issues/<N>/comments -F body=@target/rust-sdlc/tmp/state.md` | 20 |
@@ -624,14 +627,14 @@ It dispatches `ci-fixer`, `pr-comment-resolver`, `rust-implementer` and, through
 | `git fetch origin <project.default_branch>` | 12 |
 | `git status --porcelain --untracked-files=no` | 5 |
 | `gh pr view <n> --json number,state,headRefOid` | 20 |
-| `python3 "<root>/skills/review-gate/scripts/review_gate_check.py" check --record … --head …`, the same with `render --record …` | no entry; see "Review gate calls" |
+| `python3 "<root>/skills/review-gate/scripts/review_gate_check.py" check --record … --head …`, the same with `render --record …` | 40 |
 | `docker info`, `docker compose ps --status running --quiet app` (container mode) | 28, 29 |
 
 It changes no tracked file, never commits or pushes, and dispatches only the six `gate-*-reviewer` agents (see "Agents").
 
 #### Review gate calls
 
-The script is run as `python3 "<root>/skills/review-gate/scripts/review_gate_check.py"`, and the plugin allowlist (39 rows, 66 entries) has no `python3` entry: version 0.2.0 leaves `merge-settings.sh` unchanged. In an interactive session Claude Code asks once; a headless session needs the entry `Bash(python3 "<root>/skills/review-gate/scripts/review_gate_check.py":*)` added by hand to `.claude/settings.local.json`, and without it the call is denied and the finish step ends `BLOCKED`, never passed. The script reads and prints only; it never writes the record.
+The script is run as `python3 "<root>/skills/review-gate/scripts/review_gate_check.py"`, and row 40 of the plugin allowlist covers exactly that script, in its quoted and unquoted spelling, so a headless finish step is not stopped at a permission prompt. No blanket `Bash(python3:*)` is written: any other `python3` command still prompts or is denied. `<root>` is the absolute plugin root at the time `merge-settings.sh` ran, so run `/rs-sdlc-setup` again after a plugin update moves it; without the entry the call is denied and the finish step ends `BLOCKED`, never passed. The script reads and prints only; it never writes the record.
 
 ### Agents
 

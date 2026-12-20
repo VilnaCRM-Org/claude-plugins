@@ -221,3 +221,21 @@ assert_frontmatter_keys() {
   [ "$output" = "0.2.0" ]
   grep -q '^### 0.2.0' "$PLUGIN_ROOT/docs/release-process.md"
 }
+
+# The setup command writes one narrow allow entry for the review-gate
+# checker, so a headless finish step is not BLOCKED on a permission prompt.
+@test "sdlc-setup: allowlist carries a narrow review_gate_check.py entry, no blanket python3" {
+  local cmd="$PLUGIN_ROOT/commands/sdlc-setup.md"
+  grep -qF 'Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)' "$cmd"
+  grep -qF 'Bash(python3 \"<root>/skills/review-gate/scripts/review_gate_check.py\":*)' "$cmd"
+  grep -qF '.claude/settings.local.json' "$cmd"
+  # every python3 allow entry (a JSON array line) names the checker, in the
+  # command and in the docs: never a blanket python3 rule
+  local f
+  for f in "$cmd" "$PLUGIN_ROOT/docs/permissions.md" "$PLUGIN_ROOT/docs/setup-walkthrough.md"; do
+    if grep -E '^ *"Bash\(python3' "$f" | grep -qv 'skills/review-gate/scripts/review_gate_check.py'; then
+      echo "blanket python3 allow entry in $f"
+      return 1
+    fi
+  done
+}

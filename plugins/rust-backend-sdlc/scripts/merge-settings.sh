@@ -17,12 +17,14 @@
 #                      entry is written` as the first stdout line
 #   --help             print this help and exit 0 (accepted in any position)
 #
-# The allow entries are the 66 entries of rows 1-39 of the architecture's
+# The allow entries are the 68 entries of rows 1-40 of the architecture's
 # Permissions Strategy, in table order: make, git, gh, the exact bmalph forms,
 # one `Bash(<root>/scripts/<name>.sh:*)` entry per plugin script of the fixed
 # 13-name list plus `Bash(<root>/scripts/lib/common.sh:*)`, the same 14 paths
 # quoted, docker and the container route with literal `<uid>:<gid>`, the host
-# nextest and set-version forms, the log directory and `id -u`/`id -g`. The
+# nextest and set-version forms, the log directory, `id -u`/`id -g` and, last,
+# the review gate checker (`python3 <root>/skills/review-gate/scripts/review_gate_check.py`,
+# unquoted and quoted; never a blanket `python3` entry). The
 # script list is fixed: it is never read from a directory and never checked for
 # existence. <root> is resolve_plugin_root (CLAUDE_PLUGIN_ROOT when set), made
 # absolute; uid and gid come from `id -u` and `id -g`. The deny entries are the
@@ -57,8 +59,8 @@ PLUGIN_SCRIPTS=(
 
 QA_NETWORK_INFO='INFO: QA probes run through common.sh http_probe; no curl entry is written'
 
-# allow_entries ROOT UID GID — the 66 allow entries of Permissions Strategy
-# rows 1-39, one per line, in table order.
+# allow_entries ROOT UID GID — the 68 allow entries of Permissions Strategy
+# rows 1-40, one per line, in table order.
 allow_entries() {
   local root="$1" uid="$2" gid="$3" name exec_prefix
   exec_prefix="docker compose exec -T --user $uid:$gid app"
@@ -110,6 +112,8 @@ allow_entries() {
     'Bash(mkdir -p target/rust-sdlc/logs)' \
     'Bash(id -u)' \
     'Bash(id -g)'
+  printf 'Bash(python3 %s/skills/review-gate/scripts/review_gate_check.py:*)\n' "$root"
+  printf 'Bash(python3 "%s/skills/review-gate/scripts/review_gate_check.py":*)\n' "$root"
 }
 
 # deny_entries — the 29 plugin-owned deny entries G1-G9, H1-H8, B1-B2 and

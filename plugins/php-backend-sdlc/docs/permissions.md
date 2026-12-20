@@ -37,9 +37,30 @@ drive `git` and `gh`.
 
 The review gate runs its bundled checker with `python3`
 (`skills/review-gate/scripts/review_gate_check.py`, read-only on a JSON
-record in the git directory). If your sessions prompt for it, add
-`Bash(python3:*)` to the allowlist; the gate's reviewers themselves only
-read the repository.
+record in the git directory). `/sdlc-setup` allows exactly that script, so
+a headless run is not blocked at the finish step, with two entries in the
+git-ignored `.claude/settings.local.json`:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)",
+      "Bash(python3 \"<root>/skills/review-gate/scripts/review_gate_check.py\":*)"
+    ]
+  }
+}
+```
+
+`<root>` is the absolute plugin root, resolved from `${CLAUDE_PLUGIN_ROOT}`
+when `/sdlc-setup` runs. The two entries are the unquoted and the quoted
+spelling of the same call (a rule matches the command text, and the finish
+step quotes the path); neither allows another script or another `python3`
+command, and a blanket `Bash(python3:*)` is never written. They live in the
+local file because the path is machine-specific (setup adds the file to
+`.git/info/exclude` if it is not ignored yet). A plugin update moves the root,
+so re-run `/sdlc-setup` afterwards. The gate's reviewers themselves only read
+the repository.
 
 ## `bypassPermissions`: Ralph-only opt-in
 

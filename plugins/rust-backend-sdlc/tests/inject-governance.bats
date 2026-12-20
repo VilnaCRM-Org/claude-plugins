@@ -714,14 +714,10 @@ ig_template_repository_name() {
   awk '/^### Exact text/ { f = 1; next } f && /^```markdown$/ { g = 1; next } g && /^```$/ { exit } g' \
     "$ARCHITECTURE" >"$BATS_TEST_TMPDIR/architecture-block.txt"
   [ -s "$BATS_TEST_TMPDIR/architecture-block.txt" ]
-  # The review-gate bullet and its command name were added after architecture.md
-  # was written: the rest of the block must still equal its Exact text.
-  grep -v '^- Review gate: ' "$BLOCK" | sed 's# /rs-sdlc-review-gate and /rs-sdlc-finish-pr run# and /rs-sdlc-finish-pr run#; s#/rs-sdlc-qa, and#/rs-sdlc-qa and#' >"$BATS_TEST_TMPDIR/block-without-gate.txt"
-  cmp "$BATS_TEST_TMPDIR/architecture-block.txt" "$BATS_TEST_TMPDIR/block-without-gate.txt"
-  grep -q '^- Review gate: before any finish step' "$BLOCK"
+  cmp "$BATS_TEST_TMPDIR/architecture-block.txt" "$BLOCK"
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
-  ig_block_of "$REPO/CLAUDE.md" | grep -v '^- Review gate: ' | sed 's# /rs-sdlc-review-gate and /rs-sdlc-finish-pr run# and /rs-sdlc-finish-pr run#; s#/rs-sdlc-qa, and#/rs-sdlc-qa and#' | cmp - "$BATS_TEST_TMPDIR/architecture-block.txt"
+  ig_block_of "$REPO/CLAUDE.md" | cmp - "$BATS_TEST_TMPDIR/architecture-block.txt"
 }
 
 @test "inject-governance: docs_rules reports nothing for rules 1-4 and invariant (e) on the injected files" {

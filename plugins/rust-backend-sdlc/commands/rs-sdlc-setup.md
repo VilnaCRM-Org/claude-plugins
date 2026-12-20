@@ -195,7 +195,7 @@ mkdir -p target/rust-sdlc/logs
    DONE: validate-profile (VALID)
    DONE: governance CLAUDE.md updated
    DONE: governance AGENTS.md updated
-   DONE: allowlist .claude/settings.local.json (+66 allow, +29 deny)
+   DONE: allowlist .claude/settings.local.json (+68 allow, +29 deny)
    DONE: hooks activated with make install-hooks
    DONE: docs-check passed
    make bmalph-setup: passed

@@ -76,6 +76,12 @@ The allowlist written in step 6 is:
 it and nothing in this plugin defaults to it. See
 [Permissions](permissions.md) for the full policy.
 
+Step 6 also merges the review-gate checker into the git-ignored
+`.claude/settings.local.json`, two entries for the one script at its absolute
+plugin path (`Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)`
+and its quoted spelling) and never a blanket `python3` rule; see
+[Permissions](permissions.md). Re-run `/sdlc-setup` after a plugin update.
+
 ## `--refresh` semantics
 
 - **Without `--refresh`** (default): an existing `.claude/php-sdlc.yml` is
@@ -118,5 +124,6 @@ action.
 
 Setup is complete when `setup-preflight.sh` exits 0, `validate-profile.sh`
 exits 0, the governance block exists in `CLAUDE.md` and `AGENTS.md`, and
-`.claude/settings.json` carries the four allowlist entries. After that the
+`.claude/settings.json` carries the four allowlist entries (and
+`.claude/settings.local.json` the two review-gate checker entries). After that the
 repository is ready for `/sdlc` and the per-stage commands.

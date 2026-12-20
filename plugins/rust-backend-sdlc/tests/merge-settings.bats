@@ -67,7 +67,7 @@ ms_sandbox() {
   done < <(ms_names)
 }
 
-# ms_expected_allow ROOT UID GID — the 66 allow entries of rows 1-39, in
+# ms_expected_allow ROOT UID GID — the 68 allow entries of rows 1-40, in
 # table order (the suite's golden copy).
 ms_expected_allow() {
   local root="$1" uid="$2" gid="$3" line
@@ -142,6 +142,8 @@ Bash(scripts/set-version.sh:*)
 Bash(mkdir -p target/rust-sdlc/logs)
 Bash(id -u)
 Bash(id -g)
+Bash(python3 @ROOT@/skills/review-gate/scripts/review_gate_check.py:*)
+Bash(python3 "@ROOT@/skills/review-gate/scripts/review_gate_check.py":*)
 EOF
 }
 
@@ -277,7 +279,7 @@ ms_tail_json() {
 @test "merge-settings: the plugin-root entries are the fixed 13 + 1 list in table order plus their 14 quoted variants" {
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
-  ms_list "$LOCAL" allow | grep -F "$CLAUDE_PLUGIN_ROOT/" >"$BATS_TEST_TMPDIR/root-entries"
+  ms_list "$LOCAL" allow | grep -F "$CLAUDE_PLUGIN_ROOT/" | grep -vF review_gate_check.py >"$BATS_TEST_TMPDIR/root-entries"
   {
     while IFS= read -r name; do
       printf 'Bash(%s/scripts/%s.sh:*)\n' "$CLAUDE_PLUGIN_ROOT" "$name"
@@ -302,7 +304,7 @@ ms_tail_json() {
   chmod 755 "$CLAUDE_PLUGIN_ROOT/scripts/extra-tool.sh"
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.local.json (+66 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.local.json (+68 allow, +29 deny)" ]
   cmp "$LOCAL" "$BATS_TEST_TMPDIR/full.json"
   run ! grep -q extra-tool "$LOCAL"
 }
@@ -319,20 +321,20 @@ ms_tail_json() {
     [ -f "$path" ]
     [ -x "$path" ]
     count=$((count + 1))
-  done < <(ms_list "$LOCAL" allow | grep -F "$CLAUDE_PLUGIN_ROOT")
+  done < <(ms_list "$LOCAL" allow | grep -F "$CLAUDE_PLUGIN_ROOT" | grep -vF review_gate_check.py)
   [ "$count" -eq 28 ]
 }
 
 # --- the merged file ----------------------------------------------------------------
 
-@test "merge-settings: a fresh local file gets the 66 allow and 29 deny entries in table order" {
+@test "merge-settings: a fresh local file gets the 68 allow and 29 deny entries in table order" {
   [ ! -e "$LOCAL" ]
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.local.json (+66 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.local.json (+68 allow, +29 deny)" ]
   ms_expected_allow "$CLAUDE_PLUGIN_ROOT" "$UID_NOW" "$GID_NOW" >"$BATS_TEST_TMPDIR/expected-allow"
   ms_expected_deny >"$BATS_TEST_TMPDIR/expected-deny"
-  [ "$(wc -l <"$BATS_TEST_TMPDIR/expected-allow")" -eq 66 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/expected-allow")" -eq 68 ]
   [ "$(wc -l <"$BATS_TEST_TMPDIR/expected-deny")" -eq 29 ]
   ms_list "$LOCAL" allow | diff -u "$BATS_TEST_TMPDIR/expected-allow" -
   ms_list "$LOCAL" deny | diff -u "$BATS_TEST_TMPDIR/expected-deny" -
@@ -348,7 +350,7 @@ assert list(doc["permissions"]) == ["allow", "deny"], list(doc["permissions"])' 
   printf '{"permissions":{"allow":["Bash(echo café:*)"]},"note":"naïve ✓"}' >"$LOCAL"
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.local.json (+66 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.local.json (+68 allow, +29 deny)" ]
   python3 -I -c '
 import json, sys
 raw = open(sys.argv[1], "rb").read()
@@ -391,13 +393,31 @@ open(sys.argv[5], "w").write("".join(entry + "\n" for entry in allow))
 open(sys.argv[6], "w").write("".join(entry + "\n" for entry in deny))' \
     "$ARCHITECTURE" "$CLAUDE_PLUGIN_ROOT" "$UID_NOW" "$GID_NOW" \
     "$BATS_TEST_TMPDIR/table-allow" "$BATS_TEST_TMPDIR/table-deny"
-  [ "$(wc -l <"$BATS_TEST_TMPDIR/table-allow")" -eq 66 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/table-allow")" -eq 68 ]
   [ "$(wc -l <"$BATS_TEST_TMPDIR/table-deny")" -eq 29 ]
   ms_expected_allow "$CLAUDE_PLUGIN_ROOT" "$UID_NOW" "$GID_NOW" | diff -u "$BATS_TEST_TMPDIR/table-allow" -
   ms_expected_deny | diff -u "$BATS_TEST_TMPDIR/table-deny" -
   "$SCRIPT" "$REPO" >/dev/null
   ms_list "$LOCAL" allow | diff -u "$BATS_TEST_TMPDIR/table-allow" -
   ms_list "$LOCAL" deny | diff -u "$BATS_TEST_TMPDIR/table-deny" -
+}
+
+@test "merge-settings: the review gate checker is allowed by one narrow pair of entries, never by a blanket python3 rule" {
+  run --separate-stderr "$SCRIPT" "$REPO"
+  [ "$status" -eq 0 ]
+  local checker="$CLAUDE_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" entry
+  ms_list "$LOCAL" allow >"$BATS_TEST_TMPDIR/allow"
+  grep -qxF "Bash(python3 $checker:*)" "$BATS_TEST_TMPDIR/allow"
+  grep -qxF "Bash(python3 \"$checker\":*)" "$BATS_TEST_TMPDIR/allow"
+  # exactly those two python3 entries: no `Bash(python3:*)`, no `Bash(python3 *)`
+  [ "$(grep -c 'python3' "$BATS_TEST_TMPDIR/allow")" -eq 2 ]
+  while IFS= read -r entry; do
+    case "$entry" in
+      "Bash(python3 $checker:*)" | "Bash(python3 \"$checker\":*)") ;;
+      *) echo "unexpected python3 entry: $entry"; return 1 ;;
+    esac
+  done < <(grep 'python3' "$BATS_TEST_TMPDIR/allow")
+  [ "$(ms_list "$LOCAL" deny | grep -c python3)" -eq 0 ]
 }
 
 @test "merge-settings: uid and gid are literals read from id -u and id -g" {
@@ -428,7 +448,7 @@ open(sys.argv[6], "w").write("".join(entry + "\n" for entry in deny))' \
   cd "$REPO"
   run --separate-stderr "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.local.json (+66 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.local.json (+68 allow, +29 deny)" ]
   [ -f "$LOCAL" ]
 }
 
@@ -450,13 +470,13 @@ open(sys.argv[6], "w").write("".join(entry + "\n" for entry in deny))' \
 EOF
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.local.json (+64 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.local.json (+66 allow, +29 deny)" ]
   {
     printf '%s\n' 'Bash(npm test:*)' 'Bash(gh:*)' 'Bash(npm test:*)' 'Bash(git status:*)' 'WebFetch(domain:example.invalid)'
     ms_expected_allow "$CLAUDE_PLUGIN_ROOT" "$UID_NOW" "$GID_NOW" | grep -vxF -e 'Bash(gh:*)' -e 'Bash(git status:*)'
   } >"$BATS_TEST_TMPDIR/expected-allow"
   ms_list "$LOCAL" allow | diff -u "$BATS_TEST_TMPDIR/expected-allow" -
-  [ "$(ms_list "$LOCAL" allow | wc -l)" -eq 69 ]
+  [ "$(ms_list "$LOCAL" allow | wc -l)" -eq 71 ]
   [ "$(ms_list "$LOCAL" allow | grep -cxF 'Bash(gh:*)')" -eq 1 ]
 }
 
@@ -464,7 +484,7 @@ EOF
   printf '%s\n' '{"permissions": {"deny": ["Read(./.env.local)", "Bash(git push --force:*)", "Bash(gh secret:*)", "Bash(rm -rf /:*)"]}}' >"$LOCAL"
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.local.json (+66 allow, +28 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.local.json (+68 allow, +28 deny)" ]
   {
     printf '%s\n' 'Read(./.env.local)' 'Bash(git push --force:*)' 'Bash(gh secret:*)' 'Bash(rm -rf /:*)'
     ms_expected_deny | grep -vxF 'Bash(gh secret:*)'
@@ -496,7 +516,7 @@ EOF
   cp "$LOCAL" "$BATS_TEST_TMPDIR/before.json"
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.local.json (+66 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.local.json (+68 allow, +29 deny)" ]
   python3 -I -c '
 import json, sys
 before = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -554,7 +574,7 @@ open(sys.argv[1], "w", encoding="utf-8").write(json.dumps(doc, indent=4))' "$LOC
     after_root="${entry#*"$CLAUDE_PLUGIN_ROOT"}"
     [[ "$after_root" != *'/*)'* ]]
     [[ "$after_root" == /scripts/*'.sh:*)' || "$after_root" == /scripts/*'.sh":*)' ]]
-  done < <(grep -F "$CLAUDE_PLUGIN_ROOT" "$BATS_TEST_TMPDIR/allow")
+  done < <(grep -F "$CLAUDE_PLUGIN_ROOT" "$BATS_TEST_TMPDIR/allow" | grep -vF review_gate_check.py)
   # The bmalph entries are the four exact forms of rows 21-24.
   grep '^Bash(bmalph' "$BATS_TEST_TMPDIR/allow" | diff -u - <(printf '%s\n' 'Bash(bmalph implement)' \
     'Bash(bmalph run --driver claude-code --no-dashboard)' 'Bash(bmalph doctor:*)' 'Bash(bmalph --version)')
@@ -590,7 +610,7 @@ sys.exit(1 if bad else 0)' "$SCRIPT"
   run --separate-stderr "$SCRIPT" --with-qa-network "$REPO"
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "$INFO" ]
-  [ "${lines[1]}" = "WROTE: .claude/settings.local.json (+66 allow, +29 deny)" ]
+  [ "${lines[1]}" = "WROTE: .claude/settings.local.json (+68 allow, +29 deny)" ]
   [ "${#lines[@]}" -eq 2 ]
   cmp "$LOCAL" "$BATS_TEST_TMPDIR/plain.json"
   run ! grep -q curl "$LOCAL"
@@ -606,7 +626,7 @@ sys.exit(1 if bad else 0)' "$SCRIPT"
   "$SCRIPT" --print "$REPO" >"$OUT"
   [ "$(ms_sha "$LOCAL")" = "$before" ]
   [ "$(ms_list "$OUT" allow | head -1)" = "Bash(make help:*)" ]
-  [ "$(ms_list "$OUT" allow | wc -l)" -eq 67 ]
+  [ "$(ms_list "$OUT" allow | wc -l)" -eq 69 ]
   [ "$(ms_list "$OUT" deny | wc -l)" -eq 29 ]
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
@@ -624,7 +644,7 @@ sys.exit(1 if bad else 0)' "$SCRIPT"
   ms_tail_json "$OUT" "$BATS_TEST_TMPDIR/merged.json"
   # The merged JSON is the shared file plus the missing entries: the five
   # entries the template already allows are not repeated.
-  [ "$(ms_list "$BATS_TEST_TMPDIR/merged.json" allow | wc -l)" -eq $(($(ms_list "$SHARED" allow | wc -l) + 61)) ]
+  [ "$(ms_list "$BATS_TEST_TMPDIR/merged.json" allow | wc -l)" -eq $(($(ms_list "$SHARED" allow | wc -l) + 63)) ]
   ms_list "$SHARED" allow | diff -u - <(ms_list "$BATS_TEST_TMPDIR/merged.json" allow | head -n "$(ms_list "$SHARED" allow | wc -l)")
   ms_list "$SHARED" deny | diff -u - <(ms_list "$BATS_TEST_TMPDIR/merged.json" deny | head -n 9)
   ms_list "$BATS_TEST_TMPDIR/merged.json" deny | tail -n 29 | diff -u <(ms_expected_deny) -
@@ -692,7 +712,7 @@ sys.exit(1 if bad else 0)' "$SCRIPT"
   ms_edit "$REPO/protected-config.toml" '    ".claude/settings.json",'$'\n' ''
   run --separate-stderr "$SCRIPT" --file shared "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.json (+61 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.json (+63 allow, +29 deny)" ]
   ms_list "$BATS_TEST_TMPDIR/shared-orig.json" ask | diff -u - <(ms_list "$SHARED" ask)
   python3 -I -c '
 import json, sys
@@ -710,7 +730,7 @@ assert after["permissions"]["deny"][: len(before["permissions"]["deny"])] == bef
   rm "$REPO/protected-config.toml"
   run --separate-stderr "$SCRIPT" --file shared "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.json (+61 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.json (+63 allow, +29 deny)" ]
 }
 
 # --- the local file must be git-ignored ----------------------------------------------------
@@ -723,7 +743,7 @@ assert after["permissions"]["deny"][: len(before["permissions"]["deny"])] == bef
   [ ! -e "$LOCAL" ]
   "$SCRIPT" --print "$REPO" >"$OUT"
   [ ! -e "$LOCAL" ]
-  [ "$(ms_list "$OUT" allow | wc -l)" -eq 66 ]
+  [ "$(ms_list "$OUT" allow | wc -l)" -eq 68 ]
   [ "$(ms_list "$OUT" deny | wc -l)" -eq 29 ]
   printf '{}\n' >"$LOCAL"
   before="$(ms_sha "$LOCAL")"
@@ -795,7 +815,7 @@ assert after["permissions"]["deny"][: len(before["permissions"]["deny"])] == bef
   printf '{"x": 1.5, "y": -2e3}\n' >"$LOCAL"
   run --separate-stderr "$SCRIPT" "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.local.json (+66 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.local.json (+68 allow, +29 deny)" ]
   python3 -I -c '
 import json, sys
 doc = json.load(open(sys.argv[1], encoding="utf-8"), parse_constant=lambda name: sys.exit("constant " + name))
@@ -925,7 +945,7 @@ assert "NaN" not in text and "Infinity" not in text' "$LOCAL"
   [ "$status" -eq 0 ]
   run --separate-stderr "$PLUGIN_ROOT/scripts/merge-settings.sh" "$REPO"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/settings.local.json (+66 allow, +29 deny)" ]
+  [ "$output" = "WROTE: .claude/settings.local.json (+68 allow, +29 deny)" ]
   git -C "$REPO" add -A && git -C "$REPO" commit -q -m 'chore(#1): set up the rust-backend-sdlc plugin'
   [ -z "$(git -C "$REPO" ls-files -- .claude/settings.local.json)" ]
   git -C "$REPO" check-ignore -q .claude/settings.local.json

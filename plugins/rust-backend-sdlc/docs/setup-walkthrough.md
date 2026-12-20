@@ -72,7 +72,7 @@ DONE: profile .claude/rust-sdlc.yml written
 DONE: validate-profile (VALID)
 DONE: governance CLAUDE.md updated
 DONE: governance AGENTS.md updated
-DONE: allowlist .claude/settings.local.json (+66 allow, +29 deny)
+DONE: allowlist .claude/settings.local.json (+68 allow, +29 deny)
 DONE: hooks activated with make install-hooks
 DONE: docs-check passed
 make bmalph-setup: passed
@@ -113,7 +113,7 @@ DONE: profile .claude/rust-sdlc.yml written
 DONE: validate-profile (VALID)
 DONE: governance CLAUDE.md updated
 DONE: governance AGENTS.md updated
-DONE: allowlist .claude/settings.local.json (+66 allow, +29 deny)
+DONE: allowlist .claude/settings.local.json (+68 allow, +29 deny)
 DONE: hooks activated with make install-hooks
 make install-hooks: passed
 make docs-check: not run (no toolchain)
