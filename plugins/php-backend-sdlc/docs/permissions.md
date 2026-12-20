@@ -35,6 +35,12 @@ through `make` targets from the [profile](profile-schema.md) `make` map
 or `docker compose exec php` (container-only rule), and the SDLC stages
 drive `git` and `gh`.
 
+The review gate runs its bundled checker with `python3`
+(`skills/review-gate/scripts/review_gate_check.py`, read-only on a JSON
+record in the git directory). If your sessions prompt for it, add
+`Bash(python3:*)` to the allowlist; the gate's reviewers themselves only
+read the repository.
+
 ## `bypassPermissions`: Ralph-only opt-in
 
 `bypassPermissions` is NEVER a default anywhere in this plugin and

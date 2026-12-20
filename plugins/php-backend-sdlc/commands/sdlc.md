@@ -1,5 +1,5 @@
 ---
-description: "Run the full SDLC loop end-to-end: setup-check, issue, plan, implement, review, qa, finish-pr — gated transitions, resumable, loop-safe"
+description: "Run the full SDLC loop end-to-end: setup-check, issue, plan, implement, review, qa, finish-pr — gated transitions, resumable, loop-safe, and blocked from SUCCESS until the six-reviewer review gate passes"
 argument-hint: "[task-description | issue-URL]"
 ---
 
@@ -10,7 +10,9 @@ only when the prior stage's exit condition is verifiably met. The run
 is resumable (stage detected from artifacts, never restarted from
 scratch), every stage is bounded by its own 5-iteration guard, and the
 run always ends in one of exactly two states — SUCCESS or ESCALATED —
-each with the structured run report below.
+each with the structured run report below. SUCCESS additionally
+requires the [review gate](../skills/review-gate/SKILL.md) to pass on
+the final head commit (see "Review gate" below).
 
 ## Inputs
 
@@ -32,7 +34,7 @@ each with the structured run report below.
 | 3 | implement | `/sdlc-implement` | Ralph `EXIT_SIGNAL` success, all stories done | 5 iterations + circuit breaker |
 | 4 | review | `/sdlc-review` | zero new findings in last gate iteration | 5 iterations |
 | 5 | qa | `/sdlc-qa` | QA verdict PASS (FAIL routes back to stage 3) | 5 iterations |
-| 6 | finish-pr | `/sdlc-finish-pr` | CI green + 0 unresolved AI review comments | 5 iterations |
+| 6 | finish-pr | `/sdlc-finish-pr` | CI green + 0 unresolved AI review comments + review gate PASS on the head commit | 5 iterations |
 
 ### Resumability — artifact → stage detection
 
@@ -65,7 +67,7 @@ creating, so a duplicate cannot be opened even on a racing re-run.
 | stories done; no zero-findings review-gate record | stage 4 |
 | review clean; QA verdict absent | stage 5 |
 | review clean; QA verdict FAIL (loop-back, stage 3 budget remaining) | stage 3 |
-| QA PASS; PR missing, checks not green, or comments unresolved | stage 6 |
+| QA PASS; PR missing, checks not green, comments unresolved, or no passing review-gate record for the current head | stage 6 |
 | finish-pr exit condition met | nothing to do → SUCCESS report |
 
 ### Stage 0 — setup-check
@@ -93,6 +95,24 @@ For each stage in order, starting at the detected resume point:
    is not done: consume one more of its iterations or escalate at the
    guard.
 
+### Review gate (blocking, before SUCCESS)
+
+Stage 6 ends with the review gate (`/sdlc-finish-pr` step 5; also runnable
+standalone as `/sdlc-review-gate`). Before the run report says
+`result: SUCCESS`, the orchestrator itself re-verifies it independently:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+```
+
+A non-zero exit is not SUCCESS: if stage 6 budget remains, re-enter stage 6
+(which reruns the gate); otherwise the run ends ESCALATED with
+`blocking_finding: review-gate BLOCKED — <failing roles>`. A push after the
+gate (a later fix, a loop-back to stage 3) changes the head and invalidates
+the record, so the gate reruns. The run report carries the gate's `render`
+table. The existing stage 4 review and the per-stage reviewers stay; the
+gate is additional and final.
+
 ### QA loop-back rule
 
 A stage-5 FAIL verdict routes back to stage 3 with the QA report
@@ -110,7 +130,8 @@ with the breaker (NFR-6) — surface it.
 
 The run loops over stages with gated transitions as above. Run-level
 exit condition: **finish-pr exit condition met** — stage 6's
-"CI green + 0 unresolved AI review comments" — then SUCCESS. The only
+"CI green + 0 unresolved AI review comments + review gate PASS on the
+head commit" — then SUCCESS. The only
 other terminal state is ESCALATED (guard breach, breaker trip, or
 unmet setup-check). Both produce the final run report.
 
@@ -143,7 +164,8 @@ stages:
 | implement | <n>/5 (+breaker state) | Ralph EXIT_SIGNAL success, all stories done | yes/no |
 | review | <n>/5 | zero new findings in last gate iteration | yes/no |
 | qa | <n>/5 (loop-backs: <k>) | QA verdict PASS | yes/no |
-| finish-pr | A <a>/5, B <b>/5 | CI green + 0 unresolved AI review comments | yes/no |
+| finish-pr | A <a>/5, B <b>/5, C <c>/5 | CI green + 0 unresolved AI review comments + review gate PASS | yes/no |
+review_gate: <rendered review_gate_check.py table, or "BLOCKED: <failing roles>">
 artifacts: <issue URL> | <SPECS_DIR> | <PR URL>
 degrade_notes: <every NFR-4 note collected across stages, or none>
 escalation: <the failing stage's === SDLC ESCALATION === block, when ESCALATED>

@@ -1,5 +1,5 @@
 ---
-description: "Create or update the PR, then drive the CI-fix and comment-resolution loops until checks are green and zero review comments remain unresolved"
+description: "Create or update the PR, drive the CI-fix and comment-resolution loops until checks are green and zero review comments remain unresolved, then require the six-reviewer review gate to pass on the head commit"
 argument-hint: "[pr-number]"
 ---
 
@@ -8,7 +8,8 @@ argument-hint: "[pr-number]"
 Stage 6 of the SDLC loop. Two independent bounded loops finish the PR:
 `ci-fixer` until all checks are green, and `pr-comment-resolver` until
 zero review comments remain unresolved. Each loop keeps its OWN
-iteration counter. Every missing external capability degrades with a
+iteration counter. A third, final step — the review gate — must then
+pass on the pushed head before the PR is reported finished. Every missing external capability degrades with a
 report instead of failing (NFR-4).
 
 ## Inputs
@@ -134,46 +135,76 @@ report instead of failing (NFR-4).
    on regression, re-enter the CI loop if counter A still has budget,
    otherwise escalate.
 
-5. **Final status** — SUCCESS when checks are green (or CI was
-   skipped-with-report) AND zero comments remain unresolved. If ANY
+5. **Review gate (blocking, counter C)** — after the last code change is
+   pushed and both loops have exited, run the
+   [review-gate skill](../skills/review-gate/SKILL.md) on the PR head
+   (six isolated reviewers: FR/NFR, code, security, performance,
+   architecture, QA/ops). Route every `FAIL` finding and open condition
+   to `php-implementer`; this command commits and pushes the fix, then
+   re-polls `gh pr checks` once (re-enter counter A if it regressed and
+   has budget) and re-runs the gate on the new head. Each gate round is
+   one iteration of counter C (`review_gate iteration <c>/5`). Then run:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+   ```
+
+   Non-zero exit is BLOCKED: escalate with
+   `blocking_finding: review-gate BLOCKED — <failing roles>`. A push after
+   the gate invalidates it (the head changed), so any later push reruns
+   the gate. On exit 0, refresh the PR description with `gh pr edit`,
+   appending the output of `review_gate_check.py render --record
+   "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"`
+   as the "Review gate" table (security row is counts-only). The
+   existing `fr-nfr-reviewer`, `code-quality-reviewer` and
+   `security-auditor` results stay required; the gate is additional and
+   final. The PR is never marked ready, and SUCCESS is never reported,
+   without a passing gate on the current head.
+
+6. **Final status** — SUCCESS when checks are green (or CI was
+   skipped-with-report), zero comments remain unresolved AND the review
+   gate passed on the current head. If ANY
    degrade path was taken, the status is SUCCESS-WITH-REPORT and the
    summary lists every degrade note. Always print: PR URL, checks
-   state, unresolved count, counters used (`A <a>/5`, `B <b>/5`),
-   degrade notes.
+   state, unresolved count, counters used (`A <a>/5`, `B <b>/5`, `C <c>/5`),
+   the review-gate table, degrade notes.
 
 ## Loop & exit condition
 
 Two independent loops, re-checked per their own iterations: counter A
-re-polls checks, counter B re-fetches unresolved threads. Exit
+re-polls checks, counter B re-fetches unresolved threads. The review
+gate (step 5, counter C) runs once both have exited and repeats on
+every new head. Exit
 condition (FR-1 stage table): **CI green + 0 unresolved AI review
-comments** — where "CI green" is satisfied-with-report when no checks
+comments + review gate PASS on the current head** — where "CI green" is satisfied-with-report when no checks
 exist, and the agent-run `ai-review-loop.sh` substitutes as the
 comment source when no reviewer app exists (NFR-4).
 
 ## Iteration guard
 
-TWO separate counters, `MAX_ITERATIONS=5` EACH: `ci_fix <a>/5` and
-`comment_resolution <b>/5`. Restate the active counter every turn.
-Budgets are independent — spending one never consumes the other, and
-exhausting either one escalates.
+THREE separate counters, `MAX_ITERATIONS=5` EACH: `ci_fix <a>/5`,
+`comment_resolution <b>/5` and `review_gate <c>/5`. Restate the active
+counter every turn. Budgets are independent — spending one never
+consumes another, and exhausting any one escalates.
 
 ## Failure escalation
 
-Escalate — emit the canonical report and stop — on ANY of: either
-counter breaching; a step-1 PR-state/create blocking finding (merged,
+Escalate — emit the canonical report and stop — on ANY of: any
+counter breaching (A, B or C); a non-zero `review_gate_check.py check`
+at the end of counter C; a step-1 PR-state/create blocking finding (merged,
 closed, or `gh pr create` failure); or a `ci-fixer` `BLOCKED` return in
 step 2. The escalation is identical in form for every case; the
 `blocking_finding` line names the cause, and the `iteration` line
-carries whatever counter values had been reached (both `0/5` for a
+carries whatever counter values had been reached (all `0/5` for a
 pre-loop step-1/step-2 block):
 
 ```text
 === SDLC ESCALATION ===
-stage: finish-pr         iteration: A <a>/5, B <b>/5
-exit_condition: CI green + 0 unresolved AI review comments
+stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/5
+exit_condition: CI green + 0 unresolved AI review comments + review gate PASS
 status: NOT MET
-blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>">
-iteration_log: <one line per iteration, both counters>
+blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "review-gate BLOCKED — <failing roles>">
+iteration_log: <one line per iteration, all counters>
 recommended_action: <human next step>
 === END ===
 ```
