@@ -43,6 +43,10 @@ exclude_patterns = [
   # redaction-test ledgers) — they are scaffolding, not shippable code, so the
   # secret/quality scanners must not flag them.
   "**/tests/fixtures/**",
+  # Byte-identical copies of shared/review-gate synced into every plugin by
+  # tools/review-gate/sync.py (CI fails on drift). The shared source is still
+  # analyzed; the copies would only report as duplication.
+  "plugins/*/skills/review-gate/scripts/**",
   "**/vendor/**",
 ]
 
