@@ -3,7 +3,8 @@
 VilnaCRM's Claude Code plugin for the Kubernetes platform:
 Helm charts, Kustomize overlays, Argo CD and Argo Rollouts delivery, GO Feature Flag, k3d with Tilt for the local stack, and the Pulumi hosting layer on Contabo and Cloudflare.
 It takes one issue through planning, implementation, review, QA and a ready pull request, and ends every run with one result record.
-Version 0.2.0 replaces the Terraform and Terraspace plugin of 0.1.0; see [the migration page](docs/migration-from-0.1.md).
+Version 0.3.0 adds the shared review gate, a required step before any finish step (see [the review gate](#the-review-gate)).
+Version 0.2.0 replaced the Terraform and Terraspace plugin of 0.1.0; see [the migration page](docs/migration-from-0.1.md).
 
 ## Install
 
@@ -48,12 +49,22 @@ codex "Read $DEVOPS_PLUGIN_ROOT/commands/do-sdlc-setup.md and follow it for this
 | `do-sdlc-implement` | BMALPH and Ralph implementation with the static gates |
 | `do-sdlc-review` | Requirements, security and rollout-safety review and the FR/NFR gate |
 | `do-sdlc-qa` | Static gates, then a runtime run on a throwaway k3d cluster |
-| `do-sdlc-finish-pr` | CI repair, review threads and the FR/NFR gate reconciled on the current head, then the pull request marked ready |
+| `do-sdlc-review-gate` | The shared six-reviewer review gate on a pull request or branch head, standalone |
+| `do-sdlc-finish-pr` | CI repair, review threads, the FR/NFR gate and the review gate reconciled on the current head, then the pull request marked ready |
 
 The stages, the exit strings, the counters and the resume rules are in [the SDLC loop](docs/sdlc-loop.md).
 Each stage has five attempts, persisted across retries and sessions; a QA failure returns to implementation, and a tripped Ralph breaker stays terminal for the run.
 The plugin never merges and never publishes a release.
-The ten agents are `sdlc-orchestrator`, `platform-planner`, `platform-implementer`, `k8s-quality-reviewer`, `rollout-safety-reviewer`, `security-reviewer`, `fr-nfr-reviewer`, `k8s-qa-tester`, `ci-fixer` and `pr-comment-resolver`; the 31 skills and the two guides are listed in [the skill inventory](skills/SKILL-DECISION-GUIDE.md) and [the agent guide](skills/AI-AGENT-GUIDE.md).
+The ten stage agents are `sdlc-orchestrator`, `platform-planner`, `platform-implementer`, `k8s-quality-reviewer`, `rollout-safety-reviewer`, `security-reviewer`, `fr-nfr-reviewer`, `k8s-qa-tester`, `ci-fixer` and `pr-comment-resolver`;
+the six review gate agents are `gate-fr-nfr-reviewer`, `gate-code-reviewer`, `gate-security-reviewer`, `gate-performance-reviewer`, `gate-architecture-reviewer` and `gate-qa-ops-reviewer`;
+the 32 skills and the two guides are listed in [the skill inventory](skills/SKILL-DECISION-GUIDE.md) and [the agent guide](skills/AI-AGENT-GUIDE.md).
+
+## The review gate
+
+Before any finish step, the shared six-reviewer gate must pass on the head commit: FR/NFR, code, security, performance, architecture and QA with ops, each in its own session (the [review-gate skill](skills/review-gate/SKILL.md), mapped to this plugin by [the lens map](skills/review-gate/references/plugin-lenses.md)).
+`do-sdlc-finish-pr` runs it after the last push and before it marks the pull request ready; `do-sdlc` and the `sdlc-orchestrator` agent report no `SUCCESS` and post no `SUCCESS` record without it. `do-sdlc-review-gate` runs it alone.
+A non-zero `review_gate_check.py check` is BLOCKED, the findings go to `platform-implementer`, a new push invalidates the pass and the fifth failing round ends the run `ESCALATED`. The rendered table goes into the pull request body, and a `SUCCESS` result record lists the gate `review-gate` as `passed`.
+The gate is additional to the stage 4 review and the `BMAD FR/NFR Review Gate` status, and it is final. The model of each reviewer is set in its agent file.
 
 ## Records and contracts
 

@@ -43,6 +43,7 @@ jobs:
             plugins/devops-sdlc/scripts
       # The routing table assignment of each model is enforced by the roster test
       # test_the_model_values_are_the_routing_table, run in the "Runtime, CLI and adversarial regressions" step above.
+      # The six gate-*-reviewer agents of the review gate may also use fable (security and FR/NFR); every other agent is sonnet or opus.
       - name: Agent model check
         run: |
           set -euo pipefail
@@ -50,7 +51,11 @@ jobs:
             models=$(awk '{sub(/\r$/, "")} NR==1 && $0!="---"{exit} NR>1 && $0=="---"{exit} NR>1 && /^model: */{sub(/^model: */,""); print}' "$f")
             [ -n "$models" ] || { echo "FAIL: $f has no model line"; exit 1; }
             while IFS= read -r m; do
-              case "$m" in sonnet|opus) ;; *) echo "FAIL: $f model '$m' is neither sonnet nor opus"; exit 1 ;; esac
+              case "$m" in
+                sonnet|opus) ;;
+                fable) case "$(basename "$f")" in gate-*-reviewer.md) ;; *) echo "FAIL: $f model 'fable' is allowed only for the gate-*-reviewer agents"; exit 1 ;; esac ;;
+                *) echo "FAIL: $f model '$m' is neither sonnet nor opus"; exit 1 ;;
+              esac
             done <<< "$models"
           done
       - name: Prompt and profile contracts

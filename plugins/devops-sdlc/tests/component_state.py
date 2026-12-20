@@ -28,8 +28,10 @@ BASE_ENV = "RELEASE_BASE"
 GROUPS = ("commands", "agents", "skills")
 SKIPPED = {"__pycache__"}
 # Release-point order of the epics: Epic 8 is additive and lands before 5 to 7 (ADR-42).
-RANK = {1: 1, 2: 2, 3: 3, 4: 4, 8: 5, 5: 6, 6: 7, 7: 8}
-ADDITIVE = (1, 2, 3, 4, 8)
+# Epic 9 is the shared review gate of 0.3.0 (one skill, six agents, one command):
+# additive like Epic 8, so it ranks beside it and may be on disk at every release point.
+RANK = {1: 1, 2: 2, 3: 3, 4: 4, 8: 5, 9: 5, 5: 6, 6: 7, 7: 8}
+ADDITIVE = (1, 2, 3, 4, 8, 9)
 UNCHANGED, REWRITTEN, ADDED, RETIRED = "unchanged", "rewritten", "added", "retired"
 # Prompt-corpus ceilings per release point (ADR-38, ADR-42, ADR-46): the measured 0.1.0
 # corpus, that corpus plus ten skills, the additive line once any Epic 8 deliverable is
@@ -52,7 +54,7 @@ BASE_SKILL_BOUND = 12_500
 MAX_FIXTURE_FILES = 120
 MAX_FIXTURE_BYTES = 600_000
 # What the landing story of Epic 8 finds on disk (Story 8.53, FR-72, NFR-22).
-LANDING_SKILLS = {"total": 35, "retained": 14, "epic4": 10, "epic8": 11}
+LANDING_SKILLS = {"total": 36, "retained": 14, "epic4": 10, "epic8": 11, "epic9": 1}
 LANDING_DELIVERABLES = {"script": 10, "test": 14}
 LANDING_COMPONENTS = 37
 SECTION_HEAD = re.compile(r"^### (C-[0-9]{2})\b", re.M)
@@ -527,13 +529,14 @@ def landing_skill_problems(root: Path, manifest: Mapping[str, list[dict]]) -> li
             for e in manifest["additions"]
             if e["epic"] == epic and e["path"].startswith("skills/")
         }
-        for epic in (4, 8)
+        for epic in (4, 8, 9)
     }
     counts = {
         "total": len(names),
-        "retained": len(names - added[4] - added[8]),
+        "retained": len(names - added[4] - added[8] - added[9]),
         "epic4": len(names & added[4]),
         "epic8": len(names & added[8]),
+        "epic9": len(names & added[9]),
     }
     # A retiring skill that is gone (Story 7.1) leaves both the total and the retained
     # count; the count is all or none because the retired set is removed together.

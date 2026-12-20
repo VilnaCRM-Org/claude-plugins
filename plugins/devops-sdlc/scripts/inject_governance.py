@@ -56,10 +56,15 @@ BLOCK_LINES = (
     "git hooks are never bypassed.",
     "- Protected configuration is escalated to a maintainer with the approval "
     "label, never edited by an agent.",
+    "- Review gate required before finish: the shared six-reviewer review gate "
+    "(FR/NFR, code, security, performance, architecture, QA and ops) must pass on "
+    "the head commit before any finish step marks a pull request ready, reports a "
+    "task done or posts a result record. A non-zero gate check blocks the finish; a "
+    "new push invalidates the pass; /do-sdlc-review-gate runs it on its own.",
     "- Plugin commands, named here in prose: /do-sdlc drives a change from issue to "
     "finished pull request; /do-sdlc-setup restores this block; /do-sdlc-issue, "
-    "/do-sdlc-plan, /do-sdlc-implement, /do-sdlc-review, /do-sdlc-qa and "
-    "/do-sdlc-finish-pr run one step each.",
+    "/do-sdlc-plan, /do-sdlc-implement, /do-sdlc-review, /do-sdlc-qa, "
+    "/do-sdlc-review-gate and /do-sdlc-finish-pr run one step each.",
     "",
     END,
 )

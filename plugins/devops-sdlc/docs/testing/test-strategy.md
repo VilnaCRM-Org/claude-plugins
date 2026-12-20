@@ -39,7 +39,7 @@ No model is called, it exits 0 and prints the number of scenarios and controls, 
 
 ## Prompt assessment
 
-`tests/prompt_judge.py` assesses every shipped prompt artifact: the eight commands, the ten agents, the 31 skills and the two guides.
+`tests/prompt_judge.py` assesses every shipped prompt artifact: the nine commands, the sixteen agents, the 32 skills and the two guides.
 Each artifact receives three independent votes for every applicable rubric dimension. Every dimension median must meet its floor, and any critical vote at or below its blocking floor blocks.
 Mandatory calibration cases give positive and negative controls for all critical dimensions.
 

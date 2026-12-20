@@ -1,0 +1,127 @@
+# Plugin lens map — devops-sdlc
+
+Maps the six review-gate roles to this plugin's own skills, agents, make
+targets and evidence sources. Make targets are logical names from the
+profile `make.*` map in `.claude/devops-sdlc.yml`; resolve each to the real
+target before running it, run it through the helpers and the guarded
+cluster route, and record a `null` mapping as capability-absent in
+`evidence` instead of skipping the role. A thresholds failure is a finding:
+never lower a `quality.*` value. A reviewer never runs a write verb against a
+cluster, a hosting account or a registry.
+
+## Requirement source
+
+- The planning bundle `specs/<N>-<slug>/` written by `/do-sdlc-plan` (PRD,
+  architecture, epics, stories, readiness report). Its FRs, NFRs and
+  acceptance criteria are the requirement source passed to every reviewer.
+- The linked issue's acceptance criteria when the bundle is absent. With
+  neither, the `fr-nfr` reviewer returns `FAIL` naming the missing input.
+
+## Implementer agent
+
+Every `FAIL` finding and open condition goes to
+[platform-implementer](../../../agents/platform-implementer.md). It edits
+the working tree only; the dispatching command commits and pushes the fix,
+which changes the head and requires a rerun of the gate.
+
+## Finish steps the gate blocks
+
+- [/do-sdlc-finish-pr](../../../commands/do-sdlc-finish-pr.md): the gate
+  runs after the last fix is pushed and before the pull request is marked
+  ready; its table goes into the pull request body.
+- [/do-sdlc](../../../commands/do-sdlc.md) and the
+  [sdlc-orchestrator](../../../agents/sdlc-orchestrator.md) agent: the run
+  may not report `SUCCESS` or post a `SUCCESS` result record without a
+  passing gate record on the current head.
+- [/do-sdlc-review](../../../commands/do-sdlc-review.md) and
+  [/do-sdlc-qa](../../../commands/do-sdlc-qa.md) are loop stages, not finish
+  steps; the gate does not replace them and runs after them.
+
+## Roles
+
+### fr-nfr
+
+- Skills: [bmad-autonomous-planning](../../bmad-autonomous-planning/SKILL.md)
+  for the bundle layout,
+  [infrastructure-best-practices](../../infrastructure-best-practices/SKILL.md)
+  for the rule verdicts,
+  [evidence-and-coverage](../../evidence-and-coverage/SKILL.md) for result
+  provenance.
+- Agents: [fr-nfr-reviewer](../../../agents/fr-nfr-reviewer.md) (existing
+  per-stage lens; its result is input evidence, not a substitute verdict).
+- Scripts: `scripts/fr_nfr_gate.py` and the commit status
+  `BMAD FR/NFR Review Gate` on the head. The reviewer must also honour
+  them: a status other than `success`, a new finding or a non-zero exit is a
+  `FAIL`.
+- Evidence: requirement-to-evidence table, the planning bundle path, the
+  QA run output.
+
+### code
+
+- Skills: [helm-chart-conventions](../../helm-chart-conventions/SKILL.md),
+  [platform-contract](../../platform-contract/SKILL.md),
+  [python-pulumi](../../python-pulumi/SKILL.md),
+  [k8s-static-gates](../../k8s-static-gates/SKILL.md),
+  [feature-flags](../../feature-flags/SKILL.md).
+- Agents: [k8s-quality-reviewer](../../../agents/k8s-quality-reviewer.md)
+  (existing lens; its owner-principle rows are evidence).
+- Targets: `make.helm_lint`, `make.helm_template`, `make.kubeconform`,
+  `make.kube_linter`, `make.policy_test`, `make.contract_lint`,
+  `make.pulumi_validate` against the profile `quality.*` thresholds.
+- Evidence: static gate results G1 to G8 with the source SHA, test output.
+
+### security
+
+- Skills: [security-iam](../../security-iam/SKILL.md),
+  [supply-chain](../../supply-chain/SKILL.md),
+  [edge-gateway](../../edge-gateway/SKILL.md),
+  [cloudflare-edge](../../cloudflare-edge/SKILL.md).
+- Agents: [security-reviewer](../../../agents/security-reviewer.md)
+  (existing lens; its findings are re-verified, not trusted).
+- Targets: `make.trivy_config`, `make.trivy_image`, `make.trivy_fs`,
+  `make.conftest`, `make.policy_test`.
+- Evidence: counts only in the public summary; finding details stay in the
+  local record. Never post vulnerability details to a pull request.
+
+### performance
+
+- Skills: [cost-optimization](../../cost-optimization/SKILL.md),
+  [observability](../../observability/SKILL.md),
+  [postgres-platform](../../postgres-platform/SKILL.md),
+  [messaging-and-cache](../../messaging-and-cache/SKILL.md).
+- Agents: none of its own; the reviewer reads requests, limits, replica
+  counts, probes and query or cache paths of the diff.
+- Targets: `make.promtool`, `make.rollout_dryrun`, `make.shadow_e2e`.
+- Evidence: resource and replica deltas against the cap, rollout analysis
+  thresholds, regressions against the base.
+
+### architecture
+
+- Skills: [gitops-platform](../../gitops-platform/SKILL.md),
+  [gitops-promotion](../../gitops-promotion/SKILL.md),
+  [progressive-delivery](../../progressive-delivery/SKILL.md),
+  [zero-downtime-database](../../zero-downtime-database/SKILL.md),
+  [drift-management](../../drift-management/SKILL.md).
+- Agents: [rollout-safety-reviewer](../../../agents/rollout-safety-reviewer.md)
+  (existing lens: default-off flags, expand/migrate/contract order, the
+  N/N-1 table).
+- Targets: `make.contract_lint`, `make.helm_template`.
+- Evidence: the architecture and decision records of the planning bundle,
+  the platform contract, the write path and layer boundaries.
+
+### qa-ops
+
+- Skills: [k8s-qa](../../k8s-qa/SKILL.md),
+  [local-stack](../../local-stack/SKILL.md),
+  [environment-lifecycle](../../environment-lifecycle/SKILL.md),
+  [backup-recovery](../../backup-recovery/SKILL.md),
+  [incident-response](../../incident-response/SKILL.md),
+  [observability-stack](../../observability-stack/SKILL.md).
+- Agents: [k8s-qa-tester](../../../agents/k8s-qa-tester.md) (existing
+  black-box runtime lens), [ci-fixer](../../../agents/ci-fixer.md) for CI
+  evidence.
+- Targets: `make.k3d_up`, `make.deploy_local`, `make.rollout_dryrun`,
+  `make.shadow_e2e`, `make.stack_test`, `make.k3d_down`,
+  `make.ci_list`.
+- Evidence: runtime gate rows R1 to R4 and RS from observed target output,
+  required check conclusions on the head SHA, docs and runbook updates.

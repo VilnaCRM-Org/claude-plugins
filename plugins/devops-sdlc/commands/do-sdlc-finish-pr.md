@@ -10,7 +10,10 @@ One run takes the draft service pull request of the task to a ready pull request
 every review thread reconciled and the `BMAD FR/NFR Review Gate` status `success` on that SHA. The run is
 bounded by four counters that are never reset, and it never merges anything. The exit string, byte-identical
 in this command, in `do-sdlc.md` and in `docs/sdlc-loop.md`, is `PR ready: CI green on head, comments resolved, FR/NFR status success`. It means green CI, every thread
-reconciled and the gate `success` on the head SHA.
+reconciled and the gate `success` on the head SHA. The exit string is not the whole bar: the
+shared review gate (the [review-gate skill](../skills/review-gate/SKILL.md), six independent reviewers) is an
+additional blocking prerequisite and runs last, after the final push and before the pull request is marked ready.
+No pull request is marked ready and no `SUCCESS` record is written without a passing gate record on the final head.
 
 ## Inputs
 
@@ -25,6 +28,7 @@ reconciled and the gate `success` on the head SHA.
   schema](../docs/profile-schema.md)); an absent profile is routed to `/do-sdlc-setup` and the run waits for
   its result. The keys read are `project.repo`, the `make.*` entries, `quality` and `models.review`.
 - The pull request body saved as `target/do-sdlc/pr-body.md`, the planning bundle `specs/<N>-<slug>/`, and the passing evidence of review and QA for the head SHA being finished.
+- The review gate: the [review-gate skill](../skills/review-gate/SKILL.md), its [lens map](../skills/review-gate/references/plugin-lenses.md) and the six `gate-*-reviewer` roles as separate invocable agents. A missing role or skill is BLOCKED, with no self-approval.
 - The authenticated `gh` CLI, used for `gh api` calls; the roles `ci-fixer` and `pr-comment-resolver` as
   separate invocable agents. A missing role blocks the repair that needs it, with no self-approval.
 - `specs/<N>-<slug>/run-summary.md` when resuming; its adjacent `attempts.json` is the only counter authority.
@@ -185,7 +189,28 @@ and last the record (11).
 10. Re-query the head SHA, the checks, the gate status and the unresolved threads after every write; when the
    head changed, repeat from step 3. Mark the pull request ready only when all of these hold on the final head
    SHA: every expected check `success`, the `BMAD FR/NFR Review Gate` status `success`, zero unresolved
-   applicable threads, the flag ladder check of step 8 passed against the published body, the platform pull request of step 9 (when there is one) ready, marked by this command or by the maintainer, and the review and QA evidence bound to this same SHA. Mark it ready with `gh pr ready
+   applicable threads, the flag ladder check of step 8 passed against the published body, the platform pull request of step 9 (when there is one) ready, marked by this command or by the maintainer, the review gate passing on this same SHA, and the review and QA evidence bound to this same SHA. The review gate is the last check before the ready mark and runs on that final head, after
+   the last code change is pushed. Follow the [review-gate skill](../skills/review-gate/SKILL.md): reserve each round with the atomic
+   reservation under the stage key `review-gate` (five rounds, never reset, separate from A, B, C and R), run the six
+   `gate-*-reviewer` roles in isolated sessions on the head, and check the record:
+
+   ```bash
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+   ```
+
+   Exit 0 passes the gate. A non-zero exit is BLOCKED and the pull request stays a draft: give every `FAIL` finding and
+   open condition to the `platform-implementer` agent as one task, commit and push as step 4 does, and return to step 3
+   on the new head. A new push invalidates the gate, so it runs again on the final head, in delta mode for the
+   reviewers that passed. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
+   `REVIEW_GATE_FAIL` lines as the blocking finding and the security role as counts only. Never edit the record to
+   make it pass. After exit 0, render the table, append it under the heading `## Review gate` to `target/do-sdlc/pr-body.md`,
+   update the body of the pull request from that file as in step 2 and fetch the published body again as in step 8, so that the soak note is still in it:
+
+   ```bash
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+   ```
+
+   Only then mark it ready with `gh pr ready
    N --repo OWNER/REPO`, which only flips the draft state:
 
    ```bash
@@ -194,7 +219,7 @@ and last the record (11).
 
    The command never calls a merge endpoint, never enables auto-merge, never dispatches a workflow and never edits a release pull request; the merge belongs to a maintainer or the org GitHub App.
 11. Print the verdict, the final head SHA, the check conclusions, the thread disposition, the counters as `A
-   n/5 B n/5 C n/3 R n/3`, the gate evidence and any blocker. Keep separate rows for the local work and the
+   n/5 B n/5 C n/3 R n/3`, the gate evidence, the review gate table of step 10 with its rounds as `review-gate n/5`, and any blocker. Keep separate rows for the local work and the
    overall gate, and record `Local work: none observed; evidence unavailable` when there is no evidence of
    local completion. When the service pull request is ready and the platform pull request (if any) is
    ready with both statuses `success`, the run ends `SUCCESS` with the degrade note `handoff: service PR <link>

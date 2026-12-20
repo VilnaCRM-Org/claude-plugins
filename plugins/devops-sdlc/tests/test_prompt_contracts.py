@@ -154,13 +154,19 @@ def suite_problems(root, base=None):
     }
 
 
+def scalar(raw):
+    """A frontmatter value: a JSON string, or the plain text of a synced shared file."""
+    raw = raw.strip()
+    return json.loads(raw) if raw.startswith('"') else raw
+
+
 def description_of(path):
     line = next(
         line
         for line in path.read_text().splitlines()
         if line.startswith("description:")
     )
-    return json.loads(line.split(":", 1)[1].strip())
+    return scalar(line.split(":", 1)[1])
 
 
 def guide_mismatches(root, base=None):
@@ -1117,6 +1123,7 @@ COMMAND_NAMES = {
     "do-sdlc-review",
     "do-sdlc-qa",
     "do-sdlc-finish-pr",
+    "do-sdlc-review-gate",
     "do-sdlc-setup",
 }
 # Commands that run a `make` target: each one polls it in the background (NFR-7).
@@ -1143,7 +1150,20 @@ ROSTER = {
     "rollout-safety-reviewer": ("opus", REVIEWER),
     "sdlc-orchestrator": ("opus", REVIEWER | {"Task"}),
 }
+# The six reviewers of the shared review gate: the routing table of the gate, whose
+# security and FR/NFR roles run on fable. The agent files are synced from
+# shared/review-gate and are never edited here.
+GATE_ROSTER = {
+    "gate-fr-nfr-reviewer": ("fable", REVIEWER),
+    "gate-code-reviewer": ("opus", REVIEWER),
+    "gate-security-reviewer": ("fable", REVIEWER),
+    "gate-performance-reviewer": ("opus", REVIEWER),
+    "gate-architecture-reviewer": ("opus", REVIEWER),
+    "gate-qa-ops-reviewer": ("opus", REVIEWER),
+}
+GATE_COMMAND = "do-sdlc-review-gate"
 SKILL_NAMES = {
+    "review-gate",
     "alert-path",
     "backup-recovery",
     "bmad-autonomous-planning",
@@ -1332,7 +1352,7 @@ def frontmatter(path):
 
 
 def description(path):
-    return json.loads(frontmatter(path)["description"])
+    return scalar(frontmatter(path)["description"])
 
 
 def manifest_retiring(kind):
@@ -1384,7 +1404,7 @@ class CommandStructureTests(unittest.TestCase):
     def commands(self):
         return {path.stem: path for path in sorted(COMMANDS.glob("*.md"))}
 
-    def test_exactly_the_eight_command_files_exist(self):
+    def test_exactly_the_nine_command_files_exist(self):
         self.assertEqual(set(self.commands()), COMMAND_NAMES)
 
     def test_frontmatter_has_description_argument_hint_and_tools(self):
@@ -1515,6 +1535,71 @@ class CommitAndFlagLiteralTests(unittest.TestCase):
         self.assertFalse(unguarded_span("No span here."))
 
 
+class ReviewGateWiringTests(unittest.TestCase):
+    """The review gate is wired into every finish path and mapped to this plugin."""
+
+    LENSES = SKILLS / "review-gate" / "references" / "plugin-lenses.md"
+    ROLES = ("fr-nfr", "code", "security", "performance", "architecture", "qa-ops")
+
+    def test_every_link_of_the_lens_map_resolves(self):
+        text = self.LENSES.read_text(encoding="utf-8")
+        links = re.findall(r"\]\((\.\./[^)#]+)", text)
+        self.assertGreaterEqual(len(links), 30)
+        for link in links:
+            with self.subTest(link=link):
+                self.assertTrue((self.LENSES.parent / link).resolve().is_file())
+
+    def test_the_lens_map_has_one_section_per_role_and_names_the_hooks(self):
+        text = self.LENSES.read_text(encoding="utf-8")
+        for role in self.ROLES:
+            with self.subTest(role=role):
+                self.assertIn(f"\n### {role}\n", text)
+        for needle in (
+            "platform-implementer",
+            "do-sdlc-finish-pr",
+            "sdlc-orchestrator",
+            "fr_nfr_gate.py",
+            "BMAD FR/NFR Review Gate",
+            "specs/<N>-<slug>/",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+        self.assertNotRegex(text, r"(?i)vilnacrm")
+
+    def test_the_standalone_command_runs_the_skill_and_the_six_roles(self):
+        text = flat_text(COMMANDS / f"{GATE_COMMAND}.md")
+        self.assertIn("review-gate skill", text)
+        self.assertIn("review_gate_check.py", text)
+        for name in GATE_ROSTER:
+            with self.subTest(name=name):
+                self.assertIn(f"devops-sdlc:{name}", text)
+        self.assertIn("platform-implementer", text)
+        self.assertIn("stage: review-gate n/5", text)
+
+    def test_every_finish_path_names_the_gate(self):
+        for name in ("do-sdlc-finish-pr", "do-sdlc"):
+            with self.subTest(name=name):
+                text = flat_text(COMMANDS / f"{name}.md")
+                self.assertIn("review gate", text)
+                self.assertIn("review_gate_check.py", text)
+        agent = flat_text(AGENTS / "sdlc-orchestrator.md")
+        self.assertIn("review_gate_check.py", agent)
+
+    def test_the_governance_block_requires_the_gate_before_finish(self):
+        sys.path.insert(0, str(PLUGIN / "scripts"))
+        import inject_governance
+
+        block = "\n".join(inject_governance.BLOCK_LINES)
+        self.assertIn("Review gate required before finish", block)
+        self.assertIn("/do-sdlc-review-gate", block)
+
+    def test_the_manifest_version_is_the_release_version(self):
+        data = json.loads(
+            (PLUGIN / ".claude-plugin" / "plugin.json").read_text("utf-8")
+        )
+        self.assertEqual(data["version"], "0.3.0")
+
+
 class AgentRosterTests(unittest.TestCase):
     """The ten agents (Story 6.2, FR-22, FR-23, NFR-9)."""
 
@@ -1522,7 +1607,7 @@ class AgentRosterTests(unittest.TestCase):
         return {path.stem: path for path in sorted(AGENTS.glob("*.md"))}
 
     def test_the_agent_files_are_the_roster_plus_the_retiring_three(self):
-        expected = set(ROSTER)
+        expected = set(ROSTER) | set(GATE_ROSTER)
         if retiring_present():
             expected |= retiring_names("agent")
         self.assertEqual(set(self.agents()), expected)
@@ -1535,9 +1620,33 @@ class AgentRosterTests(unittest.TestCase):
                 self.assertEqual(meta["model"], model)
                 self.assertEqual(set(meta["tools"].split(", ")), tools)
 
-    def test_only_sonnet_and_opus_occur(self):
-        models = {frontmatter(path)["model"] for path in self.agents().values()}
+    def test_only_sonnet_and_opus_occur_outside_the_gate_reviewers(self):
+        models = {
+            frontmatter(path)["model"]
+            for name, path in self.agents().items()
+            if name not in GATE_ROSTER
+        }
         self.assertLessEqual(models, {"sonnet", "opus"})
+
+    def test_the_gate_reviewers_follow_the_gate_routing_table(self):
+        for name, (model, tools) in GATE_ROSTER.items():
+            meta = frontmatter(self.agents()[name])
+            with self.subTest(name=name):
+                self.assertEqual(meta["model"], model)
+                self.assertEqual(set(meta["tools"].split(", ")), tools)
+                self.assertFalse({"Write", "Edit"} & tools)
+        table = (SKILLS / "review-gate" / "references" / "record-format.md").read_text(
+            encoding="utf-8"
+        )
+        routed = dict(
+            re.findall(r"^\| `[a-z-]+` \| `(gate-[a-z-]+)` \| `(\w+)` \|$", table, re.M)
+        )
+        self.assertEqual(routed, {n: m for n, (m, _) in GATE_ROSTER.items()})
+        self.assertEqual({m for m in routed.values()}, {"fable", "opus"})
+        workflow = (
+            PLUGIN.parents[1] / ".github/workflows/devops-quality.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("gate-*-reviewer.md", workflow)
 
     def test_reviewers_the_qa_tester_and_the_lead_hold_no_write_or_edit(self):
         for name in (
@@ -1624,12 +1733,12 @@ class SkillSetTests(unittest.TestCase):
     def folders(self):
         return {path.parent.name for path in SKILLS.glob("*/SKILL.md")}
 
-    def test_the_folders_are_the_31_skills_plus_the_four_retiring(self):
+    def test_the_folders_are_the_32_skills_plus_the_four_retiring(self):
         expected = set(SKILL_NAMES)
         if retiring_present():
             expected |= retiring_names("skill")
         self.assertEqual(self.folders(), expected)
-        self.assertEqual(len(SKILL_NAMES), 31)
+        self.assertEqual(len(SKILL_NAMES), 32)
         self.assertEqual(len(retiring_names("skill")), 4)
         self.assertLessEqual(EPIC8_SKILLS, self.folders())
 
@@ -1639,6 +1748,10 @@ class SkillSetTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(frontmatter(path)["name"], name)
                 self.assertTrue(description(path).startswith("Use when "))
+                if name == "review-gate":
+                    # Synced from shared/review-gate: it names the lens map instead.
+                    self.assertIn("references/plugin-lenses.md", flat_text(path))
+                    continue
                 self.assertIn("claude-and-codex-backend-contract", flat_text(path))
 
     def test_every_skill_is_in_the_decision_guide_and_the_agent_guide(self):
@@ -1735,6 +1848,12 @@ class GrepTests(unittest.TestCase):
                     and inside
                     and info == "yaml"
                     and line.strip().startswith(WORKFLOW_PYTHON)
+                ) or (
+                    # The synced review-gate skill states the checker command once for
+                    # every plugin; this plugin's own files use the trusted form.
+                    path == SKILLS / "review-gate" / "SKILL.md"
+                    and inside
+                    and "review_gate_check.py" in line
                 )
                 with self.subTest(path=path.name, line=number):
                     self.assertTrue(template)
@@ -1880,10 +1999,14 @@ class PluginQualityConformanceTests(unittest.TestCase):
                 "pr-comment-resolver",
             },
         )
-        for name, (model, _) in ROSTER.items():
+        for name, (model, _) in {**ROSTER, **GATE_ROSTER}.items():
             with self.subTest(name=name):
                 self.assertEqual(frontmatter(AGENTS / f"{name}.md")["model"], model)
         self.assertEqual(len(set(ROSTER) - sonnet), 6)
+        self.assertEqual(
+            {n for n, (model, _) in GATE_ROSTER.items() if model == "fable"},
+            {"gate-fr-nfr-reviewer", "gate-security-reviewer"},
+        )
 
 
 if __name__ == "__main__":

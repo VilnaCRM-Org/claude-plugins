@@ -11,7 +11,10 @@ valid result record posted to the issue and, when it exists, the pull request. A
 the run reads each stage file of [the loop](../docs/sdlc-loop.md) and follows it in order. The command holds no
 `Write` or `Edit` tool: every file under `target/do-sdlc/` is written by a helper script or a shell redirect, and
 every commit is made by the stage that owns it. The exit string, byte-identical in this command, in the stage table
-below and in `docs/sdlc-loop.md`, is `result record posted with status SUCCESS or ESCALATED`.
+below and in `docs/sdlc-loop.md`, is `result record posted with status SUCCESS or ESCALATED`. The shared review gate
+(the [review-gate skill](../skills/review-gate/SKILL.md), six independent reviewers) is a blocking prerequisite of a
+`SUCCESS` record: the run reports no `SUCCESS` and posts no `SUCCESS` record without a passing gate record on the
+head of the pull request.
 
 ## Inputs
 
@@ -126,6 +129,11 @@ seconds, so that no foreground call exceeds 600 seconds.
    | 6 finish-pr | `do-sdlc-finish-pr.md` | `PR ready: CI green on head, comments resolved, FR/NFR status success` |
    | result | this command | `result record posted with status SUCCESS or ESCALATED` |
 
+   Stage 6 ends with the review gate: `do-sdlc-finish-pr.md` runs it on the final head before it marks the pull
+   request ready, and `/do-sdlc-review-gate` runs it on its own. A gate that is not passing blocks stage 6 and
+   therefore the run; its rounds are counted under the stage key `review-gate` (five, never reset), not in the six
+   counters of stage 6.
+
    Stage 1b fetches the default branch (a failed fetch uses the last fetched ref and records a degrade note) and
    creates the branch `<type>/<N>-<slug>` from it, unless that branch already exists, in which case it is checked out
    and nothing is created. The type is one of `feat fix refactor build chore ci docs style perf test`. Stage 3 starts
@@ -140,7 +148,21 @@ seconds, so that no foreground call exceeds 600 seconds.
    ```
 
    Counter C of stage 6 (gate findings) also re-enters stage 3. A loop-back consumes the budget of the stage it re-enters; no counter and no tripped circuit breaker is ever reset in a run.
-5. End the run on every path with one result record. Write the facts of the run to `target/do-sdlc/facts-N.json` with
+5. End the run on every path with one result record. Before the facts of a run that reached stage 6 are written,
+   run the review gate check on the head the run reports, with `git rev-parse HEAD` read after the last push:
+
+   ```bash
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+   ```
+
+   Exit 0 adds the gate `review-gate` with outcome `passed` to `gates` of the facts. A non-zero exit, or a head that
+   changed since stage 6 ended, is BLOCKED: return to stage 6, whose step 10 owns the gate loop, the fixes of the
+   `platform-implementer` agent and their commits, and run it again on the current head until the check exits 0 or the five rounds
+   of the key `review-gate` are used. A run that still has no passing record ends `ESCALATED` with the stage
+   `finish-pr`, the failing roles as the blocking finding (the security role as counts only) and the maintainer as
+   owner, and its `gates` list `review-gate` as `failed`. Never write `SUCCESS` for such a run, and never edit the
+   gate record. The rendered table of the gate, from `review_gate_check.py render` with the same record and head, is part of the evidence of
+   the run and of the close-out. Write the facts of the run to `target/do-sdlc/facts-N.json` with
    a shell redirect (status `SUCCESS` only when stage 6 passed and the exit strings of stages 1 to 6 hold; otherwise
    `ESCALATED` with `escalation` naming the stage, the exit condition, the blocking finding, the recommended action
    and the owner; the keys are listed in [the facts file section](../docs/result-record.md#facts-file-of-an-escalated-run), with a template for the setup-failure path that uses the checked-out branch and `git rev-parse HEAD`), then render the record to its issue-scoped path. The flags `--components` (the ids of the selection),
@@ -184,7 +206,7 @@ seconds, so that no foreground call exceeds 600 seconds.
 
 The exit string is `result record posted with status SUCCESS or ESCALATED`. It holds when `result_record.py post`
 exited 0 for the head SHA of the run (or, with no pull request, for the issue), and the record is `SUCCESS` only when
-the exit strings of stages 1 to 6 all held for that head. Each check is recorded as PASSED, FAILED, SKIPPED or BLOCKED
+the exit strings of stages 1 to 6 all held for that head and the review gate check exited 0 on it. Each check is recorded as PASSED, FAILED, SKIPPED or BLOCKED
 with evidence and the source SHA; only PASSED satisfies a required check. The ledger states map outward as `PASSED`
 and `SKIPPED` to `PASS` (a skip adds a degrade note), `BLOCKED` and `FAILED` to `ESCALATED`.
 

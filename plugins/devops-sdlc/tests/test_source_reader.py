@@ -431,7 +431,13 @@ class GuideNamesTests(unittest.TestCase):
             self.assertTrue(names, kind)
             for name in names:
                 with self.subTest(kind=kind, name=name):
-                    self.assertTrue((PLUGIN / template.format(name)).is_file())
+                    found = (PLUGIN / template.format(name)).is_file()
+                    if kind == "scripts":
+                        # The review-gate skill ships its own checker.
+                        found = found or bool(
+                            list((PLUGIN / "skills").glob(f"*/scripts/{name}"))
+                        )
+                    self.assertTrue(found)
         for name in re.findall(r"\]\(([a-z0-9-]+)/SKILL\.md\)", GUIDE):
             self.assertTrue((PLUGIN / "skills" / name / "SKILL.md").is_file(), name)
 

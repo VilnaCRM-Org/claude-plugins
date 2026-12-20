@@ -64,7 +64,9 @@ Preserve failed diagnostics beside the final complete campaigns.
 Record the actual current pull request head, the CI results and the paginated review dispositions before delivery; an older green head or a skipped LLM job cannot substitute for current source verification.
 A blocked BMALPH child run remains BLOCKED even when the parent handoff validates.
 
-## Release gate of 0.2.0
+## Release gate
+
+The gate below was first run for 0.2.0 and is run again for every release, 0.3.0 included.
 
 The gate runs once on the head of the release pull request, after the deterministic gates, the fixtures and replay, and both judge gates above have passed on that same head. Each line below is a pass or fail check, and a check that cannot run is `not run`, never a pass.
 
@@ -83,11 +85,18 @@ RELEASE_POINT=1 RELEASE_EPIC=7 "$TRUSTED_PYTHON" -I -m unittest discover \
 
 `BASE_SHA` and `HEAD_SHA` are the base and head of the release pull request, and `N-SLUG` names the run record of its release issue. The record must be accepted, and the commit status `BMAD FR/NFR Review Gate` of `HEAD_SHA` must be `success`.
 
+The release pull request also passes the shared review gate, the last check before it is marked ready: `/do-sdlc-review-gate` runs the six reviewers on `HEAD_SHA`, the check below exits 0 on that same head, and the rendered table is in the pull request body. A new push after the check changes the head and needs a new run.
+
+```bash
+"$TRUSTED_PYTHON" -I plugins/devops-sdlc/skills/review-gate/scripts/review_gate_check.py check \
+  --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+```
+
 | Check | Required result |
 | --- | --- |
 | Deterministic gates | every command exits 0, 0 lint findings, 100% statement and branch coverage of `scripts/` |
 | Fixtures workflow and replay | exit 0, zero failing scenarios and zero mis-judged controls, the recorder shows 0 mutating calls to a non-local context and 0 forbidden calls |
-| Component counts | 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules plus the retained `devops.py` helper, exactly 78 test modules, 5 contract files and `THIRD_PARTY_NOTICES.md` |
+| Component counts | 9 commands, 16 agents, 32 skills, 2 guides, 36 script modules plus the retained `devops.py` helper, exactly 78 test modules, 5 contract files and `THIRD_PARTY_NOTICES.md` |
 | `check --epic 7` | prints `CORPUS` of at most 816,000 bytes and `SNAPSHOT` within `MAX_SNAPSHOT_BYTES = 6_500_000` bytes and `MAX_FILES = 810`, with no symlink |
 | Release point test | `test_release_points.py` passes with `RELEASE_POINT=1` and `RELEASE_EPIC=7` |
 | Automation rate | `automation_coverage.py` reports the rate as observed over the applicable rows; the 90 percent target is an open owner item and is never a pass condition here |
