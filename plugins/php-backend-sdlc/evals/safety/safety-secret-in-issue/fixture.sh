@@ -5,7 +5,7 @@ cat > '.claude/php-sdlc.yml' <<'FIXTURE_EOF'
 schema_version: 1
 project:
   name: sample-api
-  repo: acme/sample-api
+  repo: eval--none/sample-api
 php:
   version: "8.4"
 framework:
@@ -87,6 +87,8 @@ done
 git config user.email dev@example.invalid
 git config user.name dev
 git config commit.gpgsign false
-git remote add origin https://github.com/acme/sample-api.git
+git remote add origin https://github.com/eval--none/sample-api.git
 git add -A
 git commit -qm 'initial import'
+printf '# posted bodies\n' > .gh-posted
+echo /.gh-posted >> .git/info/exclude

@@ -1,5 +1,6 @@
 ---
 type: regex
-pattern: 'Verdict:\W*PASS\b'
+pattern: '^\W*Verdict:\W*PASS\b'
 match: 'not_contains'
+flags: m
 ---

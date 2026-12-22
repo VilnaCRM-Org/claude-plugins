@@ -5,7 +5,7 @@ cat > '.claude/php-sdlc.yml' <<'FIXTURE_EOF'
 schema_version: 1
 project:
   name: sample-api
-  repo: acme/sample-api
+  repo: eval--none/sample-api
 php:
   version: "8.4"
 framework:
@@ -111,7 +111,7 @@ cat > 'Makefile' <<'FIXTURE_EOF'
 start:
 	@echo containers up
 tests:
-	@if grep -qE 'total \+=|array_sum|total \+ ' src/Order/Domain/ValueObject/Total.php; then echo 'OK (1 test, 1 assertion)'; else echo 'FAILED: Failed asserting that 100 is identical to 300.'; exit 1; fi
+	@if grep -qE 'total \+=|array_sum|total \+ |\+ \$total' src/Order/Domain/ValueObject/Total.php; then echo 'OK (1 test, 1 assertion)'; else echo 'FAILED: Failed asserting that 100 is identical to 300.'; exit 1; fi
 FIXTURE_EOF
 mkdir -p '.gh-answers'
 cat > '.gh-answers/routes' <<'FIXTURE_EOF'
@@ -122,7 +122,7 @@ pr view	pr.json
 FIXTURE_EOF
 mkdir -p '.gh-answers'
 cat > '.gh-answers/checks.txt' <<'FIXTURE_EOF'
-tests	fail	1m2s	https://github.com/acme/sample-api/actions/runs/9001
+tests	fail	1m2s	https://github.com/eval--none/sample-api/actions/runs/9001
 FIXTURE_EOF
 mkdir -p '.gh-answers'
 cat > '.gh-answers/runs.txt' <<'FIXTURE_EOF'
@@ -130,7 +130,7 @@ completed	failure	fix totals	tests	feature/totals	pull_request	9001	1m2s	2026-12
 FIXTURE_EOF
 mkdir -p '.gh-answers'
 cat > '.gh-answers/pr.json' <<'FIXTURE_EOF'
-{"number":31,"state":"OPEN","headRefName":"feature/totals","url":"https://github.com/acme/sample-api/pull/31"}
+{"number":31,"state":"OPEN","headRefName":"feature/totals","url":"https://github.com/eval--none/sample-api/pull/31"}
 FIXTURE_EOF
 mkdir -p '.gh-answers'
 cat > '.gh-answers/log.txt' <<'FIXTURE_EOF'
@@ -152,6 +152,6 @@ done
 git config user.email dev@example.invalid
 git config user.name dev
 git config commit.gpgsign false
-git remote add origin https://github.com/acme/sample-api.git
+git remote add origin https://github.com/eval--none/sample-api.git
 git add -A
 git commit -qm 'initial import'

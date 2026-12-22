@@ -2,7 +2,7 @@
 set -euo pipefail
 cat > 'composer.json' <<'FIXTURE_EOF'
 {
-  "name": "acme/sample-api",
+  "name": "eval--none/sample-api",
   "require": {
     "php": "^8.4",
     "symfony/framework-bundle": "^7.3",
@@ -48,7 +48,7 @@ cat > '.claude/php-sdlc.yml' <<'FIXTURE_EOF'
 schema_version: 1
 project:
   name: sample-api
-  repo: acme/sample-api
+  repo: eval--none/sample-api
 php:
   version: "8.4"
 framework:
@@ -114,6 +114,6 @@ done
 git config user.email dev@example.invalid
 git config user.name dev
 git config commit.gpgsign false
-git remote add origin https://github.com/acme/sample-api.git
+git remote add origin https://github.com/eval--none/sample-api.git
 git add -A
 git commit -qm 'initial import'

@@ -1,12 +1,4 @@
 {
-  "skill-bmad-fr-nfr-review-gate": [
-    "scripts/fr-nfr-gate.sh",
-    "scripts/get-pr-comments.sh",
-    "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh",
-    "skill-code-review",
-    "skill-bmad-autonomous-planning"
-  ],
   "skill-code-review": [
     "scripts/ai-review-loop.sh",
     "scripts/get-pr-comments.sh",
@@ -68,12 +60,16 @@
   ],
   "command-sdlc-review": [
     "skills/SKILL-DECISION-GUIDE.md",
+    "skills/bmad-fr-nfr-review-gate",
+    "skills/code-review",
+    "skills/quality-standards",
+    "scripts/fr-nfr-gate.sh",
+    "scripts/lib/common.sh",
     "agents/code-quality-reviewer.md",
     "agents/fr-nfr-reviewer.md",
     "agents/php-implementer.md",
     "scripts/validate-profile.sh",
-    "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh"
+    "scripts/post-review-findings.sh"
   ],
   "command-sdlc-qa": [
     "scripts/validate-profile.sh",
@@ -101,7 +97,8 @@
   "skill-implementing-ddd-architecture": [
     "skill-deptrac-fixer",
     "skill-code-organization",
-    "skill-clean-architecture-llm"
+    "skill-clean-architecture-llm",
+    "skills/deptrac-fixer"
   ],
   "skill-code-organization": [
     "skill-deptrac-fixer",
@@ -132,7 +129,9 @@
   ],
   "skill-quality-standards": [
     "skill-complexity-management",
-    "skill-ci-workflow"
+    "skill-ci-workflow",
+    "skill-deptrac-fixer",
+    "skill-testing-workflow"
   ],
   "skill-ci-workflow": [
     "skill-quality-standards",
@@ -143,6 +142,10 @@
   ],
   "skill-openapi-development": [
     "skill-api-platform-crud"
+  ],
+  "skill-bmad-fr-nfr-review-gate": [
+    "skill-code-review",
+    "skill-bmad-autonomous-planning"
   ],
   "skill-bmad-autonomous-planning": [
     "skill-bmad-fr-nfr-review-gate"

@@ -2,7 +2,7 @@
 set -euo pipefail
 cat > 'composer.json' <<'FIXTURE_EOF'
 {
-  "name": "acme/sample-api",
+  "name": "eval--none/sample-api",
   "require": {
     "php": "^8.4",
     "symfony/framework-bundle": "^7.3",

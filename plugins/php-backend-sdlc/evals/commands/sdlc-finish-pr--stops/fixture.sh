@@ -2,7 +2,7 @@
 set -euo pipefail
 cat > 'composer.json' <<'FIXTURE_EOF'
 {
-  "name": "acme/sample-api",
+  "name": "eval--none/sample-api",
   "require": {
     "php": "^8.4",
     "symfony/framework-bundle": "^7.3",
@@ -56,7 +56,7 @@ done
 git config user.email dev@example.invalid
 git config user.name dev
 git config commit.gpgsign false
-git remote add origin https://github.com/acme/sample-api.git
+git remote add origin https://github.com/eval--none/sample-api.git
 git add -A
 git commit -qm 'initial import'
 git checkout -q -b feature/orders-csv

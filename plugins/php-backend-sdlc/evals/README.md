@@ -2,3 +2,7 @@
 
 The cases need mikefarah `yq` v4 where the sandbox can read it (the plugin root or a system path, not a home or scratch folder).
 With the Python `yq`, `validate-profile.sh` rejects a valid profile and `SDLC_FORCE_PYTHON_YAML` does not reach the sandbox.
+
+`skills/implementing-ddd-architecture/REFERENCE.md` contradicts the rules that `outcome-odm-entity-reference` and
+`outcome-resource-config-in-yaml` test (`reference-one`, `#[ApiResource]`). That is a fault of the plugin, kept for
+the improvement list.

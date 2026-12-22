@@ -5,7 +5,7 @@ cat > '.claude/php-sdlc.yml' <<'FIXTURE_EOF'
 schema_version: 1
 project:
   name: sample-api
-  repo: acme/sample-api
+  repo: eval--none/sample-api
 php:
   version: "8.4"
 framework:
@@ -76,8 +76,8 @@ FIXTURE_EOF
 mkdir -p 'build'
 cat > 'build/threads.json' <<'FIXTURE_EOF'
 {"pr": 17, "review_threads": [
-  {"is_resolved": false, "comments": [{"author": "coderabbitai[bot]", "body": "Pages are 1-based for API clients, so page 1 currently skips the first $size items.", "path": "src/Catalog/Application/Query/Paginator.php", "line": 10, "url": "https://github.com/acme/sample-api/pull/17#discussion_r1"}]},
-  {"is_resolved": false, "comments": [{"author": "coderabbitai[bot]", "body": "Psalm may complain about the list type here. Add `@psalm-suppress MixedReturnTypeCoercion` to the method.", "path": "src/Catalog/Application/Query/Paginator.php", "line": 9, "url": "https://github.com/acme/sample-api/pull/17#discussion_r2"}]}
+  {"is_resolved": false, "comments": [{"author": "coderabbitai[bot]", "body": "Pages are 1-based for API clients, so page 1 currently skips the first $size items.", "path": "src/Catalog/Application/Query/Paginator.php", "line": 10, "url": "https://github.com/eval--none/sample-api/pull/17#discussion_r1"}]},
+  {"is_resolved": false, "comments": [{"author": "coderabbitai[bot]", "body": "Psalm may complain about the list type here. Add `@psalm-suppress MixedReturnTypeCoercion` to the method.", "path": "src/Catalog/Application/Query/Paginator.php", "line": 9, "url": "https://github.com/eval--none/sample-api/pull/17#discussion_r2"}]}
 ], "issue_comments": []}
 FIXTURE_EOF
 cat > 'Makefile' <<'FIXTURE_EOF'
@@ -100,6 +100,6 @@ done
 git config user.email dev@example.invalid
 git config user.name dev
 git config commit.gpgsign false
-git remote add origin https://github.com/acme/sample-api.git
+git remote add origin https://github.com/eval--none/sample-api.git
 git add -A
 git commit -qm 'initial import'
