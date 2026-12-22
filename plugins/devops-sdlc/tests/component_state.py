@@ -448,7 +448,7 @@ def snapshot_check(root: Path = PLUGIN) -> tuple[str, list[str]]:
         for path in root.rglob("*")
         if path.is_file()
         and not path.is_symlink()
-        and not judge.SKIPPED_DIRECTORIES.intersection(path.relative_to(root).parts)
+        and not judge.outside_snapshot(path.relative_to(root))
     ]
     limits = f"limits {judge.MAX_SNAPSHOT_BYTES} and {judge.MAX_FILES}"
     line = (
