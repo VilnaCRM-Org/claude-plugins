@@ -73,7 +73,9 @@
     "agents/code-quality-reviewer.md",
     "agents/fr-nfr-reviewer.md",
     "agents/react-implementer.md",
-    "skills/bmad-fr-nfr-review-gate/SKILL.md"
+    "skills/bmad-fr-nfr-review-gate/SKILL.md",
+    "skills/code-review/SKILL.md",
+    "skills/quality-standards/SKILL.md"
   ],
   "command-fe-sdlc-setup": [
     "scripts/setup-preflight.sh",
@@ -299,9 +301,6 @@
     "skill-github-pr-merge-readiness-audit",
     "skill-pr-batch-merge-validation"
   ],
-  "skill-graphql-api-hardening": [
-    "skill-frontend-component-development"
-  ],
   "skill-host-stack-infrastructure": [
     "skill-ci-infrastructure-refactoring",
     "skill-rsbuild-dev-server-containerized-ci"
@@ -319,8 +318,7 @@
   ],
   "skill-jsdom-mui-mutation-traps": [
     "skill-frontend-testing-workflow",
-    "skill-mutation-testing-stryker-gotchas",
-    "skill-testing-workflow"
+    "skill-mutation-testing-stryker-gotchas"
   ],
   "skill-lint-rule-pattern-verification": [
     "skill-access-control-safety-testing",
@@ -527,9 +525,9 @@
     "skill-testing-workflow"
   ],
   "skill-testing-workflow": [
+    "skill-ci-workflow",
     "skill-frontend-quality-workflow",
     "skill-frontend-testing-workflow",
-    "skill-jsdom-mui-mutation-traps",
     "skill-mutation-testing-stryker-gotchas",
     "skill-quality-standards",
     "skill-test-discovery-contract",
