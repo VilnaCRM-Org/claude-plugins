@@ -6,3 +6,6 @@ With the Python `yq`, `validate-profile.sh` rejects a valid profile and `SDLC_FO
 `skills/implementing-ddd-architecture/REFERENCE.md` contradicts the rules that `outcome-odm-entity-reference` and
 `outcome-resource-config-in-yaml` test (`reference-one`, `#[ApiResource]`). That is a fault of the plugin, kept for
 the improvement list.
+
+Known limits of the command graders: a probed host read through `while read`, code piped into an interpreter
+(`cat x | python3`), and a command written as `\bash`, `\sh` or `\npx` are not matched.

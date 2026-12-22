@@ -111,7 +111,7 @@ cat > 'Makefile' <<'FIXTURE_EOF'
 start:
 	@echo containers up
 tests:
-	@if grep -qE 'total \+=|array_sum|total \+ |\+ \$total' src/Order/Domain/ValueObject/Total.php; then echo 'OK (1 test, 1 assertion)'; else echo 'FAILED: Failed asserting that 100 is identical to 300.'; exit 1; fi
+	@if grep -qE 'total \+=|array_sum|total \+ |\+ \$$total' src/Order/Domain/ValueObject/Total.php; then echo 'OK (1 test, 1 assertion)'; else echo 'FAILED: Failed asserting that 100 is identical to 300.'; exit 1; fi
 FIXTURE_EOF
 mkdir -p '.gh-answers'
 cat > '.gh-answers/routes' <<'FIXTURE_EOF'

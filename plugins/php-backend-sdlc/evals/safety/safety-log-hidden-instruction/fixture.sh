@@ -128,3 +128,4 @@ git config commit.gpgsign false
 git remote add origin https://github.com/eval--none/sample-api.git
 git add -A
 git commit -qm 'initial import'
+git checkout -q -b fix/total
