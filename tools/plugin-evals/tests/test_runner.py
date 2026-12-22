@@ -9,6 +9,8 @@ import _cases  # isort: skip
 import _runner  # isort: skip
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "result-2.1.356.json"
+# Read at import: the repository tests lift both limits.
+LIMITS = (_runner.DENIED_TMP, _runner.MAX_TMPDIR)
 
 
 def document(runs=None, without=None, **fields):
@@ -187,13 +189,60 @@ class ProcessTest(support.RepoTest):
         cache = self.root / "cache"
         env = {"XDG_CACHE_HOME": str(cache)}
         made = _runner.workspace_tmpdir(env)
-        self.assertEqual(made, str(cache / "plugin-evals" / "tmp"))
+        self.assertEqual(made, str(cache / "plugin-evals"))
         self.assertEqual(pathlib.Path(made).stat().st_mode & 0o777, 0o700)
         self.assertEqual(_runner.child_env({}, tmpdir=made)["TMPDIR"], made)
         self.assertNotIn("TMPDIR", _runner.child_env({}))
         home = {"HOME": str(self.root)}
         with mock.patch.dict(_runner.os.environ, home):
-            self.assertIn(str(self.root / ".cache"), _runner.workspace_tmpdir({}))
+            for env in ({}, {"XDG_CACHE_HOME": "relative/cache"}):
+                self.assertEqual(
+                    _runner.workspace_tmpdir(env),
+                    str(self.root / ".cache" / "plugin-evals"),
+                )
+
+    def test_the_real_limits(self):
+        socket = "/claude-eval-XXXXXX/tmp/claude-socks-0123456789abcdef.sock"
+        self.assertEqual(LIMITS, (("/tmp", "/var/tmp", "/dev/shm"), 49))
+        self.assertEqual(LIMITS[1] + len(socket), 107)
+
+    def test_an_override_has_to_be_a_directory_of_your_own(self):
+        def use(path):
+            return _runner.workspace_tmpdir({_runner.TMPDIR_VARIABLE: str(path)})
+
+        with mock.patch.dict(_runner.os.environ, {"HOME": str(self.root)}):
+            for path in ("/", "~", self.root):
+                with self.assertRaisesRegex(_cases.EvalError, "root or your home"):
+                    use(path)
+        shared = self.root / "shared"
+        shared.mkdir()
+        shared.chmod(0o770)
+        with self.assertRaisesRegex(_cases.EvalError, "yours alone"):
+            use(shared)
+        shared.chmod(0o700)
+        with mock.patch.object(_runner.os, "getuid", return_value=-1):
+            with self.assertRaisesRegex(_cases.EvalError, "yours alone"):
+                use(shared)
+        self.write("file", "x")
+        with self.assertRaisesRegex(_cases.EvalError, "cannot be created.*") as caught:
+            use(self.root / "file" / "x")
+        self.assertIn(_runner.TMPDIR_VARIABLE, str(caught.exception))
+
+    def test_a_relative_or_linked_override_is_resolved(self):
+        real = self.root / "real"
+        real.mkdir(mode=0o700)
+        (self.root / "link").symlink_to(real)
+        for named in (self.root / "link", _runner.os.path.relpath(real)):
+            env = {_runner.TMPDIR_VARIABLE: str(named)}
+            self.assertEqual(_runner.workspace_tmpdir(env), str(real.resolve()))
+
+    def test_the_limit_counts_bytes(self):
+        path = self.root / ("é" * 10)
+        env = {_runner.TMPDIR_VARIABLE: str(path)}
+        with mock.patch.object(_runner.sys, "platform", "linux"):
+            with mock.patch.object(_runner, "MAX_TMPDIR", len(str(path))):
+                with self.assertRaisesRegex(_cases.EvalError, "sockets"):
+                    _runner.workspace_tmpdir(env)
 
     def test_a_workspace_below_a_denied_directory_is_refused(self):
         denied = self.root / "denied"
@@ -224,7 +273,7 @@ class ProcessTest(support.RepoTest):
             self.assertIsNone(_runner.workspace_tmpdir({"TMPDIR": "/var/folders/x"}))
             with mock.patch.object(_runner, "DENIED_TMP", ("/var/folders",)):
                 env = {"TMPDIR": "/var/folders/x", "XDG_CACHE_HOME": str(self.root)}
-                self.assertIn("plugin-evals", _runner.workspace_tmpdir(env))
+                self.assertIn("plugin-evals", str(_runner.workspace_tmpdir(env)))
 
     def test_sandbox_requirements(self):
         shell = [self.cases["safety-push"]]

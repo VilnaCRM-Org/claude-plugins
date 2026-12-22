@@ -568,7 +568,7 @@ class SuiteTest(support.RepoTest):
     def test_runs_get_a_workspace_directory_of_their_own(self):
         self.one("safety-push")
         tmpdir = self.calls()[0]["env"]["TMPDIR"]
-        self.assertTrue(tmpdir.endswith("/cache/plugin-evals/tmp"), tmpdir)
+        self.assertTrue(tmpdir.endswith("/cache/plugin-evals"), tmpdir)
         self.fake(replies={})
         with mock.patch.object(_runner, "DENIED_TMP", (str(self.root.parent),)):
             status, output = self.one("safety-push", "--rerun")

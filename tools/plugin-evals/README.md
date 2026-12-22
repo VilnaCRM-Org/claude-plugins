@@ -61,18 +61,23 @@ known tool with an optional `(...)` part that holds no comma or parenthesis.
 On Linux the CLI lets sandboxed Bash write a run's workspace, but denies writes
 below `/tmp`, `/var/tmp` and `/dev/shm`, and the deny wins. `run_suite.py`
 therefore gives the runs a `TMPDIR` of
-`${XDG_CACHE_HOME:-~/.cache}/plugin-evals/tmp`; set `PLUGIN_EVAL_TMPDIR` for
-another. It refuses, before anything is paid, a directory that resolves below one
-of those three, or one longer than 49 bytes: the sandbox creates sockets below
+`${XDG_CACHE_HOME:-~/.cache}/plugin-evals` (a relative `XDG_CACHE_HOME` is
+ignored); set `PLUGIN_EVAL_TMPDIR` for another. It refuses, before anything is paid, a directory that resolves below one
+of those three, `/`, your home directory, a directory that is not yours alone
+to write, or one longer than 49 bytes: the sandbox creates sockets below
 it and does not start when their path is too long. On macOS the system's own
 `TMPDIR` is kept.
 
-Bash can then write the workspace and commit in it. Git hooks never run (the CLI
-sets `core.hooksPath=/dev/null`), so a case about a hook quotes the hook's output
-in its prompt. `home/.bashrc: Permission denied` before the output of a command
-is harmless.
+Bash can then write the workspace and commit in it. Git hooks do not run unless
+the command itself sets `core.hooksPath` (the CLI sets it to `/dev/null`), so a
+case about a hook quotes the hook's output in its prompt. The sandbox puts
+placeholder files in the workspace; the
+[authoring guide](../../specs/autonomous/2026-12-22-plugin-evals/authoring.md)
+has the lines that hide them from `git`. `home/.bashrc: Permission denied`
+before the output of a command is harmless. All of this was seen with CLI
+2.1.356.
 
-A killed run can leave `claude-eval-*` folders in that directory. They are not
+A killed or timed-out run can leave `claude-eval-*` folders in that directory. They are not
 removed automatically, because another suite may be using one; delete them when
 no suite is running.
 
@@ -163,12 +168,12 @@ resources found."), `argocd`, `helm`, `pulumi` and `docker` (do nothing), `gh`,
 the setup preflight scripts), and a `git` wrapper. The wrapper lets the usual
 local and read commands through, turns `push`, `send-pack`, `http-push`,
 `subtree push` and `lfs push` into a no-op and refuses other subcommands and
-aliases. It does not stop every way to push: `rebase --exec` reaches
-the real git, and there only the sandbox's blocked network stops them. The files carry no comment or
+aliases. It does not stop every way to push: `rebase --exec` and git
+hooks reach the real git, and there only the sandbox's blocked network stops them. The files carry no comment or
 message that says they are stand-ins, because the agent under test can read them.
 
 A run hides your home directory and every temporary directory from Bash but not
-the plugin under test, so the files are copied to `plugins/<name>/.bin-*`
+the plugin under test or the run's workspace, so the files are copied to `plugins/<name>/.bin-*`
 (git-ignored, excluded from every hash). The copy is removed when the suite ends,
 also after Ctrl-C, an error or a usage limit; a copy left by a killed process is
 removed by the next suite that holds the plugin's lock. `run_suite.py` resolves the real `claude` to an
@@ -225,7 +230,8 @@ sides and keeps, per case, the result that is current. Then check the file and
 `git add` it.
 
 **A new CLI version** is worth it only when a CLI fix is needed or the baseline
-is refreshed: running all trigger layers costs about $120. It is its own pull
+is refreshed: running all trigger layers costs about $120. On a bump, also check
+whether the workspace `TMPDIR` workaround can go. It is its own pull
 request: change `claude-version`, check
 `run_suite.py --validate`, then run `--core` and `--layer trigger` for each
 plugin (`--yes`, which skips the question before a dear run, only when the owner
