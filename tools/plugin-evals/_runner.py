@@ -149,6 +149,8 @@ def workspace_tmpdir(env: Mapping[str, str]) -> str | None:
         raise _unusable(path, f"cannot be created: {exc.strerror}") from exc
     if status.st_uid != os.getuid() or status.st_mode & 0o022:
         raise _unusable(path, "is not yours alone to write")
+    if not os.access(path, os.W_OK | os.X_OK):
+        raise _unusable(path, "cannot be written or entered")
     return os.path.realpath(path)
 
 
