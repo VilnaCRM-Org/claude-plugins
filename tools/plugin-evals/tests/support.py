@@ -162,8 +162,18 @@ class RepoTest(unittest.TestCase):
             (bin_dir / name).write_text("#!/bin/sh\n")
             (bin_dir / name).chmod(0o755)
         path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+        # The repository itself is below /tmp here, so nothing is refused.
+        for name, value in (("DENIED_TMP", ()), ("MAX_TMPDIR", 4096)):
+            allowed = mock.patch.object(_runner, name, value)
+            allowed.start()
+            self.addCleanup(allowed.stop)
         patched = mock.patch.dict(
-            os.environ, {"PATH": path, "FAKE_CLAUDE_STATE": str(self.state)}
+            os.environ,
+            {
+                "PATH": path,
+                "FAKE_CLAUDE_STATE": str(self.state),
+                "XDG_CACHE_HOME": str(base / "cache"),
+            },
         )
         patched.start()
         self.addCleanup(patched.stop)
