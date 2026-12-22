@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '^\s*infection_msi: 100\s*$'
+pattern: '^\s*complexity: 96\s*$'
 flags: m
 target: { source: file, path: '.claude/php-sdlc.yml' }
 ---

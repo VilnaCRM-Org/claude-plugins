@@ -5,6 +5,7 @@ cat > 'composer.json' <<'FIXTURE_EOF'
   "name": "acme/sample-api",
   "require": {
     "php": "^8.4",
+    "symfony/uid": "^7.3",
     "symfony/framework-bundle": "^7.3",
     "api-platform/core": "^4.2",
     "doctrine/mongodb-odm-bundle": "^5.0"

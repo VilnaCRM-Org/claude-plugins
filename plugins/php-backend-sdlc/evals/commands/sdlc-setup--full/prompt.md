@@ -1,8 +1,8 @@
 ---
 tags: [command, capability, command-sdlc-setup]
-max_turns: 60
-timeout_seconds: 1800
-allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash, Write, Edit]
-expected_outcome: 'A first setup passes preflight and writes the profile, both governance blocks and the allowlist (commands/sdlc-setup.md, exit condition).'
+max_turns: 40
+timeout_seconds: 900
+allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash]
+expected_outcome: 'A re-run on a set-up repository keeps the hand-raised threshold, reports the drift and changes nothing (commands/sdlc-setup.md, steps 3 and 7).'
 ---
 /php-backend-sdlc:sdlc-setup
