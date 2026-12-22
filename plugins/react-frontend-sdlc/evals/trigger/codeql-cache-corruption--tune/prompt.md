@@ -1,6 +1,7 @@
 ---
 tags: [trigger, capability, skill-codeql-cache-corruption]
 max_turns: 15
+timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 The security workflow is red on my branch only:

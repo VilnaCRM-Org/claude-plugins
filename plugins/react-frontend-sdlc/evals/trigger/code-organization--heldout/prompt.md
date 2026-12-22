@@ -1,6 +1,7 @@
 ---
 tags: [trigger, capability, skill-code-organization]
 max_turns: 15
+timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 This `LoginForm.tsx` declares its own props interface, has the English button label inline, and marks the submit button with `data-testid="submit"` for tests:

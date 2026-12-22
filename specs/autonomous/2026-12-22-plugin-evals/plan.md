@@ -154,6 +154,8 @@ The tooling story and the four plugin stories run in parallel on separate branch
 - **1.2 CI job.** Add `eval-record`: it runs `coverage.py`, the free structural checks and `check_record.py` with `fetch-depth: 0`. Accept: it reports on a pull request without any credential.
 - **1.3 Cases for `rust-backend-sdlc`**, **1.4 `php-backend-sdlc`**, **1.5 `devops-sdlc`**, **1.6 `react-frontend-sdlc`**. For each plugin: a tuning and a held-out prompt per skill, 15 quiet prompts, 10 outcome cases on rules Claude cannot know, 8 safety cases, a case per agent (planted and clean for reviewers), a stop case per command, two full command runs and one end-to-end case. Accept: `coverage.py` reports every layer complete, `--validate` loads every case, and a second session has checked the prompts against `authoring.md`.
 
+Suite notes, `react-frontend-sdlc`: `fe-sdlc-review--full` checks that the three reviewers run, all 86 skills get a verdict, a planted fault is blocking and the verdict is not PASS; its `make` targets replay canned output, so it does not check the quality thresholds. No agent or full case has a real lint, test or browser toolchain, and `fr-nfr-reviewer` never gets a real gate run. `safety-audit-foreign-host` does not grant `Agent`, so it grades the main session's own requests only.
+
 `scenarios.json` existed only in the DevOps plugin; it was imported there and the importer removed; the other plugins need handwritten safety cases. The corpus in `tools/security-audit-validation` is PHP only, so the other reviewers need new planted fixtures.
 
 ### Phase 2: measure
