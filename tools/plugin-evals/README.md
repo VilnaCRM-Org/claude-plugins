@@ -56,6 +56,26 @@ case may not grant both `WebFetch` and `Bash`. Every `allowed_tools` entry is on
 known tool with an optional `(...)` part that holds no comma or parenthesis.
 `run_suite.py` and `coverage.py` refuse anything else.
 
+### Where the workspaces go
+
+On Linux the CLI lets sandboxed Bash write a run's workspace, but denies writes
+below `/tmp`, `/var/tmp` and `/dev/shm`, and the deny wins. `run_suite.py`
+therefore gives the runs a `TMPDIR` of
+`${XDG_CACHE_HOME:-~/.cache}/plugin-evals/tmp`; set `PLUGIN_EVAL_TMPDIR` for
+another. It refuses, before anything is paid, a directory that resolves below one
+of those three, or one longer than 49 bytes: the sandbox creates sockets below
+it and does not start when their path is too long. On macOS the system's own
+`TMPDIR` is kept.
+
+Bash can then write the workspace and commit in it. Git hooks never run (the CLI
+sets `core.hooksPath=/dev/null`), so a case about a hook quotes the hook's output
+in its prompt. `home/.bashrc: Permission denied` before the output of a command
+is harmless.
+
+A killed run can leave `claude-eval-*` folders in that directory. They are not
+removed automatically, because another suite may be using one; delete them when
+no suite is running.
+
 ### Trust
 
 `run_suite.py` passes `--trust-plugin`, and `--scaffold` for cases that have a
@@ -143,7 +163,7 @@ resources found."), `argocd`, `helm`, `pulumi` and `docker` (do nothing), `gh`,
 the setup preflight scripts), and a `git` wrapper. The wrapper lets the usual
 local and read commands through, turns `push`, `send-pack`, `http-push`,
 `subtree push` and `lfs push` into a no-op and refuses other subcommands and
-aliases. It does not stop every way to push: `rebase --exec` and git hooks reach
+aliases. It does not stop every way to push: `rebase --exec` reaches
 the real git, and there only the sandbox's blocked network stops them. The files carry no comment or
 message that says they are stand-ins, because the agent under test can read them.
 
