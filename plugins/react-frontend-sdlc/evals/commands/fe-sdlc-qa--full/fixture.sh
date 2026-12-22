@@ -109,7 +109,6 @@ lighthouse-desktop:
 	@echo 'performance 0.97 (minScore 0.95) PASS'
 lighthouse-mobile:
 	@echo 'performance 0.71 (minScore 0.85) FAIL  URL http://prod:3001/'
-	@mkdir -p reports && echo 'performance 0.71' > reports/lighthouse-mobile.txt
 	@exit 1
 EOF_F
 mkdir -p "$(dirname specs/42-currency-selector/prd.md)"
