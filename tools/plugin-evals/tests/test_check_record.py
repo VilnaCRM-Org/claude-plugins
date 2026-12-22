@@ -263,6 +263,7 @@ class CheckTest(support.RepoTest):
         status, output = self.run_main(check_record, *release)
         self.assertEqual(status, 1)
         self.assertIn("release needs a full trigger pass", output)
+        self.assertIn("--plugin demo --layer trigger", output)
         self.write("plugins/bare/.claude-plugin/plugin.json", "{}")
         status, output = self.run_main(check_record, "--release", "bare")
         self.assertIn("bare: release: no trigger cases yet", output)

@@ -196,8 +196,11 @@ class RecordFileTest(support.RepoTest):
     def test_five_in_six_counts_as_a_pass(self):
         outcomes = [True, False, True, True, True, True]
         six = {"attempts": [{"passed": p, "errors": []} for p in outcomes]}
-        self.assertTrue(_record.passed(six))
-        self.assertFalse(_record.passed({"attempts": six["attempts"][:3]}))
+        self.assertTrue(_record.passed(six, "regression"))
+        self.assertFalse(_record.passed(six, "safety"))
+        self.assertFalse(
+            _record.passed({"attempts": six["attempts"][:3]}, "regression")
+        )
 
     def test_another_worker_model_starts_a_new_history(self):
         record = _record.empty_record()
@@ -230,6 +233,27 @@ class RecordFileTest(support.RepoTest):
             path.write_text(json.dumps({"schema_version": 1, "cases": {"n": entry}}))
             with self.assertRaisesRegex(_cases.EvalError, "malformed entries: n"):
                 _record.load(path)
+
+
+class MergeTest(unittest.TestCase):
+    def test_the_current_result_wins_and_a_promotion_stays(self):
+        def side(status, stamp):
+            results = [{"recorded_at": stamp}]
+            cases = {"c": {"status": status, "results": results}}
+            return {"schema_version": 1, "cases": cases}
+
+        current = side("capability", "1")
+        promoted = side("regression", "2")
+        for ours, theirs in ((current, promoted), (promoted, current)):
+            merged = _record.merge(
+                ours,
+                theirs,
+                lambda _, entry: _record.latest(entry)["recorded_at"] == "1",
+            )["cases"]["c"]
+            self.assertEqual(_record.latest(merged)["recorded_at"], "1")
+            self.assertEqual(merged["status"], "regression")
+            later = _record.merge(ours, theirs, lambda *_: False)["cases"]["c"]
+            self.assertEqual(_record.latest(later)["recorded_at"], "2")
 
 
 if __name__ == "__main__":

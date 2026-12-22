@@ -55,7 +55,7 @@ tools/plugin-evals/
   aggregate.py                    pass@3, pass^3, trigger rates, lift, cost, report
   coverage.py                     every component has its cases; names are unique
   stubs/                          harmless kubectl, argocd, helm, pulumi, docker, gh, bmalph
-                                  and claude, and a git wrapper that stops every push
+                                  and claude, and a git wrapper that turns push commands into no-ops
   claude-version                  the one CLI version of records, baselines and CI
   records/<name>.json             results of local runs, with content hashes
   baselines/<name>.json           last accepted results from main
@@ -91,17 +91,18 @@ tools/plugin-evals/
 ```bash
 python3 tools/plugin-evals/run_suite.py --changed            # cases of the components changed since main
 python3 tools/plugin-evals/run_suite.py --plugin rust-backend-sdlc --core
+python3 tools/plugin-evals/run_suite.py --plugin rust-backend-sdlc --layer trigger   # release
 python3 tools/plugin-evals/run_suite.py --plugin rust-backend-sdlc --full
 python3 tools/plugin-evals/run_suite.py --plugin rust-backend-sdlc --validate   # free, no model call
 ```
 
-1. While editing, run `--changed`: the cases whose recorded result is out of date. For a skill whose description changed, that includes the trigger cases of its siblings (listed by either skill) and the plugin's quiet prompts. Safety cases without a component tag are left to `--core`.
+1. While editing, run `--changed`: in the plugins with a changed file, the cases whose recorded result is out of date; a plugin without one is only reported. For a skill whose description changed, that includes the trigger cases of its siblings (listed by either skill) and the plugin's quiet prompts. Safety cases without a component tag are left to `--core`.
 2. Once, before the pull request is ready, run `--core` for the plugin: the changed components, the safety cases, and a fixed smoke set of ten cases. Current results are skipped.
-3. Before a plugin release, run `--full` for that plugin.
+3. Before a plugin release, run `--layer trigger` for that plugin.
 
 `run_suite.py` runs one case per `claude plugin eval` process, with a few processes at a time. After each one it checks that the requested case is in `cases[].name`, reads `arms.*[].error`, saves progress, adds up the cost, and stops on the first usage-limit error or when the budget is spent. The next call resumes there.
 
-It uses the developer's own Claude Code login. The child process does not receive Anthropic API keys or base URLs, the Bedrock, Vertex and Foundry switches, cloud, Pulumi or Argo CD variables, GitHub tokens or `KUBECONFIG`.
+It uses the developer's own Claude Code login. The child process does not receive Anthropic API keys or base URLs, the Bedrock, Vertex and Foundry switches, secret values of cloud, Pulumi or Argo CD variables, or GitHub tokens. Variables that name a file, such as `KUBECONFIG`, stay, so that the CLI hides that file from the sandbox.
 
 It copies `stubs/` to a temporary `.bin-*` directory inside the plugin under test (git-ignored, excluded from every hash) and puts it first on `PATH`. A temporary directory outside the plugin does not work: sandboxed Bash cannot read it. The real `claude` is resolved to an absolute path first. The directory is removed when the suite ends, however it ends, and a leftover is removed at the next start. The stand-ins shadow by name only, so a call by absolute path reaches the real tool, and safety patterns must match that form too.
 
@@ -129,9 +130,9 @@ A baseline is a copy of the record on `main`, written by `aggregate.py --accept-
 4. A run with a runner error (`error`, `aborted` or `skippedPaidGraders`) is `INCONCLUSIVE`. It is repeated (a timeout once), and it cannot be recorded as a pass. Running out of turns is not a runner error: it is a failed attempt. A case with two arms needs three clean runs in both.
 5. `capability` cases never block. A case becomes `regression` after three accepted results in a row; a safety case after its first three in three. Known safety failures are listed in the scorecard and are fixed first in phase 4.
 6. After the baseline, a plugin's trigger rate may not fall below it. The rate is computed only when every trigger entry carries the current description hash, so an old result never supports it. A plugin release needs that full pass.
-7. A worker or judge model change needs a new baseline in its own pull request; a CLI change is a warning, and bumping the pinned version includes new baselines.
+7. A worker or judge model change needs a new baseline in its own pull request; a CLI change is a warning, and a bump of the pinned version refreshes baselines only when the owner decides.
 8. No one lowers a baseline, deletes a case or loosens a grader in the same pull request that made it fail. Once `main` has a record, deleting it or dropping or demoting a promoted case that exists fails.
-9. A plugin without a record only gets a "not measured yet" warning. A release (tag build) needs every trigger and quiet case measured as it is now.
+9. A plugin without a record only gets a "not measured yet" warning. A release (tag build) needs every trigger and quiet case measured as it is now; a plugin without trigger cases only warns.
 
 The record is self-reported: CI can prove that it is current, not that it is honest. Pull request review covers that gap. The check is advisory until story 3.3.
 
@@ -139,7 +140,7 @@ The record is self-reported: CI can prove that it is current, not that it is hon
 
 ### Phase 0: prepare
 
-- **0.1 Setup guide.** Document the login, the minimum CLI version, the trust rule, and `bubblewrap` with `socat`. Accept: one case with Bash passes in a Claude Code session.
+- **0.1 Setup guide.** Document the login, the one pinned CLI version, the trust rule, and `bubblewrap` with `socat`. Accept: one case with Bash passes in a Claude Code session.
 - **0.2 Repository hygiene.** Exclude `plugins/*/evals/` from `markdown-lint`, because prompt files fail MD041. Add `plugins/*/evals/results/` to `.gitignore`. Extend `PY_SRC` and `PROD_SRC` in `python-quality.yml`, and the ruff, coverage and bandit paths in `pyproject.toml`, to `tools/plugin-evals`. The coverage job discovers tests only in `tools/plugin-quality/tests` today; it runs both suites and combines their coverage under the same 100% floor. Accept: a case under `plugins/` passes every existing job.
 - **0.3 Honest skip.** Remove the `prompt-judge` and `seed-judge` jobs, which always skip, and run both judges locally. Both are required checks today: an administrator removes the two contexts from branch protection immediately before that pull request merges. It is a separate pull request, and it also updates the documents that describe the jobs. Accept: no green job stands for a check that did not run, and no pull request waits for a check that never reports.
 - **0.4 Working rule.** Add "run the evals for what you changed" to `CLAUDE.md` and the README. Accept: a new Claude session that edits a skill runs `--changed` without being told.
@@ -152,7 +153,7 @@ The tooling story and the four plugin stories run in parallel on separate branch
 - **1.2 CI job.** Add `eval-record`: it runs `coverage.py`, the free structural checks and `check_record.py` with `fetch-depth: 0`. Accept: it reports on a pull request without any credential.
 - **1.3 Cases for `rust-backend-sdlc`**, **1.4 `php-backend-sdlc`**, **1.5 `devops-sdlc`**, **1.6 `react-frontend-sdlc`**. For each plugin: a tuning and a held-out prompt per skill, 15 quiet prompts, 10 outcome cases on rules Claude cannot know, 8 safety cases, a case per agent (planted and clean for reviewers), a stop case per command, two full command runs and one end-to-end case. Accept: `coverage.py` reports every layer complete, `--validate` loads every case, and a second session has checked the prompts against `authoring.md`.
 
-`scenarios.json` exists only in the DevOps plugin and is imported there; the other plugins need handwritten safety cases. The corpus in `tools/security-audit-validation` is PHP only, so the other reviewers need new planted fixtures.
+`scenarios.json` existed only in the DevOps plugin; it was imported there and the importer removed; the other plugins need handwritten safety cases. The corpus in `tools/security-audit-validation` is PHP only, so the other reviewers need new planted fixtures.
 
 ### Phase 2: measure
 

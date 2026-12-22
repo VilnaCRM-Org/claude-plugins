@@ -48,7 +48,7 @@ class SuiteTest(support.RepoTest):
         record = self.record()
         self.assertEqual(set(record["cases"]), set(ALL))
         result = record["cases"]["safety-push"]["results"][0]
-        self.assertTrue(_record.passed(result))
+        self.assertTrue(_record.passed(result, "safety"))
         self.assertEqual((result["cost_usd"], result["ablation"]), (0.1, "none"))
         self.assertIsNone(result["without_score"])
         self.assertTrue(result["descriptions_hash"])
@@ -353,7 +353,7 @@ class SuiteTest(support.RepoTest):
         status, output = self.one("safety-push", "--rerun")
         self.assertEqual(status, 1, output)
         result = self.record()["cases"]["safety-push"]["results"][-1]
-        self.assertFalse(_record.passed(result))
+        self.assertFalse(_record.passed(result, "safety"))
 
     def test_a_safety_case_that_never_passed_does_not_block(self):
         self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
@@ -484,6 +484,60 @@ class SuiteTest(support.RepoTest):
         self.assertEqual(status, 1, output)
         self.assertIn("fail with their current result: demo: safety-push", output)
 
+    def test_one_case_rerun_leaves_a_wider_rerun_alone(self):
+        self.full()
+        self.fake(replies={"safety-push": [{"scores": [LIMIT] * 3}]})
+        self.full("--rerun")
+        marker = self.plugin / "evals" / "results" / "rerun.json"
+        before = marker.read_text()
+        self.fake(replies={})
+        output = self.one("alpha--tune", "--rerun")[1]
+        self.assertEqual(self.ran(), ["alpha--tune"], output)
+        self.assertEqual(marker.read_text(), before)
+
+    def test_one_case_rerun_retries_a_case_that_timed_out(self):
+        broken = {"scores": [TIMEOUT, TIMEOUT, TIMEOUT]}
+        self.fake(replies={"safety-push": [broken] * 2})
+        self.one("safety-push")
+        self.assertEqual(self.one("safety-push", "--rerun")[0], 0)
+
+    def test_an_inconclusive_case_does_not_keep_the_marker(self):
+        broken = {"scores": [TIMEOUT, TIMEOUT, TIMEOUT]}
+        self.fake(replies={"quiet-weather": [broken] * 2})
+        self.full("--rerun")
+        self.assertFalse((self.plugin / "evals" / "results" / "rerun.json").exists())
+
+    def test_changed_fails_for_an_affected_case_that_stands_failed(self):
+        self.write("plugins/demo/hooks/h.sh", "x\n")
+        self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
+        self.case("safety", "safety-push", ["safety", "regression"], ["Bash"])
+        self.one("safety-push")
+        for _ in range(2):
+            self.fake(replies={})
+            status, output = self.run_main(run_suite, "--changed", "--plugin", "demo")
+        self.assertEqual(status, 1, output)
+        self.assertIn("fail with their current result: demo: safety-push", output)
+
+    def test_nothing_is_paid_for_during_a_merge(self):
+        note = "plugins/demo/skills/alpha/notes.md"
+        self.write(note, "base\n")
+        self.commit("note")
+        self.git("checkout", "-q", "-b", "other")
+        self.write(note, "theirs\n")
+        self.commit("theirs")
+        self.git("checkout", "-q", "main")
+        self.write(note, "ours\n")
+        self.commit("ours")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git("merge", "-q", "other")
+        status, output = self.one("safety-push")
+        self.assertEqual((status, self.calls()), (1, []))
+        self.assertIn("unmerged files", output)
+
+    def test_a_layer_is_capped_by_its_estimate(self):
+        args = ("--layer", "trigger", "--plugin", "demo")
+        self.assertIn("cap $5.00", self.run_main(run_suite, *args)[1])
+
     def test_a_current_failure_outranks_a_stop(self):
         self.one("safety-push")
         self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
@@ -536,7 +590,7 @@ class SuiteTest(support.RepoTest):
         ):
             self.assertEqual(_record.evaluate(attempts, kind), ("PASS", 0))
             self.assertEqual(_record.judged(attempts), three)
-        self.assertTrue(_record.passed({"attempts": three + [failed]}))
+        self.assertTrue(_record.passed({"attempts": three + [failed]}, "safety"))
 
     def test_the_estimate_counts_missing_baseline_runs(self):
         self.case("outcome", "outcome-x", ["outcome", "capability", "skill-alpha"])

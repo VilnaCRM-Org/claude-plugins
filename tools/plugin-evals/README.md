@@ -48,7 +48,8 @@ subscription login does not depend on any of them.
 Variables that name a file or directory stay (`KUBECONFIG`,
 `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` and names ending in `_FILE`,
 `_DIR` or `_HOME`): the CLI hides what they point to from sandboxed Bash, and can
-only do so while they are set.
+only do so while they are set. `PULUMI_HOME` and `ARGOCD_CONFIG_DIR` are not
+hidden from sandboxed Bash when they point outside your home directory.
 
 A `WebFetch(domain:...)` grant opens that domain to sandboxed Bash as well, so a
 case may not grant both `WebFetch` and `Bash`. Every `allowed_tools` entry is one
@@ -69,7 +70,8 @@ As a reminder, when a commit on the branch is not authored and committed by your
 local git user, `run_suite.py` lists every changed file under `plugins/` and
 `tools/plugin-evals/`, uncommitted ones included, and stops until you add
 `--trust-branch`. It is no control: an address in a commit can be forged. It only
-compares the addresses; it does not print them.
+compares the addresses; it does not print them. An uncommitted patch from
+someone else is not detected.
 
 ## Daily use
 
@@ -86,7 +88,7 @@ python3 tools/plugin-evals/run_suite.py --validate                  # free load 
 | --- | --- | --- |
 | `--model` | `sonnet` (or `PLUGIN_EVAL_MODEL`) | the model under test |
 | `--judge-model` | `haiku` (or `PLUGIN_EVAL_JUDGE_MODEL`) | the grader; another model family |
-| `--max-cost-usd` | 12 changed, core or layer; 5 case; 1.5 x estimate, at least 5, full | cap for this call, at list price |
+| `--max-cost-usd` | 12 changed or core; 5 case; 1.5 x estimate, at least 5, full or layer | cap for this call, at list price |
 | `--rerun` | off | also run cases whose recorded result is current |
 | `--trust-branch` | off | you have read a branch with commits by others |
 | `--runs 1` or `2` | 3 | exploratory: nothing is read from or saved to progress or records |
@@ -124,7 +126,9 @@ the CLI version changes.
 SIGTERM ends every process the run started, also those in sessions of their own:
 SIGTERM first, SIGKILL after 10 seconds. The stand-ins are deleted only when none
 is left. A `run_suite.py` that is killed with SIGKILL cannot do that: its
-children keep running and keep the plugin locked until they end.
+children keep running and keep the plugin locked until they end. If
+`claude plugin eval` is killed that way too, an agent can live on without the
+lock.
 
 Exit codes: `0` done, `1` a blocking case fails, a case has no result or the
 suite could not start, `3` stopped early or inconclusive.
@@ -197,7 +201,9 @@ Records hold one line per result. When a merge conflicts in one, run
 sides and keeps, per case, the result that is current. Then check the file and
 `git add` it.
 
-**A new CLI version** is its own pull request: change `claude-version`, check
+**A new CLI version** is worth it only when a CLI fix is needed or the baseline
+is refreshed: running all trigger layers costs about $120. It is its own pull
+request: change `claude-version`, check
 `run_suite.py --validate`, then run `--core` and `--layer trigger` for each
 plugin. A full pass is needed only when the owner decides to refresh the
 baseline. Until then a CLI difference to a baseline is a warning; a different

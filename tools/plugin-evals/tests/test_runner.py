@@ -191,6 +191,9 @@ class ProcessTest(support.RepoTest):
             with mock.patch.object(_runner.shutil, "which", return_value=None):
                 with self.assertRaisesRegex(_cases.EvalError, "bwrap, socat"):
                     _runner.check_sandbox(shell)
+        with mock.patch.object(_runner.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(_cases.EvalError, "ps is not installed"):
+                _runner.check_sandbox([self.cases["alpha--tune"]])
         nix = self.root / "nix"
         self.write("nix/kubectl", "x")
         with mock.patch.object(_runner.sys, "platform", "darwin"):

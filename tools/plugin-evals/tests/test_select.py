@@ -141,6 +141,14 @@ class SelectTest(support.RepoTest):
         # safety-push covers the whole plugin, so it waits for --core.
         self.assertEqual(self.names(), ["alpha--tune", "quiet-weather"])
 
+    def test_a_byte_order_mark_is_not_a_changed_description(self):
+        path = self.plugin / "skills" / "alpha" / "SKILL.md"
+        path.write_text("\ufeff" + path.read_text(), encoding="utf-8")
+        self.commit("bom")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("plugins/demo/commands/ship.md", "Ship it.\n")
+        self.assertEqual(self.names(), [])
+
     def test_a_reverse_sibling_entry_reaches_both_skills(self):
         deps = "plugins/demo/evals/deps.json"
         self.write(deps, '{"skill-alpha": ["x"]}')

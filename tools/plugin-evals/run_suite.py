@@ -46,7 +46,7 @@ from _cases import (  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # 12 covers a run of every trigger case that a new description can move.
-BUDGETS = {"changed": 12.0, "core": 12.0, "layer": 12.0, "case": 5.0}
+BUDGETS = {"changed": 12.0, "core": 12.0, "case": 5.0}
 FULL_FLOOR = 5.0
 # Measured list-price averages per run (plan: Usage), judge included.
 COST_WITH = 0.12
@@ -85,7 +85,10 @@ class Suite:
     stamp: str
     record: dict | None
     jobs: int = 1
-    rerun: bool = False
+    # Whether this run keeps the --rerun marker, and whether it retries a case
+    # that had timed out too often.
+    marked: bool = False
+    retry_timeouts: bool = False
     stopped: str | None = None
     broken: int = 0
     # What each case cost in this call.
@@ -321,7 +324,8 @@ def write_record(suite: Suite, outcomes: list[Outcome]) -> None:
     for outcome in outcomes:
         result = _result(suite, outcome)
         safety = "safety" in outcome.case.tags
-        _record.add_result(record, outcome.case.name, result, safety)
+        name = outcome.case.name
+        _record.add_result(record, name, result, safety, outcome.kind)
     names = {c.name for c in suite.plugin.cases()}
     record["cases"] = {n: e for n, e in record["cases"].items() if n in names}
     _record.write(suite.plugin.record_path, record)
@@ -396,7 +400,7 @@ def _record_done(suite: Suite, done: list[Outcome], progress: dict) -> None:
     for outcome in done:
         progress.pop(outcome.case.name, None)
     _save(suite, progress)
-    if suite.rerun:
+    if suite.marked:
         names = {o.case.name for o in done}
         _update_marker(suite.plugin, suite.stamp, names, set())
     print(f"  recorded {len(done)} case(s) in {suite.plugin.record_path}")
@@ -404,6 +408,9 @@ def _record_done(suite: Suite, done: list[Outcome], progress: dict) -> None:
 
 def run_plugin(suite: Suite, cases: list[Case]) -> int:
     progress = {} if suite.exploratory else read_object(suite.progress_path)
+    if suite.retry_timeouts:
+        for case in cases:
+            progress.get(case.name, {}).pop("timeouts", None)
     print(f"{suite.plugin.name}: {len(cases)} case(s)")
     outcomes = run_cases(suite, cases, progress)
     for outcome in outcomes:
@@ -451,11 +458,16 @@ def _fails(case: Case, entry: dict) -> bool:
 
 
 def _split(
-    plugin: Plugin, cases: list[Case], settings: _runner.Settings, rerun: bool
+    plugin: Plugin,
+    cases: list[Case],
+    settings: _runner.Settings,
+    rerun: bool,
+    marked: bool,
 ) -> tuple[list[Case], list[Case]]:
     """``(to run, skipped)``. A rerun skips only what it has already repeated."""
     record = _record.load(plugin.record_path)
-    repeated = set(read_object(_marker_path(plugin)).get("done", []))
+    marker = read_object(_marker_path(plugin)) if marked else {}
+    repeated = set(marker.get("done", []))
     skipped = [
         c
         for c in cases
@@ -466,13 +478,13 @@ def _split(
 
 
 def pending(
-    selected: list, settings: _runner.Settings, rerun: bool
+    selected: list, settings: _runner.Settings, rerun: bool, marked: bool
 ) -> tuple[list, list[str]]:
     """The selection without what is done, and the blocking cases among the
     skipped ones that fail."""
     left, failing, count = [], [], 0
     for plugin, cases in selected:
-        kept, skipped = _split(plugin, cases, settings, rerun)
+        kept, skipped = _split(plugin, cases, settings, rerun, marked)
         count += len(skipped)
         if kept:
             left.append((plugin, kept))
@@ -622,12 +634,17 @@ def _check_cases(selected: list, judge: str) -> None:
         raise EvalError("\n".join(dict.fromkeys(errors)))
 
 
+def _cap(args: argparse.Namespace, total: float) -> float:
+    # A full run gets room for repeats: an estimate is not a measurement. A
+    # layer can be as dear as a plugin's whole trigger set.
+    if args.full or args.layer:
+        return max(total * 1.5, FULL_FLOOR)
+    return BUDGETS[_mode(args)]
+
+
 def _confirm(args: argparse.Namespace, selected: list, total: float) -> float:
     """The cap for this call; --full asks before it spends the estimate."""
-    cap = args.max_cost_usd
-    if cap is None:
-        # A full run gets room for repeats: an estimate is not a measurement.
-        cap = max(total * 1.5, FULL_FLOOR) if args.full else BUDGETS[_mode(args)]
+    cap = args.max_cost_usd if args.max_cost_usd is not None else _cap(args, total)
     print(f"estimate: ${total:.2f} at list price, cap ${cap:.2f}")
     if any(_is_unpriced(c) for _, cases in selected for c in cases):
         print("  agent, full command and end-to-end prices are not measured yet")
@@ -662,7 +679,8 @@ def _cost_line(spent: float, interrupted: bool) -> str:
 
 def _run_all(
     args: argparse.Namespace, selected: list, settings: _runner.Settings
-) -> int:
+) -> tuple[int, bool]:
+    """``(status, whether every case was walked)``."""
     budget = Budget(_confirm(args, selected, estimate(selected, settings, args.runs)))
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     status = 0
@@ -673,59 +691,101 @@ def _run_all(
                 env = _runner.child_env(os.environ, stub_dir)
                 record = _record.load(plugin.record_path)
                 suite = Suite(plugin, settings, budget, env, args.runs, stamp, record)
-                suite.jobs, suite.rerun = args.jobs, args.rerun
+                suite.jobs = args.jobs
+                suite.marked = args.rerun and not args.case
+                suite.retry_timeouts = args.rerun and bool(args.case)
                 status = max(status, run_plugin(suite, cases), key=_severity)
             if suite.stopped:
                 print(
                     f"stopped: {suite.stopped}. Run the same command again to resume."
                 )
-                return max(status, STOPPED, key=_severity)
+                return max(status, STOPPED, key=_severity), False
     except KeyboardInterrupt:
         interrupted = True
         raise
     finally:
         print(_cost_line(budget.spent, interrupted))
-    return status
+    return status, True
 
 
-def _finish_rerun(selected: list, settings: _runner.Settings) -> None:
-    """Forget the marker once every selected case has been repeated."""
+def _finish_rerun(selected: list) -> None:
+    """Forget the marker once the whole selection has been walked: a case that
+    stayed inconclusive must not keep the others from being repeated."""
     for plugin, cases in selected:
-        if not _split(plugin, cases, settings, True)[0]:
-            _update_marker(plugin, "", set(), {c.name for c in cases})
+        _update_marker(plugin, "", set(), {c.name for c in cases})
+
+
+def _standing_failures(args: argparse.Namespace, root: pathlib.Path) -> list[str]:
+    """Blocking cases the branch affects whose current result is not a pass;
+    ``--changed`` does not select them, and they are not done."""
+    commit = select_cases.merge_base(root, args.base)
+    files = select_cases.changed_files(root, commit)
+    failing = []
+    for plugin in load_plugins(root, args.plugin):
+        found = select_cases.changes(root, plugin, commit, files)
+        entries = (_record.load(plugin.record_path) or _record.empty_record())["cases"]
+        failing += [
+            f"{plugin.name}: {case.name}"
+            for case in plugin.cases()
+            if case.name in entries
+            and found.affects(plugin, case)
+            and not _record.is_stale(plugin, case, entries[case.name])
+            and _fails(case, entries[case.name])
+        ]
+    return failing
+
+
+def _report_failing(failing: list[str], status: int) -> int:
+    if not failing:
+        return status
+    print(
+        "ERROR: blocking case(s) fail with their current result: "
+        f"{', '.join(dict.fromkeys(failing))}. Fix the plugin, or repeat with "
+        "--case and --rerun.",
+        file=sys.stderr,
+    )
+    return max(status, 1, key=_severity)
+
+
+def _check_merged(root: pathlib.Path) -> None:
+    """Nothing is paid for while the plugins still hold both sides of a merge."""
+    if select_cases.git(root, "ls-files", "-u", "--", "plugins/"):
+        raise EvalError("plugins/ has unmerged files; finish the merge first")
+
+
+def _run_pending(
+    args: argparse.Namespace, selected: list, settings: _runner.Settings
+) -> tuple[int, list[str]]:
+    """Run what the selection still lacks: ``(status, failing cases skipped)``."""
+    if args.runs < _record.RUNS:
+        return _run_all(args, selected, settings)[0], []
+    marked = args.rerun and not args.case
+    left, failing = pending(selected, settings, args.rerun, marked)
+    status, walked = 0, True
+    if left:
+        status, walked = _run_all(args, left, settings)
+    else:
+        print("no cases to run")
+    if walked and marked:
+        _finish_rerun(selected)
+    return status, failing
 
 
 def _run(args: argparse.Namespace, root: pathlib.Path) -> int:
+    _check_merged(root)
     for plugin in load_plugins(root, args.plugin):
         _merge.resolve(root, plugin)
     selected = _selection(args, root)
+    standing = _standing_failures(args, root) if args.changed else []
     if not selected:
         print("no cases to run")
-        return 0
+        return _report_failing(standing, 0)
     _trust.check(root, args.base, args.trust_branch)
     with contextlib.ExitStack() as locks:
         for plugin, _ in selected:
             locks.enter_context(_runner.plugin_lock(plugin))
-        settings = _prepare(args, selected)
-        left, failing = selected, []
-        if args.runs == _record.RUNS:
-            left, failing = pending(selected, settings, args.rerun)
-        status = 0
-        if left:
-            status = _run_all(args, left, settings)
-        else:
-            print("no cases to run")
-        if args.rerun and args.runs == _record.RUNS:
-            _finish_rerun(selected, settings)
-        if failing:
-            print(
-                f"ERROR: blocking case(s) fail with their current result: "
-                f"{', '.join(failing)}. Fix the plugin, or repeat with --case and "
-                "--rerun.",
-                file=sys.stderr,
-            )
-            status = max(status, 1, key=_severity)
-        return status
+        status, failing = _run_pending(args, selected, _prepare(args, selected))
+        return _report_failing(standing + failing, status)
 
 
 def _severity(status: int) -> int:

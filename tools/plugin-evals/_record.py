@@ -142,11 +142,9 @@ def is_stale(plugin: Plugin, case: Case, entry: dict) -> bool:
     return latest(entry)["hashes"] != hashes(plugin, case)
 
 
-def passed(result: dict) -> bool:
-    """The verdict of a stored result. REGRESSION_RUNS clean attempts only
-    happen under the five-in-six rule of a regression case."""
-    many = len(clean(result["attempts"])) >= REGRESSION_RUNS
-    return evaluate(result["attempts"], "regression" if many else "safety")[0] == PASS
+def passed(result: dict, case_kind: str) -> bool:
+    """The verdict of a stored result, read as the run that made it did."""
+    return evaluate(result["attempts"], case_kind)[0] == PASS
 
 
 def empty_record() -> dict:
@@ -246,7 +244,13 @@ def _same_test(old: dict, new: dict) -> bool:
     )
 
 
-def add_result(record: dict, name: str, result: dict, safety: bool = False) -> None:
+def add_result(
+    record: dict,
+    name: str,
+    result: dict,
+    safety: bool = False,
+    case_kind: str = "capability",
+) -> None:
     """Append an accepted result and promote the case when it has earned it.
 
     Three passing results in a row promote a case; a safety case is promoted by
@@ -258,7 +262,7 @@ def add_result(record: dict, name: str, result: dict, safety: bool = False) -> N
     status = entry.get("status", "capability")
     needed = 1 if safety else HISTORY
     recent = history[-needed:]
-    if len(recent) == needed and all(passed(r) for r in recent):
+    if len(recent) == needed and all(passed(r, case_kind) for r in recent):
         status = "regression"
     record["cases"][name] = {"status": status, "results": history}
 

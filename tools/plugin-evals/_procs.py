@@ -65,11 +65,17 @@ def run(argv: list[str], env: dict) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(process.args, process.returncode, out, err)
 
 
-def _table() -> dict[int, tuple[int, int, str]]:
-    """``pid: (parent, group, state)`` for every process."""
+def ps_path() -> str:
+    """Needed to end a run, so it is looked for before one starts."""
     executable = shutil.which("ps", path=os.defpath)
     if not executable:
         raise EvalError("ps is not installed; cannot find the processes to end")
+    return executable
+
+
+def _table() -> dict[int, tuple[int, int, str]]:
+    """``pid: (parent, group, state)`` for every process."""
+    executable = ps_path()
     done = subprocess.run(  # nosec B603
         [executable, "-A", "-o", "pid=,ppid=,pgid=,stat="],
         capture_output=True,

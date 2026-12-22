@@ -137,7 +137,8 @@ def text_at(root: pathlib.Path, commit: str, relative: str) -> str | None:
     """The file as it was at ``commit``, or None when it did not exist."""
     if not git(root, "ls-tree", "--name-only", commit, "--", relative).strip():
         return None
-    return git(root, "show", f"{commit}:{relative}")
+    # As read_text does: a BOM is not part of the text.
+    return git(root, "show", f"{commit}:{relative}").removeprefix("\ufeff")
 
 
 def descriptions_at(root: pathlib.Path, plugin: Plugin, commit: str) -> dict:

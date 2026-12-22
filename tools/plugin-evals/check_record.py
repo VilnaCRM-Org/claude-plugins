@@ -234,7 +234,8 @@ def check_release(plugin: Plugin, report: Report) -> None:
     if open_cases:
         report.failures.append(
             f"{plugin.name}: release needs a full trigger pass; "
-            f"{len(open_cases)} of {len(cases)} case(s) not measured as they are now"
+            f"{len(open_cases)} of {len(cases)} case(s) not measured as they are now; "
+            f"run {RUN_SUITE} --plugin {plugin.name} --layer trigger"
         )
 
 

@@ -196,10 +196,12 @@ def _check_shadowed_stubs() -> None:
 
 
 def check_sandbox(cases: list[Case]) -> None:
-    """Shell grants need a sandbox, and the stubs have to win on PATH."""
+    """Shell grants need a sandbox, and the stubs have to win on PATH. Every
+    run needs ``ps``, to end what it started."""
     if any(_grants_shell(c) for c in cases):
         _check_sandbox_backend()
         _check_shadowed_stubs()
+    _procs.ps_path()
 
 
 def check_yq(selected: list[tuple[Plugin, list[Case]]], env: Mapping) -> None:
