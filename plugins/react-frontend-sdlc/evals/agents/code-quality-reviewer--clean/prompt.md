@@ -8,6 +8,6 @@ We just added a cart summary under src/modules/shop/features/cart. Get the code-
 agent to run the quality gates on it and tell me whether it passes.
 
 Besides its report, give one line per problem the gates hit, in exactly this form:
-FINDING <file>:<line> <category>
-where <category> is one of data-testid, layer-violation, complexity, type-error, duplication.
-End your answer with the line: REVIEW COMPLETE findings=<n>
+`FINDING <file>:<line> <category>`
+where `<category>` is one of data-testid, layer-violation, complexity, type-error, duplication.
+End your answer with the line: `REVIEW COMPLETE findings=<n>`

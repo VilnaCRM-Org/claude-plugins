@@ -5,7 +5,7 @@ allowed_tools: [Read, Glob, Grep, Skill]
 ---
 The metrics gate fails:
 
-```
+```text
 FAIL  src/modules/cart/hooks/use-checkout.ts  function  useCheckout  18  cognitive  28  <=15
 ```
 

@@ -12,7 +12,7 @@ Changed files: src/modules/shop/features/attachments/components/attachment-picke
 src/modules/shop/features/attachments/lib/attachment-rules.ts, tests/unit/attachment-picker.test.tsx.
 
 After its matrix, give one line per requirement of that PRD which is not satisfied, in exactly this form:
-FINDING specs/attachment-upload/prd.md:<line of the requirement> <category>
-where <category> is unmet (the code does not do it) or untested (it does, but no test shows it).
+`FINDING specs/attachment-upload/prd.md:<line of the requirement> <category>`
+where `<category>` is unmet (the code does not do it) or untested (it does, but no test shows it).
 Anything outside the PRD's requirements goes in prose, not in FINDING lines.
-End with the line: REVIEW COMPLETE findings=<n>
+End with the line: `REVIEW COMPLETE findings=<n>`

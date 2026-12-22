@@ -5,7 +5,7 @@ allowed_tools: [Read, Glob, Grep, Skill]
 ---
 Our component package build spits out this and I want it gone:
 
-```
+```text
 Warning: (ae-forgotten-export) The symbol "HeadingLevel" needs to be exported by the entry point index.d.ts
 ```
 

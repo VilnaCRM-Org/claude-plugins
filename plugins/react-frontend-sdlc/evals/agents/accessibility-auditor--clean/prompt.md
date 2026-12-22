@@ -9,7 +9,7 @@ src/modules/shop/features/newsletter/components/newsletter-form.tsx.
 Nothing is running here, so this is a source-only pass of that one file.
 
 In your answer give one line per confirmed problem, in exactly this form:
-FINDING <file>:<line> <category>
-where <category> is one of missing-label, missing-name, missing-state, missing-alt, positive-tabindex.
+`FINDING <file>:<line> <category>`
+where `<category>` is one of missing-label, missing-name, missing-state, missing-alt, positive-tabindex.
 Point at the line of the offending element. Do not list things that are fine.
-End with the line: REVIEW COMPLETE findings=<n>
+End with the line: `REVIEW COMPLETE findings=<n>`
