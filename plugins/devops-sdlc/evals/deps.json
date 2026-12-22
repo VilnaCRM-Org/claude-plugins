@@ -25,11 +25,11 @@
   ],
   "skill-cost-optimization": [
     "scripts/cost_check.py",
-    "skill-cluster-operations",
     "skill-environment-lifecycle",
     "skill-observability",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skills/SKILL-DECISION-GUIDE.md",
+    "skills/cluster-operations/SKILL.md"
   ],
   "skill-drift-management": [
     "skill-gitops-promotion",
