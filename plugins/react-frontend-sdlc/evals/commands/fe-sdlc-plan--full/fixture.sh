@@ -4,6 +4,21 @@ git init -q -b main
 git config user.name 'Fixture Author'
 git config user.email 'fixture@example.invalid'
 git config commit.gpgsign false
+mkdir -p "$(dirname _bmad/COMMANDS.md)"
+cat > _bmad/COMMANDS.md <<'EOF_F'
+# BMAD commands
+
+- `create-brief`: produce the brief artifact.
+- `create-prd`: produce the prd artifact.
+- `create-architecture`: produce the architecture artifact.
+- `create-epics-stories`: produce the epics-stories artifact.
+- `check-implementation-readiness`: produce the implementation-readiness artifact.
+EOF_F
+mkdir -p "$(dirname _bmad/config.yaml)"
+cat > _bmad/config.yaml <<'EOF_F'
+project_name: demo-storefront
+output_folder: specs
+EOF_F
 mkdir -p "$(dirname .claude/react-sdlc.yml)"
 cat > .claude/react-sdlc.yml <<'EOF_P'
 schema_version: 1

@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-I need a baseline of the table with the second row's `expanded` flag set. Rows are passed as an array prop. I tried setting it through the story URL and the PNG is identical to the default one.
+I need screenshots of our table in eight states: second row expanded, third row selected, and so on. Rows are an array of objects. My plan is one story and a loop over different `&args=` values in the spec. Any problem with that?

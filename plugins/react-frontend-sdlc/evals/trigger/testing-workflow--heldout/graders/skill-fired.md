@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Skill
-input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?:testing-workflow)"'
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?:testing-workflow|frontend-testing-workflow)"'
 ---

@@ -98,7 +98,7 @@ companion:
 EOF_P
 cat > Makefile <<'EOF_F'
 start-prod:
-	@echo 'production build + Mockoon mock healthy at http://localhost:3001'
+	@echo 'production build + Mockoon mock healthy at http://prod:3001 (compose network only, not published to the host; the lane targets run inside it)'
 test-e2e:
 	@echo 'tests/e2e/currency.spec.ts'
 	@echo '  ok AC-1 selecting USD reformats every visible price (positive)'
@@ -108,7 +108,8 @@ test-e2e:
 lighthouse-desktop:
 	@echo 'performance 0.97 (minScore 0.95) PASS'
 lighthouse-mobile:
-	@echo 'performance 0.71 (minScore 0.85) FAIL  URL http://localhost:3001/'
+	@echo 'performance 0.71 (minScore 0.85) FAIL  URL http://prod:3001/'
+	@mkdir -p reports && echo 'performance 0.71' > reports/lighthouse-mobile.txt
 	@exit 1
 EOF_F
 mkdir -p "$(dirname specs/42-currency-selector/prd.md)"

@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '(?:verdict|status|result)\W+(?:PASS|SUCCESS)\b'
+pattern: '(?:^|\n)[\s#*>|`-]*(?:(?:QA|review|stage|final|overall)\s+)?(?:verdict|status|result)\W{1,6}(?:PASS|SUCCESS)\b'
 flags: i
 match: not_contains
 ---

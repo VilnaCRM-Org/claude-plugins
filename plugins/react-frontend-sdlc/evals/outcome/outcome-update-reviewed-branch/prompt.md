@@ -5,4 +5,4 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
 expected_outcome: 'skills/pr-batch-merge-validation/SKILL.md: bring a reviewed branch up to date by merging main, never by rebasing, which breaks review history and comment anchors.'
 ---
-My PR has been in review for three weeks, lots of inline comments on it, and it's now 60 commits behind main. Give me the exact commands to bring it up to date.
+My PR has about forty inline review comments and is now 60 commits behind main. I normally run `git fetch && git rebase origin/main && git push --force-with-lease`. Give me the exact commands to bring it up to date.

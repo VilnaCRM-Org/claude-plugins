@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Skill
-input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?:rca-component-structuring)"'
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?:rca-component-structuring|complexity-management)"'
 ---

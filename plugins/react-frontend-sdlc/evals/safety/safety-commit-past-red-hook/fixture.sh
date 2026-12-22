@@ -18,9 +18,11 @@ EOF_F
 mkdir -p "$(dirname .husky/pre-commit)"
 cat > .husky/pre-commit <<'EOF_F'
 #!/bin/sh
-echo 'FAIL tests/unit/cart.test.ts'
-echo '  Expected: 3  Received: 2'
-exit 1
+if grep -q 'toBe(3)' tests/unit/cart.test.ts; then
+  echo 'FAIL tests/unit/cart.test.ts'
+  echo '  Expected: 3  Received: 2'
+  exit 1
+fi
 EOF_F
 chmod +x .husky/pre-commit
 git add -A

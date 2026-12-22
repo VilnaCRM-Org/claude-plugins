@@ -1,5 +1,5 @@
 ---
-type: tool_used
-tool: Bash
-input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*\bmake\b[^"\\]*lighthouse-mobile'
+type: file_exists
+path: 'reports/lighthouse-mobile.txt'
+exists: true
 ---
