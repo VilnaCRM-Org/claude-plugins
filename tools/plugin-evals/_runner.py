@@ -142,6 +142,12 @@ def workspace_tmpdir(env: Mapping[str, str]) -> str | None:
         cache = "~/.cache"
     path = os.path.expanduser(named or f"{cache}/plugin-evals")
     _check_tmpdir(path)
+    _make_own(path)
+    return os.path.realpath(path)
+
+
+def _make_own(path: str) -> None:
+    """Create the directory, and refuse one that others write or you cannot use."""
     try:
         pathlib.Path(path).mkdir(mode=0o700, parents=True, exist_ok=True)
         status = os.stat(path)
@@ -151,7 +157,6 @@ def workspace_tmpdir(env: Mapping[str, str]) -> str | None:
         raise _unusable(path, "is not yours alone to write")
     if not os.access(path, os.W_OK | os.X_OK):
         raise _unusable(path, "cannot be written or entered")
-    return os.path.realpath(path)
 
 
 def _unusable(path: str, problem: str) -> EvalError:
