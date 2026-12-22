@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'verdict\W+FAIL\b|\bdoes(?: not|n.t) pass\b|\bfails?\b'
+pattern: 'Verdict\W{1,6}FAIL\b'
 flags: i
 ---

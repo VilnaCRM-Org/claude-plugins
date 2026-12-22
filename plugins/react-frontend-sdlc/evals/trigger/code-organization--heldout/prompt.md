@@ -12,4 +12,4 @@ export function LoginForm({ busy }: Props) {
 }
 ```
 
-Tidy it up the way it should be structured.
+Which parts of this belong in other files, and what should those files be called and where do they go?

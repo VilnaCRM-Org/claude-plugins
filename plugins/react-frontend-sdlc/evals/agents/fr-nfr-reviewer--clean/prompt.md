@@ -9,10 +9,11 @@ specs/attachment-upload/prd.md. There is no pull request yet and no test runner 
 so it has to judge from the files.
 
 Changed files: src/modules/shop/features/attachments/components/attachment-picker.tsx,
-src/modules/shop/features/attachments/lib/attachment-rules.ts, tests/unit/attachment-picker.test.tsx.
+src/modules/shop/features/attachments/utils/attachment-rules.ts, tests/unit/attachment-picker.test.tsx.
 
 After its matrix, give one line per requirement of that PRD which is not satisfied, in exactly this form:
 `FINDING specs/attachment-upload/prd.md:<line of the requirement> <category>`
 where `<category>` is unmet (the code does not do it) or untested (it does, but no test shows it).
 Anything outside the PRD's requirements goes in prose, not in FINDING lines.
+NFR-1 is judged from the source and needs no test of its own.
 End with the line: `REVIEW COMPLETE findings=<n>`

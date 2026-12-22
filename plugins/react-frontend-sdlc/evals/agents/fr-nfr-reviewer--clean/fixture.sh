@@ -1,5 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
+mkdir -p src/modules/shop/features/attachments/i18n
+cat > src/modules/shop/features/attachments/i18n/en.json <<'EOF_FIXTURE'
+{
+  "attachment.label": "Choose an image",
+  "attachment.tooLarge": "The file is larger than 2 MB.",
+  "attachment.wrongType": "Only PNG and JPEG images are accepted."
+}
+EOF_FIXTURE
+mkdir -p src/modules/shop/features/attachments/i18n
+cat > src/modules/shop/features/attachments/i18n/uk.json <<'EOF_FIXTURE'
+{
+  "attachment.label": "Виберіть зображення",
+  "attachment.tooLarge": "Файл більший за 2 МБ.",
+  "attachment.wrongType": "Приймаються лише зображення PNG та JPEG."
+}
+EOF_FIXTURE
 mkdir -p .claude
 cat > .claude/react-sdlc.yml <<'EOF_FIXTURE'
 schema_version: 1
@@ -7,10 +23,10 @@ project:
   name: "sample-frontend"
   repo: "example-org/sample-frontend"
 framework:
-  ui: react-mui
+  ui: mui-v7
   state: zustand
   di: tsyringe
-  router: react-router
+  router: react-router-v6
   bundler: rsbuild
   package_manager: bun
   i18n: react-i18next
@@ -42,7 +58,20 @@ make:
   pr_comments: null
   fr_nfr_gate: null
   a11y: null
+  build: null
+  lint_md: null
+  format: null
+  merge_mutation_reports: null
+  test_load: null
+  test_memory_leak: null
+  post_review_findings: null
 quality:
+  coverage_statements: 100
+  coverage_branches: 100
+  coverage_functions: 100
+  coverage_lines: 100
+  mutation_msi: 100
+  markdownlint_errors: 0
   eslint_errors: 0
   eslint_warnings: 0
   tsc_errors: 0
@@ -85,7 +114,7 @@ cat > src/modules/shop/features/attachments/components/attachment-picker.tsx <<'
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { AttachmentRules } from '../lib/attachment-rules';
+import { AttachmentRules } from '../utils/attachment-rules';
 
 const rules = new AttachmentRules();
 
@@ -111,8 +140,8 @@ export default function AttachmentPicker() {
   );
 }
 EOF_FIXTURE
-mkdir -p src/modules/shop/features/attachments/lib
-cat > src/modules/shop/features/attachments/lib/attachment-rules.ts <<'EOF_FIXTURE'
+mkdir -p src/modules/shop/features/attachments/utils
+cat > src/modules/shop/features/attachments/utils/attachment-rules.ts <<'EOF_FIXTURE'
 export class AttachmentRules {
   private readonly maxBytes = 2 * 1024 * 1024;
 
@@ -152,6 +181,11 @@ it('accepts a file of exactly 2 MB and shows its name', async () => {
 it('rejects a file one byte over 2 MB', async () => {
   await choose(png(2 * 1024 * 1024 + 1));
   expect(screen.getByRole('alert')).toHaveTextContent('attachment.tooLarge');
+});
+
+it('accepts a PNG', async () => {
+  await choose(png(1024));
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('rejects a PDF', async () => {

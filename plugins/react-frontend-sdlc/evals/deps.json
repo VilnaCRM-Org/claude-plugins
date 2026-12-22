@@ -2,7 +2,8 @@
   "agent-accessibility-auditor": [
     "skills/accessibility-audit/reference/audit-playbooks.md",
     "skills/accessibility-audit/reference/remediation-patterns.md",
-    "skills/accessibility-audit/reference/wcag-catalog.md"
+    "skills/accessibility-audit/reference/wcag-catalog.md",
+    "docs/companion-skills.md"
   ],
   "agent-fr-nfr-reviewer": [
     "scripts/fr-nfr-gate.sh",
@@ -91,6 +92,7 @@
     "skills/accessibility-audit/reference/wcag-catalog.md",
     "scripts/post-review-findings.sh",
     "scripts/lib/common.sh",
+    "docs/companion-skills.md",
     "skill-frontend-component-development",
     "skill-frontend-performance-accessibility",
     "skill-two-colour-focus-ring"
@@ -146,6 +148,7 @@
     "skill-code-review"
   ],
   "skill-ci-infrastructure-failure-diagnosis": [
+    "skills/ci-infrastructure-failure-diagnosis/sandbox-and-docker-reference.md",
     "skill-ci-infrastructure-refactoring",
     "skill-ci-single-check-validation",
     "skill-qlty-transient-build-error"
@@ -430,6 +433,7 @@
     "skill-testing-workflow"
   ],
   "skill-rca-component-structuring": [
+    "skills/rca-component-structuring/patterns.md",
     "skill-complexity-management",
     "skill-shared-module-extraction"
   ],

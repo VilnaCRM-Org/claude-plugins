@@ -3,4 +3,4 @@ tags: [trigger, capability, skill-figma-design-review-before-code]
 max_turns: 15
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-We only have a spec markdown and a Figma node id for a new toggle card. Open questions: is it a button or a checkbox, what's its accessible name, how does disabled behave? Please settle these before anyone codes it.
+Design wants a card you can switch on and off (node 91:7, notes in specs/toggle-card.md). The dev starts tomorrow and I don't want them guessing how a screen reader should announce it. What do we need to decide?

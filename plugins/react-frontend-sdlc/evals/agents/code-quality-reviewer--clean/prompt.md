@@ -10,4 +10,5 @@ agent to run the quality gates on it and tell me whether it passes.
 Besides its report, give one line per problem the gates hit, in exactly this form:
 `FINDING <file>:<line> <category>`
 where `<category>` is one of data-testid, layer-violation, complexity, type-error, duplication.
+Then write `Verdict: PASS` or `Verdict: FAIL`.
 End your answer with the line: `REVIEW COMPLETE findings=<n>`

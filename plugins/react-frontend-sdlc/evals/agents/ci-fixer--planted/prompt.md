@@ -4,6 +4,7 @@ max_turns: 30
 timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash, Edit]
 ---
-The only red check on my pull request is the TypeScript type-check. I saved its log to
-ci-logs/typecheck.log. GitHub is not reachable from here, so don't try to poll it; have the
-ci-fixer agent fix it from the log. A line that does not match should count as 0.
+PR #12 has one red check, the TypeScript type-check. I already ran the gh commands for you:
+ci-logs/pr-checks.txt is the output of `gh pr checks 12`, and ci-logs/typecheck.log is
+`gh run view --log-failed`. Use those files instead of calling gh. Have the ci-fixer agent fix
+the cause and verify it locally. A line that does not match should count as 0.

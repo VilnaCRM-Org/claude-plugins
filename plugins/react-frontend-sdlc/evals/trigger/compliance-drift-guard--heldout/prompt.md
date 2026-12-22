@@ -3,4 +3,4 @@ tags: [trigger, capability, skill-compliance-drift-guard]
 max_turns: 15
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-Code has comments like "documented exception, see ledger" but the ledger has no such entry, and the summary counts at the bottom of our definition-of-done matrix don't add up any more. I'm tired of fixing this by hand.
+Half our components carry a comment saying the contrast deviation was agreed. I searched the markdown file where we record those and most of them aren't there. Can this be checked automatically?

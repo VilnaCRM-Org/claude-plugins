@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Skill
-input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?:mutation-testing-stryker-gotchas)"'
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(?:(?:frontend-testing-workflow|testing-workflow))"'
 ---

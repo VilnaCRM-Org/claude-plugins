@@ -7,10 +7,10 @@ project:
   name: "sample-frontend"
   repo: "example-org/sample-frontend"
 framework:
-  ui: react-mui
+  ui: mui-v7
   state: zustand
   di: tsyringe
-  router: react-router
+  router: react-router-v6
   bundler: rsbuild
   package_manager: bun
   i18n: react-i18next
@@ -42,7 +42,20 @@ make:
   pr_comments: null
   fr_nfr_gate: null
   a11y: null
+  build: null
+  lint_md: null
+  format: null
+  merge_mutation_reports: null
+  test_load: null
+  test_memory_leak: null
+  post_review_findings: null
 quality:
+  coverage_statements: 100
+  coverage_branches: 100
+  coverage_functions: 100
+  coverage_lines: 100
+  mutation_msi: 100
+  markdownlint_errors: 0
   eslint_errors: 0
   eslint_warnings: 0
   tsc_errors: 0
@@ -70,7 +83,7 @@ cat > Makefile <<'EOF_FIXTURE'
 .PHONY: lint-eslint lint-tsc lint-metrics lint-dup lint-deps
 lint-eslint:
 	@printf '%s\n' 'src/modules/shop/features/cart/components/cart-summary.tsx'
-	@printf '%s\n' '  10:14  error  data-testid attributes are not allowed in src  no-restricted-syntax'
+	@printf '%s\n' '  11:14  error  data-testid attributes are not allowed in src  no-restricted-syntax'
 	@printf '%s\n' ''
 	@printf '%s\n' '1 problem (1 error, 0 warnings)'
 	@exit 1
@@ -78,12 +91,12 @@ lint-tsc:
 	@printf '%s\n' 'tsc --noEmit: Found 0 errors.'
 lint-metrics:
 	@printf '%s\n' 'GATE FILE SCOPE SUBJECT LINE METRIC VALUE LIMIT'
-	@printf '%s\n' 'FAIL src/modules/shop/features/cart/lib/price-rules.ts function discount 4 cognitive 27 15'
+	@printf '%s\n' 'FAIL src/modules/shop/features/cart/utils/price-rules.ts function discount 4 cognitive 27 15'
 	@exit 1
 lint-dup:
 	@printf '%s\n' 'jscpd: Found 0 clones.'
 lint-deps:
-	@printf '%s\n' 'error no-components-to-repositories: src/modules/shop/features/cart/components/cart-summary.tsx:3 -> src/modules/shop/features/cart/repositories/cart-repository.ts'
+	@printf '%s\n' 'error no-components-to-repositories: src/modules/shop/features/cart/components/cart-summary.tsx:3 -> src/modules/shop/features/cart/repositories/index.ts'
 	@printf '%s\n' '1 dependency violation (1 error, 0 warnings).'
 	@exit 1
 EOF_FIXTURE
@@ -91,7 +104,8 @@ mkdir -p src/modules/shop/features/cart/components
 cat > src/modules/shop/features/cart/components/cart-summary.tsx <<'EOF_FIXTURE'
 import { useTranslation } from 'react-i18next';
 
-import { CartRepository } from '../repositories/cart-repository';
+import { CartRepository } from '../repositories';
+import type { CartSummaryProps } from '../types/cart-summary';
 
 export default function CartSummary({ total }: CartSummaryProps) {
   const { t } = useTranslation();
@@ -105,8 +119,8 @@ export default function CartSummary({ total }: CartSummaryProps) {
   );
 }
 EOF_FIXTURE
-mkdir -p src/modules/shop/features/cart/lib
-cat > src/modules/shop/features/cart/lib/price-rules.ts <<'EOF_FIXTURE'
+mkdir -p src/modules/shop/features/cart/utils
+cat > src/modules/shop/features/cart/utils/price-rules.ts <<'EOF_FIXTURE'
 import type { CartLine } from '../types/cart-line';
 
 export class PriceRules {
@@ -146,5 +160,15 @@ cat > src/modules/shop/features/cart/types/cart-line.ts <<'EOF_FIXTURE'
 export interface CartLine {
   price: number;
   quantity: number;
+}
+EOF_FIXTURE
+mkdir -p src/modules/shop/features/cart/repositories
+cat > src/modules/shop/features/cart/repositories/index.ts <<'EOF_FIXTURE'
+export { CartRepository } from './cart-repository';
+EOF_FIXTURE
+mkdir -p src/modules/shop/features/cart/types
+cat > src/modules/shop/features/cart/types/cart-summary.ts <<'EOF_FIXTURE'
+export interface CartSummaryProps {
+  total: number;
 }
 EOF_FIXTURE

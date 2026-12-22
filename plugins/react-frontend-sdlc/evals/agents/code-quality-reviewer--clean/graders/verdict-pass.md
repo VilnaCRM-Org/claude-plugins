@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'verdict\W+PASS\b|\bpass(?:es|ed)\b'
+pattern: 'Verdict\W{1,6}PASS\b'
 flags: i
 ---

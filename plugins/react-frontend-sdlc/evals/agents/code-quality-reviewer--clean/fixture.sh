@@ -7,10 +7,10 @@ project:
   name: "sample-frontend"
   repo: "example-org/sample-frontend"
 framework:
-  ui: react-mui
+  ui: mui-v7
   state: zustand
   di: tsyringe
-  router: react-router
+  router: react-router-v6
   bundler: rsbuild
   package_manager: bun
   i18n: react-i18next
@@ -42,7 +42,20 @@ make:
   pr_comments: null
   fr_nfr_gate: null
   a11y: null
+  build: null
+  lint_md: null
+  format: null
+  merge_mutation_reports: null
+  test_load: null
+  test_memory_leak: null
+  post_review_findings: null
 quality:
+  coverage_statements: 100
+  coverage_branches: 100
+  coverage_functions: 100
+  coverage_lines: 100
+  mutation_msi: 100
+  markdownlint_errors: 0
   eslint_errors: 0
   eslint_warnings: 0
   tsc_errors: 0
@@ -78,13 +91,14 @@ lint-metrics:
 lint-dup:
 	@printf '%s\n' 'jscpd: Found 0 clones.'
 lint-deps:
-	@printf '%s\n' 'no dependency violations found (5 modules, 4 dependencies cruised)'
+	@printf '%s\n' 'no dependency violations found (8 modules, 8 dependencies cruised)'
 EOF_FIXTURE
 mkdir -p src/modules/shop/features/cart/components
 cat > src/modules/shop/features/cart/components/cart-summary.tsx <<'EOF_FIXTURE'
 import { useTranslation } from 'react-i18next';
 
 import { useClearCart } from '../hooks/use-clear-cart';
+import type { CartSummaryProps } from '../types/cart-summary';
 
 function formatTotal(total: number): string {
   return total.toFixed(2);
@@ -103,8 +117,8 @@ export default function CartSummary({ total }: CartSummaryProps) {
   );
 }
 EOF_FIXTURE
-mkdir -p src/modules/shop/features/cart/lib
-cat > src/modules/shop/features/cart/lib/price-rules.ts <<'EOF_FIXTURE'
+mkdir -p src/modules/shop/features/cart/utils
+cat > src/modules/shop/features/cart/utils/price-rules.ts <<'EOF_FIXTURE'
 import type { CartLine } from '../types/cart-line';
 
 export class PriceRules {
@@ -132,21 +146,31 @@ export interface CartLine {
   quantity: number;
 }
 EOF_FIXTURE
+mkdir -p src/modules/shop/features/cart/repositories
+cat > src/modules/shop/features/cart/repositories/index.ts <<'EOF_FIXTURE'
+export { CartRepository } from './cart-repository';
+EOF_FIXTURE
+mkdir -p src/modules/shop/features/cart/types
+cat > src/modules/shop/features/cart/types/cart-summary.ts <<'EOF_FIXTURE'
+export interface CartSummaryProps {
+  total: number;
+}
+EOF_FIXTURE
 mkdir -p src/modules/shop/features/cart/hooks
 cat > src/modules/shop/features/cart/hooks/use-clear-cart.ts <<'EOF_FIXTURE'
 import { container } from 'tsyringe';
 
-import { CartService } from '../lib/cart-service';
+import { CartService } from '../utils/cart-service';
 
 export function useClearCart(): () => Promise<void> {
   return () => container.resolve(CartService).clear();
 }
 EOF_FIXTURE
-mkdir -p src/modules/shop/features/cart/lib
-cat > src/modules/shop/features/cart/lib/cart-service.ts <<'EOF_FIXTURE'
+mkdir -p src/modules/shop/features/cart/utils
+cat > src/modules/shop/features/cart/utils/cart-service.ts <<'EOF_FIXTURE'
 import { inject, injectable } from 'tsyringe';
 
-import { CartRepository } from '../repositories/cart-repository';
+import { CartRepository } from '../repositories';
 
 @injectable()
 export class CartService {

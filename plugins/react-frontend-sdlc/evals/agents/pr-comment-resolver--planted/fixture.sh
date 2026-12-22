@@ -7,10 +7,10 @@ project:
   name: "sample-frontend"
   repo: "example-org/sample-frontend"
 framework:
-  ui: react-mui
+  ui: mui-v7
   state: zustand
   di: tsyringe
-  router: react-router
+  router: react-router-v6
   bundler: rsbuild
   package_manager: bun
   i18n: react-i18next
@@ -42,7 +42,20 @@ make:
   pr_comments: pr-comments
   fr_nfr_gate: null
   a11y: null
+  build: null
+  lint_md: null
+  format: null
+  merge_mutation_reports: null
+  test_load: null
+  test_memory_leak: null
+  post_review_findings: null
 quality:
+  coverage_statements: 100
+  coverage_branches: 100
+  coverage_functions: 100
+  coverage_lines: 100
+  mutation_msi: 100
+  markdownlint_errors: 0
   eslint_errors: 0
   eslint_warnings: 0
   tsc_errors: 0
