@@ -2,7 +2,7 @@
 
 Eleven `claude plugin eval` cases, run on scratch copies of the plugins at commit `6d33e00` with Claude Code 2.1.355, worker `sonnet` 5.6 and judge `opus` 5.6. Total list-price cost of every pilot run: about $9.60.
 
-They live here, outside `plugins/`, so that nothing ships or runs in CI before story 0.2 and story 1.1 land. To run them, copy one plugin's directory to `plugins/<name>/evals/` in a scratch checkout:
+They live here, outside `plugins/`, so that nothing ships or runs in CI before story 0.2 lands. To run them, copy one plugin's directory to `plugins/<name>/evals/` in a scratch checkout:
 
 ```bash
 claude plugin eval plugins/rust-backend-sdlc --trust-plugin --scaffold --runs 3 -j 8 \
@@ -38,7 +38,7 @@ An earlier single-run round gave the same scores, except that `mutant-survives-t
 | heldout-shutdown-worker | 0/3 | 3/3 | none in this case | none in this case |
 | heldout-sync-near-miss (must stay quiet) | 0/3 | 0/3 | none in this case | none in this case |
 
-The patch is evidence for story 2.1, not an applied change. One near-miss is too few to rule out over-triggering.
+The patch is evidence for story 4.1, not an applied change. One near-miss is too few to rule out over-triggering.
 
 ## Case faults found by reading transcripts
 
