@@ -190,12 +190,14 @@ and last the record (11).
    head changed, repeat from step 3. Mark the pull request ready only when all of these hold on the final head
    SHA: every expected check `success`, the `BMAD FR/NFR Review Gate` status `success`, zero unresolved
    applicable threads, the flag ladder check of step 8 passed against the published body, the platform pull request of step 9 (when there is one) ready, marked by this command or by the maintainer, the review gate passing on this same SHA, and the review and QA evidence bound to this same SHA. The review gate is the last check before the ready mark and runs on that final head, after
-   the last code change is pushed. Follow the [review-gate skill](../skills/review-gate/SKILL.md): reserve each round with the atomic
+   the last code change is pushed. Follow the [review-gate skill](../skills/review-gate/SKILL.md). First run the `check` command below on
+   the record for the current head: on exit 0 reuse that record (render it, spend no round and make no new `attempts.json`
+   reservation); the five-round cap applies only when no passing record exists for the head. Otherwise reserve each round with the atomic
    reservation under the stage key `review-gate` (five rounds, never reset, separate from A, B, C and R), run the six
    `gate-*-reviewer` roles in isolated sessions on the head, and write their replies with `Write` into the record
    `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`, the only file this step writes there: it sits
    inside the git directory and is never committed or pushed. A team lead run (`/do-sdlc` or its agent) holds no `Write` and
-   delegates this step, record included, to this command. The record carries `plugin` `devops-sdlc`, `target` `PR #N` of the service pull request, the full
+   delegates this step, record included, to this command. The record carries `plugin` `devops-sdlc`, `target` `PR #<n>` of the service pull request (once a pull request exists; before it, `branch <name>`, and rounds recorded for `branch <name>` count toward that branch's `PR #<n>`, so the next round is the highest across both plus 1), the full
    `head_sha`, `round` equal to the count reserved under the key `review-gate` (1 to 5; a new head never resets it
    and no sixth round is started), and per reviewer `agent`, `model`, `session`, `commit`, `mode` (`full` or `delta`),
    `verdict`, `summary` and `evidence`; the `security` summary is counts only (`<n> open[, <n> blocking][, <n>

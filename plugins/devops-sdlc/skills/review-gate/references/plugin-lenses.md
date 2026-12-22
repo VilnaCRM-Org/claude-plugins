@@ -22,8 +22,15 @@ so run it only after that reader returned `VERIFIED`; never use a bare `python3`
 "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py"
 ```
 
+Before computing or reserving a round, run the `check` command above on the record for
+the current head: on exit 0 reuse it (render it, spend no round, make no new
+`attempts.json` reservation). The five-round cap applies only when no passing record
+exists for the head.
+
 The record this plugin writes carries `plugin` `devops-sdlc`, a `target` (`PR #<n>`
-for a pull request, else `issue #<N>`), the `round` that equals the reservation of
+once a pull request exists, else `branch <name>`; rounds recorded for `branch <name>`
+count toward that branch's `PR #<n>`, so the next round is the highest across both
+plus 1, and the `attempts.json` key uses the same target), the `round` that equals the reservation of
 the stage key `review-gate` in `attempts.json` (1 to 5, never reset by a new head,
 never a sixth), a `mode` per reviewer and a counts-only `security` summary. The
 record is written at `$(git rev-parse --git-dir)/review-gate/<head-sha>.json` by

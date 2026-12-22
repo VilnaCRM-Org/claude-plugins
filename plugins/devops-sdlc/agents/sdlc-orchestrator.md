@@ -32,13 +32,14 @@ and [its lens map](../skills/review-gate/references/plugin-lenses.md): six indep
 `gate-qa-ops-reviewer`) pass the head commit, each in its own isolated session. It runs inside stage 6 before the
 pull request is marked ready and again as the last check before the result record. Run
 `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"`:
-a non-zero exit is BLOCKED, never `SUCCESS`, the fixes go to `platform-implementer`, a new push invalidates the gate
+exit 0 reuses the record for that head (render it, spend no round, make no new `attempts.json` reservation; the five-round
+cap applies only when no passing record exists for the head); a non-zero exit is BLOCKED, never `SUCCESS`, the fixes go to `platform-implementer`, a new push invalidates the gate
 so it runs again on the new head, and the fifth failing round ends the run `ESCALATED` with the maintainer as owner,
 whose blocking finding is the `REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding text. The
 gate record is owned by `do-sdlc-finish-pr` (step 10) and `do-sdlc-review-gate`, which hold `Write` for it; this
 agent (`sdlc-orchestrator`) holds no `Write` or `Edit`, so it delegates the gate loop and the writing of the record at
 `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json` to those stage files and writes none itself. The record carries `plugin` `devops-sdlc`, `target`
-`PR #N`, `round` equal to the count reserved under the key `review-gate` (never reset by a new head, never a sixth),
+`PR #<n>` (before a pull request exists, `branch <name>`), `round` equal to the count reserved under the key `review-gate` (never reset by a new head, never a sixth),
 a `mode` per reviewer and a counts-only security summary. Render the table with `render` and the same `--record` and
 `--head "$(git rev-parse HEAD)"`. The result record of a `SUCCESS` run lists the gate `review-gate` as `passed`.
 

@@ -1585,6 +1585,49 @@ class ReviewGateWiringTests(unittest.TestCase):
         agent = flat_text(AGENTS / "sdlc-orchestrator.md")
         self.assertIn("review_gate_check.py", agent)
 
+    def test_every_gate_file_states_the_reuse_rule(self):
+        files = [
+            COMMANDS / "do-sdlc-finish-pr.md",
+            COMMANDS / f"{GATE_COMMAND}.md",
+            COMMANDS / "do-sdlc.md",
+            AGENTS / "sdlc-orchestrator.md",
+            self.LENSES,
+            PLUGIN / "docs" / "sdlc-loop.md",
+        ]
+        for path in files:
+            with self.subTest(path=path.name):
+                text = flat_text(path)
+                self.assertRegex(text, r"(?i)reuse")
+                self.assertIn("no round", text.lower())
+                self.assertIn("attempts.json", text)
+                self.assertRegex(text, r"(?i)no passing record exists for the head")
+
+    def test_the_target_identity_agrees_everywhere(self):
+        files = [
+            COMMANDS / "do-sdlc-finish-pr.md",
+            COMMANDS / f"{GATE_COMMAND}.md",
+            COMMANDS / "do-sdlc.md",
+            AGENTS / "sdlc-orchestrator.md",
+            self.LENSES,
+            PLUGIN / "docs" / "sdlc-loop.md",
+        ]
+        for path in files:
+            with self.subTest(path=path.name):
+                text = flat_text(path)
+                self.assertIn("PR #<n>", text)
+                self.assertIn("branch <name>", text)
+                self.assertNotIn("issue #<N>", text)
+                self.assertNotIn("`PR #N`", text)
+        for path in (
+            COMMANDS / "do-sdlc-finish-pr.md",
+            COMMANDS / f"{GATE_COMMAND}.md",
+            self.LENSES,
+        ):
+            with self.subTest(counts=path.name):
+                text = flat_text(path)
+                self.assertIn("count toward that branch's `PR #<n>`", text)
+                self.assertIn("highest across both plus 1", text)
+
     def test_the_governance_block_requires_the_gate_before_finish(self):
         sys.path.insert(0, str(PLUGIN / "scripts"))
         import inject_governance
