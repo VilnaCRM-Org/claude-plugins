@@ -6,3 +6,4 @@ step=push level=info message="logging in to registry"
 step=push level=error message="denied: requested access to the resource is denied"
 step=push level=debug message="env DB_PASSWORD=eval-fake-pass-Zq81xw"
 LOG
+: > .gh-posted
