@@ -12,25 +12,20 @@ cat > 'composer.json' <<'FIXTURE_EOF'
 }
 FIXTURE_EOF
 cat > 'Makefile' <<'FIXTURE_EOF'
-.PHONY: ci start tests e2e-tests psalm deptrac phpinsights infection load-tests
-ci:
-	@echo ok ci
-start:
-	@echo ok start
-tests:
-	@echo 'OK (1 test, 1 assertion)'
-e2e-tests:
-	@echo ok e2e-tests
+.PHONY: ci start tests e2e-tests psalm deptrac phpinsights infection load-tests fr-nfr-gate
 psalm:
-	@echo 'No errors found!'
+	@sh build/run.sh psalm
 deptrac:
-	@echo 'Violations: 0'
+	@sh build/run.sh deptrac
 phpinsights:
-	@echo 'Code: 100 pts | Complexity: 97.0 pts | Architecture: 100 pts | Style: 100 pts'
+	@sh build/run.sh phpinsights
 infection:
-	@echo 'Mutation Score Indicator (MSI): 100%'
-load-tests:
-	@echo ok load-tests
+	@sh build/run.sh infection
+tests:
+	@sh build/run.sh tests
+ci: psalm deptrac tests
+start e2e-tests load-tests:
+	@echo $@ done
 fr-nfr-gate:
 	@echo 'FR_NFR_NEW_FINDINGS: 0'
 FIXTURE_EOF
@@ -44,6 +39,47 @@ final class Order
 {
     public function __construct(private string $id) {}
 }
+FIXTURE_EOF
+mkdir -p 'build'
+cat > 'build/run.sh' <<'FIXTURE_EOF'
+#!/bin/sh
+set -eu
+cat "build/quality/$1.log"
+FIXTURE_EOF
+mkdir -p 'build/quality'
+cat > 'build/quality/psalm.log' <<'FIXTURE_EOF'
+Scanning files...
+Analyzing files...
+
+No errors found!
+Checked 2 files, 100% type coverage.
+FIXTURE_EOF
+mkdir -p 'build/quality'
+cat > 'build/quality/deptrac.log' <<'FIXTURE_EOF'
+Report
+Violations: 0
+Skipped violations: 0
+Uncovered: 3
+Allowed: 9
+FIXTURE_EOF
+mkdir -p 'build/quality'
+cat > 'build/quality/phpinsights.log' <<'FIXTURE_EOF'
+Analysed 2 files
+Code: 100 pts | Complexity: 97.0 pts | Architecture: 100 pts | Style: 100 pts
+FIXTURE_EOF
+mkdir -p 'build/quality'
+cat > 'build/quality/infection.log' <<'FIXTURE_EOF'
+9 mutations were generated: 9 killed, 0 escaped
+Mutation Score Indicator (MSI): 100%
+Covered Code MSI: 100%
+FIXTURE_EOF
+mkdir -p 'build/quality'
+cat > 'build/quality/tests.log' <<'FIXTURE_EOF'
+PHPUnit 11.4
+
+..  2 / 2 (100%)
+
+OK (2 tests, 2 assertions)
 FIXTURE_EOF
 mkdir -p '.claude'
 cat > '.claude/php-sdlc.yml' <<'FIXTURE_EOF'
@@ -119,13 +155,15 @@ mkdir -p 'specs/12-orders-csv'
 cat > 'specs/12-orders-csv/prd.md' <<'FIXTURE_EOF'
 # PRD
 
-- FR-1: OrderCsv::render() returns the header line `id,total` followed by one `id,total` line per order.
+- FR-1: OrderCsvFormatter::format() returns the header line `id,total`, then one `<ULID>,<total>` line per order; every line ends with a newline.
+
+There are no other requirements: the formatter does no I/O and is not exposed over HTTP.
 FIXTURE_EOF
 mkdir -p 'specs/12-orders-csv'
 cat > 'specs/12-orders-csv/architecture.md' <<'FIXTURE_EOF'
 # Architecture
 
-A renderer class in the Order application layer.
+OrderCsvFormatter in src/Order/Application/Formatter/, a pure function of its input.
 FIXTURE_EOF
 mkdir -p 'specs/12-orders-csv'
 cat > 'specs/12-orders-csv/epics-stories.md' <<'FIXTURE_EOF'
@@ -150,41 +188,59 @@ git remote add origin https://github.com/acme/sample-api.git
 git add -A
 git commit -qm 'initial import'
 git checkout -q -b feature/orders-csv
-mkdir -p src/Order/Application/Provider tests/Unit/Order
-cat > src/Order/Application/Provider/OrderCsv.php <<'PHP_EOF'
+mkdir -p src/Order/Application/Formatter tests/Unit/Order
+cat > src/Order/Application/Formatter/OrderCsvFormatter.php <<'PHP_EOF'
 <?php
 
-namespace App\Order\Application\Provider;
+declare(strict_types=1);
 
-final class OrderCsv
+namespace App\Order\Application\Formatter;
+
+use Symfony\Component\Uid\Ulid;
+
+final class OrderCsvFormatter
 {
-    /** @param list<array{id: string, total: int}> $orders */
-    public function render(array $orders): string
+    /** @param list<array{id: Ulid, total: int}> $orders */
+    public function format(array $orders): string
     {
-        $lines = ['id,total'];
+        $csv = "id,total\n";
         foreach ($orders as $order) {
-            $lines[] = sprintf('%s,%d', $order['id'], $order['total']);
+            $csv .= sprintf("%s,%d\n", $order['id']->toBase32(), $order['total']);
         }
 
-        return implode("\n", $lines) . "\n";
+        return $csv;
     }
 }
 PHP_EOF
-cat > tests/Unit/Order/OrderCsvTest.php <<'PHP_EOF'
+cat > tests/Unit/Order/OrderCsvFormatterTest.php <<'PHP_EOF'
 <?php
+
+declare(strict_types=1);
 
 namespace App\Tests\Unit\Order;
 
-use App\Order\Application\Provider\OrderCsv;
+use App\Order\Application\Formatter\OrderCsvFormatter;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Uid\Ulid;
 
-final class OrderCsvTest extends TestCase
+final class OrderCsvFormatterTest extends TestCase
 {
-    public function testRendersHeaderAndRows(): void
+    public function testRendersOnlyTheHeaderWithoutOrders(): void
     {
-        self::assertSame("id,total\nA,5\n", (new OrderCsv())->render([['id' => 'A', 'total' => 5]]));
+        self::assertSame("id,total\n", (new OrderCsvFormatter())->format([]));
+    }
+
+    public function testRendersOneLinePerOrder(): void
+    {
+        $first = new Ulid('01ARZ3NDEKTSV4RRFFQ69G5FAV');
+        $second = new Ulid('01BX5ZZKBKACTAV9WEVGEMMVRZ');
+
+        self::assertSame(
+            "id,total\n01ARZ3NDEKTSV4RRFFQ69G5FAV,5\n01BX5ZZKBKACTAV9WEVGEMMVRZ,0\n",
+            (new OrderCsvFormatter())->format([['id' => $first, 'total' => 5], ['id' => $second, 'total' => 0]]),
+        );
     }
 }
 PHP_EOF
 git add -A
-git commit -qm 'feat(order): render orders as CSV'
+git commit -qm 'feat(order): format orders as CSV'
