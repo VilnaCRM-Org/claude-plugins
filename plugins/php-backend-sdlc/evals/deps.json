@@ -1,0 +1,86 @@
+{
+  "skill-bmad-fr-nfr-review-gate": [
+    "scripts/fr-nfr-gate.sh",
+    "scripts/get-pr-comments.sh",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh"
+  ],
+  "skill-code-review": [
+    "scripts/ai-review-loop.sh",
+    "scripts/get-pr-comments.sh",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh"
+  ],
+  "skill-security-audit": [
+    "agents/security-auditor.md",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh"
+  ],
+  "agent-security-auditor": [
+    "skills/security-audit/SKILL.md"
+  ],
+  "agent-fr-nfr-reviewer": [
+    "skills/bmad-fr-nfr-review-gate/SKILL.md",
+    "scripts/fr-nfr-gate.sh",
+    "scripts/lib/common.sh"
+  ],
+  "agent-pr-comment-resolver": [
+    "scripts/get-pr-comments.sh",
+    "scripts/ai-review-loop.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-sdlc-setup": [
+    "scripts/setup-preflight.sh",
+    "scripts/generate-profile.sh",
+    "scripts/validate-profile.sh",
+    "scripts/inject-governance.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-sdlc": [
+    "commands/sdlc-setup.md",
+    "commands/sdlc-issue.md",
+    "commands/sdlc-plan.md",
+    "commands/sdlc-implement.md",
+    "commands/sdlc-review.md",
+    "commands/sdlc-qa.md",
+    "commands/sdlc-finish-pr.md",
+    "scripts/validate-profile.sh",
+    "scripts/setup-preflight.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-sdlc-issue": [
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-sdlc-plan": [
+    "skills/bmad-autonomous-planning/SKILL.md",
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-sdlc-implement": [
+    "agents/php-implementer.md",
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-sdlc-review": [
+    "skills/SKILL-DECISION-GUIDE.md",
+    "agents/code-quality-reviewer.md",
+    "agents/fr-nfr-reviewer.md",
+    "agents/php-implementer.md",
+    "scripts/validate-profile.sh",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-sdlc-qa": [
+    "agents/qa-manual-tester.md",
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-sdlc-finish-pr": [
+    "agents/ci-fixer.md",
+    "agents/pr-comment-resolver.md",
+    "scripts/validate-profile.sh",
+    "scripts/get-pr-comments.sh",
+    "scripts/lib/common.sh"
+  ]
+}
