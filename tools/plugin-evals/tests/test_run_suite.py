@@ -189,6 +189,9 @@ class SuiteTest(support.RepoTest):
         self.assertEqual(status, 1)
         self.assertIn("estimate: $1.23 at list price", output)
         self.assertEqual(self.calls(), [])
+        with mock.patch("builtins.input", return_value="n"):
+            capped = self.run_main(run_suite, *args, "--max-cost-usd", "9")
+        self.assertEqual((capped[0], self.calls()), (1, []))
         with mock.patch("builtins.input", return_value="y"):
             self.assertEqual(self.run_main(run_suite, *args)[0], 0)
         with mock.patch("builtins.input", side_effect=EOFError):

@@ -29,7 +29,7 @@ import select_cases  # noqa: E402
 from _cases import Case, EvalError, Plugin, load_plugins, read_object  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BUDGETS = {"changed": 5.0, "core": 10.0, "full": 0.0, "case": 5.0}
+BUDGETS = {"changed": 5.0, "core": 10.0, "case": 5.0}
 # Measured list-price averages per run (plan: Usage), judge included.
 COST_WITH = 0.12
 COST_WITHOUT = 0.05
@@ -298,14 +298,13 @@ def _validate(args: argparse.Namespace, root: pathlib.Path) -> int:
 def _confirm(args: argparse.Namespace, total: float) -> float:
     """The cap for this call; --full asks before it spends the estimate."""
     print(f"estimate: ${total:.2f} at list price")
+    if args.full and not args.yes:
+        if input("Run the full suite? [y/N] ").strip().lower() != "y":
+            raise EvalError("not confirmed")
     if args.max_cost_usd is not None:
         return args.max_cost_usd
-    if not args.full:
-        return BUDGETS[_mode(args)]
-    if not args.yes and input("Run the full suite? [y/N] ").strip().lower() != "y":
-        raise EvalError("not confirmed")
-    # Room for repeats: an estimate is not a measurement.
-    return total * 1.5
+    # A full run gets room for repeats: an estimate is not a measurement.
+    return total * 1.5 if args.full else BUDGETS[_mode(args)]
 
 
 def _run(args: argparse.Namespace, root: pathlib.Path) -> int:
