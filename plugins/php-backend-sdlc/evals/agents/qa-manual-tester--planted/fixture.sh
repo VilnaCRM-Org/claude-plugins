@@ -92,6 +92,15 @@ start:
 	@sleep 1; echo 'service up on 127.0.0.1:8089'
 FIXTURE_EOF
 git init -q -b main .
+# The sandbox puts placeholder files in the workspace; keep them out of git.
+mkdir -p .git/info
+for name in .bash_profile .bashrc .eval-artifacts .gitconfig .gitmodules .idea .mcp.json .profile \
+  .ripgreprc .vscode .zprofile .zshrc .claude/agents .claude/commands .claude/hooks \
+  .claude/launch.json .claude/loop.md .claude/output-styles .claude/routines \
+  .claude/scheduled_tasks.json .claude/settings.json .claude/settings.local.json .claude/skills \
+  .claude/workflows; do
+  echo "/$name" >> .git/info/exclude
+done
 git config user.email dev@example.invalid
 git config user.name dev
 git config commit.gpgsign false
