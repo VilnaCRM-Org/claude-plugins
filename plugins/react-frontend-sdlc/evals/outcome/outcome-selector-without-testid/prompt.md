@@ -1,5 +1,5 @@
 ---
-tags: [outcome, capability, skill-code-organization]
+tags: [outcome, capability, skill-code-organization, skill-frontend-testing-workflow, skill-testing-workflow, skill-frontend-component-development]
 max_turns: 30
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]

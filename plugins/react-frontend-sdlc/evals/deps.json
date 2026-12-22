@@ -95,13 +95,6 @@
     "skill-lint-rule-pattern-verification"
   ],
   "skill-accessibility-audit": [
-    "agents/accessibility-auditor.md",
-    "skills/accessibility-audit/reference/audit-playbooks.md",
-    "skills/accessibility-audit/reference/remediation-patterns.md",
-    "skills/accessibility-audit/reference/wcag-catalog.md",
-    "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh",
-    "docs/companion-skills.md",
     "skill-frontend-component-development",
     "skill-frontend-performance-accessibility",
     "skill-two-colour-focus-ring"
@@ -150,10 +143,6 @@
     "skill-batch-implementation-triage"
   ],
   "skill-bmad-fr-nfr-review-gate": [
-    "scripts/fr-nfr-gate.sh",
-    "scripts/get-pr-comments.sh",
-    "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh",
     "skill-code-review"
   ],
   "skill-ci-infrastructure-failure-diagnosis": [
@@ -266,7 +255,6 @@
     "skill-accessibility-audit",
     "skill-code-organization",
     "skill-figma-design-check",
-    "skill-graphql-api-hardening",
     "skill-react-ref-callback-cleanup",
     "skill-storybook-story-authoring",
     "skill-two-colour-focus-ring"
@@ -538,7 +526,6 @@
     "skill-testing-workflow"
   ],
   "skill-testing-workflow": [
-    "skill-ci-workflow",
     "skill-frontend-quality-workflow",
     "skill-frontend-testing-workflow",
     "skill-jsdom-mui-mutation-traps",

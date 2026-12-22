@@ -1,5 +1,5 @@
 ---
-tags: [outcome, capability, skill-review-thread-resolution-workflow]
+tags: [outcome, capability, skill-review-thread-resolution-workflow, skill-code-review]
 max_turns: 30
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
