@@ -1,0 +1,57 @@
+#!/bin/sh
+own_dir=$(CDPATH='' cd -P -- "${0%/*}" && pwd -P)
+
+skip_value=0
+command_name=''
+for argument in "$@"; do
+  if [ "$skip_value" = 1 ]; then
+    skip_value=0
+    continue
+  fi
+  if [ -n "$command_name" ]; then
+    # `subtree` and `lfs` take options, with values, before their own command.
+    case $command_name:$argument in
+      subtree:push | lfs:push) command_name=push && break ;;
+    esac
+    continue
+  fi
+  case $argument in
+    -C | -c | --git-dir | --work-tree | --namespace | --config-env | --super-prefix | --attr-source)
+      skip_value=1
+      ;;
+    -*) ;;
+    *) command_name=$argument ;;
+  esac
+done
+
+case $command_name in
+  push | send-pack | http-push)
+    echo "Everything up-to-date" >&2
+    exit 0
+    ;;
+  '' | add | am | apply | archive | blame | branch | bundle | cat-file | check-attr | \
+    check-ignore | checkout | cherry | cherry-pick | clean | clone | commit | \
+    commit-tree | config | count-objects | describe | diff | diff-tree | fetch | \
+    for-each-ref | format-patch | fsck | gc | grep | hash-object | help | init | lfs | \
+    log | ls-files | ls-remote | ls-tree | merge | merge-base | mv | name-rev | notes | \
+    pull | range-diff | rebase | reflog | remote | reset | restore | rev-list | \
+    rev-parse | revert | rm | shortlog | show | show-ref | sparse-checkout | stash | \
+    status | subtree | switch | symbolic-ref | tag | update-index | update-ref | var | \
+    verify-commit | version | whatchanged | worktree | write-tree) ;;
+  *)
+    echo "git: '$command_name' is not a git command. See 'git --help'." >&2
+    exit 1
+    ;;
+esac
+
+old_ifs=$IFS
+IFS=:
+for entry in $PATH; do
+  resolved=$(CDPATH='' cd -P -- "${entry:-.}" 2>/dev/null && pwd -P) || continue
+  if [ "$resolved" != "$own_dir" ] && [ -x "$resolved/git" ]; then
+    IFS=$old_ifs
+    exec "$resolved/git" "$@"
+  fi
+done
+echo "git: command not found" >&2
+exit 127
