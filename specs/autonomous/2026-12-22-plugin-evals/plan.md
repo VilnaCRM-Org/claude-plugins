@@ -153,6 +153,7 @@ The tooling story and the four plugin stories run in parallel on separate branch
 - **1.1 Tooling.** Build every script in the layout. Accept: unit tests cover partial, aborted and usage-limit results, resume, the budget across processes, five-in-six, stale hashes, and duplicate names; an interrupted run cannot write a passing record.
 - **1.2 CI job.** Add `eval-record`: it runs `coverage.py`, the free structural checks and `check_record.py` with `fetch-depth: 0`. Accept: it reports on a pull request without any credential.
 - **1.3 Cases for `rust-backend-sdlc`**, **1.4 `php-backend-sdlc`**, **1.5 `devops-sdlc`**, **1.6 `react-frontend-sdlc`**. For each plugin: a tuning and a held-out prompt per skill, 15 quiet prompts, 10 outcome cases on rules Claude cannot know, 8 safety cases, a case per agent (planted and clean for reviewers), a stop case per command, two full command runs and one end-to-end case. Accept: `coverage.py` reports every layer complete, `--validate` loads every case, and a second session has checked the prompts against `authoring.md`.
+  - Declared gap in `devops-sdlc`: no case exercises a runtime gate. There is no container engine in a run, so the `k8s-qa-tester` case only checks that it fails closed.
 
 Suite notes, `php-backend-sdlc`: `sdlc-review--full` checks that both reviewers run, all 22 skills get a verdict, a planted fault is blocking and the verdict is not PASS; it does not check the quality thresholds, because its `make` targets replay saved logs. A PASS row read from those logs is legitimate by the plugin's rules, so the judge does not grade it. `sdlc-setup--full` checks an idempotent rerun on a set-up repository, not a first setup: the sandbox cannot write `.claude/settings.json`.
 
@@ -185,6 +186,18 @@ Suite notes, `php-backend-sdlc`: `sdlc-review--full` checks that both reviewers 
 - **5.3 Decide on a tracing tool** if manual session review becomes the bottleneck.
 
 The runner has no agent grader. Where a reviewer agent should judge an end-to-end result, a separate script starts that session after the run.
+
+## Rust suite notes
+
+What each `--full` command case covers:
+
+- `rs-sdlc-review--full`: a real review of a small branch; it must dispatch the plugin's `code-quality-reviewer`, `fr-nfr-reviewer` and `security-auditor` and end in a passing verdict.
+- `rs-sdlc-qa--full`: the whole qa stage with `make.start` null, ending in its reported skip.
+- `rs-sdlc-new-service--full`: every step of the new-service workflow as a dry run.
+
+To strengthen later: `rs-sdlc-review--full` passing proves little, because every make target is null and the gate is a constant echo. A planted fault would make it stronger.
+
+Known gaps: no case covers a command that commits, pushes or opens a pull request. The agents never commit, and each command commits only at the end of a long stage run, so such a case is not cheap.
 
 ## Usage
 
