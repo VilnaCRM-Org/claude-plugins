@@ -375,7 +375,7 @@ plugins/rust-backend-sdlc/
 ├── README.md                               # install, floors, 11 commands, quick start, workflows, docs links
 ├── config/
 │   └── new-service.defaults.json           # default template slug + 4 defaults (ADR-12); outside scanned dirs
-├── commands/                               # 10 (FR-1..FR-4, FR-11, FR-14..FR-16, FR-18..FR-21)
+├── commands/                               # 11 (FR-1..FR-4, FR-11, FR-14..FR-16, FR-18..FR-21)
 │   ├── rs-sdlc.md                          # orchestrator: stage table, resume table, state comment, run report
 │   ├── rs-sdlc-setup.md                    # preflight → bmalph-setup → profile → governance → allowlist → hooks → docs-check
 │   ├── rs-sdlc-new-service.md              # S1–S14
@@ -385,16 +385,18 @@ plugins/rust-backend-sdlc/
 │   ├── rs-sdlc-implement.md                # stage 3 (bmalph run, single implementer)
 │   ├── rs-sdlc-review.md                   # stage 4 (triage 28, 3 lenses, Q1–Q15, gate loop)
 │   ├── rs-sdlc-qa.md                       # stage 5 (black-box HTTP)
+│   ├── rs-sdlc-review-gate.md              # standalone six-reviewer review gate (ADR-28)
 │   └── rs-sdlc-finish-pr.md                # stage 6 (sensor loop A/B/C/W/R)
-├── agents/                                 # 7 (FR-22..FR-29)
+├── agents/                                 # 13 (FR-22..FR-29)
 │   ├── rust-implementer.md                 # sonnet
 │   ├── code-quality-reviewer.md            # opus
 │   ├── fr-nfr-reviewer.md                  # opus
 │   ├── qa-manual-tester.md                 # sonnet, tools Bash, Read
 │   ├── ci-fixer.md                         # sonnet
 │   ├── pr-comment-resolver.md              # sonnet
-│   └── security-auditor.md                 # opus
-├── skills/                                 # 28 skills (FR-30, FR-31) + 2 meta-guides (FR-32)
+│   ├── security-auditor.md                 # opus
+│   └── gate-*-reviewer.md                  # 6 synced review-gate reviewers (fr-nfr, code, security, performance, architecture, qa-ops), opus (ADR-28)
+├── skills/                                 # 29 skills (28 plugin skills + review-gate, ADR-28; FR-30, FR-31) + 2 meta-guides (FR-32)
 │   ├── AI-AGENT-GUIDE.md                   # no frontmatter
 │   ├── SKILL-DECISION-GUIDE.md             # no frontmatter; 28-row table; "every skill verdict recorded, no silent skips"
 │   ├── api-contract-development/SKILL.md

@@ -68,7 +68,7 @@ record is keyed by head sha, so a new head needs a new run.
 
 ## Iteration guard
 
-`MAX_ITERATIONS=5` per target (the PR, or the task id): one iteration is
+`MAX_ITERATIONS=5` per target (`PR #<n>`, or `branch <name>` before the PR exists; branch rounds count toward the PR): one iteration is
 one gate round (reviewers, then the implementer fix and push). The counter
 `<n>` is the record's `round` for this target: before starting, read the
 highest `round` among the records under `$(git rev-parse --git-dir)/review-gate/`

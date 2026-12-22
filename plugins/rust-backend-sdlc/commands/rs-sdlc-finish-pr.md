@@ -15,7 +15,7 @@ Stage 6 (`finish-pr`) of the /rs-sdlc loop, and the hand-off target of /rs-sdlc-
 - **Pull-request template** `.github/pull_request_template.md` and the planning bundle `SPECS_DIR` (`prd.md`, `epics.md`), read with the Read tool.
 - **Review ledgers** `${SDLC_LEDGER_DIR:-target/rust-sdlc/review-ledgers}/<lens>.json` for the lenses `security`, `fr-nfr` and `code-review` (ADR-16 schema), read with the Read tool.
 - **Review gate** (`${CLAUDE_PLUGIN_ROOT}/skills/review-gate/SKILL.md` and its lens map `references/plugin-lenses.md`, read with the Read tool when the `READY` path reaches it): the record `$(git rev-parse --git-dir)/review-gate/<head-sha>.json`, which lives in the git directory and is never committed or pushed.
-- **Counters** A, B, C, W and R, restored in step 3 (see "Iteration guard"), and the gate round `G` of the review gate (restored from the `round` field of the newest gate record).
+- **Counters** A, B, C, W and R, restored in step 3 (see "Iteration guard"), and the gate round `G` of the review gate (restored as in "Review gate" step 3.1: the highest `round` among the records whose `target` is `PR #<n>` or `branch <name>` for this change, never the newest record of the per-clone directory).
 - **Plugin root:** the resolved, absolute `${CLAUDE_PLUGIN_ROOT}`, passed in every Task prompt so the agents can call the plugin's scripts.
 
 ## Procedure
