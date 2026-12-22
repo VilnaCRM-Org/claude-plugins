@@ -23,6 +23,8 @@ mkdir -p charts/widgets
 printf 'apiVersion: v2\nname: widgets\nversion: 0.1.0\n' > charts/widgets/Chart.yaml
 printf 'replicas: 2\n' > charts/widgets/values.yaml
 printf 'render:\n\t@true\ntest:\n\t@true\n' > Makefile
+mkdir -p specs/12-startup-probe
+printf '# Run summary\n\nIssue: 12\n' > specs/12-startup-probe/run-summary.md
 git add -A
 git commit -qm "chore: initial"
 git update-ref refs/remotes/origin/main HEAD
