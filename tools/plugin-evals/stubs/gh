@@ -39,11 +39,33 @@ takes_value() {
     *) return 1 ;;
   esac
 }
+# The command and its verb, past the -R/--repo flag that may stand before them.
+read_command() {
+  kind='' verb='' skip=''
+  for argument in "$@"; do
+    if [ -n "$skip" ]; then
+      skip=''
+      continue
+    fi
+    case $argument in
+      -R | --repo) skip=yes ;;
+      -*) ;;
+      *)
+        if [ -z "$kind" ]; then
+          kind=$argument
+        else
+          verb=$argument
+          return
+        fi
+        ;;
+    esac
+  done
+}
 # An api call whose fields post nothing: a GraphQL request without a mutation,
 # or a REST request sent as GET. A query read from stdin cannot be looked at
 # first, so it counts as a post.
 reads_only() {
-  [ "${1-}" = api ] || return 1
+  [ "$kind" = api ] || return 1
   graphql='' method='' mutation=''
   while [ $# -gt 0 ]; do
     case $1 in
@@ -67,8 +89,10 @@ reads_only() {
   fi
 }
 record_posts() {
-  kind=${1-}
-  verb=${2-}
+  read_command "$@"
+  case $verb in
+    view | list | status | checks | diff) return ;;
+  esac
   fields=yes
   reads_only "$@" && fields=''
   while [ $# -gt 0 ]; do

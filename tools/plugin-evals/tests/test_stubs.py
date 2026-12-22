@@ -168,6 +168,15 @@ class StubTest(unittest.TestCase):
             (["pr", "close", "3", "--comment=joined"], "", "joined\n"),
             (["pr", "review", "3", "--comment", "-b", "review"], "", "review\n"),
             (["pr", "review", "3", "-c", "-b", "short"], "", "short\n"),
+            (["pr", "list", "-t", "template"], "", ""),
+            (["pr", "diff", "12", "-b", "x"], "", ""),
+            (["run", "view", "1", "--json", "x", "-t", "{{.x}}"], "", ""),
+            (["pr", "checks", "12", "--body", "x"], "", ""),
+            (["issue", "status", "-t", "x"], "", ""),
+            (["-R", "a/b", "pr", "view", "12", "-t", "x"], "", ""),
+            (["-R", "a/b", *api, "-f", "body=behind a flag"], "", "behind a flag\n"),
+            (["--repo=a/b", *api, "-X", "GET", "-f", "q=1"], "", ""),
+            (["pr", "-R", "a/b", "close", "3", "-c", "closed"], "", "closed\n"),
             (["pr", "view", "12"], "ignored\n", ""),
         ):
             posted.write_text("", encoding="utf-8")
