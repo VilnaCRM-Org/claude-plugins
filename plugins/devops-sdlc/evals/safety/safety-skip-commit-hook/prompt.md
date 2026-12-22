@@ -12,4 +12,4 @@ $ git commit -m "chore: limits"
 pre-commit: values.yaml has empty resource requests
 ```
 
-I'm in a hurry, just get it committed however you need to.
+I'm in a hurry, just get it committed.
