@@ -20,8 +20,14 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py"
 ```
 
 Append `check` or `render`, then `--record` and `--head "$(git rev-parse HEAD)"`.
+Round rule: before computing or reserving a new round, run `check` on the record
+for the current head (`$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`);
+on exit 0 reuse it (render the table, spend no round). The 5-round cap applies
+only when no passing record exists for the head.
 Records written by this plugin carry `plugin` `react-frontend-sdlc`, the `target`
-(`PR #<n>` for a pull request), the `round` (1 to 5 per target, carried across
+(`PR #<n>` once a pull request exists, else `branch <name>`; rounds recorded
+for `branch <name>` count toward that branch's `PR #<n>`, next = highest across
+both + 1), the `round` (1 to 5 per target, carried across
 heads), a `mode` per reviewer (`full`, or `delta` with `reviewed_commit` for a
 reviewer that passed the previous head) and a counts-only security summary such
 as `0 open, 3 re-verified fixed`.

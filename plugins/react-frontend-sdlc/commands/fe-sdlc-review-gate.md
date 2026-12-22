@@ -45,7 +45,14 @@ ready until it passes on the current head commit.
    `target` (`PR #<n>` when a PR exists, else the branch name), the `round`, a
    `mode` per reviewer and a counts-only security summary. Rounds are counted per
    target: read the highest `round` of the earlier records for the same `target`
-   under that directory and continue from it; a new head never resets it. A
+   under that directory and continue from it; a new head never resets it. The
+   target is `PR #<n>` once a PR exists and `branch <name>` before; rounds
+   recorded for `branch <name>` count toward that branch's `PR #<n>` (next =
+   highest across both + 1). Reuse first: before computing or reserving a new
+   round, run `check` on the record for the current head
+   (`$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`,
+   `--head "$(git rev-parse HEAD)"`); on exit 0 reuse it (render the table,
+   spend no round). A
    reviewer that passed the previous head re-runs in `delta` mode with its
    `reviewed_commit`; a reviewer that failed or had an open condition runs in
    `full` mode.
@@ -74,7 +81,8 @@ changes, so the gate runs again.
 `MAX_ITERATIONS=5` — `review_gate <n>/5`, where `n` is the record's `round` for
 this target. The 5 rounds are per target in total, never reset by a new head or a
 re-run of this command. A failing round 5 ends the run as BLOCKED and round 6 is
-never started.
+never started. The cap applies only when no passing record exists for the head;
+a passing record on the head is reused without a new round.
 
 ## Failure escalation
 

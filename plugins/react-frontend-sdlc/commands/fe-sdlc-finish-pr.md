@@ -250,11 +250,17 @@ other missing external capability degrades with a report instead of failing
      gate again. A push after the gate (including the gate's own fixes)
      changes the head and invalidates the record, so re-run step 5 on the new
      head first (CI, the FR/NFR gate and comments can move), then step 6
-     again. Counter D is the review-gate round budget of this PR: 5 rounds in
-     total, counted by the record's `round` for target `PR #<n>` (`review_gate
-     <d>/5`, `d` = the highest round written). It is carried across every
-     re-run of steps 5 and 6 and a new head never resets it; round 6 is never
-     started. Each record carries `plugin` `react-frontend-sdlc`, the `target`,
+     again. Before computing or reserving a new round, run the checker `check`
+     on the record for the current head (`--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+     --head "$(git rev-parse HEAD)"`); on exit 0 reuse it: render the table and
+     spend no round. The 5-round cap applies only when no passing record exists
+     for the head. Counter D is the review-gate round budget of this PR: 5
+     rounds in total, counted by the record's `round` for target `PR #<n>`
+     (`review_gate <d>/5`, `d` = the highest round written). The target is
+     `PR #<n>` once the PR exists and `branch <name>` before; rounds recorded
+     for `branch <name>` count toward that branch's `PR #<n>` (next = highest
+     across both + 1). It is carried across every re-run of steps 5 and 6 and a
+     new head never resets it; round 6 is never started. Each record carries `plugin` `react-frontend-sdlc`, the `target`,
      the `round`, a `mode` per reviewer and a counts-only security summary. A
      reviewer that passed the previous head re-runs in `delta` mode with its
      `reviewed_commit`; a reviewer that failed or had an open condition runs in
