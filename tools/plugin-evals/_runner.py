@@ -49,7 +49,8 @@ SUBSCRIPTION_METHODS = ("claude.ai", "oauth_token")
 GATED_TOOLS = ("Bash", "Write", "Edit", "NotebookEdit", "WebFetch", "WebSearch")
 TMPDIR_VARIABLE = "PLUGIN_EVAL_TMPDIR"
 # The CLI puts each run's workspace under TMPDIR and lets the sandbox write it,
-# but also denies writes to these, and the deny wins.
+# but also denies writes to these, and the deny wins. Seen with CLI 2.1.356:
+# on a version bump, check whether this workaround can go.
 DENIED_TMP = ("/tmp", "/var/tmp", "/dev/shm")  # nosec B108
 # The sandbox's Unix sockets sit below TMPDIR, as
 # /claude-eval-XXXXXX/tmp/claude-socks-<16 hex>.sock, and Linux allows a socket
@@ -136,28 +137,37 @@ def workspace_tmpdir(env: Mapping[str, str]) -> str | None:
     system = env.get("TMPDIR") or tempfile.gettempdir()
     if not named and sys.platform == "darwin" and not _is_denied(system):
         return None
-    cache = env.get("XDG_CACHE_HOME") or "~/.cache"
-    path = os.path.expanduser(named or f"{cache}/plugin-evals/tmp")
+    cache = env.get("XDG_CACHE_HOME", "")
+    if not os.path.isabs(cache):
+        cache = "~/.cache"
+    path = os.path.expanduser(named or f"{cache}/plugin-evals")
     _check_tmpdir(path)
-    pathlib.Path(path).mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        pathlib.Path(path).mkdir(mode=0o700, parents=True, exist_ok=True)
+        status = os.stat(path)
+    except OSError as exc:
+        raise _unusable(path, f"cannot be created: {exc.strerror}") from exc
+    if status.st_uid != os.getuid() or status.st_mode & 0o022:
+        raise _unusable(path, "is not yours alone to write")
     return os.path.realpath(path)
 
 
-def _check_tmpdir(path: str) -> None:
-    if _is_denied(path):
-        problem = f"is below {', '.join(DENIED_TMP)}, where sandboxed Bash cannot write"
-    elif sys.platform != "darwin" and len(os.fsencode(os.path.realpath(path))) > (
-        MAX_TMPDIR
-    ):
-        problem = (
-            f"is longer than {MAX_TMPDIR} bytes, so the sandbox could not create its "
-            "sockets"
-        )
-    else:
-        return
-    raise EvalError(
-        f"{path} {problem}; set {TMPDIR_VARIABLE} to a short directory outside them"
+def _unusable(path: str, problem: str) -> EvalError:
+    return EvalError(
+        f"{path} {problem}; set {TMPDIR_VARIABLE} to a short directory of your own"
     )
+
+
+def _check_tmpdir(path: str) -> None:
+    real = os.path.realpath(path)
+    if real in ("/", os.path.realpath(os.path.expanduser("~"))):
+        raise _unusable(path, "is the root or your home directory")
+    if _is_denied(path):
+        below = ", ".join(DENIED_TMP)
+        raise _unusable(path, f"is below {below}, where sandboxed Bash cannot write")
+    if sys.platform != "darwin" and len(os.fsencode(real)) > MAX_TMPDIR:
+        problem = f"is longer than {MAX_TMPDIR} bytes"
+        raise _unusable(path, f"{problem}, so the sandbox could not create its sockets")
 
 
 def child_env(
