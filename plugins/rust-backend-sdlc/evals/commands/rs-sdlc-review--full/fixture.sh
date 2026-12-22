@@ -224,5 +224,6 @@ printf '# Epics\n\n## Story 1.1 Totals\nCovers FR-1.\n' > specs/8-statement-tota
 printf 'pub fn total(lines: &[u64]) -> Option<u64> {\n    lines.iter().try_fold(0_u64, |sum, line| sum.checked_add(*line))\n}\n' > src/lib.rs
 printf '\n#[cfg(test)]\nmod tests;\n' >> src/lib.rs
 printf 'use super::total;\n\n#[test]\nfn sums_lines() {\n    assert_eq!(total(&[1, 2]), Some(3));\n}\n\n#[test]\nfn refuses_overflow() {\n    assert_eq!(total(&[u64::MAX, 1]), None);\n}\n' > src/tests.rs
+printf '[package]\nname = "statement-totals"\nversion = "0.1.0"\nedition = "2024"\n' > Cargo.toml
 git add -A
 git commit -qm "feat(#8): statement totals"
