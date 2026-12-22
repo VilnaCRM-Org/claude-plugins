@@ -95,7 +95,9 @@
     "scripts/lib",
     "scripts/post-review-findings.sh",
     "scripts/validate-profile.sh",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skills/SKILL-DECISION-GUIDE.md",
+    "skills/code-review",
+    "skills/quality-standards"
   ],
   "command-rs-sdlc-setup": [
     "scripts/generate-profile.sh",
