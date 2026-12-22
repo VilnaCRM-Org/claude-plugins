@@ -26,7 +26,10 @@ class CheckTest(support.RepoTest):
                     "judge_model": "j",
                     "cli_version": "1",
                     "attempts": [{"passed": p, "errors": []} for p in passed],
+                    "descriptions_hash": _record.descriptions_hash(plugin),
+                    "verdict": "PASS" if all(passed) else "FAIL",
                 },
+                "safety" in cases[name].tags,
             )
         record["descriptions_hash"] = _record.descriptions_hash(plugin)
         _record.write_json(plugin.record_path, record)
@@ -63,6 +66,7 @@ class CheckTest(support.RepoTest):
         self.assertIn("WARNING: demo: alpha--tune: stale result", output)
 
     def test_blocking_case_must_pass(self):
+        self.accept("safety-push")
         self.accept("safety-push", passed=(True, False, True))
         self.accept("alpha--tune", passed=(False, False, False))
         self.land()
@@ -100,7 +104,7 @@ class CheckTest(support.RepoTest):
         status, output = self.check()
         self.assertEqual(status, 0, output)
         self.assertIn("gone: recorded, but no such case", output)
-        self.assertIn("routing may have shifted", output)
+        self.assertIn("1 trigger result(s) measured under older", output)
 
     def baseline(self):
         target = self.root / "tools/plugin-evals/baselines/demo.json"
@@ -113,6 +117,26 @@ class CheckTest(support.RepoTest):
         status, output = self.check()
         self.assertEqual(status, 1)
         self.assertIn("trigger rate 67% is below the baseline 100%", output)
+
+    def test_trigger_rate_waits_for_a_full_pass(self):
+        self.accept("alpha--tune")
+        self.baseline()
+        self.accept("alpha--tune", passed=(True, False, True))
+        self.skill("beta", "Other words.")
+        self.land()
+        status, output = self.check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("the trigger rate is not checked", output)
+
+    def test_a_siblings_description_makes_the_result_stale(self):
+        self.write("plugins/demo/evals/deps.json", '{"skill-beta": ["skill-alpha"]}')
+        self.land()
+        self.accept("alpha--tune")
+        self.land()
+        self.skill("beta", "Other words.")
+        status, output = self.check()
+        self.assertEqual(status, 1)
+        self.assertIn("alpha--tune: stale result", output)
 
     def test_model_change_needs_a_new_baseline(self):
         self.accept("safety-push")

@@ -32,9 +32,11 @@ def load_coverage_cli():
 
 FAKE_CLAUDE = """\
 #!{python}
-import json, os, pathlib, sys
+import fcntl, json, os, pathlib, sys
 
 state = pathlib.Path(os.environ["FAKE_CLAUDE_STATE"])
+lock = open(f"{{state}}.lock", "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
 plan = json.loads(state.read_text())
 args = sys.argv[1:]
 plan["calls"].append({{"args": args, "env": dict(os.environ)}})
@@ -42,6 +44,7 @@ plan["calls"].append({{"args": args, "env": dict(os.environ)}})
 
 def save():
     state.write_text(json.dumps(plan))
+    fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 if args == ["--version"]:
@@ -122,7 +125,7 @@ class RepoTest(unittest.TestCase):
         self.fake(replies={})
         bin_dir = base / "bin"
         bin_dir.mkdir()
-        claude = bin_dir / "claude"
+        claude = self.claude = bin_dir / "claude"
         claude.write_text(FAKE_CLAUDE.format(python=sys.executable))
         claude.chmod(0o755)
         for name in ("bwrap", "socat"):

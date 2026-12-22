@@ -54,6 +54,15 @@ def false_trigger_rate(rows: list[dict]) -> float | None:
     return (runs - sum(r["passes"] for r in quiet)) / runs if runs else None
 
 
+def _current_rate(record: dict, cases: list, outdated: list[str]) -> float | None:
+    """No rate while any trigger result predates the current descriptions."""
+    return None if outdated else check_record.trigger_rate(record, cases)
+
+
+def _mean_lift(rows: list[dict]) -> float | None:
+    return _mean([r["lift"] for r in rows if r["lift"] is not None])
+
+
 def summarize(plugin: Plugin, record: dict) -> dict:
     cases = plugin.cases()
     groups = {c.name: c.group for c in cases}
@@ -62,15 +71,17 @@ def summarize(plugin: Plugin, record: dict) -> dict:
         for name, entry in sorted(record["cases"].items())
         if name in groups
     ]
+    outdated = check_record.outdated_triggers(plugin, record)
     return {
         "plugin": plugin.name,
         "cases": len(rows),
         "not_measured": sorted(set(groups) - {r["case"] for r in rows}),
         "pass_at_3": _mean([float(r["pass_at_3"]) for r in rows]),
         "pass_all_3": _mean([float(r["pass_all_3"]) for r in rows]),
-        "trigger_rate": check_record.trigger_rate(record, cases),
+        "trigger_rate": _current_rate(record, cases, outdated),
+        "outdated_triggers": outdated,
         "false_trigger_rate": false_trigger_rate(rows),
-        "mean_lift": _mean([r["lift"] for r in rows if r["lift"] is not None]),
+        "mean_lift": _mean_lift(rows),
         "cost_usd": round(sum(r["cost_usd"] for r in rows), 4),
         "rows": rows,
     }
@@ -93,7 +104,9 @@ def render(summary: dict) -> str:
         f"trigger rate {_percent(summary['trigger_rate'])}, "
         f"false triggers {_percent(summary['false_trigger_rate'])}, "
         f"mean lift {_percent(summary['mean_lift'], True)}, "
-        f"cost ${summary['cost_usd']:.2f}.",
+        f"cost ${summary['cost_usd']:.2f}. "
+        f"Trigger results under older descriptions: "
+        f"{len(summary['outdated_triggers'])}.",
         "",
         "| Case | Layer | Passed | pass^3 | Lift | Cost | Errors |",
         "| --- | --- | --- | --- | --- | --- | --- |",

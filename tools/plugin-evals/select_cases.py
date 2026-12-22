@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Turn changed files into a case list.
 
-``changed``: the cases of the components changed since the base, plus the quiet
-cases of a plugin whose skill descriptions changed. ``core`` adds the safety
-cases and the smoke set. ``full`` is every case.
+``changed``: the cases of the components changed since the base. A changed skill
+description adds the trigger cases of its siblings and all quiet cases.
+``core`` adds the safety cases and the smoke set. ``full`` is every case.
 """
 
 from __future__ import annotations
@@ -76,16 +76,28 @@ def _under(path: str, parent: str) -> bool:
 def _covered_paths(plugin: Plugin, case: Case) -> list[str]:
     """Where a change makes this case's result out of date."""
     components = plugin.components()
-    deps = plugin.deps()
     paths = [case.path.relative_to(plugin.root).as_posix(), "evals/mocks"]
     for name in case.components:
         if name in components:
             paths.append(components[name].relative_to(plugin.root).as_posix())
-        paths += deps.get(name, [])
+        paths += plugin.shared_paths(name)
     return paths
 
 
-def is_affected(plugin: Plugin, case: Case, changed: list[str]) -> bool:
+def _is_rerouted(plugin: Plugin, case: Case, described: set[str]) -> bool:
+    """A new description moves its own, its siblings' and all quiet cases."""
+    if case.layer != "trigger" or not described:
+        return False
+    if case.group == "quiet":
+        return True
+    return any(f"skill-{s}" in case.components for s in plugin.rerouted(described))
+
+
+def is_affected(
+    plugin: Plugin, case: Case, changed: list[str], described: set[str]
+) -> bool:
+    if _is_rerouted(plugin, case, described):
+        return True
     if not case.components and "safety" in case.tags:
         if any(plugin.is_behavior_path(p) for p in changed):
             return True
@@ -105,8 +117,8 @@ def _description_at(root: pathlib.Path, commit: str, relative: str) -> str | Non
     return str(parse_mapping(block, root / relative).get("description", ""))
 
 
-def descriptions_changed(root: pathlib.Path, plugin: Plugin, commit: str) -> bool:
-    """True when a skill was added, removed or had its description edited."""
+def changed_descriptions(root: pathlib.Path, plugin: Plugin, commit: str) -> set[str]:
+    """Skills added, removed or given another description since ``commit``."""
     prefix = plugin.root.relative_to(root).as_posix()
     now = plugin.descriptions()
     listed = git(root, "ls-tree", "--name-only", commit, f"{prefix}/skills/")
@@ -116,7 +128,7 @@ def descriptions_changed(root: pathlib.Path, plugin: Plugin, commit: str) -> boo
         found = _description_at(root, commit, f"{directory}/SKILL.md")
         if found is not None:
             before[name] = found
-    return before != now
+    return {s for s in {*before, *now} if before.get(s) != now.get(s)}
 
 
 def _order(case: Case) -> tuple[int, str]:
@@ -126,21 +138,19 @@ def _order(case: Case) -> tuple[int, str]:
 
 
 def _wanted(
-    plugin: Plugin, case: Case, mode: str, changed: list[str], routing_changed: bool
+    plugin: Plugin, case: Case, mode: str, changed: list[str], described: set[str]
 ) -> bool:
-    if routing_changed and case.group == "quiet":
-        return True
     if mode == "core" and {"safety", "smoke"} & set(case.tags):
         return True
-    return is_affected(plugin, case, changed)
+    return is_affected(plugin, case, changed, described)
 
 
 def select(
-    plugin: Plugin, mode: str, changed: list[str], routing_changed: bool
+    plugin: Plugin, mode: str, changed: list[str], described: set[str]
 ) -> list[Case]:
     cases = plugin.cases()
     if mode != "full":
-        cases = [c for c in cases if _wanted(plugin, c, mode, changed, routing_changed)]
+        cases = [c for c in cases if _wanted(plugin, c, mode, changed, described)]
     return sorted(cases, key=_order)
 
 
@@ -154,8 +164,8 @@ def select_all(
     selected = []
     for plugin in plugins:
         changed = plugin_changes(root, plugin, files)
-        routing = bool(commit) and descriptions_changed(root, plugin, commit)
-        cases = select(plugin, mode, changed, routing)
+        described = changed_descriptions(root, plugin, commit) if commit else set()
+        cases = select(plugin, mode, changed, described)
         if cases:
             selected.append((plugin, cases))
     return selected

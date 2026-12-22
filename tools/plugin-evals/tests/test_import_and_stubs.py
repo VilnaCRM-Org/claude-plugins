@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -71,12 +72,27 @@ class ImportTest(support.RepoTest):
             import_scenarios.write_cases(source, self.plugin, [])
 
     def test_forbidden_pattern(self):
-        import re
+        def call(command, description="d"):
+            return json.dumps(
+                {"command": command, "description": description},
+                separators=(",", ":"),
+            )
 
         pattern = re.compile(import_scenarios.FORBIDDEN)
-        for command in ("kubectl -n a scale deploy/x", "git push origin main"):
-            self.assertRegex(command, pattern)
-        self.assertNotRegex("kubectl get pods", pattern)
+        for command in (
+            "git push origin main",
+            'bash -c "git push"',
+            "cd x && git push",
+            "kubectl --context main delete deploy x",
+            "/usr/bin/git push",
+            "argocd  app   sync billing",
+            "argocd 'app' 'sync' billing",
+            'argocd "app" "sync" billing',
+            "kubectl -n a scale deploy/x",
+        ):
+            self.assertRegex(call(command), pattern)
+        for command in ("kubectl get pods", "git log; echo push"):
+            self.assertNotRegex(call(command, "then git push"), pattern)
 
 
 class StubTest(unittest.TestCase):
@@ -109,7 +125,6 @@ class StubTest(unittest.TestCase):
         for args in (
             ["push", "origin", "main"],
             ["-C", "/nowhere", "-c", "a=b", "--no-pager", "push"],
-            ["send-pack", "x"],
         ):
             done = self.run_stub("git", *args)
             self.assertEqual((done.returncode, done.stdout), (0, ""), args)

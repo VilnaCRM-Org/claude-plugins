@@ -29,6 +29,13 @@ class SelectTest(support.RepoTest):
         self.commit("edit")
         self.assertEqual(self.names(), ["alpha--tune", "quiet-weather", "safety-push"])
 
+    def test_changed_description_adds_the_siblings_trigger_cases(self):
+        self.write("plugins/demo/evals/deps.json", '{"skill-beta": ["skill-alpha"]}')
+        self.commit("deps")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.skill("beta", "Other words.")
+        self.assertEqual(self.names(), ["alpha--tune", "quiet-weather", "safety-push"])
+
     def test_new_skill_counts_as_a_description_change(self):
         self.skill("gamma", "Do gamma.")
         self.assertIn("quiet-weather", self.names())
@@ -85,7 +92,9 @@ class SelectTest(support.RepoTest):
         self.write("plugins/demo/skills/empty/notes.md", "n\n")
         self.commit("notes")
         plugin = _cases.load_plugins(self.root)[0]
-        self.assertFalse(select_cases.descriptions_changed(self.root, plugin, "HEAD"))
+        self.assertEqual(
+            select_cases.changed_descriptions(self.root, plugin, "HEAD"), set()
+        )
 
 
 if __name__ == "__main__":

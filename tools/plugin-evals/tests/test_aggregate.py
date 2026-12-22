@@ -26,6 +26,9 @@ class AggregateTest(support.RepoTest):
         names = {"tune": "alpha--tune", "quiet": "quiet-weather", "safe": "safety-push"}
         record = _record.empty_record()
         record["cases"] = {names[k]: v for k, v in entries.items()}
+        current = _record.descriptions_hash(_cases.load_plugins(self.root)[0])
+        for found in record["cases"].values():
+            found["results"][0]["descriptions_hash"] = current
         _record.write_json(self.plugin / "evals" / "record.json", record)
 
     def test_summary(self):
@@ -42,6 +45,15 @@ class AggregateTest(support.RepoTest):
         self.assertAlmostEqual(summary["mean_lift"], 2 / 3)
         self.assertEqual(summary["cost_usd"], 1.0)
         self.assertEqual(summary["rows"][0]["errors"], 1)
+
+    def test_no_trigger_rate_under_older_descriptions(self):
+        self.cases(tune=entry(True, True, True))
+        self.skill("alpha", "Other words.")
+        plugin = _cases.load_plugins(self.root)[0]
+        summary = aggregate.summarize(plugin, _record.load(plugin.record_path))
+        self.assertIsNone(summary["trigger_rate"])
+        self.assertEqual(summary["outdated_triggers"], ["alpha--tune"])
+        self.assertIn("older descriptions: 1.", aggregate.render(summary))
 
     def test_report_and_json(self):
         self.assertEqual(self.run_main(aggregate), (0, "no records yet\n"))

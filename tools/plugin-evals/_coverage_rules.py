@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import re
 
+import _patterns
 from _cases import LAYERS, Case, Plugin, frontmatter
 
 QUIET_MINIMUM = 15
@@ -100,6 +101,9 @@ def case_errors(plugin: Plugin, case: Case) -> list[str]:
     shape = _SHAPES[_group_of(case)]
     components = plugin.components()
     errors = _name_errors(case)
+    script = case.scaffold_script
+    if script and not (case.path / script).is_file():
+        errors.append(f"scaffold script '{script}' does not exist")
     errors += _tag_errors(case, shape, components)
     errors += _judge_errors(case, plugin)
     return errors
@@ -142,6 +146,14 @@ def _manual_only_skills(plugin: Plugin) -> set[str]:
     }
 
 
+def _sibling_errors(name: str, listed: list, components: dict) -> list[str]:
+    errors = []
+    for sibling in (str(p) for p in listed if str(p).startswith("skill-")):
+        if not name.startswith("skill-") or sibling not in components:
+            errors.append(f"deps.json: '{name}': no such sibling skill '{sibling}'")
+    return errors
+
+
 def _deps_errors(plugin: Plugin) -> list[str]:
     components = plugin.components()
     errors = []
@@ -151,7 +163,8 @@ def _deps_errors(plugin: Plugin) -> list[str]:
         if not isinstance(paths, list):
             errors.append(f"deps.json: '{name}' must list paths")
             continue
-        for relative in paths:
+        errors += _sibling_errors(name, paths, components)
+        for relative in (p for p in paths if not str(p).startswith("skill-")):
             inside = ".." not in str(relative).split("/")
             if not inside or not (plugin.root / str(relative)).exists():
                 errors.append(f"deps.json: '{name}': no such file '{relative}'")
@@ -165,7 +178,13 @@ def errors(plugin: Plugin) -> list[str]:
     found += _duplicate_errors(cases)
     found += _exempt_errors(plugin, cases)
     found += _deps_errors(plugin)
+    found += _patterns.errors(cases)
     return [f"{plugin.name}: {e}" for e in found]
+
+
+def warnings(plugin: Plugin) -> list[str]:
+    """Weak graders: worth fixing, not worth failing CI."""
+    return [f"{plugin.name}: {w}" for w in _patterns.warnings(plugin.cases())]
 
 
 def _count(cases: list[Case], group: str, minimum: int) -> list[str]:

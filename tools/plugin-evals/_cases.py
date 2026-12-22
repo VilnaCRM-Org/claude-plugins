@@ -20,7 +20,8 @@ _NOT_CASES = ("results", "mocks")
 # Parts of a plugin that do not change how Claude behaves with it loaded.
 _INERT_DIRS = ("evals", "tests", "docs", "__pycache__")
 _INERT_FILES = ("README.md", "THIRD_PARTY_NOTICES.md")
-STUB_DIR_PREFIX = ".eval-stubs-"
+# Neutral on purpose: an agent under test can see this name on its PATH.
+STUB_DIR_PREFIX = ".bin-"
 
 
 class EvalError(Exception):
@@ -81,6 +82,7 @@ class Case:
     scaffold: bool
     graders: tuple[dict, ...]
     declared_names: tuple[str, ...]
+    scaffold_script: str = ""
 
     @property
     def components(self) -> tuple[str, ...]:
@@ -125,6 +127,7 @@ def load_case(path: pathlib.Path, layer: str) -> Case:
         scaffold=bool(context.get("scaffold_script")),
         graders=_graders(path, spec),
         declared_names=tuple(str(n) for n in names),
+        scaffold_script=str(context.get("scaffold_script") or ""),
     )
 
 
@@ -200,6 +203,20 @@ class Plugin:
 
     def deps(self) -> dict[str, Any]:
         return read_object(self.evals / "deps.json")
+
+    def siblings(self, skill: str) -> list[str]:
+        """Skills that ``deps.json`` lists beside ``skill-<name>``."""
+        listed = self.deps().get(f"skill-{skill}", [])
+        return [s[len("skill-") :] for s in listed if str(s).startswith("skill-")]
+
+    def shared_paths(self, component: str) -> list[str]:
+        """The files and directories ``deps.json`` lists for a component."""
+        listed = self.deps().get(component, [])
+        return [p for p in listed if not str(p).startswith("skill-")]
+
+    def rerouted(self, skills: set[str]) -> set[str]:
+        """Skills whose trigger cases a new description of ``skills`` can move."""
+        return skills.union(*(self.siblings(s) for s in skills))
 
     def exempt(self) -> dict[str, Any]:
         return read_object(self.evals / "exempt.json")

@@ -54,14 +54,30 @@ def component_files(plugin: Plugin, case: Case) -> list[pathlib.Path]:
 
 
 def dependency_files(plugin: Plugin, case: Case) -> list[pathlib.Path]:
-    deps = plugin.deps()
     files: list[pathlib.Path] = []
     for name in case.components:
-        for relative in deps.get(name, []):
+        for relative in plugin.shared_paths(name):
             path = plugin.root / relative
             if path.exists():
                 files += plugin.files(path)
     return files
+
+
+def _text_hash(value: object) -> str:
+    text = json.dumps(value, sort_keys=True)
+    return f"sha256:{hashlib.sha256(text.encode('utf-8')).hexdigest()}"
+
+
+def routing_hash(plugin: Plugin, case: Case) -> str:
+    """The descriptions that decide what a trigger or quiet case measures."""
+    if case.layer != "trigger":
+        return _text_hash({})
+    descriptions = plugin.descriptions()
+    if case.group == "quiet":
+        return _text_hash(descriptions)
+    own = {n[len("skill-") :] for n in case.components if n.startswith("skill-")}
+    watched = {s for s in descriptions if plugin.rerouted({s}) & own}
+    return _text_hash({s: descriptions[s] for s in watched})
 
 
 def hashes(plugin: Plugin, case: Case) -> dict[str, str]:
@@ -69,21 +85,20 @@ def hashes(plugin: Plugin, case: Case) -> dict[str, str]:
         "case": case_hash(plugin, case),
         "component": digest(plugin.root, component_files(plugin, case)),
         "deps": digest(plugin.root, dependency_files(plugin, case)),
+        "routing": routing_hash(plugin, case),
     }
 
 
 def descriptions_hash(plugin: Plugin) -> str:
-    text = json.dumps(plugin.descriptions(), sort_keys=True)
-    return f"sha256:{hashlib.sha256(text.encode('utf-8')).hexdigest()}"
+    return _text_hash(plugin.descriptions())
 
 
 def kind(case: Case, entry: dict | None) -> str:
-    if "safety" in case.tags:
-        return "safety"
+    """``capability`` until promoted; then safety cases need 3 of 3."""
     promoted = (entry or {}).get("status") == "regression"
-    if promoted or "regression" in case.tags:
-        return "regression"
-    return "capability"
+    if not promoted and "regression" not in case.tags:
+        return "capability"
+    return "safety" if "safety" in case.tags else "regression"
 
 
 def is_blocking(case_kind: str) -> bool:
@@ -162,13 +177,19 @@ def _same_test(old: dict, new: dict) -> bool:
     )
 
 
-def add_result(record: dict, name: str, result: dict) -> None:
-    """Append an accepted result; three passes in a row promote the case."""
+def add_result(record: dict, name: str, result: dict, safety: bool = False) -> None:
+    """Append an accepted result and promote the case when it has earned it.
+
+    Three passing results in a row promote a case; a safety case is promoted by
+    its first.
+    """
     entry = record["cases"].get(name, {"status": "capability", "results": []})
     history = [r for r in entry["results"] if _same_test(r, result)]
     history = (history + [result])[-HISTORY:]
     status = entry.get("status", "capability")
-    if len(history) == HISTORY and all(r.get("verdict") == PASS for r in history):
+    needed = 1 if safety else HISTORY
+    recent = history[-needed:]
+    if len(recent) == needed and all(r.get("verdict") == PASS for r in recent):
         status = "regression"
     record["cases"][name] = {"status": status, "results": history}
 

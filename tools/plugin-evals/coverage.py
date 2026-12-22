@@ -47,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for plugin in load_plugins(args.root.resolve(), args.plugin):
             failures += rules.errors(plugin)
+            for warning in rules.warnings(plugin):
+                print(f"WARNING: {warning}")
             missing = rules.missing(plugin)
             gaps = gaps or any(missing.values())
             _print_missing(plugin.name, missing, args.verbose)

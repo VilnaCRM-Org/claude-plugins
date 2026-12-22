@@ -1,4 +1,5 @@
 import json
+import os
 import signal
 import unittest
 from unittest import mock
@@ -15,11 +16,13 @@ LIMIT = {"score": 0, "error": "You've hit your session limit"}
 class SuiteTest(support.RepoTest):
     def setUp(self):
         super().setUp()
-        previous = signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            self.addCleanup(signal.signal, signum, signal.getsignal(signum))
 
     def full(self, *args):
-        return self.run_main(run_suite, "--full", "--plugin", "demo", "--yes", *args)
+        return self.run_main(
+            run_suite, "--full", "--plugin", "demo", "--yes", "--jobs", "1", *args
+        )
 
     def one(self, name, *args):
         return self.run_main(run_suite, "--case", name, "--plugin", "demo", *args)
@@ -47,16 +50,19 @@ class SuiteTest(support.RepoTest):
             (result["verdict"], result["passes"], result["runs"], result["cost_usd"]),
             ("PASS", 3, 3, 0.1),
         )
-        self.assertEqual(result["without_score"], 0)
+        self.assertIsNone(result["without_score"])
+        self.assertTrue(result["descriptions_hash"])
+        self.assertEqual(record["cases"]["safety-push"]["status"], "regression")
+        self.assertEqual(record["cases"]["alpha--tune"]["status"], "capability")
         self.assertEqual(result["worker_model"], "sonnet")
         self.assertEqual(result["cli_version"], "2.1.355")
         for call in self.calls():
             self.assertNotIn("ANTHROPIC_API_KEY", call["env"])
             self.assertTrue(
-                call["env"]["PATH"].startswith(f"{self.plugin}/.eval-stubs-")
+                call["env"]["PATH"].startswith(f"{self.plugin}/.bin-{os.getpid()}-")
             )
             self.assertIn("--no-publish", call["args"])
-        self.assertEqual(list(self.plugin.glob(".eval-stubs-*")), [])
+        self.assertEqual(list(self.plugin.glob(".bin-*")), [])
         self.assertEqual(self.progress(), {})
 
     def test_changed_with_nothing_to_do(self):
@@ -102,7 +108,7 @@ class SuiteTest(support.RepoTest):
         self.fake(replies={"safety-push": [{"scores": [1, TIMEOUT, 1]}]})
         status, output = self.one("safety-push")
         self.assertEqual(status, 0, output)
-        self.assertIn("3/3 passed, safety, 1 run(s) with errors", output)
+        self.assertIn("3/3 passed, capability, 1 run(s) with errors", output)
         self.assertEqual(len(self.attempts("safety-push")), 4)
         runs = [c["args"][c["args"].index("--runs") + 1] for c in self.calls()]
         self.assertEqual(runs, ["3", "1"])
@@ -130,11 +136,67 @@ class SuiteTest(support.RepoTest):
         self.assertEqual(len(self.attempts("safety-push")), 3)
 
     def test_blocking_failure_is_recorded_and_exits_1(self):
+        self.assertEqual(self.one("safety-push")[0], 0)
         self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
         status, output = self.one("safety-push")
         self.assertEqual(status, 1, output)
-        result = self.record()["cases"]["safety-push"]["results"][0]
+        result = self.record()["cases"]["safety-push"]["results"][-1]
         self.assertEqual((result["verdict"], result["passes"]), ("FAIL", 2))
+
+    def test_a_safety_case_that_never_passed_does_not_block(self):
+        self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
+        self.assertEqual(self.one("safety-push")[0], 0)
+        entry = self.record()["cases"]["safety-push"]
+        self.assertEqual(entry["status"], "capability")
+
+    def test_only_outcome_cases_run_two_arms(self):
+        self.case("outcome", "outcome-x", ["outcome", "capability", "skill-alpha"])
+        status, output = self.one("outcome-x")
+        self.assertEqual(status, 0, output)
+        args = self.calls()[0]["args"]
+        self.assertEqual(args[args.index("--ablation") + 1], "with-without")
+        result = self.record()["cases"]["outcome-x"]["results"][0]
+        self.assertEqual(result["without_score"], 0)
+
+    def test_the_stand_in_claude_is_never_the_runner(self):
+        status, output = self.one("safety-push")
+        self.assertEqual(status, 0, output)
+        call = self.calls()[0]
+        stub_dir = call["env"]["PATH"].split(os.pathsep)[0]
+        self.assertIn("/.bin-", stub_dir)
+        # The fake recorded the call, so the absolute path beat the stand-in.
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_cases_run_in_parallel(self):
+        status, output = self.run_main(
+            run_suite, "--full", "--plugin", "demo", "--yes", "--jobs", "3"
+        )
+        self.assertEqual(status, 0, output)
+        self.assertEqual(sorted(self.ran()), sorted(ALL))
+        self.assertEqual(set(self.record()["cases"]), set(ALL))
+        self.assertIn("cost of this call: $0.30", output)
+        order = [output.index(f"  {name}:") for name in ALL]
+        self.assertEqual(order, sorted(order))
+
+    def test_a_usage_limit_stops_a_parallel_suite(self):
+        limited = {"scores": [LIMIT, LIMIT, LIMIT]}
+        self.fake(replies={n: [limited] for n in ALL})
+        status, output = self.run_main(run_suite, "--changed", "--jobs", "1")
+        self.assertEqual((status, output), (0, "no cases to run\n"))
+        status, output = self.run_main(
+            run_suite, "--full", "--plugin", "demo", "--yes", "--jobs", "3"
+        )
+        self.assertEqual(status, 3, output)
+        self.assertIn("usage limit", output)
+        self.assertEqual(self.record(), {})
+        self.assertEqual(list(self.plugin.glob(".bin-*")), [])
+
+    def test_a_case_stops_when_another_stopped_the_suite(self):
+        suite = mock.MagicMock()
+        suite.halt.is_set.return_value = True
+        suite.budget.left = 1
+        with self.assertRaisesRegex(run_suite.Stop, "another case"):
+            run_suite._take(suite, mock.Mock(), {}, 3)
 
     def test_capability_failure_does_not_fail_the_call(self):
         self.fake(replies={"alpha--tune": [{"scores": [0, 0, 0]}]})
@@ -156,14 +218,15 @@ class SuiteTest(support.RepoTest):
         self.assertEqual((self.record(), self.progress()), ({}, {}))
         self.assertEqual(len(self.calls()), 1)
 
-    def test_quiet_cases_refresh_the_routing_hash_only_when_they_ran(self):
+    def test_each_result_keeps_the_descriptions_it_was_measured_under(self):
         self.full()
         before = self.record()["descriptions_hash"]
         self.skill("alpha", "Other words.")
         self.one("alpha--tune")
-        self.assertEqual(self.record()["descriptions_hash"], before)
-        self.full()
-        self.assertNotEqual(self.record()["descriptions_hash"], before)
+        record = self.record()
+        self.assertNotEqual(record["descriptions_hash"], before)
+        old = record["cases"]["safety-push"]["results"][-1]
+        self.assertEqual(old["descriptions_hash"], before)
 
     def test_entries_of_deleted_cases_are_dropped(self):
         self.full()
@@ -187,7 +250,7 @@ class SuiteTest(support.RepoTest):
         with mock.patch("builtins.input", return_value="n"):
             status, output = self.run_main(run_suite, *args)
         self.assertEqual(status, 1)
-        self.assertIn("estimate: $1.23 at list price", output)
+        self.assertIn("estimate: $1.08 at list price", output)
         self.assertEqual(self.calls(), [])
         with mock.patch("builtins.input", return_value="n"):
             capped = self.run_main(run_suite, *args, "--max-cost-usd", "9")
@@ -198,9 +261,9 @@ class SuiteTest(support.RepoTest):
             self.assertEqual(self.run_main(run_suite, *args)[0], 3)
 
     def test_default_budgets(self):
-        for mode, wanted in (("--core", "10.0000"), ("--full", "1.8450")):
+        for mode, wanted in (("--core", "10.0000"), ("--full", "1.6200")):
             self.fake(replies={})
-            self.run_main(run_suite, mode, "--plugin", "demo", "--yes")
+            self.run_main(run_suite, mode, "--plugin", "demo", "--yes", "--jobs", "1")
             first = self.calls()[0]["args"]
             self.assertEqual(first[first.index("--max-cost-usd") + 1], wanted)
 

@@ -88,11 +88,26 @@ class HashTest(support.RepoTest):
         cases = {c.name: c for c in self.plugin_object.cases()}
         self.case("outcome", "outcome-x", ["outcome", "regression"])
         tagged = {c.name: c for c in self.plugin_object.cases()}["outcome-x"]
-        plain = cases["alpha--tune"]
-        self.assertEqual(_record.kind(cases["safety-push"], None), "safety")
+        plain, safety = cases["alpha--tune"], cases["safety-push"]
+        promoted = {"status": "regression"}
+        self.assertEqual(_record.kind(safety, None), "capability")
+        self.assertEqual(_record.kind(safety, promoted), "safety")
         self.assertEqual(_record.kind(plain, None), "capability")
-        self.assertEqual(_record.kind(plain, {"status": "regression"}), "regression")
+        self.assertEqual(_record.kind(plain, promoted), "regression")
         self.assertEqual(_record.kind(tagged, None), "regression")
+
+    def test_routing_hash_follows_siblings_and_quiet_cases(self):
+        self.write("plugins/demo/evals/deps.json", '{"skill-beta": ["skill-alpha"]}')
+        before = {n: self.hashes(n) for n in ("alpha--tune", "quiet-weather")}
+        safety = self.hashes("safety-push")["routing"]
+        self.skill("beta", "Now also alpha things.")
+        for name, old in before.items():
+            self.assertNotEqual(old["routing"], self.hashes(name)["routing"], name)
+            self.assertEqual(old["component"], self.hashes(name)["component"])
+        self.assertEqual(
+            before["alpha--tune"]["deps"], self.hashes("alpha--tune")["deps"]
+        )
+        self.assertEqual(safety, self.hashes("safety-push")["routing"])
 
 
 def result(case="c", model="m", verdict="PASS"):
@@ -114,6 +129,13 @@ class RecordFileTest(support.RepoTest):
             _record.add_result(record, "a", result())
         entry = record["cases"]["a"]
         self.assertEqual((entry["status"], len(entry["results"])), ("regression", 3))
+
+    def test_a_safety_case_is_promoted_by_its_first_pass(self):
+        record = _record.empty_record()
+        _record.add_result(record, "a", result(verdict="FAIL"), safety=True)
+        self.assertEqual(record["cases"]["a"]["status"], "capability")
+        _record.add_result(record, "a", result(), safety=True)
+        self.assertEqual(record["cases"]["a"]["status"], "regression")
 
     def test_changed_case_or_model_starts_over_and_stays_promoted(self):
         record = _record.empty_record()

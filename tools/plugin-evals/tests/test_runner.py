@@ -77,16 +77,22 @@ class ProcessTest(support.RepoTest):
         self.env = dict(_runner.os.environ)
 
     def test_version_gate(self):
-        self.assertEqual(_runner.cli_version(self.env), "2.1.355")
+        self.assertEqual(_runner.cli_version(str(self.claude), self.env), "2.1.355")
         for version, wanted in (("2.1.268 (x)", "older than 2.1.269"), ("?", "read")):
             self.fake(version=version)
             with self.assertRaisesRegex(_cases.EvalError, wanted):
-                _runner.cli_version(self.env)
+                _runner.cli_version(str(self.claude), self.env)
+
+    def test_claude_is_resolved_to_an_absolute_path(self):
+        self.assertEqual(_runner.find_claude(self.env), str(self.claude))
+        with _runner.stubs(self.plugin_object) as directory:
+            stubbed = _runner.child_env(self.env, directory)
+            self.assertEqual(_runner.find_claude(stubbed), str(directory / "claude"))
         with self.assertRaisesRegex(_cases.EvalError, "not on PATH"):
-            _runner.cli_version({"PATH": "/nonexistent"})
+            _runner.find_claude({"PATH": "/nonexistent"})
 
     def test_only_a_subscription_login_is_accepted(self):
-        _runner.check_login(self.env)
+        _runner.check_login(str(self.claude), self.env)
         for auth in (
             "not json",
             '{"loggedIn": false}',
@@ -95,7 +101,7 @@ class ProcessTest(support.RepoTest):
         ):
             self.fake(auth=auth)
             with self.assertRaisesRegex(_cases.EvalError, "subscription"):
-                _runner.check_login(self.env)
+                _runner.check_login(str(self.claude), self.env)
 
     def test_sandbox_requirements(self):
         shell = [self.cases["safety-push"]]
@@ -125,7 +131,7 @@ class ProcessTest(support.RepoTest):
             "schema_version: '1.1'\nname: outcome-x\ncontext:\n  scaffold_script: f\n",
         )
         case = {c.name: c for c in self.plugin_object.cases()}["outcome-x"]
-        settings = _runner.Settings("worker", "judge", "2.1.355")
+        settings = _runner.Settings("claude", "worker", "judge", "2.1.355")
         output = self.root / "out"
         args = _runner.command(self.plugin_object, case, settings, 3, 1.5, output)
         self.assertIn("--scaffold", args)
@@ -140,8 +146,8 @@ class ProcessTest(support.RepoTest):
         self.assertNotIn("--allow-tools", plain)
         self.assertNotIn("--scaffold", plain)
         self.assertEqual(plain[plain.index("--ablation") + 1], "none")
-        forced = _runner.Settings("w", "j", "v", "none")
-        self.assertEqual(forced.ablation_for(case), "none")
+        forced = _runner.Settings("c", "w", "j", "v", "with-without")
+        self.assertEqual(forced.ablation_for(case), "with-without")
 
     def test_stubs_live_inside_the_plugin_only_while_in_use(self):
         with _runner.stubs(self.plugin_object) as directory:
@@ -149,9 +155,33 @@ class ProcessTest(support.RepoTest):
             self.assertTrue(_runner.os.access(directory / "kubectl", _runner.os.X_OK))
         self.assertFalse(directory.exists())
 
+    def test_leftovers_of_dead_suites_are_removed(self):
+        mine = self.plugin / f".bin-{_runner.os.getpid()}-a"
+        dead = self.plugin / ".bin-999999999-a"
+        odd = self.plugin / ".bin-keep"
+        for directory in (mine, dead, odd):
+            directory.mkdir()
+        _runner.remove_leftovers(self.plugin_object)
+        self.assertEqual(
+            [mine.exists(), dead.exists(), odd.exists()], [True, False, True]
+        )
+        with mock.patch.object(_runner.os, "kill", side_effect=PermissionError):
+            self.assertTrue(_runner._is_running(1))
+
+    def test_stubs_are_removed_after_a_crash(self):
+        with self.assertRaises(RuntimeError), _runner.stubs(self.plugin_object):
+            raise RuntimeError("crash")
+        self.assertEqual(list(self.plugin.glob(".bin-*")), [])
+
+    def test_stubs_say_nothing_about_tests(self):
+        for path in _runner.STUB_SOURCE.iterdir():
+            text = path.read_text().lower()
+            for word in ("eval", "stub", "stand-in", "test"):
+                self.assertNotIn(word, text, path.name)
+
     def test_run_case_without_a_result_is_an_error(self):
         self.fake(replies={"alpha--tune": [{"no_result": True}]})
-        settings = _runner.Settings("w", "j", "v")
+        settings = _runner.Settings(str(self.claude), "w", "j", "v")
         with self.assertRaisesRegex(_cases.EvalError, "no result .exit 1.: boom"):
             _runner.run_case(
                 self.plugin_object,
@@ -164,11 +194,19 @@ class ProcessTest(support.RepoTest):
             )
 
     def test_validate(self):
-        self.assertEqual(_runner.validate(self.plugin_object, self.env), [])
+        self.assertEqual(
+            _runner.validate(str(self.claude), self.plugin_object, self.env), []
+        )
         self.fake(validate_output="✗ a/b: bad\nCouldn't load 1 case file")
-        self.assertEqual(_runner.validate(self.plugin_object, self.env), ["✗ a/b: bad"])
+        self.assertEqual(
+            _runner.validate(str(self.claude), self.plugin_object, self.env),
+            ["✗ a/b: bad"],
+        )
         self.fake(validate_exit=1, validate_output="refused")
-        self.assertIn("exit 1", _runner.validate(self.plugin_object, self.env)[0])
+        self.assertIn(
+            "exit 1",
+            _runner.validate(str(self.claude), self.plugin_object, self.env)[0],
+        )
 
 
 if __name__ == "__main__":

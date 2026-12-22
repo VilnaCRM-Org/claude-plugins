@@ -57,6 +57,7 @@ _ERROR_KINDS = (
 class Settings:
     """What stays the same for every process of one suite."""
 
+    claude: str
     model: str
     judge_model: str
     cli_version: str
@@ -65,8 +66,9 @@ class Settings:
     def ablation_for(self, case: Case) -> str:
         if self.ablation:
             return self.ablation
-        # Trigger and quiet cases only ask whether a skill loaded.
-        return "none" if case.layer == "trigger" else "with-without"
+        # Only outcome cases ask what the plugin adds; elsewhere one arm keeps
+        # the Skill and Agent graders in the score.
+        return "with-without" if case.layer == "outcome" else "none"
 
 
 @dataclasses.dataclass
@@ -87,24 +89,28 @@ def child_env(base: Mapping[str, str], stub_dir: pathlib.Path | None = None) -> 
     return env
 
 
-def _claude(args: list[str], env: dict, cwd: pathlib.Path | None = None):
+def find_claude(env: Mapping[str, str]) -> str:
+    """The real CLI, resolved before a stand-in named ``claude`` is on PATH."""
     executable = shutil.which("claude", path=env.get("PATH"))
     if not executable:
         raise EvalError("the 'claude' command is not on PATH")
+    return os.path.abspath(executable)
+
+
+def _claude(executable: str, args: list[str], env: dict):
     # Fixed argv without a shell; every part comes from the repository or flags.
     return subprocess.run(  # nosec B603
         [executable, *args],
         capture_output=True,
         text=True,
         env=env,
-        cwd=cwd,
         check=False,
     )
 
 
-def cli_version(env: dict) -> str:
+def cli_version(claude: str, env: dict) -> str:
     """The installed version; refuses one older than the runner facts need."""
-    done = _claude(["--version"], env)
+    done = _claude(claude, ["--version"], env)
     match = re.match(r"(\d+)\.(\d+)\.(\d+)", done.stdout.strip())
     if not match:
         raise EvalError(f"cannot read the Claude Code version: {done.stdout!r}")
@@ -114,8 +120,8 @@ def cli_version(env: dict) -> str:
     return match.group(0)
 
 
-def check_login(env: dict) -> None:
-    done = _claude(["auth", "status"], env)
+def check_login(claude: str, env: dict) -> None:
+    done = _claude(claude, ["auth", "status"], env)
     try:
         status = json.loads(done.stdout)
     except ValueError:
@@ -168,14 +174,35 @@ def _grants_shell(case: Case) -> bool:
     return any(t.split("(", 1)[0] == "Bash" for t in case.allowed_tools)
 
 
+def _is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def remove_leftovers(plugin: Plugin) -> None:
+    """Delete copies left by a suite that was killed before it could clean up."""
+    for directory in plugin.root.glob(f"{STUB_DIR_PREFIX}*"):
+        owner = directory.name[len(STUB_DIR_PREFIX) :].split("-")[0]
+        if owner.isdigit() and not _is_running(int(owner)):
+            shutil.rmtree(directory, ignore_errors=True)
+
+
 @contextmanager
 def stubs(plugin: Plugin) -> Iterator[pathlib.Path]:
     """Copy the stand-ins to where sandboxed shells can read them.
 
     A run hides the home directory and every temporary directory from Bash, but
     not the plugin under test, so the copy lives inside it until the suite ends.
+    One copy serves every process of this suite; its name holds our process id.
     """
-    target = pathlib.Path(tempfile.mkdtemp(prefix=STUB_DIR_PREFIX, dir=plugin.root))
+    remove_leftovers(plugin)
+    prefix = f"{STUB_DIR_PREFIX}{os.getpid()}-"
+    target = pathlib.Path(tempfile.mkdtemp(prefix=prefix, dir=plugin.root))
     try:
         for source in sorted(STUB_SOURCE.iterdir()):
             copy = target / source.name
@@ -278,7 +305,8 @@ def run_case(
     output.mkdir(parents=True, exist_ok=True)
     result = output / "result.json"
     result.unlink(missing_ok=True)
-    done = _claude(command(plugin, case, settings, runs, budget, output), env)
+    args = command(plugin, case, settings, runs, budget, output)
+    done = _claude(settings.claude, args, env)
     try:
         document = json.loads(result.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -289,12 +317,12 @@ def run_case(
     return parse_result(document, case.name)
 
 
-def validate(plugin: Plugin, env: dict) -> list[str]:
+def validate(claude: str, plugin: Plugin, env: dict) -> list[str]:
     """Load every case without a model call. Returns the loader's complaints."""
     with tempfile.TemporaryDirectory() as output:
         args = ["plugin", "eval", str(plugin.root), "--trust-plugin", "--scaffold"]
         args += ["--no-publish", "--max-cost-usd", "0", "--output-dir", output]
-        done = _claude(args, env)
+        done = _claude(claude, args, env)
     text = f"{done.stdout}\n{done.stderr}"
     if done.returncode in (0, 2) and "Couldn't load" not in text:
         return []

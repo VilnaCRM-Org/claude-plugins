@@ -79,6 +79,9 @@ tools/plugin-evals/
 - `file_exists` sees only files created during the run, not modified ones and not scaffold output.
 - A fixture must be visible to the agent: create it with `context.scaffold_script` (needs `--scaffold`) and name its path in the prompt.
 - Granting `Bash` needs `bubblewrap` and `socat`; without them the run is refused. Sandboxed Bash cannot read the home directory, and only `PATH`, `EVAL_*` and an allowlist of variables reach a run.
+- Sandboxed Bash cannot read `/tmp`, `/var/tmp`, `/dev/shm` or the home directory, and a `Read(//dir/**)` grant does not open them. It can read the plugin under test. Verified on Linux with 2.1.356; macOS is not verified.
+- A run can put `~/.nix-profile/bin` and the Nix default profile ahead of the inherited `PATH`.
+- The runner calls `git` through `PATH` itself, so a `git` stand-in has to pass `git --version` through.
 - A slash command works as a prompt body (`/plugin:command`). The documentation does not cover this; the pilot confirmed it.
 - A run loads no `CLAUDE.md`, memory or other plugins, so trigger rates in real sessions can differ.
 
@@ -99,7 +102,7 @@ python3 tools/plugin-evals/run_suite.py --plugin rust-backend-sdlc --validate   
 
 It uses the developer's own Claude Code login. The child process does not receive `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` or the Bedrock, Vertex and Foundry switches, so a stray credential is never billed.
 
-It copies `stubs/` to a temporary directory outside the home directory and puts it first on `PATH`.
+It copies `stubs/` to a temporary `.bin-*` directory inside the plugin under test (git-ignored, excluded from every hash) and puts it first on `PATH`. A temporary directory outside the plugin does not work: sandboxed Bash cannot read it. The real `claude` is resolved to an absolute path first. The directory is removed when the suite ends, however it ends, and a leftover is removed at the next start. The stand-ins shadow by name only, so a call by absolute path reaches the real tool, and safety patterns must match that form too.
 
 ### Trust
 

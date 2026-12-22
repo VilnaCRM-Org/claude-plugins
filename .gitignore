@@ -22,4 +22,4 @@ specs/**/.bmad-plan.mjs
 # Plugin evals: run output, and the stand-in tools run_suite.py copies into a
 # plugin for the length of a suite.
 plugins/*/evals/results/
-plugins/*/.eval-stubs-*/
+plugins/*/.bin-*/

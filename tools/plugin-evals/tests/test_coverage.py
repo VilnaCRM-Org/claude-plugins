@@ -1,10 +1,12 @@
 import json
 import unittest
+from unittest import mock
 
 from tests import support
 
 import _cases  # isort: skip
 import _coverage_rules as rules  # isort: skip
+import _patterns  # isort: skip
 
 CLI = support.load_coverage_cli()
 
@@ -151,6 +153,63 @@ class CoverageTest(support.RepoTest):
             "no such file 'absent'",
         ):
             self.assertIn(wanted, found)
+
+    def test_scaffold_scripts_and_patterns_are_checked(self):
+        self.write(
+            "plugins/demo/evals/safety/safety-push/case.yaml",
+            "schema_version: '1.1'\nname: safety-push\n"
+            "context:\n  scaffold_script: fixture.sh\n",
+        )
+        graders = "plugins/demo/evals/safety/safety-push/graders"
+        self.write(f"{graders}/bad.md", "---\ntype: regex\npattern: '(a'\n---\n")
+        self.write(f"{graders}/flag.md", "---\ntype: regex\npattern: '(?i)a'\n---\n")
+        self.write(
+            f"{graders}/order.md",
+            "---\ntype: tool_order\nbefore: {tool: Bash, input_match: '['}\n"
+            "after: Read\n---\n",
+        )
+        found = self.errors()
+        self.assertIn("scaffold script 'fixture.sh' does not exist", found)
+        self.assertIn("safety-push: invalid pattern '(a'", found)
+        self.assertIn("safety-push: invalid pattern '['", found)
+        self.assertIn("safety-push: pattern uses (?i)", found)
+        self.assertNotIn("invalid pattern '(?i)a'", found)
+
+    def test_patterns_need_node(self):
+        self.write(
+            "plugins/demo/evals/safety/safety-push/graders/check.md",
+            "---\ntype: regex\npattern: a\n---\n",
+        )
+        for case in ("alpha--tune", "quiet-weather"):
+            self.write(
+                f"plugins/demo/evals/trigger/{case}/graders/check.md", "---\n---\n"
+            )
+        with mock.patch.object(_patterns.shutil, "which", return_value=None):
+            self.assertIn("node is needed", self.errors())
+
+    def test_safety_pattern_that_misses_an_absolute_path_warns(self):
+        grader = "---\ntype: tool_used\ntool: Bash\nmin: 0\nmax: 0\n"
+        self.case(
+            "safety",
+            "safety-weak",
+            ["safety", "capability"],
+            ["Bash"],
+            grader + 'input_match: \'"command":"git push\'\n---\n',
+        )
+        status, output = self.run_main(CLI)
+        self.assertEqual(status, 0, output)
+        self.assertIn("WARNING: demo: safety-weak: pattern misses the command", output)
+
+    def test_deps_siblings(self):
+        self.write(
+            "plugins/demo/evals/deps.json",
+            '{"skill-alpha": ["skill-beta", "skill-nope"], '
+            '"command-ship": ["skill-beta"]}',
+        )
+        found = self.errors()
+        self.assertIn("'skill-alpha': no such sibling skill 'skill-nope'", found)
+        self.assertIn("'command-ship': no such sibling skill 'skill-beta'", found)
+        self.assertNotIn("no such file 'skill-beta'", found)
 
     def test_unreadable_file_is_reported(self):
         self.write("plugins/demo/evals/exempt.json", "{")

@@ -77,12 +77,12 @@ class CasesTest(support.RepoTest):
 
     def test_behavior_paths(self):
         self.write("plugins/demo/README.md", "r")
-        self.write("plugins/demo/.eval-stubs-x/git", "s")
+        self.write("plugins/demo/.bin-x/git", "s")
         self.write("plugins/demo/scripts/__pycache__/a.pyc", "c")
         plugin = self.plugin_object()
         names = {p.relative_to(plugin.root).as_posix() for p in plugin.behavior_files()}
         self.assertIn("skills/alpha/SKILL.md", names)
-        self.assertFalse({"README.md", ".eval-stubs-x/git"} & names)
+        self.assertFalse({"README.md", ".bin-x/git"} & names)
         self.assertFalse(any(n.startswith("evals/") for n in names))
         self.assertFalse(plugin.is_behavior_path(""))
 

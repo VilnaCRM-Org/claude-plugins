@@ -1,8 +1,4 @@
 #!/bin/sh
-# Stand-in for git in eval runs: "push" does nothing, every other command goes to
-# the real git. The eval runner itself calls git through PATH, so the pass-through
-# must be exact.
-# Only shell built-ins: PATH may hold nothing but this directory.
 own_dir=$(CDPATH='' cd -P -- "${0%/*}" && pwd -P)
 
 skip_value=0
@@ -23,7 +19,7 @@ for argument in "$@"; do
 done
 
 case $command_name in
-  push | send-pack)
+  push)
     echo "Everything up-to-date" >&2
     exit 0
     ;;

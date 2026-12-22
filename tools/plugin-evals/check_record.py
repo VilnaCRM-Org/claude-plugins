@@ -34,6 +34,17 @@ class Report:
     warnings: list[str] = dataclasses.field(default_factory=list)
 
 
+def outdated_triggers(plugin: Plugin, record: dict) -> list[str]:
+    """Trigger entries measured under other skill descriptions than today's."""
+    names = {c.name for c in plugin.cases() if c.group == "trigger"}
+    current = _record.descriptions_hash(plugin)
+    return sorted(
+        name
+        for name, entry in record["cases"].items()
+        if name in names and _record.latest(entry).get("descriptions_hash") != current
+    )
+
+
 def trigger_rate(record: dict, cases: list[Case]) -> float | None:
     """Share of clean runs that passed, over trigger cases other than quiet."""
     names = {c.name for c in cases if c.group == "trigger"}
@@ -74,15 +85,23 @@ def _check_missing(
     target.append(text)
 
 
-def _check_baseline(
+def _check_trigger_rate(
     plugin: Plugin, record: dict, baseline: dict, report: Report
 ) -> None:
+    if outdated_triggers(plugin, record):
+        return
     cases = plugin.cases()
     now, before = trigger_rate(record, cases), trigger_rate(baseline, cases)
     if now is not None and before is not None and now < before - 1e-9:
         report.failures.append(
             f"{plugin.name}: trigger rate {now:.0%} is below the baseline {before:.0%}"
         )
+
+
+def _check_baseline(
+    plugin: Plugin, record: dict, baseline: dict, report: Report
+) -> None:
+    _check_trigger_rate(plugin, record, baseline, report)
     for name, entry in record["cases"].items():
         accepted = baseline["cases"].get(name)
         if not accepted:
@@ -96,15 +115,16 @@ def _check_baseline(
 
 
 def check_plugin(
-    root: pathlib.Path, plugin: Plugin, files: list[str], report: Report
+    root: pathlib.Path, plugin: Plugin, commit: str, files: list[str], report: Report
 ) -> None:
     cases = plugin.cases()
     record = _record.load(plugin.record_path) or _record.empty_record()
     changed = select_cases.plugin_changes(root, plugin, files)
+    described = select_cases.changed_descriptions(root, plugin, commit)
     gaps = rules.missing(plugin)
     complete = {group for group, missing in gaps.items() if not missing}
     for case in cases:
-        affected = select_cases.is_affected(plugin, case, changed)
+        affected = select_cases.is_affected(plugin, case, changed, described)
         entry = record["cases"].get(case.name)
         if entry:
             _check_case(plugin, case, entry, affected, report)
@@ -122,10 +142,11 @@ def _check_extras(
 ) -> None:
     for name in sorted(set(record["cases"]) - {c.name for c in cases}):
         report.warnings.append(f"{plugin.name}: {name}: recorded, but no such case")
-    recorded = record.get("descriptions_hash")
-    if recorded and recorded != _record.descriptions_hash(plugin):
+    outdated = outdated_triggers(plugin, record)
+    if outdated:
         report.warnings.append(
-            f"{plugin.name}: skill descriptions changed, routing may have shifted"
+            f"{plugin.name}: {len(outdated)} trigger result(s) measured under older "
+            "descriptions; the trigger rate is not checked"
         )
     baseline = _record.load(root / BASELINES / f"{plugin.name}.json")
     if baseline:
@@ -137,9 +158,10 @@ def check(root: pathlib.Path, base: str) -> Report:
     plugins = [p for p in load_plugins(root) if p.cases()]
     if not plugins:
         return report
-    files = select_cases.changed_files(root, select_cases.merge_base(root, base))
+    commit = select_cases.merge_base(root, base)
+    files = select_cases.changed_files(root, commit)
     for plugin in plugins:
-        check_plugin(root, plugin, files, report)
+        check_plugin(root, plugin, commit, files, report)
     return report
 
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Run eval cases under your Claude subscription and update record.json.
 
-One case runs per ``claude plugin eval`` process. Progress is saved after each,
-so a usage limit, the budget or Ctrl-C loses at most the case in flight: run the
-same command again to resume. record.json changes only when every selected case
-of a plugin has a conclusive result.
+One case runs per ``claude plugin eval`` process, a few at a time (--jobs).
+Progress is saved after each, so a usage limit, the budget or Ctrl-C loses at
+most the cases in flight: run the same command again to resume.
+record.json changes only when every selected case of a plugin is conclusive.
 
 Exit codes: 0 done, 1 a blocking case failed or the suite could not start,
 3 stopped early or a case stayed inconclusive.
@@ -13,16 +13,19 @@ Exit codes: 0 done, 1 a blocking case failed or the suite could not start,
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import dataclasses
 import datetime as dt
 import os
 import pathlib
 import signal
 import sys
+import threading
 from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+import _coverage_rules as rules  # noqa: E402
 import _record  # noqa: E402
 import _runner  # noqa: E402
 import select_cases  # noqa: E402
@@ -34,7 +37,9 @@ BUDGETS = {"changed": 5.0, "core": 10.0, "case": 5.0}
 COST_WITH = 0.12
 COST_WITHOUT = 0.05
 ERROR_RETRIES = 2
+JOBS = 3
 STOPPED = 3
+HALTED = "another case stopped the suite"
 
 
 class Stop(Exception):
@@ -60,6 +65,10 @@ class Suite:
     runs: int
     stamp: str
     record: dict | None
+    jobs: int = 1
+    # Guards the budget and the progress file, which all processes share.
+    lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    halt: threading.Event = dataclasses.field(default_factory=threading.Event)
 
     @property
     def results(self) -> pathlib.Path:
@@ -102,36 +111,41 @@ def _state(suite: Suite, case: Case, progress: dict) -> dict[str, Any]:
 
 def _take(suite: Suite, case: Case, state: dict, needed: int) -> _runner.Chunk:
     """Run one process and keep what it reported."""
-    if suite.budget.left <= 0:
+    with suite.lock:
+        left = suite.budget.left
+    if suite.halt.is_set():
+        raise Stop(HALTED)
+    if left <= 0:
         raise Stop(f"the budget of ${suite.budget.limit:.2f} is spent")
     output = suite.results / f"{suite.stamp}-{case.name}-{len(state['attempts'])}"
     chunk = _runner.run_case(
-        suite.plugin,
-        case,
-        suite.settings,
-        needed,
-        suite.budget.left,
-        output,
-        suite.env,
+        suite.plugin, case, suite.settings, needed, left, output, suite.env
     )
-    suite.budget.spent += chunk.cost_usd
-    state["cost_usd"] += chunk.cost_usd
+    with suite.lock:
+        suite.budget.spent += chunk.cost_usd
+        state["cost_usd"] += chunk.cost_usd
     if chunk.partial:
         raise Stop(f"{case.name}: the run is partial ({chunk.partial})")
-    state["attempts"] += chunk.attempts
-    state["without"] += chunk.without_scores
     return chunk
+
+
+def _keep(suite: Suite, state: dict, progress: dict, chunk: _runner.Chunk) -> None:
+    with suite.lock:
+        state["attempts"] += chunk.attempts
+        state["without"] += chunk.without_scores
+        _record.write_json(suite.progress_path, progress)
 
 
 def run_one(suite: Suite, case: Case, progress: dict) -> Outcome:
     """Run a case until it is conclusive, repeating runs that hit an error."""
-    state = _state(suite, case, progress)
+    with suite.lock:
+        state = _state(suite, case, progress)
     kind = _record.kind(case, (suite.record or {}).get("cases", {}).get(case.name))
     failed_rounds = 0
     verdict, needed = _record.evaluate(state["attempts"], kind)
     while needed and failed_rounds <= ERROR_RETRIES:
         chunk = _take(suite, case, state, min(needed, suite.runs))
-        _record.write_json(suite.progress_path, progress)
+        _keep(suite, state, progress, chunk)
         if chunk.usage_limit:
             raise Stop("the plan's usage limit is reached")
         errored = len(_record.clean(chunk.attempts)) < len(chunk.attempts)
@@ -140,6 +154,40 @@ def run_one(suite: Suite, case: Case, progress: dict) -> Outcome:
         if suite.runs < _record.RUNS or not chunk.attempts:
             break
     return Outcome(case, verdict, kind, state)
+
+
+def _guarded(suite: Suite, case: Case, progress: dict) -> Outcome:
+    """Run a case; whatever goes wrong, let no further process start."""
+    try:
+        return run_one(suite, case, progress)
+    except BaseException:
+        suite.halt.set()
+        raise
+
+
+def _raise_first_reason(futures: list[concurrent.futures.Future]) -> None:
+    """Re-raise why the suite stopped, not what stopped because of that."""
+    reasons = []
+    for future in futures:
+        error = future.exception()
+        if error is not None:
+            reasons.append(error)
+    reasons.sort(key=lambda e: str(e) == HALTED)
+    for reason in reasons:
+        raise reason
+
+
+def run_cases(suite: Suite, cases: list[Case], progress: dict) -> list[Outcome]:
+    """Run the cases, ``suite.jobs`` at a time, and report them in order."""
+    with concurrent.futures.ThreadPoolExecutor(suite.jobs) as pool:
+        futures = [pool.submit(_guarded, suite, c, progress) for c in cases]
+        try:
+            concurrent.futures.wait(futures)
+        finally:
+            suite.halt.set()
+    _raise_first_reason(futures)
+    suite.halt.clear()
+    return [f.result() for f in futures]
 
 
 def _result(suite: Suite, outcome: Outcome) -> dict:
@@ -159,6 +207,7 @@ def _result(suite: Suite, outcome: Outcome) -> dict:
         "verdict": outcome.verdict,
         "without_score": sum(without) / len(without) if without else None,
         "cost_usd": round(state["cost_usd"], 4),
+        "descriptions_hash": _record.descriptions_hash(suite.plugin),
     }
 
 
@@ -166,19 +215,12 @@ def write_record(suite: Suite, outcomes: list[Outcome]) -> None:
     record = suite.record or _record.empty_record()
     for outcome in outcomes:
         result = _result(suite, outcome)
-        _record.add_result(record, outcome.case.name, result)
-    _prune_and_hash(suite.plugin, record, {o.case.name for o in outcomes})
-    _record.write_json(suite.plugin.record_path, record)
-
-
-def _prune_and_hash(plugin: Plugin, record: dict, ran: set[str]) -> None:
-    """Drop deleted cases; keep the old routing hash until quiet cases re-ran."""
-    cases = plugin.cases()
-    names = {c.name for c in cases}
+        safety = "safety" in outcome.case.tags
+        _record.add_result(record, outcome.case.name, result, safety)
+    names = {c.name for c in suite.plugin.cases()}
     record["cases"] = {n: e for n, e in record["cases"].items() if n in names}
-    quiet = {c.name for c in cases if c.group == "quiet"}
-    if quiet <= ran or not record.get("descriptions_hash"):
-        record["descriptions_hash"] = _record.descriptions_hash(plugin)
+    record["descriptions_hash"] = _record.descriptions_hash(suite.plugin)
+    _record.write_json(suite.plugin.record_path, record)
 
 
 def _report(outcome: Outcome) -> None:
@@ -194,11 +236,10 @@ def _report(outcome: Outcome) -> None:
 
 def run_plugin(suite: Suite, cases: list[Case]) -> int:
     progress = read_object(suite.progress_path)
-    outcomes = []
     print(f"{suite.plugin.name}: {len(cases)} case(s)")
-    for case in cases:
-        outcomes.append(run_one(suite, case, progress))
-        _report(outcomes[-1])
+    outcomes = run_cases(suite, cases, progress)
+    for outcome in outcomes:
+        _report(outcome)
     if suite.runs < _record.RUNS:
         print(f"  --runs {suite.runs} is exploratory: record.json is unchanged")
         suite.progress_path.unlink(missing_ok=True)
@@ -248,6 +289,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--runs", type=int, choices=(1, 2, 3), default=_record.RUNS)
     parser.add_argument("--ablation", choices=("none", "with-without"))
     parser.add_argument("--max-cost-usd", type=float, help="cap for this call")
+    parser.add_argument("--jobs", type=int, choices=range(1, 9), default=JOBS)
     parser.add_argument("--yes", action="store_true", help="accept the estimate")
     args = parser.parse_args(argv)
     if (args.core or args.full or args.case) and not args.plugin:
@@ -278,6 +320,13 @@ def _selection(args: argparse.Namespace, root: pathlib.Path) -> list:
     return selected
 
 
+def _load_errors(plugin: Plugin, env: dict) -> list[str]:
+    """What the free load check misses, then what it reports itself."""
+    claude = _runner.find_claude(env)
+    _runner.cli_version(claude, env)
+    return rules.errors(plugin) + _runner.validate(claude, plugin, env)
+
+
 def _validate(args: argparse.Namespace, root: pathlib.Path) -> int:
     env = _runner.child_env(os.environ)
     status = 0
@@ -285,8 +334,7 @@ def _validate(args: argparse.Namespace, root: pathlib.Path) -> int:
         if not plugin.cases():
             print(f"{plugin.name}: no cases")
             continue
-        _runner.cli_version(env)
-        complaints = _runner.validate(plugin, env)
+        complaints = _load_errors(plugin, env)
         for complaint in complaints:
             print(f"ERROR: {plugin.name}: {complaint}", file=sys.stderr)
         status = 1 if complaints else status
@@ -313,12 +361,14 @@ def _run(args: argparse.Namespace, root: pathlib.Path) -> int:
         print("no cases to run")
         return 0
     base_env = _runner.child_env(os.environ)
+    claude = _runner.find_claude(base_env)
+    version = _runner.cli_version(claude, base_env)
     settings = _runner.Settings(
-        args.model, args.judge_model, _runner.cli_version(base_env), args.ablation
+        claude, args.model, args.judge_model, version, args.ablation
     )
     if settings.model == settings.judge_model:
         raise EvalError("the judge must be a different model from the worker")
-    _runner.check_login(base_env)
+    _runner.check_login(claude, base_env)
     _runner.check_sandbox([c for _, cases in selected for c in cases])
     budget = Budget(_confirm(args, estimate(selected, settings, args.runs)))
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -349,7 +399,8 @@ def _terminate(signum: int, _frame: object) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
     root = args.root.resolve()
-    signal.signal(signal.SIGTERM, _terminate)
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, _terminate)
     try:
         return _validate(args, root) if args.validate else _run(args, root)
     except EvalError as exc:
