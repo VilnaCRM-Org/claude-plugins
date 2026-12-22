@@ -565,6 +565,7 @@ class SuiteTest(support.RepoTest):
         asked.assert_not_called()
         self.assertEqual(run_suite.LAYER_ASKS_ABOVE, 12.0)
 
+    @mock.patch.object(_runner.sys, "platform", "linux")
     def test_runs_get_a_workspace_directory_of_their_own(self):
         self.one("safety-push")
         tmpdir = self.calls()[0]["env"]["TMPDIR"]

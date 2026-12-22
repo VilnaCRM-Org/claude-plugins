@@ -185,6 +185,7 @@ class ProcessTest(support.RepoTest):
             with self.assertRaisesRegex(_cases.EvalError, "subscription"):
                 _runner.check_login(str(self.claude), self.env)
 
+    @mock.patch.object(_runner.sys, "platform", "linux")
     def test_the_workspaces_go_where_bash_can_write(self):
         cache = self.root / "cache"
         env = {"XDG_CACHE_HOME": str(cache)}
@@ -200,6 +201,15 @@ class ProcessTest(support.RepoTest):
                     _runner.workspace_tmpdir(env),
                     str(self.root / ".cache" / "plugin-evals"),
                 )
+
+    def test_a_directory_that_cannot_be_used_is_refused(self):
+        path = self.root / "locked"
+        path.mkdir(mode=0o700)
+        env = {_runner.TMPDIR_VARIABLE: str(path)}
+        with mock.patch.object(_runner.os, "access", return_value=False) as asked:
+            with self.assertRaisesRegex(_cases.EvalError, "written or entered"):
+                _runner.workspace_tmpdir(env)
+        asked.assert_called_once_with(str(path), _runner.os.W_OK | _runner.os.X_OK)
 
     def test_the_real_limits(self):
         socket = "/claude-eval-XXXXXX/tmp/claude-socks-0123456789abcdef.sock"
