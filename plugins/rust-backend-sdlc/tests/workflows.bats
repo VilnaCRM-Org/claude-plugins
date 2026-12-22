@@ -1118,15 +1118,24 @@ wf_same_as_child() {
 
 @test "workflows: pug-review-gate-private: finding text of a gate reply never reaches the fix prompt, the escalation block, the iteration log or the result; only roles, finding ids and REVIEW_GATE_FAIL lines do" {
   local leaky="$BATS_TEST_TMPDIR/pug-gate-leaky.json" leaky_stop="$BATS_TEST_TMPDIR/pug-gate-leaky-stop.json"
-  local mut='const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = [].concat(s.replies[0].reply)[0]; g.findings = ["SECRETDETAIL sql injection in handler.rs:12"]; g.blocking_finding = "SECRETDETAIL"; g.failing[1].reason = "SECRETDETAIL"; g.failing[1].finding_ids.push("SECRETDETAIL with spaces"); g.fail_lines.push("security: SECRETDETAIL prose line without the prefix"); fs.writeFileSync(process.argv[2], JSON.stringify(s))'
+  local mut='const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = [].concat(s.replies[0].reply)[0]; g.findings = ["SECRETDETAIL sql injection in handler.rs:12"]; g.blocking_finding = "SECRETDETAIL"; g.failing[1].reason = "SECRETDETAIL"; g.failing[1].finding_ids.push("SECRETDETAIL with spaces"); g.fail_lines.push("security: SECRETDETAIL prose line without the prefix"); g.fail_lines.push("REVIEW_GATE_FAIL: security: SECRETDETAIL free text of a finding"); g.fail_lines.push("REVIEW_GATE_FAIL: unknown-role: SECRETDETAIL"); g.fail_lines.unshift("REVIEW_GATE_FAIL: security: SECRETDETAIL first line"); fs.writeFileSync(process.argv[2], JSON.stringify(s))'
   node -e "$mut" "$FX/pug-review-gate-fix.json" "$leaky"
   wf_scenario rs-sdlc-pr-until-green "$leaky"
   wf_expect 'r.result === "SUCCESS" && !has(JSON.stringify(r), "SECRETDETAIL") && !has(call("review-gate fix 1/5").prompt, "SECRETDETAIL")' \
-    'has(call("review-gate fix 1/5").prompt, "failing security: finding ids F2", "REVIEW_GATE_FAIL: security: 1 open") && !has(call("review-gate fix 1/5").prompt, "prose line")'
+    'has(call("review-gate fix 1/5").prompt, "failing security: finding ids F2", "REVIEW_GATE_FAIL: security: see the local record") && !has(call("review-gate fix 1/5").prompt, "prose line", "unknown-role")'
   node -e "$mut" "$FX/pug-review-gate-no-fix.json" "$leaky_stop"
   wf_scenario rs-sdlc-pr-until-green "$leaky_stop"
   wf_expect 'r.result === "ESCALATED" && !has(JSON.stringify(r), "SECRETDETAIL")' \
-    'has(field("blocking_finding"), "review gate FAIL on a1b2c3d: code, security", "REVIEW_GATE_FAIL: code: unchecked empty list")'
+    'has(field("blocking_finding"), "review gate FAIL on a1b2c3d: code, security", "REVIEW_GATE_FAIL: security: see the local record") && !has(JSON.stringify(r.journal), "SECRETDETAIL")'
+}
+
+@test "workflows: pug-review-gate-reuse: a pass at round 5 re-run on the same head is reused (SUCCESS, no BLOCKED, no new round); the prompt carries the reuse and target-identity rules" {
+  local reuse="$BATS_TEST_TMPDIR/pug-gate-reuse.json"
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = s.replies.find((x) => x.match === "^review-gate [0-9]"); g.reply.round = 5; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-ready.json" "$reuse"
+  wf_scenario rs-sdlc-pr-until-green "$reuse"
+  wf_expect 'r.result === "SUCCESS" && r.review_gate.round === 5 && count(/^review-gate [0-9]/) === 1 && count(/^review-gate fix/) === 0' \
+    'has(call("review-gate 1/5").prompt, "Reuse first", "on exit 0 a passing record for this head already exists", "spend no round", "applies only when no passing record exists for the head", "\"branch <name>\" (the current branch name) counts toward it", "\"PR #7\" because the pull request exists")' \
+    '!has(JSON.stringify(r), "BLOCKED")'
 }
 
 @test "workflows: pug-review-gate-exhausted: five failing gate rounds end ESCALATED with iteration 5/5 (review_gate), no SUCCESS" {

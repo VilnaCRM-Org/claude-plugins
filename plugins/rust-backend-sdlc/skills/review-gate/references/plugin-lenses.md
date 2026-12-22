@@ -35,12 +35,19 @@ and `--head "$(git rev-parse HEAD)"`.
 
 ## Record values of this plugin
 
-- `plugin` is `rust-backend-sdlc`; `target` is `PR #<n>` for a pull request.
+- `plugin` is `rust-backend-sdlc`; `target` is `PR #<n>` once a pull request
+  exists, `branch <name>` before. Rounds recorded for `branch <name>` count
+  toward that branch's `PR #<n>` (next = highest across both + 1).
+- Reuse: before computing or reserving a round, run the checker command's
+  `check` on the record for the current head; exit 0 → reuse that record
+  (render it, spend no round, write no record).
 - `round` counts the records of this `target` only: the highest `round` among the
   records under the git-dir `review-gate/` directory whose `target` equals this
-  one, plus one (1 without such a record). Records of another target never
-  count, a new head never resets it, and a run whose highest round is already 5
-  ends `BLOCKED` without starting round 6.
+  one (or its branch), plus one (1 without such a record). Records of another
+  target never count, a new head never resets it, and a run with no passing
+  record for the head whose highest round is already 5 ends `BLOCKED` without
+  starting round 6. The 5-round cap applies only when no passing record exists
+  for the head.
 - Every reviewer carries its `mode`: a reviewer that passed the previous head
   (`PASS`, or `PASS WITH CONDITIONS` with every condition resolved) runs in
   `delta` mode with `reviewed_commit` set to the commit it reviewed; a reviewer

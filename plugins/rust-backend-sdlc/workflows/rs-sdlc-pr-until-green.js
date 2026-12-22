@@ -860,7 +860,8 @@ async function d7Pass(rc, d7) {
 const REVIEW_PASSED = Symbol('gate-passed')
 const GATE_ROLES = ['fr-nfr', 'code', 'security', 'performance', 'architecture', 'qa-ops']
 const SHA40 = /^[0-9a-f]{40}$/
-const FAIL_LINE = /^REVIEW_GATE_FAIL: [a-z-]{1,20}: .{1,300}$/
+const FAIL_LINE = new RegExp(`^REVIEW_GATE_FAIL: (?:${GATE_ROLES.join('|')}|record): .{1,300}$`)
+const SECURITY_LINE = 'REVIEW_GATE_FAIL: security: see the local record'
 const FINDING_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/
 const PROTECTED_LINE = /^BLOCKED: protected configuration/
 const REVIEW_SCHEMA = {
@@ -895,11 +896,16 @@ function carryReviewers(g) {
 
 function modeLine(role) {
   const prior = gateReviewers.find((r) => r.role === role)
-  return prior && reviewerPassed(prior) ? `  ${role}: delta, reviewed_commit ${prior.commit}` : `  ${role}: full`
+  if (prior) return reviewerPassed(prior) ? `  ${role}: delta, reviewed_commit ${prior.commit}` : `  ${role}: full`
+  // Nothing in memory (a hand-back or an outer re-run): the latest record of this target decides.
+  return `  ${role}: full, unless the latest record of this target in the git-dir review-gate/ directory shows it passed (PASS, or PASS WITH CONDITIONS with every condition resolved) on a full 40-hex commit: then delta with that commit as its reviewed_commit`
 }
 
 function failLinesOf(g) {
-  return listOf(g?.fail_lines).filter((l) => typeof l === 'string' && FAIL_LINE.test(l.trim())).map((l) => clip(l, 320)).slice(0, 20)
+  return listOf(g?.fail_lines)
+    .filter((l) => typeof l === 'string' && FAIL_LINE.test(l.trim()))
+    .map((l) => (l.trim().startsWith('REVIEW_GATE_FAIL: security:') ? SECURITY_LINE : clip(l.trim(), 320)))
+    .slice(0, 20)
 }
 
 function failingOf(g) {
@@ -916,7 +922,8 @@ function reviewGatePrompt(head7) {
     PLUGIN_ROOT,
     '',
     `Run one round of the review gate for ${target} on head ${head7}, in the repository root: read "$P/skills/review-gate/SKILL.md" and "$P/skills/review-gate/references/plugin-lenses.md" and follow them. git rev-parse HEAD must start with ${head7} and the tracked tree must be clean, else return status FAIL with the single fail_lines entry "REVIEW_GATE_FAIL: record: <that reason>".`,
-    `Round: target "${target}", plugin "rust-backend-sdlc". Count only the records under "$(git rev-parse --git-dir)/review-gate/" whose target field equals "${target}" (that directory is per clone: a record of any other target never counts); the new record carries round = the highest round among them + 1 (1 without one), at least ${reviewRound + 1}, and a new head never resets it. When that highest round is already ${GATE_CAP}, run no reviewer and return status FAIL with round ${GATE_CAP}, the head, no failing role and the single fail_lines entry "REVIEW_GATE_FAIL: record: round ${GATE_CAP}/${GATE_CAP} already spent for ${target}": never start round ${GATE_CAP + 1}.`,
+    `Reuse first: before computing or reserving a round, run the check below on ${record} for the current head; on exit 0 a passing record for this head already exists, so reuse it: run no reviewer, spend no round, write no record, return status PASS with that record's round and head, and render the table as below. The ${GATE_CAP}-round cap applies only when no passing record exists for the head.`,
+    `Round: target "${target}", plugin "rust-backend-sdlc". The target is "PR #${prNo()}" because the pull request exists; a record written earlier for "branch <name>" (the current branch name) counts toward it. Count only the records under "$(git rev-parse --git-dir)/review-gate/" whose target field equals "${target}" or "branch <current branch name>" (that directory is per clone: a record of any other target never counts); the new record carries target "${target}" and round = the highest round among them + 1 (1 without one), at least ${reviewRound + 1}, and a new head never resets it. When no passing record exists for the head and that highest round is already ${GATE_CAP}, run no reviewer and return status FAIL with round ${GATE_CAP}, the head, no failing role and the single fail_lines entry "REVIEW_GATE_FAIL: record: round ${GATE_CAP}/${GATE_CAP} already spent for ${target}": never start round ${GATE_CAP + 1}.`,
     'Run each of the six reviewers (fr-nfr, code, security, performance, architecture, qa-ops) that still needs a verdict on this head in its own session or as the isolated subagent of this plugin named gate-<role>-reviewer, in parallel. Its prompt carries only the repository, the base sha (git merge-base of ci.base_ref and HEAD), the head sha, the requirement source (the specs/<N>-<slug>/ bundle, else the pull-request description and its closing issue), the lens map and its mode below; never an implementer summary or another reviewer\'s verdict. Mode of each reviewer: delta (it reviews reviewed_commit..HEAD only; the record entry carries mode delta and that reviewed_commit) when it passed the previous head, else full:',
     ...GATE_ROLES.map(modeLine),
     `Write the record with the reply of each reviewer: schema review-gate/v1, plugin "rust-backend-sdlc", target "${target}", the full 40-hex head_sha, the round, and per reviewer its mode, its full 40-hex commit and a counts-only security summary ("<n> open[, <n> blocking][, <n> re-verified fixed]").`,
@@ -924,6 +931,7 @@ function reviewGatePrompt(head7) {
     `  python3 "$P/skills/review-gate/scripts/review_gate_check.py" check --record ${record} --head "$(git rev-parse HEAD)"`,
     `Exit 0 → status PASS: run the same script with render --record ${record} --head "$(git rev-parse HEAD)" and return its output as table; then write the pull-request body with a "## Review gate" section holding that table (a raw file under target/rust-sdlc/tmp/, "$P/scripts/lib/common.sh" redact --in … --out …, then gh pr edit with --body-file; keep every other line of the body) and never commit or push. Any other exit → status FAIL with fail_lines = the REVIEW_GATE_FAIL lines of the check, verbatim, and failing = one {role, finding_ids} per failing role.`,
     'Never edit the record to make the check pass, never fix a finding, never commit, push, label or comment. Private detail stays in the local record: return roles, finding ids and the REVIEW_GATE_FAIL lines only, never finding, condition, evidence or vulnerability text. A reviewer that cannot run is a FAIL of its role with the reason in the record.',
+    'Run the checker with $P expanded to the absolute plugin root in the command text (python3 "<absolute plugin root>/skills/review-gate/scripts/review_gate_check.py" …), never a shell variable, so the call matches the path-scoped allow rule.',
     BACKGROUND,
     CONTAINER,
     'Return the structured output: status, round (the record\'s round), head (git rev-parse HEAD), table, failing, fail_lines, reviewers (one {role, verdict, commit (full sha), open_conditions (the count of unresolved conditions)} per reviewer of the record, empty when no record was written), degrade_notes.',
