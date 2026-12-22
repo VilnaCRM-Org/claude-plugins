@@ -37,6 +37,20 @@ Plugins follow the [Claude Code plugin format](https://docs.claude.com/en/docs/c
 Open an issue before submitting a new plugin or a major change.
 The shared reviewer gate lives in `shared/review-gate/`: edit it there and run `python3 tools/review-gate/sync.py --write` instead of editing a plugin's copy.
 
+## Plugin evals
+
+Behavior is measured with `claude plugin eval`, locally and under your own
+Claude subscription. If you change a plugin, run the evals for what you changed
+and commit the updated record before you open or update the pull request:
+
+```bash
+python3 tools/plugin-evals/run_suite.py --changed                 # while editing
+python3 tools/plugin-evals/run_suite.py --plugin <name> --core    # before review
+```
+
+CI makes no model call: the `eval-record` job checks that the committed record
+is current and passing. See the [setup guide](tools/plugin-evals/README.md).
+
 ## DevOps automation
 
 [devops-sdlc](plugins/devops-sdlc/README.md) version 0.3.0 covers the Kubernetes platform: Helm, Kustomize, Argo CD and Argo Rollouts delivery, GO Feature Flag, k3d with Tilt and the Pulumi hosting layer. Its release is gated by the plugin release gate.

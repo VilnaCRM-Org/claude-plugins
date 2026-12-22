@@ -58,10 +58,10 @@ On every build, tag or not, the same job checks that `version` is plain semver (
 ## Release checklist
 
 1. **Release pull request.** Bump `version` in `.claude-plugin/plugin.json` by the rules above, append the changelog entry, and, for a profile key or a `schema_version` change, make the changes the two sections above require. The marketplace entry's `description` stays byte-identical to the manifest's.
-2. **Checks.** Every job of `.github/workflows/ci.yml` is green (`manifest-validate`, `markdown-lint`, `shellcheck`, `bats`, `frontmatter-check`, `profile-keys-check`, `generalization-audit`), and `.github/workflows/prompt-quality.yml` is green.
+2. **Checks.** Every job of `.github/workflows/ci.yml` is green (`manifest-validate`, `markdown-lint`, `shellcheck`, `bats`, `frontmatter-check`, `profile-keys-check`, `generalization-audit`, `eval-record`), and `.github/workflows/prompt-quality.yml` is green. On a tag build `eval-record` also requires a full, current trigger pass (`check_record.py --release rust-backend-sdlc`).
 3. **Release gate (v0.1.0).** K1–K8 of the product requirements hold: lint reports 0 findings for every plugin (K1); every `ci.yml` job is green with this plugin covered and the `rust-backend-sdlc-v*` tag filter present (K2); the component counts are 10 commands, 7 agents, 28 skills, 2 meta-guides, 13 scripts plus the library, 4 workflows and 9 docs (K3); the 16 bats suites meet their floors with 0 failures (K4); 0 shellcheck and markdownlint findings (K5); 0 denylist hits (K6); the template-compatibility cases are green in CI (K7); the workflow harness is green with a call-graph depth of at most 1 (K8).
 4. **Merge** the release pull request into `main`.
-5. **Tag** the merge commit and push the tag as above; the tag build's `manifest-validate` job must pass.
+5. **Tag.** First `python3 tools/plugin-evals/check_record.py --release rust-backend-sdlc` passes on the merge commit. Then tag it and push the tag as above; the tag build's `manifest-validate` job must pass.
 6. **Pinned source** (once the switch below has happened): update `ref` and `sha` of the marketplace entry to the new tag and its commit, in a follow-up pull request.
 
 ## Marketplace source

@@ -17,7 +17,9 @@ Every release bumps `version` in `.claude-plugin/plugin.json`:
 Tag format: `php-backend-sdlc-vX.Y.Z` (one plugin per tag namespace in
 this marketplace repo). On tag builds, the `manifest-validate` CI job
 asserts the tag version equals `plugin.json`'s `version` — a mismatch
-fails the release.
+fails the release. On tag builds the `eval-record` job also
+requires a full, current trigger pass
+(`check_record.py --release php-backend-sdlc`).
 
 ## Marketplace source and the pin trigger
 
@@ -43,7 +45,9 @@ freely between tags.
 
 ## Release checklist
 
-1. All seven CI jobs green on the release PR.
+1. All `ci.yml` jobs green on the release PR, `eval-record` included.
+   Before tagging, `python3 tools/plugin-evals/check_record.py --release
+   php-backend-sdlc` passes on the commit to be tagged.
 2. `plugin.json` version bumped per the semver rules above.
 3. Changelog entry appended below.
 4. Tag `php-backend-sdlc-vX.Y.Z` pushed (manifest-validate asserts the
