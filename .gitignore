@@ -18,3 +18,8 @@ bmalph/
 specs/**/.bmad-plan.mjs
 # BMALPH doctor requires this explicit entry even with .ralph/ ignored.
 .ralph/logs/
+
+# Plugin evals: run output, and the stand-in tools run_suite.py copies into a
+# plugin for the length of a suite.
+plugins/*/evals/results/
+plugins/*/.eval-stubs-*/

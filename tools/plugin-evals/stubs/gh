@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for gh in eval runs: nothing is contacted and nothing changes.
+exit 0

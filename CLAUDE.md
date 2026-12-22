@@ -1,4 +1,21 @@
 
+## Plugin evals
+
+If you change anything under `plugins/<name>/` that changes how Claude behaves
+with the plugin (a skill, agent, command, hook, script or eval case), run the
+evals for what you changed before you open or update the pull request, without
+being asked:
+
+```bash
+python3 tools/plugin-evals/run_suite.py --changed
+```
+
+Commit the updated `plugins/<name>/evals/record.json` with the change. Never edit
+a record by hand, and never loosen a grader, delete a case or lower a baseline in
+the change that made it fail. On a branch from a fork, a maintainer reads every
+changed script, hook and `case.yaml` first. Setup and details:
+[tools/plugin-evals/README.md](tools/plugin-evals/README.md).
+
 ## BMAD-METHOD Integration
 
 Use `/bmalph` to navigate phases, `/bmad-help` to discover all commands, and `/bmalph-status` for a quick overview. For a full command reference, see the generated `_bmad/COMMANDS.md` (created locally by `bmalph init`; it is git-ignored and absent in a clean checkout).

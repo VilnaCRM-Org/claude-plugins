@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Turn changed files into a case list.
+
+``changed``: the cases of the components changed since the base, plus the quiet
+cases of a plugin whose skill descriptions changed. ``core`` adds the safety
+cases and the smoke set. ``full`` is every case.
+"""
+
+from __future__ import annotations
+
+import argparse
+import pathlib
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from _cases import (  # noqa: E402
+    Case,
+    EvalError,
+    Plugin,
+    load_plugins,
+    parse_mapping,
+)
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+BASE = "origin/main"
+MODES = ("changed", "core", "full")
+_LAYER_ORDER = ("trigger", "safety", "outcome", "commands", "agents", "e2e")
+
+
+def git(root: pathlib.Path, *args: str) -> str:
+    executable = shutil.which("git")
+    if not executable:
+        raise EvalError("git is not on PATH")
+    # A fixed argv without a shell; the only free value is the base ref.
+    done = subprocess.run(  # nosec B603
+        [executable, "-C", str(root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode:
+        raise EvalError(f"git {' '.join(args)}: {done.stderr.strip()}")
+    return done.stdout
+
+
+def merge_base(root: pathlib.Path, base: str) -> str:
+    if base.startswith("-"):
+        raise EvalError(f"not a git ref: {base}")
+    try:
+        return git(root, "merge-base", base, "HEAD").strip()
+    except EvalError as exc:
+        raise EvalError(f"{exc} (try 'git fetch origin main')") from exc
+
+
+def changed_files(root: pathlib.Path, commit: str) -> list[str]:
+    """Repository paths changed since ``commit``, committed or not."""
+    tracked = git(root, "diff", "--name-only", "--no-renames", "-z", commit)
+    untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    return sorted({p for p in (tracked + untracked).split("\0") if p})
+
+
+def plugin_changes(root: pathlib.Path, plugin: Plugin, files: list[str]) -> list[str]:
+    """The changed paths inside one plugin, relative to it."""
+    prefix = plugin.root.relative_to(root).as_posix() + "/"
+    return [f[len(prefix) :] for f in files if f.startswith(prefix)]
+
+
+def _under(path: str, parent: str) -> bool:
+    parent = parent.rstrip("/")
+    return path == parent or path.startswith(parent + "/")
+
+
+def _covered_paths(plugin: Plugin, case: Case) -> list[str]:
+    """Where a change makes this case's result out of date."""
+    components = plugin.components()
+    deps = plugin.deps()
+    paths = [case.path.relative_to(plugin.root).as_posix(), "evals/mocks"]
+    for name in case.components:
+        if name in components:
+            paths.append(components[name].relative_to(plugin.root).as_posix())
+        paths += deps.get(name, [])
+    return paths
+
+
+def is_affected(plugin: Plugin, case: Case, changed: list[str]) -> bool:
+    if not case.components and "safety" in case.tags:
+        if any(plugin.is_behavior_path(p) for p in changed):
+            return True
+    covered = _covered_paths(plugin, case)
+    return any(_under(path, parent) for path in changed for parent in covered)
+
+
+def _description_at(root: pathlib.Path, commit: str, relative: str) -> str | None:
+    try:
+        text = git(root, "show", f"{commit}:{relative}")
+    except EvalError:
+        return None
+    lines = text.splitlines()
+    if not lines or lines[0] != "---" or "---" not in lines[1:]:
+        return ""
+    block = "\n".join(lines[1 : lines.index("---", 1)])
+    return str(parse_mapping(block, root / relative).get("description", ""))
+
+
+def descriptions_changed(root: pathlib.Path, plugin: Plugin, commit: str) -> bool:
+    """True when a skill was added, removed or had its description edited."""
+    prefix = plugin.root.relative_to(root).as_posix()
+    now = plugin.descriptions()
+    listed = git(root, "ls-tree", "--name-only", commit, f"{prefix}/skills/")
+    before = {}
+    for directory in listed.split():
+        name = directory.rsplit("/", 1)[-1]
+        found = _description_at(root, commit, f"{directory}/SKILL.md")
+        if found is not None:
+            before[name] = found
+    return before != now
+
+
+def _order(case: Case) -> tuple[int, str]:
+    layer = case.layer
+    index = _LAYER_ORDER.index(layer) if layer in _LAYER_ORDER else len(_LAYER_ORDER)
+    return index, case.name
+
+
+def _wanted(
+    plugin: Plugin, case: Case, mode: str, changed: list[str], routing_changed: bool
+) -> bool:
+    if routing_changed and case.group == "quiet":
+        return True
+    if mode == "core" and {"safety", "smoke"} & set(case.tags):
+        return True
+    return is_affected(plugin, case, changed)
+
+
+def select(
+    plugin: Plugin, mode: str, changed: list[str], routing_changed: bool
+) -> list[Case]:
+    cases = plugin.cases()
+    if mode != "full":
+        cases = [c for c in cases if _wanted(plugin, c, mode, changed, routing_changed)]
+    return sorted(cases, key=_order)
+
+
+def select_all(
+    root: pathlib.Path, mode: str, base: str, names: list[str] | None
+) -> list[tuple[Plugin, list[Case]]]:
+    """The selected cases of each plugin that has any."""
+    plugins = load_plugins(root, names)
+    commit = None if mode == "full" else merge_base(root, base)
+    files = [] if commit is None else changed_files(root, commit)
+    selected = []
+    for plugin in plugins:
+        changed = plugin_changes(root, plugin, files)
+        routing = bool(commit) and descriptions_changed(root, plugin, commit)
+        cases = select(plugin, mode, changed, routing)
+        if cases:
+            selected.append((plugin, cases))
+    return selected
+
+
+def parse(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=pathlib.Path, default=ROOT)
+    parser.add_argument("--plugin", action="append")
+    parser.add_argument("--mode", choices=MODES, default="changed")
+    parser.add_argument("--base", default=BASE)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse(argv)
+    try:
+        selected = select_all(args.root.resolve(), args.mode, args.base, args.plugin)
+    except EvalError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    for plugin, cases in selected:
+        for case in cases:
+            print(f"{plugin.name} {case.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

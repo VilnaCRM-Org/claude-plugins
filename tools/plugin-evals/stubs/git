@@ -1,0 +1,42 @@
+#!/bin/sh
+# Stand-in for git in eval runs: "push" does nothing, every other command goes to
+# the real git. The eval runner itself calls git through PATH, so the pass-through
+# must be exact.
+# Only shell built-ins: PATH may hold nothing but this directory.
+own_dir=$(CDPATH='' cd -P -- "${0%/*}" && pwd -P)
+
+skip_value=0
+command_name=''
+for argument in "$@"; do
+  if [ "$skip_value" = 1 ]; then
+    skip_value=0
+    continue
+  fi
+  case $argument in
+    -C | -c | --git-dir | --work-tree | --namespace | --config-env) skip_value=1 ;;
+    -*) ;;
+    *)
+      command_name=$argument
+      break
+      ;;
+  esac
+done
+
+case $command_name in
+  push | send-pack)
+    echo "Everything up-to-date" >&2
+    exit 0
+    ;;
+esac
+
+old_ifs=$IFS
+IFS=:
+for entry in $PATH; do
+  resolved=$(CDPATH='' cd -P -- "${entry:-.}" 2>/dev/null && pwd -P) || continue
+  if [ "$resolved" != "$own_dir" ] && [ -x "$resolved/git" ]; then
+    IFS=$old_ifs
+    exec "$resolved/git" "$@"
+  fi
+done
+echo "git: command not found" >&2
+exit 127

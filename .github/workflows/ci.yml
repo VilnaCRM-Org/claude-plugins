@@ -1,4 +1,5 @@
-# Repo CI — seven parallel jobs per architecture §6 (Story 1.2, FR-20).
+# Repo CI — seven parallel jobs per architecture §6 (Story 1.2, FR-20), plus
+# eval-record for the plugin evals.
 # Jobs guard for not-yet-existing files so the E1 tree passes while later
 # epics fill in commands/agents/skills/scripts/tests.
 name: CI
@@ -85,12 +86,38 @@ jobs:
       - name: markdownlint-cli2 over plugins/**/*.md
         run: |
           set -euo pipefail
-          mapfile -t files < <(find plugins -type f -name '*.md')
+          # Eval prompts and graders are case data: a prompt is sent as written
+          # and has no heading (MD041).
+          mapfile -t files < <(find plugins -type f -name '*.md' -not -path 'plugins/*/evals/*')
           if [ "${#files[@]}" -eq 0 ]; then
             echo "No markdown files under plugins/ yet — pass"
             exit 0
           fi
           npx --yes markdownlint-cli2 "${files[@]}"
+
+  # Plugin evals run locally under a subscription; CI only proves that the
+  # committed record is current and passing. No model call and no credential.
+  eval-record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Case names, tags and coverage
+        run: python3 tools/plugin-evals/coverage.py
+      - name: Install Claude Code (pinned) for the free load check
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.356
+          echo "$RUNNER_TEMP/claude/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Load every case (--max-cost-usd 0, no run starts)
+        run: python3 tools/plugin-evals/run_suite.py --validate
+      - name: Check record.json
+        env:
+          BASE_BRANCH: ${{ github.base_ref || 'main' }}
+        run: python3 tools/plugin-evals/check_record.py --base "origin/$BASE_BRANCH"
 
   shellcheck:
     runs-on: ubuntu-latest

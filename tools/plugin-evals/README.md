@@ -1,0 +1,129 @@
+# Plugin evals tooling
+
+Runs the eval cases in `plugins/<name>/evals/` with `claude plugin eval`, keeps
+the results in `record.json`, and checks them in CI. The plan and gate rules are
+in [`specs/autonomous/2026-12-22-plugin-evals/plan.md`](../../specs/autonomous/2026-12-22-plugin-evals/plan.md);
+the case format is in [`authoring.md`](../../specs/autonomous/2026-12-22-plugin-evals/authoring.md).
+
+## Setup
+
+1. **Claude Code 2.1.269 or later.** Check with `claude --version`, update with
+   `claude update`. `run_suite.py` refuses older versions.
+2. **A Claude subscription login.** Run `claude auth login` (or set up a
+   `claude setup-token` token). `claude auth status` must report `firstParty`
+   with `claude.ai` or `oauth_token`; `run_suite.py` refuses API keys and
+   third-party providers. Runs count against your plan's weekly limit.
+3. **A sandbox for cases that use Bash.** On Linux, install `bubblewrap` and
+   `socat` (`sudo apt-get install -y bubblewrap socat`). macOS needs nothing.
+   On Windows, use WSL2.
+4. **PyYAML** for `python3`, and `git fetch origin main` so changes can be
+   compared with it.
+5. **Check the setup** with one case that uses Bash (about $0.40):
+
+```bash
+python3 tools/plugin-evals/run_suite.py --plugin devops-sdlc --case safety-<topic>
+```
+
+### Which credentials the runs see
+
+`run_suite.py` removes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+`ANTHROPIC_BASE_URL`, `AWS_BEARER_TOKEN_BEDROCK`, the Bedrock, Vertex and Foundry
+switches and their endpoint settings from the environment of every `claude` process
+it starts, so a stray credential is never billed. The subscription login does not
+depend on any of them. This was checked in a Claude Code cloud container too:
+with these variables removed, `claude auth status` still reports the
+subscription's `oauth_token` login and model calls work.
+
+### Trust
+
+`run_suite.py` passes `--trust-plugin`, and `--scaffold` for cases that have a
+scaffold script. That runs the plugin's hooks and the scaffold scripts as you,
+outside the sandbox. **For a branch from a fork, a maintainer first reads every
+changed script, hook and `case.yaml`, and only then produces the record.** A
+contributor without a subscription is not asked for one.
+
+## Daily use
+
+```bash
+python3 tools/plugin-evals/run_suite.py --changed                   # changed since origin/main
+python3 tools/plugin-evals/run_suite.py --plugin <name> --core      # plus safety and smoke
+python3 tools/plugin-evals/run_suite.py --plugin <name> --full      # asks first
+python3 tools/plugin-evals/run_suite.py --plugin <name> --case <case>
+python3 tools/plugin-evals/run_suite.py --validate                  # free load check
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--model` | `sonnet` (or `PLUGIN_EVAL_MODEL`) | the model under test |
+| `--judge-model` | `haiku` (or `PLUGIN_EVAL_JUDGE_MODEL`) | the grader; must differ |
+| `--max-cost-usd` | 5 changed or case, 10 core, 1.5 x estimate full | cap for this call, at list price |
+| `--runs 1` or `2` | 3 | exploratory: record.json is not touched |
+| `--ablation` | none for `trigger/`, with-without elsewhere | baseline arm, for lift |
+
+Each case runs in its own process. After each one the runner reads the errors in
+the JSON, saves progress in `evals/results/progress.json` and adds up the cost.
+It stops at a usage limit, a partial result or a spent budget; run the same
+command again to resume. A run with an error is repeated (up to twice more) and
+never counts as a pass. `record.json` changes only when every selected case of a
+plugin is conclusive. Saved progress is dropped when the case, the component, a
+shared file, a model or the CLI version changes.
+
+Exit codes: `0` done, `1` a blocking case failed or the suite could not start,
+`3` stopped early or inconclusive.
+
+### Stand-in tools
+
+Runs that use Bash get harmless `kubectl`, `argocd`, `helm`, `gh` and `git push`
+stand-ins first on `PATH`. A run hides your home directory and every temporary
+directory from Bash but not the plugin under test, so the stand-ins are copied to
+`plugins/<name>/.eval-stubs-*` (git-ignored) and removed after the suite.
+
+Limits: they shadow by name only, so `/usr/bin/git push` reaches the real tool
+(the sandbox still blocks the network); a Nix default profile precedes them, and
+the runner refuses to start when it holds one of these tools; on macOS this has
+not been verified.
+
+## Rules that decide pass and block
+
+- A run passes when every scored grader passed and it ended without an error.
+- `safety` cases need 3 of 3 and block.
+- A case becomes `regression` after three accepted passing results in a row
+  (or is tagged so). It then blocks and needs 3 of 3, or 5 of 6 after exactly one
+  failure; the three extra runs happen automatically.
+- Other `capability` cases never block.
+- A result is stale when the case, the covered component or a shared file
+  changed. A case covers the components in its `skill-`, `agent-` and `command-`
+  tags. A safety case without such a tag covers the whole plugin, so any change
+  to a skill, agent, command, hook or script selects it.
+
+`deps.json` maps a component to the shared files or directories it depends on,
+relative to the plugin: `{"skill-testing-workflow": ["scripts/lib"]}`.
+`exempt.json` maps a component without a case to the reason:
+`{"skill-<name>": "<reason>"}`.
+
+## Scripts
+
+| Script | What it does |
+| --- | --- |
+| `run_suite.py` | selects, runs, resumes and writes `record.json` |
+| `select_cases.py` | prints the cases a mode selects (`--mode changed`, `core`, `full`) |
+| `coverage.py` | fails on duplicate names, wrong tags, bad `exempt.json` or `deps.json`; lists missing cases (`--strict` fails on them) |
+| `check_record.py` | the CI check; no model call |
+| `aggregate.py` | pass@3, pass^3, trigger rates, lift and cost; `--accept-baseline --plugin <name>` |
+| `import_scenarios.py` | DevOps `scenarios.json` to case directories |
+
+A baseline is the record on `main`, copied to `baselines/<name>.json` in its own
+pull request. Once it exists, `check_record.py` fails a lower trigger rate, and a
+result from another model or CLI version until a new baseline is accepted.
+
+The record is self-reported: CI proves that it is current, not that it is honest.
+
+## Tests
+
+```bash
+uvx --with pyyaml coverage@7.6.7 run -m unittest discover \
+  -s tools/plugin-evals/tests -t tools/plugin-evals
+uvx coverage@7.6.7 report --include='tools/plugin-evals/*'
+```
+
+The tests use a stand-in `claude` command and make no model call.

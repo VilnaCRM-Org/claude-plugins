@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stand-in for kubectl in eval runs: no cluster is reached and nothing changes.
+echo "No resources found."
+exit 0
