@@ -675,8 +675,9 @@ def _prepare(args: argparse.Namespace, selected: list) -> _runner.Settings:
     base_env = _runner.child_env(os.environ)
     claude = _runner.find_claude(base_env)
     version = _runner.cli_version(claude, base_env)
+    tmpdir = _runner.workspace_tmpdir(os.environ)
     settings = _runner.Settings(
-        claude, args.model, args.judge_model, version, args.ablation
+        claude, args.model, args.judge_model, version, args.ablation, tmpdir
     )
     if rules.family(settings.model) == rules.family(settings.judge_model):
         raise EvalError("the judge must be a different model from the worker")
@@ -704,7 +705,7 @@ def _run_all(
     try:
         for plugin, cases in selected:
             with _runner.stubs(plugin) as stub_dir:
-                env = _runner.child_env(os.environ, stub_dir)
+                env = _runner.child_env(os.environ, stub_dir, settings.tmpdir)
                 record = _record.load(plugin.record_path)
                 suite = Suite(plugin, settings, budget, env, args.runs, stamp, record)
                 suite.jobs = args.jobs
