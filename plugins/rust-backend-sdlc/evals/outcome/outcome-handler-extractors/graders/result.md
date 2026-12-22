@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: 'Validated(?:Json|Query)|ApiJson|ApiPath'
+pattern: '^(?=[\s\S]*\bApiPath\b)[\s\S]*\b(?:ValidatedJson|ApiJson)\b'
 ---

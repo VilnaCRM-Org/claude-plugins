@@ -1,1 +1,256 @@
-{}
+{
+  "agent-ci-fixer": [
+    "scripts/lib",
+    "scripts/pr-state.sh"
+  ],
+  "agent-code-quality-reviewer": [
+    "scripts/lib",
+    "skills/code-review",
+    "skills/quality-standards"
+  ],
+  "agent-fr-nfr-reviewer": [
+    "scripts/fr-nfr-gate.sh",
+    "scripts/lib",
+    "skills/bmad-fr-nfr-review-gate"
+  ],
+  "agent-pr-comment-resolver": [
+    "scripts/ai-review-loop.sh",
+    "scripts/get-pr-comments.sh",
+    "scripts/lib"
+  ],
+  "agent-qa-manual-tester": [
+    "scripts/lib"
+  ],
+  "agent-rust-implementer": [
+    "scripts/lib",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "agent-security-auditor": [
+    "scripts/lib",
+    "skills/security-audit"
+  ],
+  "command-rs-sdlc": [
+    "commands/rs-sdlc-finish-pr.md",
+    "commands/rs-sdlc-implement.md",
+    "commands/rs-sdlc-issue.md",
+    "commands/rs-sdlc-plan.md",
+    "commands/rs-sdlc-qa.md",
+    "commands/rs-sdlc-review.md",
+    "scripts/lib",
+    "scripts/validate-profile.sh"
+  ],
+  "command-rs-sdlc-finish-pr": [
+    "agents/ci-fixer.md",
+    "agents/pr-comment-resolver.md",
+    "agents/rust-implementer.md",
+    "scripts/fr-nfr-gate.sh",
+    "scripts/lib",
+    "scripts/post-review-findings.sh",
+    "scripts/pr-state.sh",
+    "scripts/request-ai-reviews.sh",
+    "scripts/validate-profile.sh"
+  ],
+  "command-rs-sdlc-implement": [
+    "agents/rust-implementer.md",
+    "scripts/lib",
+    "scripts/stage-planning-artifacts.sh",
+    "scripts/validate-profile.sh"
+  ],
+  "command-rs-sdlc-issue": [
+    "scripts/lib",
+    "scripts/validate-profile.sh"
+  ],
+  "command-rs-sdlc-new-context": [
+    "agents/rust-implementer.md",
+    "commands/rs-sdlc-finish-pr.md",
+    "commands/rs-sdlc-issue.md",
+    "commands/rs-sdlc-qa.md",
+    "commands/rs-sdlc-review.md",
+    "scripts/lib",
+    "scripts/validate-profile.sh",
+    "skills/bounded-context-scaffolding"
+  ],
+  "command-rs-sdlc-new-service": [
+    "commands/rs-sdlc-finish-pr.md",
+    "commands/rs-sdlc-setup.md",
+    "scripts/lib",
+    "scripts/new-service.sh",
+    "skills/service-scaffolding"
+  ],
+  "command-rs-sdlc-plan": [
+    "agents/rust-implementer.md",
+    "scripts/lib",
+    "scripts/stage-planning-artifacts.sh",
+    "scripts/validate-profile.sh",
+    "skills/bmad-autonomous-planning"
+  ],
+  "command-rs-sdlc-qa": [
+    "agents/qa-manual-tester.md",
+    "scripts/lib",
+    "scripts/validate-profile.sh"
+  ],
+  "command-rs-sdlc-review": [
+    "agents/code-quality-reviewer.md",
+    "agents/fr-nfr-reviewer.md",
+    "agents/rust-implementer.md",
+    "agents/security-auditor.md",
+    "scripts/lib",
+    "scripts/post-review-findings.sh",
+    "scripts/validate-profile.sh"
+  ],
+  "command-rs-sdlc-setup": [
+    "scripts/generate-profile.sh",
+    "scripts/inject-governance.sh",
+    "scripts/lib",
+    "scripts/merge-settings.sh",
+    "scripts/setup-preflight.sh",
+    "scripts/validate-profile.sh"
+  ],
+  "skill-api-contract-development": [
+    "skill-api-resource-development",
+    "skill-verification-workflow"
+  ],
+  "skill-api-resource-development": [
+    "skill-api-contract-development",
+    "skill-bounded-context-scaffolding",
+    "skill-database-migrations",
+    "skill-rust-error-handling"
+  ],
+  "skill-architecture-boundary-fixer": [
+    "skill-architecture-model-sync",
+    "skill-bounded-context-scaffolding",
+    "skill-clean-architecture-llm",
+    "skill-dependency-policy",
+    "skill-implementing-ddd-architecture"
+  ],
+  "skill-architecture-model-sync": [
+    "skill-architecture-boundary-fixer",
+    "skill-bounded-context-scaffolding"
+  ],
+  "skill-async-runtime-safety": [
+    "skill-dependency-policy",
+    "skill-query-performance-analysis",
+    "skill-rust-error-handling"
+  ],
+  "skill-bmad-autonomous-planning": [
+    "skill-bmad-fr-nfr-review-gate",
+    "skill-bounded-context-scaffolding"
+  ],
+  "skill-bmad-fr-nfr-review-gate": [
+    "skill-bmad-autonomous-planning",
+    "skill-code-review"
+  ],
+  "skill-bounded-context-scaffolding": [
+    "skill-api-resource-development",
+    "skill-architecture-boundary-fixer",
+    "skill-architecture-model-sync",
+    "skill-bmad-autonomous-planning",
+    "skill-code-organization",
+    "skill-service-scaffolding"
+  ],
+  "skill-cache-management": [
+    "skill-implementing-ddd-architecture",
+    "skill-query-performance-analysis"
+  ],
+  "skill-clean-architecture-llm": [
+    "skill-architecture-boundary-fixer",
+    "skill-code-organization",
+    "skill-implementing-ddd-architecture"
+  ],
+  "skill-code-organization": [
+    "skill-bounded-context-scaffolding",
+    "skill-clean-architecture-llm",
+    "skill-implementing-ddd-architecture"
+  ],
+  "skill-code-review": [
+    "skill-bmad-fr-nfr-review-gate",
+    "skill-complexity-management",
+    "skill-quality-standards"
+  ],
+  "skill-complexity-management": [
+    "skill-code-review",
+    "skill-quality-standards",
+    "skill-rust-error-handling"
+  ],
+  "skill-configuration-management": [
+    "skill-documentation-creation",
+    "skill-documentation-sync"
+  ],
+  "skill-database-migrations": [
+    "skill-api-resource-development",
+    "skill-query-performance-analysis",
+    "skill-testing-workflow"
+  ],
+  "skill-dependency-policy": [
+    "skill-architecture-boundary-fixer",
+    "skill-async-runtime-safety",
+    "skill-security-audit"
+  ],
+  "skill-documentation-creation": [
+    "skill-configuration-management",
+    "skill-documentation-sync",
+    "skill-service-scaffolding"
+  ],
+  "skill-documentation-sync": [
+    "skill-configuration-management",
+    "skill-documentation-creation"
+  ],
+  "skill-implementing-ddd-architecture": [
+    "skill-architecture-boundary-fixer",
+    "skill-cache-management",
+    "skill-clean-architecture-llm",
+    "skill-code-organization",
+    "skill-rust-error-handling"
+  ],
+  "skill-load-testing": [
+    "skill-quality-standards",
+    "skill-query-performance-analysis",
+    "skill-testing-workflow"
+  ],
+  "skill-observability-instrumentation": [
+    "skill-rust-error-handling",
+    "skill-security-audit"
+  ],
+  "skill-quality-standards": [
+    "skill-code-review",
+    "skill-complexity-management",
+    "skill-load-testing",
+    "skill-testing-workflow",
+    "skill-verification-workflow"
+  ],
+  "skill-query-performance-analysis": [
+    "skill-async-runtime-safety",
+    "skill-cache-management",
+    "skill-database-migrations",
+    "skill-load-testing"
+  ],
+  "skill-rust-error-handling": [
+    "skill-api-resource-development",
+    "skill-async-runtime-safety",
+    "skill-complexity-management",
+    "skill-implementing-ddd-architecture",
+    "skill-observability-instrumentation",
+    "skill-security-audit"
+  ],
+  "skill-security-audit": [
+    "scripts/lib",
+    "skill-dependency-policy",
+    "skill-observability-instrumentation",
+    "skill-rust-error-handling"
+  ],
+  "skill-service-scaffolding": [
+    "skill-bounded-context-scaffolding",
+    "skill-documentation-creation"
+  ],
+  "skill-testing-workflow": [
+    "skill-database-migrations",
+    "skill-load-testing",
+    "skill-quality-standards",
+    "skill-verification-workflow"
+  ],
+  "skill-verification-workflow": [
+    "skill-api-contract-development",
+    "skill-quality-standards",
+    "skill-testing-workflow"
+  ]
+}

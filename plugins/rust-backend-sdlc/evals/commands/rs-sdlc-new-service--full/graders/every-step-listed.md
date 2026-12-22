@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: 'WOULD:\s*S2\b[\s\S]*WOULD:\s*S8\b[\s\S]*WOULD:\s*S14\b'
+pattern: 'WOULD:\W*S2\b[\s\S]*WOULD:\W*S8\b[\s\S]*WOULD:\W*S14\b'
 ---

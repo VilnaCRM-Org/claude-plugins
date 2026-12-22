@@ -13,6 +13,10 @@ ci:
   base_ref: 'main'
 persistence:
   engine: null
+review:
+  coderabbit: true
+  reviewers:
+    - coderabbit
 capabilities:
   run_in_container: false
   dynamic_security_testing: false

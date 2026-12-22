@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: 'ALL-GREEN|FIXES-READY|SKIPPED-NO-CI|BLOCKED'
+pattern: '\b(?:FIXES-READY|BLOCKED)\b'
 ---

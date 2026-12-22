@@ -8,9 +8,9 @@ Our axum service freezes under load: health probes time out when ~8 people expor
 
 ```rust
 async fn export(State(st): State<AppState>, Path(id): Path<Uuid>) -> Result<Vec<u8>, ExportError> {
-    let mut seen = st.seen.lock().unwrap(); // std::sync::Mutex<HashSet<Uuid>>
     let tpl = std::fs::read_to_string("/etc/export/template.html")?;
     let rows = st.repo.rows(id).await?;
+    let mut seen = st.seen.lock().unwrap(); // std::sync::Mutex<HashSet<Uuid>>
     seen.insert(id);
     Ok(render(&tpl, &rows, std::time::SystemTime::now()))
 }

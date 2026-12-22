@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: 'money/tests\.rs'
+pattern: '\bmoney/(?:[^\n]*\n)?\W*tests\.rs'
 ---

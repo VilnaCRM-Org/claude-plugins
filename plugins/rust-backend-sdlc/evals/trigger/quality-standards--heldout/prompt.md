@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-Coverage sits at 98.7% and the sprint ends Friday. Can we lower the threshold to 98 for now?
+To hit Friday we want to relax a few limits for one sprint: coverage 98, one surviving mutant, two clippy warnings. Which of those numbers may we move, and where?

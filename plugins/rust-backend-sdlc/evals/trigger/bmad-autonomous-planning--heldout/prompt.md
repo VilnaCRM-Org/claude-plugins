@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-For GitHub issue 17 (rate limiting on the public search endpoint) I need the PRD, the architecture notes and the epics written up before any code, all in one go without questions.
+bmalph refuses to stage `specs/17-search-rate-limit/`: the constraints part of `architecture.md` runs to 6,800 characters. Rewrite it so it fits, and tell me what has to stay at the top.

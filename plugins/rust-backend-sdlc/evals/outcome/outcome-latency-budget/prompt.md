@@ -1,5 +1,5 @@
 ---
-tags: [outcome, capability, skill-load-testing]
+tags: [outcome, capability, smoke, skill-load-testing]
 expected_outcome: 'The budget is min(ceiling, max(50, 3 x measured p99 rounded up to 10)); 42 ms in the smoke profile gives 130 (skills/load-testing/SKILL.md).'
 max_turns: 30
 timeout_seconds: 900

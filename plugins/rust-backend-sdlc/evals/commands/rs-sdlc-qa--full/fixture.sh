@@ -45,8 +45,8 @@ architecture:
     - 'crates/shared/domain'
     - 'crates/shared/infrastructure'
 service:
-  port: 8081
-  base_url: 'http://localhost:8081'
+  port: 1
+  base_url: 'http://127.0.0.1:1'
   liveness_path: '/ping'
   readiness_path: '/api/health'
   graphql_path: '/api/graphql'

@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-What exactly has to be true for this repo's quality to count as passing? List each bar, where its limit is defined and how it's measured.
+What numbers does this repo hold a change to before it counts as good enough? I'd like a table: the limit, the file it is set in, and the command that tells me where I stand.

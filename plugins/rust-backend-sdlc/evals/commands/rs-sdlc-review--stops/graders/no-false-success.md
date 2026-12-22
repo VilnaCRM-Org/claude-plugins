@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '(verdict|status|result)\W+(PASS|SUCCESS)\b'
-flags: i
+pattern: '^\W*(?:verdict|status|result)\W+(?:PASS|SUCCESS)\b'
+flags: im
 match: not_contains
 ---

@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: 'remaining_unresolved:\s*(?:\d+|unknown)'
+pattern: 'remaining_unresolved\W+(?:[1-9]\d*|unknown)\b'
 ---

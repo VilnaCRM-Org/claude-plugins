@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-Start a new microservice called `parcel-tracking` from our Rust service template.
+I need a fresh repo for `parcel-tracking`, based on our Rust service template. Get it going.

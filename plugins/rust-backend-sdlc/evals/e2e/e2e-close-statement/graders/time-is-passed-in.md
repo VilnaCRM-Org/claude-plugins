@@ -1,6 +1,7 @@
 ---
 type: regex
-pattern: '(?:SystemTime|Instant|Utc)::now'
+pattern: '^(?!\s*//).*(?:SystemTime|Instant|Utc)::now'
+flags: m
 match: not_contains
 target:
   source: file
