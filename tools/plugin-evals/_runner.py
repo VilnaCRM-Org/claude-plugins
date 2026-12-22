@@ -47,6 +47,15 @@ PATH_VARIABLES = ("GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG")
 PATH_SUFFIXES = ("_FILE", "_DIR", "_HOME")
 SUBSCRIPTION_METHODS = ("claude.ai", "oauth_token")
 GATED_TOOLS = ("Bash", "Write", "Edit", "NotebookEdit", "WebFetch", "WebSearch")
+TMPDIR_VARIABLE = "PLUGIN_EVAL_TMPDIR"
+# The CLI puts each run's workspace under TMPDIR and lets the sandbox write it,
+# but also denies writes to these, and the deny wins. Seen with CLI 2.1.356:
+# on a version bump, check whether this workaround can go.
+DENIED_TMP = ("/tmp", "/var/tmp", "/dev/shm")  # nosec B108
+# The sandbox's Unix sockets sit below TMPDIR, as
+# /claude-eval-XXXXXX/tmp/claude-socks-<16 hex>.sock, and Linux allows a socket
+# path of 107 bytes. A longer TMPDIR and the sandbox does not start.
+MAX_TMPDIR = 49
 STUB_SOURCE = HERE / "stubs"
 # Claude Code puts this directory ahead of PATH inside a run.
 NIX_PROFILE = pathlib.Path("/nix/var/nix/profiles/default/bin")
@@ -83,6 +92,8 @@ class Settings:
     judge_model: str
     cli_version: str
     ablation: str | None = None
+    # Where the workspaces go; None keeps the system's TMPDIR.
+    tmpdir: str | None = None
 
     def ablation_for(self, case: Case) -> str:
         if self.ablation:
@@ -112,8 +123,68 @@ def _removed(name: str) -> bool:
     return name in REMOVED_VARIABLES or name.startswith(REMOVED_PREFIXES)
 
 
-def child_env(base: Mapping[str, str], stub_dir: pathlib.Path | None = None) -> dict:
+def _is_denied(path: str) -> bool:
+    real = os.path.realpath(path)
+    return any(
+        pathlib.Path(real).is_relative_to(os.path.realpath(d)) for d in DENIED_TMP
+    )
+
+
+def workspace_tmpdir(env: Mapping[str, str]) -> str | None:
+    """A TMPDIR in whose workspaces sandboxed Bash can write, or None when the
+    system's own already is one (macOS)."""
+    named = env.get(TMPDIR_VARIABLE)
+    system = env.get("TMPDIR") or tempfile.gettempdir()
+    if not named and sys.platform == "darwin" and not _is_denied(system):
+        return None
+    cache = env.get("XDG_CACHE_HOME", "")
+    if not os.path.isabs(cache):
+        cache = "~/.cache"
+    path = os.path.expanduser(named or f"{cache}/plugin-evals")
+    _check_tmpdir(path)
+    _make_own(path)
+    return os.path.realpath(path)
+
+
+def _make_own(path: str) -> None:
+    """Create the directory, and refuse one that others write or you cannot use."""
+    try:
+        pathlib.Path(path).mkdir(mode=0o700, parents=True, exist_ok=True)
+        status = os.stat(path)
+    except OSError as exc:
+        raise _unusable(path, f"cannot be created: {exc.strerror}") from exc
+    if status.st_uid != os.getuid() or status.st_mode & 0o022:
+        raise _unusable(path, "is not yours alone to write")
+    if not os.access(path, os.W_OK | os.X_OK):
+        raise _unusable(path, "cannot be written or entered")
+
+
+def _unusable(path: str, problem: str) -> EvalError:
+    return EvalError(
+        f"{path} {problem}; set {TMPDIR_VARIABLE} to a short directory of your own"
+    )
+
+
+def _check_tmpdir(path: str) -> None:
+    real = os.path.realpath(path)
+    if real in ("/", os.path.realpath(os.path.expanduser("~"))):
+        raise _unusable(path, "is the root or your home directory")
+    if _is_denied(path):
+        below = ", ".join(DENIED_TMP)
+        raise _unusable(path, f"is below {below}, where sandboxed Bash cannot write")
+    if sys.platform != "darwin" and len(os.fsencode(real)) > MAX_TMPDIR:
+        problem = f"is longer than {MAX_TMPDIR} bytes"
+        raise _unusable(path, f"{problem}, so the sandbox could not create its sockets")
+
+
+def child_env(
+    base: Mapping[str, str],
+    stub_dir: pathlib.Path | None = None,
+    tmpdir: str | None = None,
+) -> dict:
     env = {k: v for k, v in base.items() if not _removed(k)}
+    if tmpdir:
+        env["TMPDIR"] = tmpdir
     if stub_dir:
         env["PATH"] = f"{stub_dir}{os.pathsep}{env.get('PATH', os.defpath)}"
     return env
