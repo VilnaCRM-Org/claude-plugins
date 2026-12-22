@@ -209,7 +209,7 @@ Status: accepted · Date: 2026-12-20
    `python3 "<plugin root>/skills/review-gate/scripts/review_gate_check.py"`,
    matching their path-scoped allowlist entry. The shared skill text never
    hard-codes a bare `python3` command.
-5. **Round semantics.** 5 rounds per target (a pull request or a task), counted by
+5. **Round semantics.** 5 rounds per target (a pull request, or its branch before it exists), counted by
    the record's `round`. A new head never resets it, and records for another
    `target` never count. After `BLOCKED` at round 5 the run stops, a human decides,
    and the plugin does not start round 6. The checker enforces the cap by

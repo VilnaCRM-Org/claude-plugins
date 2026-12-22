@@ -474,9 +474,9 @@ class ProbeRuleTests(CliCase):
     def test_security_summary_grammar(self):
         good = (
             "0 open",
-            "2 open, 1 blocking",
+            "2 open, 0 blocking",
             "0 open, 3 re-verified fixed",
-            "1 open, 1 blocking, 4 re-verified fixed",
+            "1 open, 0 blocking, 4 re-verified fixed",
         )
         bad = (
             "SQLi in handler.py",
@@ -499,6 +499,29 @@ class ProbeRuleTests(CliCase):
                 rec = record()
                 self.rev(rec, "security")["summary"] = text
                 self.assertEqual(self.check(rec)[0], 1)
+
+    def test_security_summary_blocking_fails_passing_verdict(self):
+        for verdict in ("PASS", "PASS WITH CONDITIONS"):
+            with self.subTest(verdict=verdict):
+                rec = record()
+                rev = self.rev(rec, "security")
+                rev["summary"] = "2 open, 2 blocking"
+                rev["verdict"] = verdict
+                if verdict != "PASS":
+                    rev["conditions"] = [
+                        {"id": "C1", "resolved": True, "evidence": "fixed it"}
+                    ]
+                self.assert_fails(
+                    rec,
+                    "security",
+                    "security: summary reports blocking findings under a passing "
+                    "verdict",
+                )
+
+    def test_security_summary_zero_blocking_passes(self):
+        rec = record()
+        self.rev(rec, "security")["summary"] = "1 open, 0 blocking"
+        self.assertEqual(self.check(rec)[0], 0)
 
     def test_security_summary_non_string(self):
         rec = record()

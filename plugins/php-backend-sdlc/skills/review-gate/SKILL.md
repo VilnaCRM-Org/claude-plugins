@@ -69,7 +69,7 @@ implementer agent, which runs on sonnet.
 
 One rule for every plugin:
 
-- A target is one pull request or one task. Once a pull request exists the
+- A target is one pull request or, before it exists, one branch. Once a pull request exists the
   `target` is `PR #<n>`; before it exists it is `branch <name>`. Each target gets
   at most 5 gate rounds, counted by the record's `round` field (1 to 5). The
   checker rejects any other value.
