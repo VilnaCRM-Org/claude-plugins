@@ -2,7 +2,7 @@
 name: gate-security-reviewer
 description: "Use when the review gate needs the independent security verdict for a head commit: searches the diff and the surfaces it touches for vulnerabilities and re-verifies every earlier finding passed in as an id. Read-only; vulnerability details stay in the private evidence field and never reach a pull request, comment or commit."
 tools: Read, Glob, Grep, Bash
-model: fable
+model: opus
 ---
 
 # gate-security-reviewer — security gate reviewer

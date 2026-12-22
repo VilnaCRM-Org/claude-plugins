@@ -2,7 +2,7 @@
 name: gate-fr-nfr-reviewer
 description: "Use when the review gate needs the independent FR/NFR verdict for a head commit: traces every functional and non-functional requirement of the requirement source to evidence, fails on any GAP, and requires an owner decision for every PARTIAL. Read-only; never edits, pushes or comments."
 tools: Read, Glob, Grep, Bash
-model: fable
+model: opus
 ---
 
 # gate-fr-nfr-reviewer — requirement traceability gate reviewer

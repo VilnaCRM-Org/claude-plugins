@@ -48,9 +48,9 @@ accepts it.
 
 | Role id | Agent | Default model |
 | --- | --- | --- |
-| `fr-nfr` | `gate-fr-nfr-reviewer` | `fable` |
+| `fr-nfr` | `gate-fr-nfr-reviewer` | `opus` |
 | `code` | `gate-code-reviewer` | `opus` |
-| `security` | `gate-security-reviewer` | `fable` |
+| `security` | `gate-security-reviewer` | `opus` |
 | `performance` | `gate-performance-reviewer` | `opus` |
 | `architecture` | `gate-architecture-reviewer` | `opus` |
 | `qa-ops` | `gate-qa-ops-reviewer` | `opus` |
@@ -105,7 +105,7 @@ and never prints evidence, conditions or findings.
     {
       "role": "fr-nfr",
       "agent": "gate-fr-nfr-reviewer",
-      "model": "fable",
+      "model": "opus",
       "session": "subagent:gate-fr-nfr-reviewer",
       "commit": "0123456789abcdef0123456789abcdef01234567",
       "mode": "full",

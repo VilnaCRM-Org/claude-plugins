@@ -102,7 +102,7 @@ class CheckPassTests(CliCase):
     def test_model_override_with_reason(self):
         rec = record()
         rec["reviewers"][0]["model"] = "opus"
-        rec["reviewers"][0]["model_override_reason"] = "fable unavailable"
+        rec["reviewers"][0]["model_override_reason"] = "opus unavailable"
         self.assertEqual(self.check(rec)[0], 0)
 
     def test_partial_zero_with_no_decisions(self):
@@ -227,7 +227,7 @@ class CheckFailTests(CliCase):
 
     def test_model_mismatch(self):
         self.assert_fails(
-            self.mutate("security", model="opus"), "security", "model must be fable"
+            self.mutate("security", model="sonnet"), "security", "model must be opus"
         )
 
     def test_model_override_blank_reason(self):
@@ -536,7 +536,7 @@ class RenderTests(CliCase):
         )
         self.assertEqual(lines[1], "| " + " | ".join(["---"] * 7) + " |")
         self.assertEqual(len(lines), 8)
-        self.assertIn("| fr-nfr | gate-fr-nfr-reviewer | fable |", lines[2])
+        self.assertIn("| fr-nfr | gate-fr-nfr-reviewer | opus |", lines[2])
         self.assertIn(f"| {HEAD[:12]} | PASS | fr-nfr ok |", lines[2])
         self.assertNotIn(HEAD, lines[2])
 

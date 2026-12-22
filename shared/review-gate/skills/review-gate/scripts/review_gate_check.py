@@ -39,9 +39,9 @@ ZERO_WIDTH = "\u200b"
 
 # role id -> (expected agent name, routed model). Order is the table order.
 ROUTING = {
-    "fr-nfr": ("gate-fr-nfr-reviewer", "fable"),
+    "fr-nfr": ("gate-fr-nfr-reviewer", "opus"),
     "code": ("gate-code-reviewer", "opus"),
-    "security": ("gate-security-reviewer", "fable"),
+    "security": ("gate-security-reviewer", "opus"),
     "performance": ("gate-performance-reviewer", "opus"),
     "architecture": ("gate-architecture-reviewer", "opus"),
     "qa-ops": ("gate-qa-ops-reviewer", "opus"),

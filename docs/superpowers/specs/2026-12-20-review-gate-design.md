@@ -23,9 +23,9 @@ until the gate passes on the current head commit.
 
 | Role id | Agent | Model (routing) | Scope |
 | --- | --- | --- | --- |
-| `fr-nfr` | `gate-fr-nfr-reviewer` | fable | BMAD FR/NFR: every requirement READY with evidence, 0 GAP; every PARTIAL carries a recorded owner decision |
+| `fr-nfr` | `gate-fr-nfr-reviewer` | opus | BMAD FR/NFR: every requirement READY with evidence, 0 GAP; every PARTIAL carries a recorded owner decision |
 | `code` | `gate-code-reviewer` | opus | Claude Code review flow: correctness, architecture boundaries, tests, readability, docs drift |
-| `security` | `gate-security-reviewer` | fable | Vulnerability search plus re-verification of earlier findings; details never posted publicly |
+| `security` | `gate-security-reviewer` | opus | Vulnerability search plus re-verification of earlier findings; details never posted publicly |
 | `performance` | `gate-performance-reviewer` | opus | Hot paths, DB round trips, load-test thresholds, regressions against a baseline |
 | `architecture` | `gate-architecture-reviewer` | opus | C4/workspace model, ADRs, layer boundaries |
 | `qa-ops` | `gate-qa-ops-reviewer` | opus | e2e/contract/parity checks, deploy config, docs |
@@ -91,7 +91,7 @@ record.
     {
       "role": "fr-nfr",
       "agent": "gate-fr-nfr-reviewer",
-      "model": "fable",
+      "model": "opus",
       "session": "subagent:gate-fr-nfr-reviewer",
       "commit": "<40-hex>",
       "mode": "full",
@@ -182,12 +182,11 @@ Status: accepted · Date: 2026-12-20
    copy; `shared/review-gate/` is the only place to edit, `tools/review-gate/sync.py`
    copies it, and CI fails on drift. Only `references/plugin-lenses.md` is
    plugin-owned.
-3. **Routing exception.** The gate's `fr-nfr` and `security` reviewers run on
-   fable; the other four reviewers and orchestration run on opus and fixes on
-   sonnet. This is the one deliberate exception to the usual model routing, because
-   requirement traceability and vulnerability search are the two judgements where a
-   weaker reviewer is most costly. Any other model needs a recorded
-   `model_override_reason`.
+3. **Routing.** Planning, orchestration, verification and all six reviewers run
+   on opus; implementation and every fix run on sonnet. The checker enforces opus
+   for every reviewer; any other model needs a recorded `model_override_reason`.
+   (An earlier revision of this PR routed the `fr-nfr` and `security` reviewers to
+   a different model; the owner replaced that with opus for every review.)
 4. **Interpreter.** The checker is stdlib-only and each plugin runs it with the
    exact command its lens map gives under "Checker command". devops runs it through
    its hash-verified trusted interpreter, `"$TRUSTED_PYTHON" -I`; the checker is

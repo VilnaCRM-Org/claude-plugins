@@ -21,9 +21,9 @@ differs per plugin.
 
 | Role id | Agent | Routed model | Scope |
 | --- | --- | --- | --- |
-| `fr-nfr` | `gate-fr-nfr-reviewer` | fable | Every FR/NFR READY with evidence, 0 GAP, every PARTIAL carries an owner decision |
+| `fr-nfr` | `gate-fr-nfr-reviewer` | opus | Every FR/NFR READY with evidence, 0 GAP, every PARTIAL carries an owner decision |
 | `code` | `gate-code-reviewer` | opus | Correctness, architecture boundaries, tests, readability, docs drift |
-| `security` | `gate-security-reviewer` | fable | Vulnerability search plus re-verification of earlier findings |
+| `security` | `gate-security-reviewer` | opus | Vulnerability search plus re-verification of earlier findings |
 | `performance` | `gate-performance-reviewer` | opus | Hot paths, DB round trips, load-test thresholds, regressions against a baseline |
 | `architecture` | `gate-architecture-reviewer` | opus | C4 or workspace model, ADRs, layer boundaries |
 | `qa-ops` | `gate-qa-ops-reviewer` | opus | e2e, contract and parity checks, deploy config, docs |
