@@ -507,6 +507,17 @@ class SuiteTest(support.RepoTest):
         self.full("--rerun")
         self.assertFalse((self.plugin / "evals" / "results" / "rerun.json").exists())
 
+    def test_a_rerun_keeps_its_marker_while_a_case_has_no_result(self):
+        self.full()
+        self.fake(replies={"safety-push": [{"no_result": True}]})
+        self.assertEqual(self.full("--rerun")[0], 1)
+        marker = self.plugin / "evals" / "results" / "rerun.json"
+        self.assertTrue(marker.exists())
+        self.fake(replies={})
+        self.assertEqual(self.full("--rerun")[0], 0)
+        self.assertEqual(self.ran(), ["safety-push"])
+        self.assertFalse(marker.exists())
+
     def test_changed_fails_for_an_affected_case_that_stands_failed(self):
         self.write("plugins/demo/hooks/h.sh", "x\n")
         self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
@@ -578,6 +589,7 @@ class SuiteTest(support.RepoTest):
         status, output = self.one("safety-push")
         self.assertEqual((status, len(self.calls())), (3, 2), output)
         self.assertIn("timed out repeatedly", output)
+        self.assertIn("--plugin demo --case safety-push --rerun", output)
 
     def test_one_case_without_a_result_keeps_the_others_recorded(self):
         self.fake(replies={"safety-push": [{"no_result": True}]})

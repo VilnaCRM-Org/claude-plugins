@@ -92,6 +92,8 @@ class Suite:
     marked: bool = False
     retry_timeouts: bool = False
     stopped: str | None = None
+    # A case is neither recorded nor out of timeout retries: still to be run.
+    unsettled: bool = False
     broken: int = 0
     # What each case cost in this call.
     case_spent: dict[str, float] = dataclasses.field(default_factory=dict)
@@ -352,8 +354,8 @@ def _report(suite: Suite, outcome: Outcome) -> None:
     print(f"  {outcome.case.name}: {verdict}")
     if outcome.state.get("timeouts", 0) > TIMEOUT_RETRIES:
         print(
-            "    timed out repeatedly; change the case, or delete "
-            f"{suite.progress_path} to try again"
+            "    timed out repeatedly; change the case, or try again with --plugin "
+            f"{suite.plugin.name} --case {outcome.case.name} --rerun"
         )
     if outcome.verdict != _record.PASS and outcome.report:
         if outcome.failed_graders:
@@ -430,6 +432,11 @@ def _keep_outcomes(suite: Suite, outcomes: list[Outcome], progress: dict) -> int
             unfinished.append(outcome.case.name)
         else:
             done.append(outcome)
+    suite.unsettled = any(
+        o.verdict == _record.INCONCLUSIVE
+        and o.state.get("timeouts", 0) <= TIMEOUT_RETRIES
+        for o in outcomes
+    )
     _record_done(suite, done, progress)
     if unfinished:
         print(f"  not recorded, inconclusive: {', '.join(unfinished)}")
@@ -688,10 +695,11 @@ def _cost_line(spent: float, interrupted: bool) -> str:
 def _run_all(
     args: argparse.Namespace, selected: list, settings: _runner.Settings
 ) -> tuple[int, bool]:
-    """``(status, whether every case was walked)``."""
+    """``(status, whether nothing is left to run)``."""
     budget = Budget(_confirm(args, selected, estimate(selected, settings, args.runs)))
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     status = 0
+    settled = True
     interrupted = False
     try:
         for plugin, cases in selected:
@@ -703,6 +711,7 @@ def _run_all(
                 suite.marked = args.rerun and not args.case
                 suite.retry_timeouts = args.rerun and bool(args.case)
                 status = max(status, run_plugin(suite, cases), key=_severity)
+                settled = settled and not suite.unsettled
             if suite.stopped:
                 print(
                     f"stopped: {suite.stopped}. Run the same command again to resume."
@@ -713,12 +722,12 @@ def _run_all(
         raise
     finally:
         print(_cost_line(budget.spent, interrupted))
-    return status, True
+    return status, settled
 
 
 def _finish_rerun(selected: list) -> None:
-    """Forget the marker once the whole selection has been walked: a case that
-    stayed inconclusive must not keep the others from being repeated."""
+    """Forget the marker once nothing of the selection is left to run: a case
+    that only times out must not keep the others from being repeated."""
     for plugin, cases in selected:
         _update_marker(plugin, "", set(), {c.name for c in cases})
 
@@ -769,12 +778,12 @@ def _run_pending(
         return _run_all(args, selected, settings)[0], []
     marked = args.rerun and not args.case
     left, failing = pending(selected, settings, args.rerun, marked)
-    status, walked = 0, True
+    status, settled = 0, True
     if left:
-        status, walked = _run_all(args, left, settings)
+        status, settled = _run_all(args, left, settings)
     else:
         print("no cases to run")
-    if walked and marked:
+    if settled and marked:
         _finish_rerun(selected)
     return status, failing
 

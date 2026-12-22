@@ -106,7 +106,8 @@ case whose latest result matches the current hashes, models, CLI version and
 arms is skipped; a skipped blocking case that fails still ends with exit code 1.
 Promotion to `regression` needs repeats, so use `--rerun` for those. An
 unfinished `--rerun` resumes: it notes the repeated cases in
-`evals/results/rerun.json` until the whole selection is done.
+`evals/results/rerun.json` until every selected case is recorded or has used up
+its timeout retries.
 
 **Running.** Each case runs in its own process. After each one the runner reads
 the errors in the JSON, saves the finished runs in
