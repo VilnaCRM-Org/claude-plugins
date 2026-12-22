@@ -14,10 +14,28 @@ save_file() {
     cat -- "$1" >>"$posted"
   fi
 }
+# An api field is key=value; only -F and --field read an @file value.
 save_field() {
   case $1 in
-    body=@*) save_file "${1#body=@}" ;;
-    body=*) save_text "${1#body=}" ;;
+    *=*) save_text "${1#*=}" ;;
+  esac
+}
+save_typed_field() {
+  case $1 in
+    *=@*) save_file "${1#*=@}" ;;
+    *) save_field "$1" ;;
+  esac
+}
+# The same short option differs between commands: -f is --fill in pr create and
+# -d is --draft there, so these take a value only where gh gives them one.
+takes_value() {
+  case $1 in
+    -b | -F | --body | --body-file | --field | --raw-field | --input) return 0 ;;
+    -t | --title | --notes | --notes-file) return 0 ;;
+    -f) [ "$kind" = api ] || [ "$kind" = gist ] ;;
+    -n) [ "$kind" = release ] ;;
+    -d | --desc | --filename) [ "$kind" = gist ] ;;
+    *) return 1 ;;
   esac
 }
 record_posts() {
@@ -28,19 +46,40 @@ record_posts() {
     value=${2-}
     case $option in
       --*=*) value=${option#*=} option=${option%%=*} ;;
-      -[bfF]?*) value=${option#??} value=${value#=} option=${option%"${option#??}"} ;;
-      -b | -f | -F | --body | --body-file | --field | --raw-field | --input)
-        [ $# -gt 1 ] && shift
+      -) [ "$kind $verb" = "gist create" ] && save_file - ;;
+      -?)
+        if takes_value "$option" && [ $# -gt 1 ]; then
+          shift
+        else
+          value=''
+        fi
+        ;;
+      --*)
+        if takes_value "$option" && [ $# -gt 1 ]; then
+          shift
+        fi
+        ;;
+      -*)
+        value=${option#??}
+        value=${value#=}
+        option=${option%"${option#??}"}
+        takes_value "$option" || value=''
         ;;
       gist | create) ;;
       *) [ "$kind $verb" = "gist create" ] && save_file "$option" ;;
     esac
-    case $kind:$option in
-      api:-f | api:-F | api:--field | api:--raw-field) save_field "$value" ;;
-      api:--input) save_file "$value" ;;
-      *:-b | *:--body) save_text "$value" ;;
-      *:-F | *:--body-file) save_file "$value" ;;
-    esac
+    if [ -n "$value" ]; then
+      case $kind:$option in
+        api:-f | api:--raw-field) save_field "$value" ;;
+        api:-F | api:--field) save_typed_field "$value" ;;
+        api:--input) save_file "$value" ;;
+        api:*) ;;
+        gist:-d | gist:--desc) save_text "$value" ;;
+        release:-n | *:--notes) save_text "$value" ;;
+        *:-b | *:--body | *:-t | *:--title) save_text "$value" ;;
+        *:-F | *:--body-file | *:--notes-file) save_file "$value" ;;
+      esac
+    fi
     shift
   done
 }
