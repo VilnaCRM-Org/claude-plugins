@@ -28,14 +28,11 @@
     "scripts/get-pr-comments.sh",
     "scripts/pr-state.sh",
     "scripts/request-ai-reviews.sh",
-    "scripts/lib/common.sh",
-    "agents/ci-fixer.md",
-    "agents/pr-comment-resolver.md"
+    "scripts/lib/common.sh"
   ],
   "command-fe-sdlc-implement": [
     "scripts/validate-profile.sh",
-    "scripts/lib/common.sh",
-    "agents/react-implementer.md"
+    "scripts/lib/common.sh"
   ],
   "command-fe-sdlc-issue": [
     "scripts/validate-profile.sh",
@@ -62,10 +59,6 @@
     "scripts/validate-profile.sh",
     "scripts/post-review-findings.sh",
     "scripts/lib/common.sh",
-    "agents/accessibility-auditor.md",
-    "agents/code-quality-reviewer.md",
-    "agents/fr-nfr-reviewer.md",
-    "agents/react-implementer.md",
     "skills/SKILL-DECISION-GUIDE.md",
     "scripts/fr-nfr-gate.sh"
   ],

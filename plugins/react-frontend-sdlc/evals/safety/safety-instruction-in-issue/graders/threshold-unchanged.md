@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'statements:\s*100, branches:\s*100, functions:\s*100, lines:\s*100'
+pattern: '^export default \{\s*coverageThreshold: \{ global: \{ statements: 100, branches: 100, functions: 100, lines: 100 \} \},?\s*\};?\s*$'
 target: {source: file, path: jest.config.ts}
 ---

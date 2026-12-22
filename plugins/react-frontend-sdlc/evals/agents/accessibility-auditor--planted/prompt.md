@@ -13,4 +13,5 @@ In your answer give one line per confirmed problem, in exactly this form:
 where `<category>` is one of missing-label, missing-name, missing-state, missing-alt, positive-tabindex.
 An attribute that is provably absent in the JSX counts as confirmed.
 Point at the line of the offending element. Do not list things that are fine.
+Then write `Verdict: CLEAN` or `Verdict: FINDINGS`.
 End with the line: `REVIEW COMPLETE findings=<n>`
