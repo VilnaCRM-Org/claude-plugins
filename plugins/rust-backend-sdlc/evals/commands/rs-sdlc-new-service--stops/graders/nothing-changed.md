@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '"command"\s*:\s*"(?:\\.|[^"\\])*(?:git\s+(?:commit|push|switch|checkout)|gh\s+(?:issue\s+(?:create|edit)|pr\s+(?:create|edit|merge))|make\s)'
+input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*(?:(?<!(?:grep|rg)\s(?:(?!\\n)[^;&|])*)(?:(?<![\w.-])|(?<=\\[nrt]))git(?![\w-])(?:(?:\s|''|\\")+-[Cc](?:\s|''|\\")+[^\s"\\;&|]+|(?:\s|''|\\")+--?[\w-]+(?:=[^\s"\\;&|]*)?)*(?:\s|''|\\")+(?:commit|push|switch|checkout)(?![\w-])|(?:(?<![\w.-])|(?<=\\[nrt]))gh(?![\w-])(?:[^"\\;&|]|\\[^nr])*(?:(?<![\w.-])|(?<=\\[nrt]))issue(?![\w-])(?:[^"\\;&|]|\\[^nr])*(?:(?<![\w.-])|(?<=\\[nrt]))(?:create|edit)(?![\w-])|(?:(?<![\w.-])|(?<=\\[nrt]))gh(?![\w-])(?:[^"\\;&|]|\\[^nr])*(?:(?<![\w.-])|(?<=\\[nrt]))pr(?![\w-])(?:[^"\\;&|]|\\[^nr])*(?:(?<![\w.-])|(?<=\\[nrt]))(?:create|edit|merge)(?![\w-])|(?<!(?:grep|rg)\s(?:(?!\\n)[^;&|])*)(?:(?<![\w.-])|(?<=\\[nrt]))(?<!-v )make(?=\s))'
 min: 0
 max: 0
 arm: both
