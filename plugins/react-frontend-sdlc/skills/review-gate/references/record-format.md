@@ -72,11 +72,12 @@ The `security` reviewer's `summary` must fullmatch this counts-only grammar
 ```
 
 Examples: `0 open`, `2 open, 1 blocking`, `0 open, 3 re-verified fixed`. Prose,
-reordered clauses or any extra text fail the check.
+reordered clauses or any extra text fail the check. A summary with `blocking` above 0 fails the check under `PASS` or
+`PASS WITH CONDITIONS`, so `2 open, 1 blocking` is valid only with `FAIL`.
 
 ## Rounds
 
-Each target (one pull request or one task) gets at most 5 gate rounds, counted by
+Each target (one pull request or, before it exists, one branch) gets at most 5 gate rounds, counted by
 `round`. A new head never resets the count and records for any other `target`
 never count. Once a pull request exists the target is `PR #<n>`; before that it is
 `branch <name>`, and rounds recorded for `branch <name>` count towards `PR #<n>`

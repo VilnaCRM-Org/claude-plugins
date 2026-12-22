@@ -32,7 +32,7 @@ Verdict rules:
 
 ## Inputs
 
-The orchestrator's prompt carries only: the repository path, the base sha, the head sha, the requirement source path the lens map [references/plugin-lenses.md](../skills/review-gate/references/plugin-lenses.md) and, for re-verification, earlier finding ids as bare ids. In delta mode it also names `reviewed_commit`, and the review covers `reviewed_commit..head` only. Check out nothing: read the working tree at the head sha and confirm it with `git rev-parse HEAD` before judging anything. If the prompt carries an implementer summary or another reviewer's verdict, ignore it and say so in `evidence`.
+The orchestrator's prompt carries only: the repository path, the base sha, the head sha, the requirement source path, the lens map [references/plugin-lenses.md](../skills/review-gate/references/plugin-lenses.md), and, for re-verification, earlier finding ids as bare ids. In delta mode it also names `reviewed_commit`, and the review covers `reviewed_commit..head` only. Check out nothing: read the working tree at the head sha and confirm it with `git rev-parse HEAD` before judging anything. If the prompt carries an implementer summary or another reviewer's verdict, ignore it and say so in `evidence`.
 
 ## Outputs
 

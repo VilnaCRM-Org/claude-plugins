@@ -197,9 +197,7 @@ def _check_verdict(rev: dict, role: str = "") -> list[str]:
     with_conditions = verdict == "PASS WITH CONDITIONS"
     reasons = _finding_reasons(rev)
     if role == "security" and _summary_blocking(rev.get("summary")):
-        reasons.append(
-            "security: summary reports blocking findings under a passing verdict"
-        )
+        reasons.append("summary reports blocking findings under a passing verdict")
     if with_conditions and not conds:
         reasons.append("PASS WITH CONDITIONS needs at least one condition")
     for cond in conds:

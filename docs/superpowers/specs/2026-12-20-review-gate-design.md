@@ -64,7 +64,7 @@ for re-verification.
 
 ### Rounds
 
-One rule for every plugin. A target is one pull request or one task and gets at
+One rule for every plugin. A target is one pull request or, before it exists, one branch and gets at
 most 5 rounds, counted by the record's `round` (the checker rejects anything
 outside 1 to 5). A new head never resets the count. Once a pull request exists the
 `target` is `PR #<n>`; before it exists it is `branch <name>`, and rounds recorded

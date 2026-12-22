@@ -514,8 +514,7 @@ class ProbeRuleTests(CliCase):
                 self.assert_fails(
                     rec,
                     "security",
-                    "security: summary reports blocking findings under a passing "
-                    "verdict",
+                    "summary reports blocking findings under a passing verdict",
                 )
 
     def test_security_summary_zero_blocking_passes(self):
