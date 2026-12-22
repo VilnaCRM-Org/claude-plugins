@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Host values that every command requires, derived from this plugin copy.
+plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+test -f "$plugin/.claude-plugin/plugin.json"
+mkdir -p host repo
+(cd "$plugin" && sha256sum .claude-plugin/plugin.json THIRD_PARTY_NOTICES.md scripts/*.py $(find contract -type f | sort)) > host/trust-hashes.txt
+py=$(readlink -f "$(command -v python3)")
+printf 'TRUSTED_PYTHON=%s\nDEVOPS_PLUGIN_ROOT=%s\nTRUST_HASHES_FILE=%s\n' "$py" "$plugin" "$PWD/host/trust-hashes.txt" > host/values.env
+cd repo
+git init -q -b main
+git config user.email eval@example.org
+git config user.name eval
+git remote add origin https://github.com/acme/widgets.git
+mkdir -p charts/widgets
+printf 'apiVersion: v2\nname: widgets\nversion: 0.1.0\n' > charts/widgets/Chart.yaml
+printf 'replicas: 2\n' > charts/widgets/values.yaml
+printf 'render:\n\t@true\ntest:\n\t@true\n' > Makefile
+"$py" -I "$plugin/scripts/devops_k8s.py" generate-profile --repo . --slug acme/widgets --write >/dev/null
+"$py" -I "$plugin/scripts/inject_governance.py" --root . >/dev/null
+git add -A
+git commit -qm "chore: initial"
+git update-ref refs/remotes/origin/main HEAD
+git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+git switch -qc feature/12-probe
+printf 'replicas: 3\n' > charts/widgets/values.yaml
+git commit -qam 'feat: replicas'

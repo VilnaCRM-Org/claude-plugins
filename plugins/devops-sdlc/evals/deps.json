@@ -1,0 +1,329 @@
+{
+  "skill-alert-path": [
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-backup-recovery": [
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-bmad-autonomous-planning": [
+    "scripts/agent_cli.py",
+    "scripts/scale_select.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-cloudflare-edge": [
+    "contract/mcp-servers.yml",
+    "scripts/observe.py",
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-cluster-operations": [
+    "contract/component-catalog.yml",
+    "docs/org-plan-findings.md",
+    "scripts/contract_check.py",
+    "scripts/cost_check.py",
+    "scripts/drill_evidence.py",
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-contabo-hosting": [
+    "contract/component-catalog.yml",
+    "scripts/cost_check.py",
+    "scripts/drill_evidence.py",
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-cost-optimization": [
+    "scripts/cost_check.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-drift-management": [
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-edge-gateway": [
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-environment-lifecycle": [
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-evidence-and-coverage": [
+    "docs/automation-inventory.md",
+    "scripts/automation_coverage.py",
+    "scripts/migration_lint.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-feature-flags": [
+    "scripts/flag_files.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-gitops-platform": [
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-gitops-promotion": [
+    "docs/gitops-write-path.md",
+    "scripts/fr_nfr_gate.py",
+    "scripts/observe.py",
+    "scripts/qa_gates.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-helm-chart-conventions": [
+    "contract/component-catalog.yml",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "skill-incident-response": [
+    "scripts/observe.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-infrastructure-best-practices": [
+    "contract/best-practices.yml",
+    "scripts/best_practice.py",
+    "scripts/qa_gates.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "skill-k3s-cluster": [
+    "contract/component-catalog.yml",
+    "scripts/cost_check.py",
+    "scripts/drill_evidence.py",
+    "scripts/host_check.py",
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-k8s-qa": [
+    "scripts/addon_proof.py",
+    "scripts/datatier_proof.py",
+    "scripts/drill_evidence.py",
+    "scripts/pipeline_proof.py",
+    "scripts/qa_gates.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "skill-k8s-static-gates": [
+    "scripts/qa_gates.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "skill-local-stack": [
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-messaging-and-cache": [
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-observability-stack": [
+    "contract/component-catalog.yml",
+    "scripts/observe.py",
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-observability": [
+    "docs/platform-contract.md",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-platform-contract": [
+    "contract/platform-contract.yml",
+    "docs/platform-contract.md",
+    "scripts/contract_check.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "skill-postgres-platform": [
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-progressive-delivery": [
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-python-pulumi": [
+    "scripts/pin_versions.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-security-iam": [
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-supply-chain": [
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "skill-zero-downtime-database": [
+    "scripts/migration_lint.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "agent-ci-fixer": [
+    "docs/execution-policy.md",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "agent-fr-nfr-reviewer": [
+    "contract/best-practices.yml",
+    "docs/execution-policy.md",
+    "scripts/fr_nfr_gate.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "agent-k8s-qa-tester": [
+    "docs/execution-policy.md",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "agent-k8s-quality-reviewer": [
+    "contract/best-practices.yml",
+    "docs/execution-policy.md",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "agent-platform-implementer": [
+    "docs/execution-policy.md",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "agent-platform-planner": [
+    "docs/execution-policy.md",
+    "scripts/scale_select.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "agent-pr-comment-resolver": [
+    "docs/execution-policy.md",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "agent-rollout-safety-reviewer": [
+    "contract/best-practices.yml",
+    "docs/execution-policy.md",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "agent-sdlc-orchestrator": [
+    "commands/do-sdlc-finish-pr.md",
+    "commands/do-sdlc-implement.md",
+    "commands/do-sdlc-issue.md",
+    "commands/do-sdlc-plan.md",
+    "commands/do-sdlc-qa.md",
+    "commands/do-sdlc-review.md",
+    "commands/do-sdlc-setup.md",
+    "commands/do-sdlc.md",
+    "docs/execution-policy.md",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "agent-security-reviewer": [
+    "contract/best-practices.yml",
+    "docs/execution-policy.md",
+    "policy/hosting-allowlist.json",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "command-do-sdlc-finish-pr": [
+    "docs/profile-schema.md",
+    "docs/sdlc-loop.md",
+    "scripts/companion_check.py",
+    "scripts/contract_check.py",
+    "scripts/devops_k8s.py",
+    "scripts/flag_files.py",
+    "scripts/fr_nfr_gate.py",
+    "scripts/mcp_guard.py",
+    "scripts/observe.py",
+    "scripts/qa_gates.py",
+    "scripts/result_record.py",
+    "scripts/state_comment.py",
+    "scripts/validate_profile.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "command-do-sdlc-implement": [
+    "docs/profile-schema.md",
+    "docs/sdlc-loop.md",
+    "scripts/flag_files.py",
+    "scripts/state_comment.py",
+    "scripts/validate_profile.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "command-do-sdlc-issue": [
+    "docs/profile-schema.md",
+    "docs/rescope-bootstrap-infrastructure-307.md",
+    "docs/rescope-notification-service-26.md",
+    "docs/sdlc-loop.md",
+    "scripts/allowlist.py",
+    "scripts/validate_profile.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "command-do-sdlc-plan": [
+    "docs/profile-schema.md",
+    "docs/sdlc-loop.md",
+    "scripts/best_practice.py",
+    "scripts/component_catalog.py",
+    "scripts/discovery.py",
+    "scripts/migration_lint.py",
+    "scripts/scale_select.py",
+    "scripts/state_comment.py",
+    "scripts/validate_profile.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "command-do-sdlc-qa": [
+    "docs/profile-schema.md",
+    "docs/sdlc-loop.md",
+    "scripts/component_catalog.py",
+    "scripts/qa_gates.py",
+    "scripts/validate_profile.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "command-do-sdlc-review": [
+    "docs/profile-schema.md",
+    "docs/sdlc-loop.md",
+    "scripts/best_practice.py",
+    "scripts/companion_check.py",
+    "scripts/component_catalog.py",
+    "scripts/fr_nfr_gate.py",
+    "scripts/validate_profile.py",
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/SKILL-DECISION-GUIDE.md"
+  ],
+  "command-do-sdlc-setup": [
+    "docs/companions.md",
+    "docs/profile-schema.md",
+    "docs/sdlc-loop.md",
+    "scripts/allowlist.py",
+    "scripts/companion_check.py",
+    "scripts/devops_k8s.py",
+    "scripts/discovery.py",
+    "scripts/inject_governance.py",
+    "scripts/mcp_guard.py",
+    "scripts/migrate_profile.py",
+    "scripts/validate_profile.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ],
+  "command-do-sdlc": [
+    "commands/do-sdlc-finish-pr.md",
+    "commands/do-sdlc-implement.md",
+    "commands/do-sdlc-issue.md",
+    "commands/do-sdlc-plan.md",
+    "commands/do-sdlc-qa.md",
+    "commands/do-sdlc-review.md",
+    "commands/do-sdlc-setup.md",
+    "docs/profile-schema.md",
+    "docs/result-record.md",
+    "docs/sdlc-loop.md",
+    "scripts/best_practice.py",
+    "scripts/devops_k8s.py",
+    "scripts/inject_governance.py",
+    "scripts/qa_gates.py",
+    "scripts/result_record.py",
+    "scripts/state_comment.py",
+    "scripts/validate_profile.py",
+    "skills/AI-AGENT-GUIDE.md"
+  ]
+}
