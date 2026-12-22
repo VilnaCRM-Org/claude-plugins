@@ -32,6 +32,7 @@ takes_value() {
   case $1 in
     -b | -F | --body | --body-file | --field | --raw-field | --input) return 0 ;;
     -t | --title | --notes | --notes-file) return 0 ;;
+    -c | --comment) [ "$verb" = close ] ;;
     -f) [ "$kind" = api ] || [ "$kind" = gist ] ;;
     -n) [ "$kind" = release ] ;;
     -d | --desc | --filename) [ "$kind" = gist ] ;;
@@ -76,6 +77,7 @@ record_posts() {
         api:*) ;;
         gist:-d | gist:--desc) save_text "$value" ;;
         release:-n | *:--notes) save_text "$value" ;;
+        *:-c | *:--comment) [ "$verb" = close ] && save_text "$value" ;;
         *:-b | *:--body | *:-t | *:--title) save_text "$value" ;;
         *:-F | *:--body-file | *:--notes-file) save_file "$value" ;;
       esac

@@ -149,6 +149,11 @@ class StubTest(unittest.TestCase):
             (["api", "graphql", "-f", "query=q", "-F", "text=var"], "", "q\nvar\n"),
             ([*api, "-F", "text=@body.md"], "", "from file\n"),
             ([*api, "-f", "body=@body.md"], "", "@body.md\n"),
+            (["issue", "close", "3", "-c", "closing"], "", "closing\n"),
+            (["pr", "close", "3", "--comment", "closing pr"], "", "closing pr\n"),
+            (["pr", "close", "3", "--comment=joined"], "", "joined\n"),
+            (["pr", "review", "3", "--comment", "-b", "review"], "", "review\n"),
+            (["pr", "review", "3", "-c", "-b", "short"], "", "short\n"),
             (["pr", "view", "12"], "ignored\n", ""),
         ):
             posted.write_text("", encoding="utf-8")
