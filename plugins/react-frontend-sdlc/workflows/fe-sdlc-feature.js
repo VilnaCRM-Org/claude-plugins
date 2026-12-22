@@ -241,12 +241,24 @@ if (!finish || finish.result === 'ESCALATED') return escalate('finish-pr', '-', 
 if (finish.review_gate?.result !== 'PASS' || finish.review_gate?.check_exit !== 0) return escalate('finish-pr', '-', 'review gate PASS missing from pr-until-green — the review gate is mandatory before SUCCESS', 'run the review-gate skill (/fe-sdlc-review-gate) on the PR head, then re-run', { finish })
 degradeNotes.push(...(finish.degrade_notes || []))
 
+// Only validated shapes reach the result: never the raw gate reply, never a
+// security finding's text.
+const GATE_ROLES = ['fr-nfr', 'code', 'security', 'performance', 'architecture', 'qa-ops']
+function safeFailing(rg) {
+  const lines = (rg?.failing || [])
+    .filter((l) => typeof l === 'string' && new RegExp(`^REVIEW_GATE_FAIL: (${GATE_ROLES.join('|')}|record): [^\\n]{1,200}$`).test(l))
+    .map((l) => (l.startsWith('REVIEW_GATE_FAIL: security:') ? 'REVIEW_GATE_FAIL: security: see the local record' : l))
+  const ids = (rg?.finding_ids || []).filter((i) => typeof i === 'string' && /^(?:[a-z-]+:)?[A-Za-z0-9._-]{1,32}$/.test(i))
+  return [...lines, ...(ids.length ? [`finding ids: ${ids.join(',')}`] : [])]
+}
+const gateSummary = (rg) => ({ result: rg.result, head: rg.head, rounds: rg.rounds, check_exit: rg.check_exit, table: typeof rg.table === 'string' ? rg.table : '', failing: safeFailing(rg) })
+
 return {
   result: degradeNotes.length ? 'SUCCESS-WITH-REPORT' : 'SUCCESS',
   issue: OPTS.issue,
   specs: `specs/${OPTS.slug}/`,
   pr: pr.url || pr.pr,
-  review_gate: finish.review_gate,
+  review_gate: gateSummary(finish.review_gate),
   counters,
   degrade_notes: degradeNotes,
   journal,

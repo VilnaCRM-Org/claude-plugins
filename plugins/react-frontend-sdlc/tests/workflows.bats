@@ -502,3 +502,25 @@ run_wf() { # <workflow-file> <scenario-file>
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.review_gate.result == "PASS"'
 }
+
+@test "pr-until-green: the gate prompt tells the agent to expand \$P to the absolute plugin root in the checker command" {
+  run_wf fe-sdlc-pr-until-green.js pug-ready.json
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.calls[1].prompt | contains("$P expanded to the absolute plugin root in the command text") and contains("never a shell variable")'
+}
+
+@test "pr-until-green: a stray security sentence in a PASS reply never reaches the SUCCESS result" {
+  jq '(.replies[] | select(.match == "^review-gate") | .reply) += {"extra":"SQL injection in handler X","failing":["SQL injection in handler X"],"finding_ids":["security:S2"]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/stray.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/stray.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.review_gate.result == "PASS" and (.result.review_gate | has("table") and has("check_exit") and (has("body_updated") | not) and (has("extra") | not))'
+  ! echo "$output" | jq -c '.result' | grep -q "SQL injection"
+}
+
+@test "feature: a stray security sentence in the nested gate reply never reaches the SUCCESS result" {
+  jq '.workflows["react-frontend-sdlc:fe-sdlc-pr-until-green"].review_gate += {"extra":"SQL injection in handler X","failing":["SQL injection in handler X"]}' "$FX/feat-happy.json" >"$BATS_TEST_TMPDIR/fstray.json"
+  run node "$HARNESS" "$WF/fe-sdlc-feature.js" "$BATS_TEST_TMPDIR/fstray.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.review_gate.result == "PASS" and (.result.review_gate | has("table") and (has("extra") | not))'
+  ! echo "$output" | jq -c '.result' | grep -q "SQL injection"
+}

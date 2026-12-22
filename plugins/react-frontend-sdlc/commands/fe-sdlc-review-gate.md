@@ -42,7 +42,7 @@ ready until it passes on the current head commit.
    implementer runs no git: this command commits the remediation (hooks
    enabled) and pushes it, which changes the head, so each push starts the next
    round on the new head. Every record carries `plugin` `react-frontend-sdlc`,
-   `target` (`PR #<n>` when a PR exists, else the branch name), the `round`, a
+   `target` (`PR #<n>` when a PR exists, else `branch <name>`), the `round`, a
    `mode` per reviewer and a counts-only security summary. Rounds are counted per
    target: read the highest `round` of the earlier records for the same `target`
    under that directory and continue from it; a new head never resets it. The

@@ -11,7 +11,7 @@ directory, so it is never committed or pushed.
 | --- | --- | --- | --- |
 | `schema` | string | yes | Exactly `review-gate/v1` |
 | `plugin` | string | yes | Non-empty name of the plugin that ran the gate |
-| `target` | string | yes | Non-empty: `PR #<n>` once the pull request exists, `branch <name>` before it, or a task id |
+| `target` | string | yes | Non-empty: `PR #<n>` once the pull request exists, `branch <name>` before it; nothing else |
 | `head_sha` | string | yes | Full 40 lowercase hex head commit; must equal `--head` |
 | `round` | integer | yes | Gate round for this `target`, 1 to 5 (see Rounds) |
 | `reviewers` | array | yes | Exactly one entry per role, six in total |

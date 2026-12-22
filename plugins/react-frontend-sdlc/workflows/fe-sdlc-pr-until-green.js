@@ -271,6 +271,7 @@ function reviewGatePrompt(state, used) {
     `  ${CHECKER} render --record ${RECORD} --head "$(git rev-parse HEAD)"`,
     `Take the PR body with \`gh pr view ${state.pr} --json body --jq .body\`, replace its "## Review gate" section (up to the next "## " heading) with "## Review gate" plus the rendered table, or append that section when none exists, and save it with \`gh pr edit ${state.pr} --body-file <file>\`. Never put anything but the rendered table in the section.`,
     'Return result PASS only when the check exits 0, the table is non-empty and the body was updated (body_updated true); otherwise BLOCKED. Return head = `git rev-parse HEAD`, rounds = the round of the last record written, check_exit = the check exit code and table = the rendered Markdown.',
+    'Run the checker with $P expanded to the absolute plugin root in the command text (python3 "<absolute plugin root>/skills/review-gate/scripts/review_gate_check.py" …), never a shell variable, so the call matches the path-scoped allow rule.',
     'Private detail: `failing` carries only the REVIEW_GATE_FAIL lines, `finding_ids` only finding ids with their role (for example "security:S2"). Never return, log or post a security finding text; the implementer reads detail from the local record. Never edit the record to make it pass.',
   ].join('\n')
 }
@@ -297,7 +298,8 @@ const reportedRounds = (rg) => (Number.isInteger(rg?.rounds) && rg.rounds >= 1 ?
 const advanceReviewRounds = (rg) => { counters.review = Math.max(counters.review + 1, reportedRounds(rg)) }
 const short = (h) => String(h).slice(0, 7)
 
-const gateSummary = (rg) => (rg ? { result: rg.result, head: rg.head, rounds: rg.rounds, check_exit: rg.check_exit, failing: safeFailing(rg) } : null)
+// The success result carries the table too; never the raw reply.
+const gateSummary = (rg, withTable = false) => (rg ? { result: rg.result, head: rg.head, rounds: rg.rounds, check_exit: rg.check_exit, ...(withTable ? { table: typeof rg.table === 'string' ? rg.table : '' } : {}), failing: safeFailing(rg) } : null)
 
 function capEscalation() {
   return report('ESCALATED', {
@@ -508,7 +510,7 @@ while (true) {
     }
     const skipped = (state.reviewers || []).filter((r) => r.status === 'SKIPPED')
     const result = degradeNotes.size || skipped.length || unreachable.size ? 'SUCCESS-WITH-REPORT' : 'SUCCESS'
-    return report(result, { exit_condition: 'met', review_gate: gated.passed })
+    return report(result, { exit_condition: 'met', review_gate: gateSummary(gated.passed, true) })
   }
 
   if (state.verdict === 'BLOCKED') {

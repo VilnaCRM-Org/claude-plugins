@@ -32,7 +32,8 @@ CELL_CAP = 200
 SHORT_SHA = 12
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 SECURITY_SUMMARY_RE = re.compile(
-    r"[0-9]+ open(, [0-9]+ blocking)?(, [0-9]+ re-verified fixed)?"
+    r"[0-9]+ open(, (?P<blocking>[0-9]+) blocking)?"
+    r"(, [0-9]+ re-verified fixed)?"
 )
 ESCAPED = set("\\`*_[]<>&!@#|")
 ZERO_WIDTH = "\u200b"
@@ -152,6 +153,11 @@ def _security_summary_ok(summary) -> bool:
     return SECURITY_SUMMARY_RE.fullmatch(summary) is not None
 
 
+def _summary_blocking(summary) -> bool:
+    match = SECURITY_SUMMARY_RE.fullmatch(summary) if isinstance(summary, str) else None
+    return bool(match and int(match.group("blocking") or 0) > 0)
+
+
 def _list_of(rev: dict, key: str) -> list:
     value = rev.get(key)
     return value if isinstance(value, list) else []
@@ -181,7 +187,7 @@ def _finding_reasons(rev: dict) -> list[str]:
     return reasons
 
 
-def _check_verdict(rev: dict) -> list[str]:
+def _check_verdict(rev: dict, role: str = "") -> list[str]:
     verdict = rev.get("verdict")
     if verdict not in VERDICTS:
         return ["verdict must be PASS, PASS WITH CONDITIONS or FAIL"]
@@ -190,6 +196,10 @@ def _check_verdict(rev: dict) -> list[str]:
     conds = _list_of(rev, "conditions")
     with_conditions = verdict == "PASS WITH CONDITIONS"
     reasons = _finding_reasons(rev)
+    if role == "security" and _summary_blocking(rev.get("summary")):
+        reasons.append(
+            "security: summary reports blocking findings under a passing verdict"
+        )
     if with_conditions and not conds:
         reasons.append("PASS WITH CONDITIONS needs at least one condition")
     for cond in conds:
@@ -221,7 +231,7 @@ def _check_fr_nfr(rev: dict) -> list[str]:
 
 def review_reasons(rev: dict, role: str, head: str) -> list[str]:
     """All failure reasons for one reviewer entry (empty list means pass)."""
-    reasons = _check_identity(rev, role, head) + _check_verdict(rev)
+    reasons = _check_identity(rev, role, head) + _check_verdict(rev, role)
     if role == "fr-nfr":
         reasons += _check_fr_nfr(rev)
     elif "fr_nfr" in rev:
