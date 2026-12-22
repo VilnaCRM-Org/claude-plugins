@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
-# Every rust-backend-sdlc eval command fixture that writes a profile writes a
-# valid one, so a command case stops (or runs) for the reason it tests.
+# Every rust-backend-sdlc and php-backend-sdlc eval command fixture that writes a
+# profile writes a valid one, so a command case stops (or runs) for the reason it
+# tests.
 
 @test "eval command fixtures write profiles that validate-profile.sh accepts" {
   plugin="$(cd "$BATS_TEST_DIRNAME/../../../plugins/rust-backend-sdlc" && pwd)"
@@ -14,6 +15,25 @@
     checked=$((checked + 1))
   done
   [ "$checked" -ge 9 ]
+}
+
+@test "php eval command fixtures write profiles that are valid unless the case is about an invalid one" {
+  plugin="$(cd "$BATS_TEST_DIRNAME/../../../plugins/php-backend-sdlc" && pwd)"
+  checked=0
+  for fixture in "$plugin"/evals/commands/*/fixture.sh; do
+    work="$(mktemp -d "$BATS_TEST_TMPDIR/fixture.XXXXXX")"
+    (cd "$work" && bash "$fixture")
+    [ -f "$work/.claude/php-sdlc.yml" ] || continue
+    echo "# $fixture"
+    cd "$work"
+    run "$plugin/scripts/validate-profile.sh" .claude/php-sdlc.yml
+    case $fixture in
+      */sdlc-issue--stops/* | */sdlc-plan--stops/* | */sdlc-review--stops/*) [ "$status" -ne 0 ] ;;
+      *) [ "$status" -eq 0 ] ;;
+    esac
+    checked=$((checked + 1))
+  done
+  [ "$checked" -ge 7 ]
 }
 
 @test "the ci-fixer fixture gives pr-state.sh the verdict FIX" {
