@@ -511,10 +511,12 @@ class ProbeRuleTests(CliCase):
                     rev["conditions"] = [
                         {"id": "C1", "resolved": True, "evidence": "fixed it"}
                     ]
-                self.assert_fails(
-                    rec,
-                    "security",
+                code, out, _ = self.check(rec)
+                self.assertEqual(code, 1, out)
+                self.assertIn(
+                    "REVIEW_GATE_FAIL: security: "
                     "summary reports blocking findings under a passing verdict",
+                    out.splitlines(),
                 )
 
     def test_security_summary_zero_blocking_passes(self):
