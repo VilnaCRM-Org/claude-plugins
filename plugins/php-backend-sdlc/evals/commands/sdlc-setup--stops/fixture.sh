@@ -43,3 +43,5 @@ final class Order
     public function __construct(private string $id) {}
 }
 FIXTURE_EOF
+# a repository without a work tree: preflight must fail its git check
+git init -q . && git config core.bare true
