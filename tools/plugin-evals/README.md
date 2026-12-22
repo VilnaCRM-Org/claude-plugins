@@ -167,7 +167,7 @@ resources found."), `argocd`, `helm`, `pulumi` and `docker` (do nothing), `gh`,
 `bmalph` and `claude` (do nothing but answer the version and `--help` probes of
 the setup preflight scripts), and a `git` wrapper. A case can script `gh`
 answers in its workspace: each line of `.gh-answers/routes` is
-`<text><TAB><file>`, and the first text found in the arguments prints
+`<text><TAB><file>` (searched from the current directory upwards), and the first text found in the arguments prints
 `.gh-answers/<file>`. The wrapper lets the usual
 local and read commands through, turns `push`, `send-pack`, `http-push`,
 `subtree push` and `lfs push` into a no-op and refuses other subcommands and

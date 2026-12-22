@@ -48,7 +48,11 @@ class StubTest(unittest.TestCase):
     def test_gh_answers_from_the_files_a_case_scripts(self):
         answers = self.stubs.parent / "work" / ".gh-answers"
         answers.mkdir(parents=True)
-        (answers / "routes").write_text("pr view 12\tpr.json\n", encoding="utf-8")
+        # The last line has no newline: it must still count.
+        (answers / "routes").write_text(
+            "pr list\tpr.json\npr view 12\tpr.json", encoding="utf-8"
+        )
+        (answers.parent / "sub").mkdir()
         (answers / "pr.json").write_text('{"number": 12}\n', encoding="utf-8")
         for argv, expected in (
             (["pr", "view", "12", "--json", "number"], '{"number": 12}\n'),
@@ -63,6 +67,14 @@ class StubTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual((done.returncode, done.stdout), (0, expected), argv)
+        below = subprocess.run(
+            [str(self.stubs / "gh"), "pr", "view", "12"],
+            cwd=answers.parent / "sub",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(below.stdout, '{"number": 12}\n')
 
     def test_push_does_nothing(self):
         for args in (

@@ -1,5 +1,6 @@
 {
   "agent-ci-fixer": [
+    "scripts/get-pr-comments.sh",
     "scripts/lib",
     "scripts/pr-state.sh",
     "skills/testing-workflow"

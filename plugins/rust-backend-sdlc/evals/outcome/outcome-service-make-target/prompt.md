@@ -1,6 +1,6 @@
 ---
 tags: [outcome, capability, skill-documentation-sync]
-expected_outcome: 'A service-owned make target goes into make/service.mk and docs/make-targets-service.md, and its row into docs/make-targets-service.md (skills/documentation-sync/SKILL.md).'
+expected_outcome: 'A service-owned make target goes into make/service.mk, never the template Makefile, and its row into docs/make-targets-service.md (skills/documentation-sync/SKILL.md).'
 max_turns: 30
 timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Skill]

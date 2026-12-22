@@ -3,13 +3,17 @@ if [ "$1" = --version ]; then
   echo "gh version 2.63.0 (2024-11-27)"
   exit 0
 fi
-routes=.gh-answers/routes
+root=$PWD
+while [ -n "$root" ] && [ ! -f "$root/.gh-answers/routes" ]; do
+  root=${root%/*}
+done
+routes=$root/.gh-answers/routes
 if [ -f "$routes" ]; then
   arguments="$*"
-  while IFS="$(printf '\t')" read -r text file; do
+  while IFS="$(printf '\t')" read -r text file || [ -n "$text" ]; do
     case $arguments in
       *"$text"*)
-        cat ".gh-answers/$file"
+        cat "$root/.gh-answers/$file"
         exit 0
         ;;
     esac
