@@ -3,16 +3,13 @@ if [ "$1" = --version ]; then
   echo "gh version 2.63.0 (2024-11-27)"
   exit 0
 fi
-# A case may script answers in its workspace: each line of .gh-answers/routes is
-# "<text><TAB><file>", and the first text found in the arguments prints
-# .gh-answers/<file>. Without that file the stand-in stays silent.
-routes=.gh-answers/routes
+routes=.gh-cache/routes
 if [ -f "$routes" ]; then
   arguments="$*"
   while IFS="$(printf '\t')" read -r text file; do
     case $arguments in
       *"$text"*)
-        cat ".gh-answers/$file"
+        cat ".gh-cache/$file"
         exit 0
         ;;
     esac
