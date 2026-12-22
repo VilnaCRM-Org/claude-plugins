@@ -30,6 +30,7 @@ FILES = {
     "THIRD_PARTY_NOTICES.md": b"# synthetic notices\n",
     "scripts/helper.py": b"# synthetic helper\n",
     "scripts/adapter.py": 'print("café")\n'.encode(),
+    "skills/review-gate/scripts/review_gate_check.py": b"# synthetic checker\n",
     "contract/component-catalog.yml": b"components: []\n",
     "contract/best-practices.yml": b"practices: []\n",
     "contract/mcp-servers.yml": b"servers: []\n",
@@ -205,6 +206,7 @@ class ReaderTests(unittest.TestCase):
             "contract/best-practices.yml",
             "contract/mcp-servers.yml",
             "THIRD_PARTY_NOTICES.md",
+            "skills/review-gate/scripts/review_gate_check.py",
         ):
             with self.subTest(relative=relative):
                 listed = {k: v for k, v in FILES.items() if k != relative}
@@ -276,7 +278,25 @@ class ReaderTests(unittest.TestCase):
             os.close(descriptor)
         self.blocked(*self.run_reader())
 
+    def test_the_review_gate_checker_is_hashed_and_nothing_beside_it(self):
+        checker = "skills/review-gate/scripts/review_gate_check.py"
+        self.put(checker, b"# tampered checker\n")
+        self.blocked(*self.run_reader())
+        self.put(checker, FILES[checker])
+        self.put("skills/review-gate/scripts/other.py", b"x = 1\n")
+        result, output = self.run_reader()
+        self.assertEqual(output["status"], "VERIFIED", result.stdout)
+        self.assertNotIn(
+            "skills/review-gate/scripts/other.py",
+            [r["path"].removeprefix(f"{self.root}/") for r in output["files"]],
+        )
+
     def test_the_guide_describes_the_reader_by_its_listed_set(self):
+        self.assertIn(
+            "the review gate checker\n"
+            "  `skills/review-gate/scripts/review_gate_check.py`",
+            GUIDE,
+        )
         self.assertNotIn("four-file", GUIDE)
         self.assertNotIn("four matching records", GUIDE)
         self.assertIn("one\nmatching record for each listed file", GUIDE)
@@ -450,6 +470,72 @@ class GuideNamesTests(unittest.TestCase):
         commands = {p.stem for p in (PLUGIN / "commands").glob("*.md")}
         self.assertEqual(sorted(prose - plain - agents - commands - folders), [])
         self.assertGreaterEqual(len(prose & folders), 8)
+
+
+class TrustedExecutionIsVerifiedTests(unittest.TestCase):
+    """Every file a prompt runs with the trusted interpreter is in the hashed set."""
+
+    RUN = re.compile(r'"\$TRUSTED_PYTHON" -I "\$DEVOPS_PLUGIN_ROOT/([^"\s]+\.py)"')
+
+    def hashed_set(self):
+        with tempfile.TemporaryDirectory(prefix="reader-real-") as folder:
+            wanted = [
+                ".claude-plugin/plugin.json",
+                "THIRD_PARTY_NOTICES.md",
+                "skills/review-gate/scripts/review_gate_check.py",
+                *(f"scripts/{p.name}" for p in (PLUGIN / "scripts").glob("*.py")),
+                *(
+                    p.relative_to(PLUGIN).as_posix()
+                    for p in (PLUGIN / "contract").rglob("*")
+                    if p.is_file()
+                ),
+            ]
+            hashes = Path(folder) / "hashes.txt"
+            hashes.write_text(
+                "".join(
+                    f"{digest((PLUGIN / name).read_bytes())}  {name}\n"
+                    for name in sorted(wanted)
+                )
+            )
+            result = subprocess.run(
+                [sys.executable, "-I", "-", str(PLUGIN), str(hashes)],
+                input=SCRIPT,
+                text=True,
+                encoding="utf-8",
+                capture_output=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout[:300])
+            output = json.loads(result.stdout)
+        self.assertEqual(output["status"], "VERIFIED")
+        return {row["path"].removeprefix(f"{PLUGIN}/") for row in output["files"]}
+
+    def test_every_path_run_with_the_trusted_interpreter_is_hashed(self):
+        hashed = self.hashed_set()
+        self.assertIn("skills/review-gate/scripts/review_gate_check.py", hashed)
+        found = set()
+        for group in ("commands", "agents", "skills", "docs"):
+            for path in sorted((PLUGIN / group).rglob("*.md")):
+                found.update(self.RUN.findall(path.read_text(encoding="utf-8")))
+        found.update(self.RUN.findall((PLUGIN / "README.md").read_text("utf-8")))
+        found = {name for name in found if "<" not in name}
+        self.assertIn("skills/review-gate/scripts/review_gate_check.py", found)
+        for relative in sorted(found):
+            with self.subTest(path=relative):
+                self.assertIn(relative, hashed)
+
+    def test_the_lens_map_command_names_a_hashed_checker(self):
+        lenses = (
+            PLUGIN / "skills" / "review-gate" / "references" / "plugin-lenses.md"
+        ).read_text(encoding="utf-8")
+        section = lenses.split("## Checker command\n", 1)[1].split("\n## ", 1)[0]
+        (command,) = re.findall(r"(?ms)^```text\n(.*?)\n```", section)
+        self.assertEqual(
+            command,
+            '"$TRUSTED_PYTHON" -I '
+            '"$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py"',
+        )
+        self.assertIn(self.RUN.search(command).group(1), self.hashed_set())
 
 
 if __name__ == "__main__":

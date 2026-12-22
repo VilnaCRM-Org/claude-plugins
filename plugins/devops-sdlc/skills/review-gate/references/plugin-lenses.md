@@ -9,6 +9,30 @@ cluster route, and record a `null` mapping as capability-absent in
 never lower a `quality.*` value. A reviewer never runs a write verb against a
 cluster, a hosting account or a registry.
 
+## Checker command
+
+The `<checker command>` of the [review-gate skill](../SKILL.md) for this plugin is
+exactly the fenced line below. The skill appends `check|render --record ... --head
+...`. The interpreter is the host-approved `TRUSTED_PYTHON` and the script is the
+file of the plugin root that the hash-verified reader of the
+[agent guide](../../AI-AGENT-GUIDE.md#claude-and-codex-backend-contract) lists,
+so run it only after that reader returned `VERIFIED`; never use a bare `python3`.
+
+```text
+"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py"
+```
+
+The record this plugin writes carries `plugin` `devops-sdlc`, a `target` (`PR #<n>`
+for a pull request, else `issue #<N>`), the `round` that equals the reservation of
+the stage key `review-gate` in `attempts.json` (1 to 5, never reset by a new head,
+never a sixth), a `mode` per reviewer and a counts-only `security` summary. The
+record is written at `$(git rev-parse --git-dir)/review-gate/<head-sha>.json` by
+`/do-sdlc-finish-pr` and `/do-sdlc-review-gate`, which hold `Write` for that path
+only. The [sdlc-orchestrator](../../../agents/sdlc-orchestrator.md) and
+`/do-sdlc` hold no `Write`: they delegate the gate loop and the record to those two
+stage files and write none. Escalation, `BLOCKED` and iteration
+text carries only `REVIEW_GATE_FAIL` lines and finding ids and roles.
+
 ## Requirement source
 
 - The planning bundle `specs/<N>-<slug>/` written by `/do-sdlc-plan` (PRD,

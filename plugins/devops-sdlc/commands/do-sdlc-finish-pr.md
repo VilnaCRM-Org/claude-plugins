@@ -192,7 +192,14 @@ and last the record (11).
    applicable threads, the flag ladder check of step 8 passed against the published body, the platform pull request of step 9 (when there is one) ready, marked by this command or by the maintainer, the review gate passing on this same SHA, and the review and QA evidence bound to this same SHA. The review gate is the last check before the ready mark and runs on that final head, after
    the last code change is pushed. Follow the [review-gate skill](../skills/review-gate/SKILL.md): reserve each round with the atomic
    reservation under the stage key `review-gate` (five rounds, never reset, separate from A, B, C and R), run the six
-   `gate-*-reviewer` roles in isolated sessions on the head, and check the record:
+   `gate-*-reviewer` roles in isolated sessions on the head, and write their replies with `Write` into the record
+   `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`, the only file this step writes there: it sits
+   inside the git directory and is never committed or pushed. A team lead run (`/do-sdlc` or its agent) holds no `Write` and
+   delegates this step, record included, to this command. The record carries `plugin` `devops-sdlc`, `target` `PR #N` of the service pull request, the full
+   `head_sha`, `round` equal to the count reserved under the key `review-gate` (1 to 5; a new head never resets it
+   and no sixth round is started), and per reviewer `agent`, `model`, `session`, `commit`, `mode` (`full` or `delta`),
+   `verdict`, `summary` and `evidence`; the `security` summary is counts only (`<n> open[, <n> blocking][, <n>
+   re-verified fixed]`). Check the record:
 
    ```bash
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
@@ -202,12 +209,12 @@ and last the record (11).
    open condition to the `platform-implementer` agent as one task, commit and push as step 4 does, and return to step 3
    on the new head. A new push invalidates the gate, so it runs again on the final head, in delta mode for the
    reviewers that passed. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
-   `REVIEW_GATE_FAIL` lines as the blocking finding and the security role as counts only. Never edit the record to
-   make it pass. After exit 0, render the table, append it under the heading `## Review gate` to `target/do-sdlc/pr-body.md`,
+   `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding, never the text of a security
+   finding (the implementer reads that from the local record). Never edit the record to make it pass. After exit 0, render the table, append it under the heading `## Review gate` to `target/do-sdlc/pr-body.md`,
    update the body of the pull request from that file as in step 2 and fetch the published body again as in step 8, so that the soak note is still in it:
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
    Only then mark it ready with `gh pr ready

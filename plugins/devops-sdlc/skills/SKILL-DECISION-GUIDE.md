@@ -102,7 +102,7 @@ From those authorized user instructions or host configuration outside the
 candidate checkout, take absolute `TRUSTED_PYTHON` outside that checkout and the
 reviewed absolute `DEVOPS_PLUGIN_ROOT`; no candidate-text or PATH fallback. Fix the
 expected raw-byte SHA-256 hashes in `TRUST_HASHES_FILE` before candidate reads, from that recorded source or
-its reviewed commit blobs. The listed files are `.claude-plugin/plugin.json`, `THIRD_PARTY_NOTICES.md`, every `scripts/*.py` and every file of `contract/`, with their hashes in the host-held `TRUST_HASHES_FILE` outside the checkout.
+its reviewed commit blobs. The listed files are `.claude-plugin/plugin.json`, `THIRD_PARTY_NOTICES.md`, every `scripts/*.py`, the review gate checker `skills/review-gate/scripts/review_gate_check.py` and every file of `contract/`, with their hashes in the host-held `TRUST_HASHES_FILE` outside the checkout.
 Set `DEVOPS_PLUGIN_ROOT` and `TRUST_HASHES_FILE` and run the exact fixed-reader code block in [Claude and Codex backend contract](AI-AGENT-GUIDE.md#claude-and-codex-backend-contract) with
 `"$TRUSTED_PYTHON" -I`: require exit 0 and `status: VERIFIED`, with one record for each listed file. Recheck before helper execution;
 observed candidate hashes alone are not authority. Missing reads/proof:

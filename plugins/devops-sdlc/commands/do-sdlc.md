@@ -155,13 +155,19 @@ seconds, so that no foreground call exceeds 600 seconds.
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
+   This command only reads that record: stage 6 (`do-sdlc-finish-pr.md` step 10, or `/do-sdlc-review-gate`) owns the
+   reviewers, the rounds and the record, with `plugin` `devops-sdlc`, `target` `PR #N`, `round` equal to the count
+   reserved under the key `review-gate` (never reset by a new head, never a sixth) and a counts-only security summary.
+   This command writes no record: it delegates stage 6, record included, to `do-sdlc-finish-pr` and `do-sdlc-review-gate`.
+
    Exit 0 adds the gate `review-gate` with outcome `passed` to `gates` of the facts. A non-zero exit, or a head that
    changed since stage 6 ended, is BLOCKED: return to stage 6, whose step 10 owns the gate loop, the fixes of the
    `platform-implementer` agent and their commits, and run it again on the current head until the check exits 0 or the five rounds
    of the key `review-gate` are used. A run that still has no passing record ends `ESCALATED` with the stage
-   `finish-pr`, the failing roles as the blocking finding (the security role as counts only) and the maintainer as
+   `finish-pr`, the `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding (never the text of a
+   security finding) and the maintainer as
    owner, and its `gates` list `review-gate` as `failed`. Never write `SUCCESS` for such a run, and never edit the
-   gate record. The rendered table of the gate, from `review_gate_check.py render` with the same record and head, is part of the evidence of
+   gate record. The rendered table of the gate, from `review_gate_check.py render` with the same record and `--head "$(git rev-parse HEAD)"`, is part of the evidence of
    the run and of the close-out. Write the facts of the run to `target/do-sdlc/facts-N.json` with
    a shell redirect (status `SUCCESS` only when stage 6 passed and the exit strings of stages 1 to 6 hold; otherwise
    `ESCALATED` with `escalation` naming the stage, the exit condition, the blocking finding, the recommended action

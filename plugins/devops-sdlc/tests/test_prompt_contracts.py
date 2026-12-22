@@ -1150,13 +1150,13 @@ ROSTER = {
     "rollout-safety-reviewer": ("opus", REVIEWER),
     "sdlc-orchestrator": ("opus", REVIEWER | {"Task"}),
 }
-# The six reviewers of the shared review gate: the routing table of the gate, whose
-# security and FR/NFR roles run on fable. The agent files are synced from
+# The six reviewers of the shared review gate: the routing table of the gate, all on
+# opus (no fable anywhere). The agent files are synced from
 # shared/review-gate and are never edited here.
 GATE_ROSTER = {
-    "gate-fr-nfr-reviewer": ("fable", REVIEWER),
+    "gate-fr-nfr-reviewer": ("opus", REVIEWER),
     "gate-code-reviewer": ("opus", REVIEWER),
-    "gate-security-reviewer": ("fable", REVIEWER),
+    "gate-security-reviewer": ("opus", REVIEWER),
     "gate-performance-reviewer": ("opus", REVIEWER),
     "gate-architecture-reviewer": ("opus", REVIEWER),
     "gate-qa-ops-reviewer": ("opus", REVIEWER),
@@ -1642,11 +1642,12 @@ class AgentRosterTests(unittest.TestCase):
             re.findall(r"^\| `[a-z-]+` \| `(gate-[a-z-]+)` \| `(\w+)` \|$", table, re.M)
         )
         self.assertEqual(routed, {n: m for n, (m, _) in GATE_ROSTER.items()})
-        self.assertEqual({m for m in routed.values()}, {"fable", "opus"})
+        self.assertEqual({m for m in routed.values()}, {"opus"})
         workflow = (
             PLUGIN.parents[1] / ".github/workflows/devops-quality.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn("gate-*-reviewer.md", workflow)
+        self.assertIn("sonnet|opus", workflow)
+        self.assertNotIn("fable", workflow)
 
     def test_reviewers_the_qa_tester_and_the_lead_hold_no_write_or_edit(self):
         for name in (
@@ -1848,12 +1849,6 @@ class GrepTests(unittest.TestCase):
                     and inside
                     and info == "yaml"
                     and line.strip().startswith(WORKFLOW_PYTHON)
-                ) or (
-                    # The synced review-gate skill states the checker command once for
-                    # every plugin; this plugin's own files use the trusted form.
-                    path == SKILLS / "review-gate" / "SKILL.md"
-                    and inside
-                    and "review_gate_check.py" in line
                 )
                 with self.subTest(path=path.name, line=number):
                     self.assertTrue(template)
@@ -2003,10 +1998,7 @@ class PluginQualityConformanceTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(frontmatter(AGENTS / f"{name}.md")["model"], model)
         self.assertEqual(len(set(ROSTER) - sonnet), 6)
-        self.assertEqual(
-            {n for n, (model, _) in GATE_ROSTER.items() if model == "fable"},
-            {"gate-fr-nfr-reviewer", "gate-security-reviewer"},
-        )
+        self.assertEqual({model for model, _ in GATE_ROSTER.values()}, {"opus"})
 
 
 if __name__ == "__main__":

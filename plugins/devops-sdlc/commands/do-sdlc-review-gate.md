@@ -1,7 +1,7 @@
 ---
 description: "Run the shared six-reviewer review gate on a pull request or branch head, loop every finding through the implementer within five rounds and print the verdict table."
 argument-hint: "[PR-URL | PR-number | branch] [--run ID]"
-allowed-tools: ["Bash", "Read", "Glob", "Grep", "Task"]
+allowed-tools: ["Bash", "Read", "Write", "Glob", "Grep", "Task"]
 ---
 
 # /do-sdlc-review-gate — standalone review gate
@@ -11,8 +11,8 @@ the six independent reviewers `fr-nfr`, `code`, `security`, `performance`, `arch
 isolated session, on the same head commit. The gate is a blocking prerequisite of `/do-sdlc-finish-pr` and `/do-sdlc`;
 use this command to run it early or to run it again after a manual push. It is additional to `/do-sdlc-review`, the
 FR/NFR gate status and the per-stage reviewers, and it is final: no pull request is marked ready and no run reports
-`SUCCESS` until it passes on the current head. The command holds no `Write` or `Edit` tool: it edits no file, and
-every fix is made by the `platform-implementer` agent. The exit string, byte-identical in this command and in `docs/sdlc-loop.md`, is `review gate passed: six reviewers PASS on the head SHA`.
+`SUCCESS` until it passes on the current head. The command holds `Write` for one file only, the gate record under the git directory
+(step 3), and no `Edit` tool: it edits no other file, and every fix is made by the `platform-implementer` agent. The exit string, byte-identical in this command and in `docs/sdlc-loop.md`, is `review gate passed: six reviewers PASS on the head SHA`.
 
 ## Inputs
 
@@ -60,9 +60,14 @@ this command never commits a change of its own, only the fix of the implementer.
    `devops-sdlc:gate-code-reviewer`, `devops-sdlc:gate-security-reviewer`, `devops-sdlc:gate-performance-reviewer`,
    `devops-sdlc:gate-architecture-reviewer` and `devops-sdlc:gate-qa-ops-reviewer`. Each prompt carries only the
    repository, the base and head commits, the requirement source and the lens map; never the summary of the
-   implementer or the verdict of another reviewer. Write the replies into the record
-   `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`, which stays inside the git directory and is
-   never committed or pushed.
+   implementer or the verdict of another reviewer. Write the replies with `Write` into the record
+   `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`, the only path this command writes: it stays
+   inside the git directory and is never committed or pushed. The record carries `plugin` `devops-sdlc`, `target`
+   `PR #N` (for a branch without a pull request, `branch <name>`), the full `head_sha`, `round` equal to the count
+   reserved in this step under the key `review-gate` (1 to 5; a new head never resets it, no sixth round is ever
+   started), and per reviewer `agent`, `model`, `session`, `commit`, `mode` (`full` or `delta`), `verdict`, `summary`
+   and `evidence`. The `security` summary is counts only (`<n> open[, <n> blocking][, <n> re-verified fixed]`) and
+   every detail stays in `evidence` and `findings`.
 4. Check the record on the current head:
 
    ```bash
@@ -78,12 +83,13 @@ this command never commits a change of its own, only the fix of the implementer.
    starts the next round: reserve it, run the failed reviewers and those with open conditions in full mode and the
    reviewers that passed in delta mode, and check again. A new push after a pass invalidates it, so the check always
    names the head it is run on. A fifth failing round is never followed by a sixth: the run ends `ESCALATED`, owner
-   the maintainer, with the failing roles and their reasons as the blocking finding.
+   the maintainer, with the `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding, never the
+   text of a security finding.
 6. Print the verdict, the head SHA, the table and the rounds. Render the table for the pull request body or the
    close-out record:
 
    ```bash
-   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+   "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
    A security finding never reaches the table, a comment or a commit message: the security row carries counts only.
@@ -119,8 +125,8 @@ stage: do-sdlc-review-gate
 iteration: <used>/5
 exit_condition: review gate passed: six reviewers PASS on the head SHA
 status: NOT MET
-blocking_finding: <the failing roles with their reasons, the security role as counts only, for example a FAIL verdict still open after round five or a head that is not pushed>
-iteration_log: <rounds, the REVIEW_GATE_FAIL and REVIEW_GATE_RERUN lines, log paths and the head SHA>
+blocking_finding: <the REVIEW_GATE_FAIL lines and the finding ids and roles, never security finding text, for example a FAIL verdict still open after round five or a head that is not pushed>
+iteration_log: <rounds as the record round, the REVIEW_GATE_FAIL and REVIEW_GATE_RERUN lines, finding ids and roles only, log paths and the head SHA>
 recommended_action: owner: <the maintainer who can fix it>; <the concrete fix, owner decision or missing input>
 === END ===
 ```

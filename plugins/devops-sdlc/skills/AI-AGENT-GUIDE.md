@@ -124,7 +124,8 @@ configuration outside the candidate checkout, and record their authority:
 - `TRUST_HASHES_FILE`: the absolute path of a host-held file outside the plugin
   directory. Each line is a lowercase SHA-256 of a file, two spaces and the path
   of that file relative to the plugin directory. It lists `.claude-plugin/plugin.json`,
-  `THIRD_PARTY_NOTICES.md`, every `scripts/*.py` and every file of `contract/`,
+  `THIRD_PARTY_NOTICES.md`, every `scripts/*.py`, the review gate checker
+  `skills/review-gate/scripts/review_gate_check.py` and every file of `contract/`,
   and nothing else. Fix it from that trusted source or reviewed commit blobs
   before reading candidate files; an observed candidate hash alone is not authority.
 
@@ -212,7 +213,11 @@ def walk(directory, name):
 
 
 def tree(root):
-    found = [".claude-plugin/plugin.json", "THIRD_PARTY_NOTICES.md"]
+    found = [
+        ".claude-plugin/plugin.json",
+        "THIRD_PARTY_NOTICES.md",
+        "skills/review-gate/scripts/review_gate_check.py",
+    ]
     for folder, only_python in (("scripts", True), ("contract", False)):
         child = open_directory([folder], root)
         try:
