@@ -114,7 +114,8 @@ restarted around, or tampered with — a trip is a human-attention signal,
 and resetting it discards the evidence. The review gate is the third: no
 finish step, ready-for-review mark or SUCCESS report exists until
 `review_gate_check.py check` exits 0 on the current head; a push after the
-check changes the head and invalidates it. It is additional to the FR/NFR and
+check changes the head and invalidates it. The gate has 5 rounds per PR in
+total (the record's `round`, never reset by a new head). It is additional to the FR/NFR and
 accessibility gates and never replaces them.
 
 ## Resumability
@@ -135,7 +136,7 @@ satisfied and the run skips to stage 2; stage 1 repeats the same dedup
 search before creating, so no duplicate is opened even on a racing
 re-run. Later stages are detected the same artifact-first way:
 `specs/<slug>/` completeness and readiness PASS, Ralph's `EXIT_SIGNAL`
-success, the zero-findings review/a11y-gate record, the QA verdict, and
+success, the zero-findings review-stage record (with the a11y gate result), the QA verdict, and
 PR/check/comment state. A review-clean run whose QA verdict is FAIL
 resumes at stage 3 (loop-back) while stage 3 budget remains.
 

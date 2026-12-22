@@ -18,8 +18,9 @@ export const meta = {
 // ---------------------------------------------------------------------------
 // Arguments: a PR number, a PR URL, "<n> --reviewers cubic", or an object
 // { pr, reviewers, requiredChecks, maxFixRounds, maxWaitRounds, maxGateRounds,
-// waitSeconds, maxReviewGateRounds }. The FR/NFR gate and the review gate have no
-// opt-out: both are required on every PR.
+// waitSeconds }. The FR/NFR gate and the review gate have no opt-out: both are
+// required on every PR. The review gate round cap is fixed at 5 per PR (see
+// REVIEW_GATE_MAX_ROUNDS) and is not an option.
 // ---------------------------------------------------------------------------
 const OPTS = {
   pr: null,
@@ -29,7 +30,6 @@ const OPTS = {
   maxWaitRounds: 6,
   maxRequestRounds: 3,
   maxGateRounds: 3,
-  maxReviewGateRounds: 3,
   waitSeconds: 540,
 }
 function readArgs(raw) {
@@ -50,6 +50,12 @@ function readArgs(raw) {
   }
 }
 readArgs(args)
+
+// One rule for every plugin: a target (this PR) gets at most 5 review-gate
+// rounds in total, counted by the record's `round`. Outer re-runs and new heads
+// never reset the count and round 6 is never started.
+const REVIEW_GATE_MAX_ROUNDS = 5
+const GATE_ROLES = ['fr-nfr', 'code', 'security', 'performance', 'architecture', 'qa-ops']
 
 // ---------------------------------------------------------------------------
 // Prompt building blocks. Every agent resolves the plugin root itself: the
@@ -225,55 +231,94 @@ function publishPrompt(state, iteration, changes) {
 
 const REVIEW_GATE_SCHEMA = {
   type: 'object',
-  required: ['result', 'head', 'rounds', 'check_exit'],
+  required: ['result', 'head', 'rounds', 'check_exit', 'table', 'body_updated'],
   properties: {
     result: { type: 'string', enum: ['PASS', 'BLOCKED'] },
     head: { type: 'string' },
-    rounds: { type: 'integer' },
+    rounds: { type: 'integer', minimum: 1, maximum: REVIEW_GATE_MAX_ROUNDS },
     check_exit: { type: 'integer' },
     table: { type: 'string' },
+    body_updated: { type: 'boolean' },
+    // Private detail rule: only REVIEW_GATE_FAIL lines and finding ids with roles.
+    // Never a security finding's text.
     failing: { type: 'array', items: { type: 'string' } },
+    finding_ids: { type: 'array', items: { type: 'string' } },
   },
 }
 
-function reviewGatePrompt(state, round) {
+const CHECKER = 'python3 "$P/skills/review-gate/scripts/review_gate_check.py"'
+const RECORD = '"$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"'
+
+function reviewGatePrompt(state, used) {
+  const next = used + 1
   return [
     PLUGIN_ROOT,
     '',
-    `review_gate run ${round}/${OPTS.maxReviewGateRounds} on PR #${state.pr} (${state.url || ''}), head ${state.head}.`,
+    `review_gate on PR #${state.pr} (${state.url || ''}), head ${state.head}. Rounds already used for this PR: ${used}/${REVIEW_GATE_MAX_ROUNDS}. The next record has round ${next}.`,
+    `Outer re-runs: this workflow may be a re-run, so first read the records under "$(git rev-parse --git-dir)/review-gate/" whose target is "PR #${state.pr}"; the rounds used are the higher of ${used} and the highest record round. Use that number for the next round (highest + 1). When it is already ${REVIEW_GATE_MAX_ROUNDS}, do not start a round: return result BLOCKED with rounds ${REVIEW_GATE_MAX_ROUNDS} and check_exit 1.`,
+    `Round rule: the PR gets ${REVIEW_GATE_MAX_ROUNDS} rounds in total, counted by the record's round (records whose target is "PR #${state.pr}"). A new head never resets the count. Never start round ${REVIEW_GATE_MAX_ROUNDS + 1}; a failing round ${REVIEW_GATE_MAX_ROUNDS} ends BLOCKED.`,
     'Run the review-gate skill as "$P/skills/review-gate/SKILL.md" describes: six isolated reviewers (fr-nfr, code, security, performance, architecture, qa-ops) on the head commit, with the lens map in "$P/skills/review-gate/references/plugin-lenses.md".',
-    'Route every FAIL finding and open condition to the react-implementer agent, commit with hooks enabled and push (never force-push, never --no-verify), then re-run the reviewers per the skill loop. Stop at the skill round cap of 5.',
+    `Each record carries plugin "react-frontend-sdlc", target "PR #${state.pr}", the round, the full 40-hex head_sha and commit values, and per reviewer a mode. The security summary is counts-only, e.g. "0 open, 3 re-verified fixed".`,
+    `Modes: read the earlier records for this target under "$(git rev-parse --git-dir)/review-gate/". A reviewer that passed an earlier head with no open condition re-runs in mode "delta" with reviewed_commit = the head it passed (it reviews reviewed_commit..head only). A reviewer that failed or had an open condition, and any reviewer without an earlier pass, runs in mode "full".`,
+    'Route every FAIL finding and open condition to the react-implementer agent, commit with hooks enabled and push (never force-push, never --no-verify), then re-run the reviewers per the skill loop on the new head.',
     'When the loop ends, verify the record on the CURRENT head:',
-    '  python3 "$P/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"',
-    'Then render the table with the same script (`render --record ...`).',
-    'Return result PASS only when the check exits 0; otherwise BLOCKED with the failing REVIEW_GATE_FAIL lines in `failing`. Return head = `git rev-parse HEAD`, rounds used, check_exit = the check exit code, and table = the rendered Markdown. Never edit the record to make it pass and never post vulnerability details.',
+    `  ${CHECKER} check --record ${RECORD} --head "$(git rev-parse HEAD)"`,
+    'On exit 0 render the table and write it to the PR body:',
+    `  ${CHECKER} render --record ${RECORD} --head "$(git rev-parse HEAD)"`,
+    `Take the PR body with \`gh pr view ${state.pr} --json body --jq .body\`, replace its "## Review gate" section (up to the next "## " heading) with "## Review gate" plus the rendered table, or append that section when none exists, and save it with \`gh pr edit ${state.pr} --body-file <file>\`. Never put anything but the rendered table in the section.`,
+    'Return result PASS only when the check exits 0, the table is non-empty and the body was updated (body_updated true); otherwise BLOCKED. Return head = `git rev-parse HEAD`, rounds = the round of the last record written, check_exit = the check exit code and table = the rendered Markdown.',
+    'Private detail: `failing` carries only the REVIEW_GATE_FAIL lines, `finding_ids` only finding ids with their role (for example "security:S2"). Never return, log or post a security finding text; the implementer reads detail from the local record. Never edit the record to make it pass.',
   ].join('\n')
 }
 
+// Only validated shapes reach an escalation: REVIEW_GATE_FAIL lines (the
+// security reason is replaced) and bare finding ids.
+function safeFailing(rg) {
+  const lines = (rg?.failing || [])
+    .filter((l) => typeof l === 'string' && new RegExp(`^REVIEW_GATE_FAIL: (${GATE_ROLES.join('|')}|record): [^\\n]{1,200}$`).test(l))
+    .map((l) => (l.startsWith('REVIEW_GATE_FAIL: security:') ? 'REVIEW_GATE_FAIL: security: see the local record' : l))
+  const ids = (rg?.finding_ids || []).filter((i) => typeof i === 'string' && /^(?:[a-z-]+:)?[A-Za-z0-9._-]{1,32}$/.test(i))
+  return [...lines, ...(ids.length ? [`finding ids: ${ids.join(',')}`] : [])]
+}
+
+const tableOk = (t) => typeof t === 'string' && t.trim().length > 0 && t.includes('|') && GATE_ROLES.every((r) => t.includes(r))
+
 // The six-reviewer review gate is the final blocking step: SUCCESS requires a
-// PASS recorded on the head the sensor reported. A gate that pushed fixes moved
-// the head, so the loop re-reads the PR (CI, threads, FR/NFR gate, reviewers)
-// and the gate runs again on the new head.
+// PASS recorded on the head the sensor reported, with the rendered table written
+// to the PR body. A gate that pushed fixes moved the head, so the loop re-reads
+// the PR (CI, threads, FR/NFR gate, reviewers); the PASS already recorded on the
+// new head is reused, anything else runs the gate again from the next round.
 async function runReviewGate() {
-  if (counters.review >= OPTS.maxReviewGateRounds) {
+  if (counters.review >= REVIEW_GATE_MAX_ROUNDS) {
     return report('ESCALATED', {
-      escalation: escalation(`review gate did not settle on a stable head after ${OPTS.maxReviewGateRounds} runs (last head ${String(state.head).slice(0, 7)})`, 'read the review-gate record under .git/review-gate/, resolve the failing reviewers by hand, then re-run'),
+      escalation: escalation(`review gate used all ${REVIEW_GATE_MAX_ROUNDS} rounds for PR #${state.pr} (last head ${String(state.head).slice(0, 7)}); round ${REVIEW_GATE_MAX_ROUNDS + 1} is never started`, 'read the review-gate records under .git/review-gate/, resolve the failing reviewers by hand; a human decides how to continue'),
     })
   }
-  counters.review += 1
   phase('Review gate')
   const rg = await agent(reviewGatePrompt(state, counters.review), {
-    label: `review-gate ${counters.review}/${OPTS.maxReviewGateRounds}`,
+    label: `review-gate ${counters.review + 1}/${REVIEW_GATE_MAX_ROUNDS}`,
     phase: 'Review gate',
     schema: REVIEW_GATE_SCHEMA,
   })
-  if (!rg || rg.result !== 'PASS' || rg.check_exit !== 0) {
+  const rounds = Number.isInteger(rg?.rounds) ? rg.rounds : null
+  if (rounds !== null && rounds > REVIEW_GATE_MAX_ROUNDS) {
     return report('ESCALATED', {
-      escalation: escalation(`review gate BLOCKED on head ${String(state.head).slice(0, 7)} — ${(rg?.failing || []).join('; ') || 'no result'}`, 'resolve the failing reviewers (owner decision or fix), then re-run; the review gate is mandatory and cannot be skipped'),
-      review_gate: rg || null,
+      escalation: escalation(`review gate reported round ${rounds}, above the cap of ${REVIEW_GATE_MAX_ROUNDS}`, 'the gate must never start round 6; inspect the records under .git/review-gate/ by hand'),
     })
   }
-  note(`review gate ${counters.review}/${OPTS.maxReviewGateRounds} → PASS rounds=${rg.rounds} head=${String(rg.head).slice(0, 7)}`)
+  if (rounds !== null && rounds >= 1) counters.review = Math.max(counters.review, rounds)
+  if (!rg || rg.result !== 'PASS' || rg.check_exit !== 0) {
+    return report('ESCALATED', {
+      escalation: escalation(`review gate BLOCKED on head ${String(state.head).slice(0, 7)} — ${safeFailing(rg).join('; ') || 'no result'}`, 'resolve the failing reviewers (owner decision or fix), then re-run; the review gate is mandatory and cannot be skipped'),
+      review_gate: rg ? { result: rg.result, head: rg.head, rounds: rg.rounds, check_exit: rg.check_exit, failing: safeFailing(rg) } : null,
+    })
+  }
+  if (!tableOk(rg.table) || rg.body_updated !== true) {
+    return report('ESCALATED', {
+      escalation: escalation(`review gate PASS on head ${String(state.head).slice(0, 7)} without a rendered table in the PR body`, 'run /fe-sdlc-review-gate, render the table with --head and write the "## Review gate" section by hand, then re-run'),
+    })
+  }
+  note(`review gate round ${counters.review}/${REVIEW_GATE_MAX_ROUNDS} → PASS head=${String(rg.head).slice(0, 7)}`)
   return { passed: rg }
 }
 
@@ -291,7 +336,7 @@ function note(line) { journal.push(line); log(line) }
 function escalation(finding, action) {
   return [
     '=== SDLC ESCALATION ===',
-    `stage: pr-until-green   iteration: fix ${counters.fix}/${OPTS.maxFixRounds}, gate ${counters.gate}/${OPTS.maxGateRounds}, wait ${counters.wait}/${OPTS.maxWaitRounds}, request ${counters.request}/${OPTS.maxRequestRounds}, review_gate ${counters.review}/${OPTS.maxReviewGateRounds}`,
+    `stage: pr-until-green   iteration: fix ${counters.fix}/${OPTS.maxFixRounds}, gate ${counters.gate}/${OPTS.maxGateRounds}, wait ${counters.wait}/${OPTS.maxWaitRounds}, request ${counters.request}/${OPTS.maxRequestRounds}, review_gate ${counters.review}/${REVIEW_GATE_MAX_ROUNDS}`,
     'exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved review threads + every reachable AI reviewer approves the head + review gate PASS on the head',
     'status: NOT MET',
     `blocking_finding: ${finding}`,
@@ -404,6 +449,7 @@ async function runGate() {
 }
 
 let requestsForHead = 0
+let passedGate = null
 let lastHead = null
 
 state = await snapshot(0)
@@ -419,8 +465,11 @@ while (true) {
     if (!['green', 'none'].includes(state.ci.status) || state.fr_nfr?.status !== 'success' || state.unresolved.total > 0 || state.reviewers.some((r) => !['APPROVED', 'SKIPPED'].includes(r.status))) {
       return report('ESCALATED', { escalation: escalation('sensor reported READY with contradicting facts', 'upgrade the plugin; the sensor and the workflow disagree') })
     }
-    const gated = await runReviewGate()
+    // A PASS already recorded on this very head (the gate pushed fixes, the PR was
+    // re-read and is READY again) is reused: no new round is spent.
+    const gated = passedGate && passedGate.head === state.head ? { passed: passedGate } : await runReviewGate()
     if (!gated.passed) return gated
+    passedGate = gated.passed
     if (gated.passed.head !== state.head) {
       note(`review gate moved the head ${String(state.head).slice(0, 7)} → ${String(gated.passed.head).slice(0, 7)}; re-reading the PR`)
       state = await snapshot(0)

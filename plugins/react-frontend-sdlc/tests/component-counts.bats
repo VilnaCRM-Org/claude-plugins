@@ -204,7 +204,10 @@ assert_frontmatter_keys() {
   grep -q 'review-gate/SKILL.md' "$f"
   grep -q 'review_gate_check.py\" check --record' "$f"
   grep -q 'review_gate_check.py\" render --record\|(`render --record' "$f"
-  grep -q 'review_gate iteration <d>/5' "$f"
+  grep -q 'review_gate <d>/5' "$f"
+  tr '\n' ' ' <"$f" | tr -s ' ' | grep -q '5 rounds in total'
+  grep -q -- '--head "\$(git rev-parse HEAD)"' "$f"
+  grep -q '## Review gate' "$f"
   grep -q 'review gate PASS on the head' "$f"
   grep -q 'review gate BLOCKED' "$f"
   # the gate step comes after the final-status sensor step
@@ -255,4 +258,38 @@ assert_frontmatter_keys() {
       return 1
     fi
   done
+}
+
+@test "review-gate: ONE round rule — 5 rounds per PR by the record's round, never reset, no round 6 — in every place" {
+  for f in commands/fe-sdlc-finish-pr.md commands/fe-sdlc.md commands/fe-sdlc-review-gate.md docs/workflows.md docs/sdlc-loop.md; do
+    tr '\n' ' ' <"$PLUGIN_ROOT/$f" | tr -s ' ' | grep -qiE '5 rounds (per|for this) (PR|target)|5 rounds in total|rounds? 6|round 6' \
+      || { echo "no 5-round rule in $f"; return 1; }
+  done
+  ! grep -rn 'maxReviewGateRounds' "$PLUGIN_ROOT/workflows" "$PLUGIN_ROOT/docs" "$PLUGIN_ROOT/commands"
+  ! grep -rn 'review_gate iteration <d>' "$PLUGIN_ROOT/commands" "$PLUGIN_ROOT/docs"
+  grep -q 'REVIEW_GATE_MAX_ROUNDS = 5' "$PLUGIN_ROOT/workflows/fe-sdlc-pr-until-green.js"
+}
+
+@test "review-gate: the stage-4 record is the zero-findings review-stage record, never a review-gate record" {
+  grep -q 'zero-findings review-stage record' "$PLUGIN_ROOT/commands/fe-sdlc.md"
+  ! grep -rn 'zero-findings review-gate record\|zero-findings review/a11y-gate record' "$PLUGIN_ROOT" --include='*.md' --include='*.js' --exclude-dir=tests
+}
+
+@test "review-gate: plugin lens map carries the Checker command, exactly the allowlisted quoted form" {
+  f="$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md"
+  grep -qx '## Checker command' "$f"
+  grep -qxF 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py"' "$f"
+}
+
+@test "review-gate: every render call site passes --head" {
+  for f in commands/fe-sdlc-review-gate.md commands/fe-sdlc-finish-pr.md workflows/fe-sdlc-pr-until-green.js; do
+    grep -h 'render --record' "$PLUGIN_ROOT/$f" | grep -qF -- '--head' || { echo "render without --head in $f"; return 1; }
+    ! grep -h 'render --record' "$PLUGIN_ROOT/$f" | grep -vF -- '--head' | grep -q 'review_gate_check.py'
+  done
+}
+
+@test "setup docs: python3 >= 3.10 is a prerequisite and a release changelog gap is declared" {
+  grep -q 'python3` ≥ 3.10' "$PLUGIN_ROOT/README.md"
+  grep -q 'gate-python' "$PLUGIN_ROOT/scripts/setup-preflight.sh"
+  grep -q 'Changelog entries for 0.2.0 to 0.5.0 were not recorded' "$PLUGIN_ROOT/docs/release-process.md"
 }

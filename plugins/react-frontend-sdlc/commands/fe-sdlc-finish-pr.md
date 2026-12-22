@@ -243,16 +243,25 @@ other missing external capability degrades with a report instead of failing
    ```
 
    - Exit 0 — the gate passed on this head. Render the table with the same
-     script (`render --record ...`) and put it in the PR description
-     (`gh pr edit`). Only now is the PR finished.
+     script (`render --record ... --head "$(git rev-parse HEAD)"`) and write it
+     as a `## Review gate` section of the PR description (`gh pr edit`). Only now
+     is the PR finished.
    - Non-zero — BLOCKED for this head: route the findings, push, and run the
      gate again. A push after the gate (including the gate's own fixes)
      changes the head and invalidates the record, so re-run step 5 on the new
      head first (CI, the FR/NFR gate and comments can move), then step 6
-     again. One gate run-fix-push cycle is one iteration of counter D
-     (`review_gate iteration <d>/5`). An exhausted counter, or a gate that
-     ends `## Review Gate: BLOCKED`, escalates — the gate is never skipped
-     and its record is never edited to pass.
+     again. Counter D is the review-gate round budget of this PR: 5 rounds in
+     total, counted by the record's `round` for target `PR #<n>` (`review_gate
+     <d>/5`, `d` = the highest round written). It is carried across every
+     re-run of steps 5 and 6 and a new head never resets it; round 6 is never
+     started. Each record carries `plugin` `react-frontend-sdlc`, the `target`,
+     the `round`, a `mode` per reviewer and a counts-only security summary. A
+     reviewer that passed the previous head re-runs in `delta` mode with its
+     `reviewed_commit`; a reviewer that failed or had an open condition runs in
+     `full` mode. An exhausted counter, or a gate that ends
+     `## Review Gate: BLOCKED`, escalates with only the `REVIEW_GATE_FAIL`
+     lines and finding ids — the gate is never skipped, its record is never
+     edited to pass and security finding text never leaves the local record.
 
    Always print: PR URL, checks state, FR/NFR gate state, review gate state
    with the rendered table, unresolved count, counters used (`A <a>/5`,
@@ -272,8 +281,8 @@ source when no reviewer app exists (NFR-4).
 ## Iteration guard
 
 FOUR separate counters: `ci_fix <a>/5` and `comment_resolution <b>/5`
-(`MAX_ITERATIONS=5` each), `fr_nfr_gate <c>/3`, and `review_gate <d>/5`. Restate the active counter every turn.
-Budgets are independent — spending one never consumes the other, and
+(`MAX_ITERATIONS=5` each), `fr_nfr_gate <c>/3`, and `review_gate <d>/5` (rounds of this PR in total, see step 6). Restate the
+active counter every turn. Budgets are independent — spending one never consumes the other, and
 exhausting any one escalates.
 
 ## Failure escalation

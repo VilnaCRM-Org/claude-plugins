@@ -28,6 +28,8 @@ remediation):
 - Docker — the dev, test, lint, and Lighthouse stack runs in containers
   through the project's Make targets
 - `yq`, or `python3` with PyYAML
+- `python3` ≥ 3.10 (stdlib only) for the review gate checker, even when `yq` and
+  `jq` cover YAML and JSON; `scripts/setup-preflight.sh` fails without it
 
 ## Install
 

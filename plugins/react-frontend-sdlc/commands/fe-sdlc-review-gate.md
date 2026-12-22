@@ -41,7 +41,14 @@ ready until it passes on the current head commit.
    open condition to a `react-implementer` subagent (Task tool). The
    implementer runs no git: this command commits the remediation (hooks
    enabled) and pushes it, which changes the head, so each push starts the next
-   round on the new head.
+   round on the new head. Every record carries `plugin` `react-frontend-sdlc`,
+   `target` (`PR #<n>` when a PR exists, else the branch name), the `round`, a
+   `mode` per reviewer and a counts-only security summary. Rounds are counted per
+   target: read the highest `round` of the earlier records for the same `target`
+   under that directory and continue from it; a new head never resets it. A
+   reviewer that passed the previous head re-runs in `delta` mode with its
+   `reviewed_commit`; a reviewer that failed or had an open condition runs in
+   `full` mode.
 3. Verify the record on the current head:
 
    ```bash
@@ -53,7 +60,7 @@ ready until it passes on the current head commit.
 4. Print the verdict table:
 
    ```bash
-   python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+   python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
 ## Loop & exit condition
@@ -64,8 +71,10 @@ changes, so the gate runs again.
 
 ## Iteration guard
 
-`MAX_ITERATIONS=5` — `review_gate <n>/5`, the gate's own round cap. A fifth failing round ends the
-run as BLOCKED.
+`MAX_ITERATIONS=5` — `review_gate <n>/5`, where `n` is the record's `round` for
+this target. The 5 rounds are per target in total, never reset by a new head or a
+re-run of this command. A failing round 5 ends the run as BLOCKED and round 6 is
+never started.
 
 ## Failure escalation
 
@@ -76,7 +85,7 @@ BLOCKED emits the canonical block and stops:
 stage: review-gate       iteration: <n>/5
 exit_condition: review_gate_check.py check exits 0 on the head
 status: NOT MET
-blocking_finding: <the failing roles with their REVIEW_GATE_FAIL reasons>
+blocking_finding: <the REVIEW_GATE_FAIL lines and finding ids with roles; never security finding text>
 iteration_log: <one line per round>
 recommended_action: <the owner decision or fix that is missing>
 === END ===

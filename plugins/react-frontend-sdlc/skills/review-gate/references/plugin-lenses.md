@@ -10,6 +10,22 @@ package-manager, bundler or test-runner command on the host. A key that is
 The reviewers are read-only, so a target that writes (a format or fix target)
 is never run by them.
 
+## Checker command
+
+The command that runs the checker in this plugin, matching the allow entry that
+`/fe-sdlc-setup` writes (see [permissions](../../../docs/permissions.md)):
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py"
+```
+
+Append `check` or `render`, then `--record` and `--head "$(git rev-parse HEAD)"`.
+Records written by this plugin carry `plugin` `react-frontend-sdlc`, the `target`
+(`PR #<n>` for a pull request), the `round` (1 to 5 per target, carried across
+heads), a `mode` per reviewer (`full`, or `delta` with `reviewed_commit` for a
+reviewer that passed the previous head) and a counts-only security summary such
+as `0 open, 3 re-verified fixed`.
+
 ## Requirement source
 
 The requirement source passed to every reviewer is the planning bundle

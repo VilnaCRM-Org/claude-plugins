@@ -62,7 +62,7 @@ run_wf() { # <workflow-file> <scenario-file>
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.gate == 2'
   echo "$output" | jq -r '.calls[].label' >"$BATS_TEST_TMPDIR/labels"
-  diff <(cat "$BATS_TEST_TMPDIR/labels") <(printf '%s\n' pr-state workflow:react-frontend-sdlc:fe-sdlc-fr-nfr-review 'publish gate 1' pr-state workflow:react-frontend-sdlc:fe-sdlc-fr-nfr-review pr-state 'review-gate 1/3')
+  diff <(cat "$BATS_TEST_TMPDIR/labels") <(printf '%s\n' pr-state workflow:react-frontend-sdlc:fe-sdlc-fr-nfr-review 'publish gate 1' pr-state workflow:react-frontend-sdlc:fe-sdlc-fr-nfr-review pr-state 'review-gate 1/5')
   echo "$output" | jq -e '.calls[1].args == {"pr":7,"head":"aaaa111"} and .calls[4].args == {"pr":7,"head":"bbbb222"}'
   echo "$output" | jq -e '.calls[2].prompt | contains("FR/NFR gate fixes") and contains("never pass --no-verify")'
 }
@@ -105,7 +105,7 @@ run_wf() { # <workflow-file> <scenario-file>
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1 and .result.counters.request == 1'
   echo "$output" | jq -r '.calls[].label' >"$BATS_TEST_TMPDIR/labels"
-  diff <(cat "$BATS_TEST_TMPDIR/labels") <(printf '%s\n' pr-state 'ci-fixer 1/5' 'pr-comment-resolver 1/5' 'publish 1' pr-state 'request 1' 'wait 120s' 'wait 540s' 'review-gate 1/3')
+  diff <(cat "$BATS_TEST_TMPDIR/labels") <(printf '%s\n' pr-state 'ci-fixer 1/5' 'pr-comment-resolver 1/5' 'publish 1' pr-state 'request 1' 'wait 120s' 'wait 540s' 'review-gate 1/5')
   echo "$output" | jq -e '.calls[1].agentType == "react-frontend-sdlc:ci-fixer" and .calls[2].agentType == "react-frontend-sdlc:pr-comment-resolver"'
   echo "$output" | jq -e '.calls[0].prompt | contains("--pr 7 --reviewers coderabbit,cubic")'
   echo "$output" | jq -e '.calls[5].prompt | contains("request-ai-reviews.sh\" --pr 7 --reviewers coderabbit,cubic")'
@@ -405,10 +405,12 @@ run_wf() { # <workflow-file> <scenario-file>
 # --- review gate (mandatory, blocking before SUCCESS) -------------------------
 
 @test "pr-until-green: READY without a PASS review gate is never SUCCESS — a BLOCKED gate escalates" {
-  jq '(.replies[] | select(.match == "^review-gate") | .reply) = {"result":"BLOCKED","head":"aaaa111","rounds":5,"check_exit":1,"failing":["security: open finding"]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/blocked.json"
+  jq '(.replies[] | select(.match == "^review-gate") | .reply) = {"result":"BLOCKED","head":"aaaa111","rounds":5,"check_exit":1,"table":"","body_updated":false,"failing":["REVIEW_GATE_FAIL: code: verdict FAIL","REVIEW_GATE_FAIL: security: SECRET-DETAIL-TEXT leaks here","free text that is not a fail line"],"finding_ids":["security:S2","not a valid id!"]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/blocked.json"
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/blocked.json"
   [ "$status" -eq 0 ]
-  echo "$output" | jq -e '.result.result == "ESCALATED" and (.result.escalation | contains("review gate BLOCKED on head aaaa111") and contains("security: open finding") and contains("cannot be skipped"))'
+  echo "$output" | jq -e '.result.result == "ESCALATED" and .result.counters.review == 5 and (.result.escalation | contains("review gate BLOCKED on head aaaa111") and contains("REVIEW_GATE_FAIL: code: verdict FAIL") and contains("REVIEW_GATE_FAIL: security: see the local record") and contains("security:S2") and contains("cannot be skipped") and contains("review_gate 5/5"))'
+  ! echo "$output" | grep -q "SECRET-DETAIL-TEXT"
+  ! echo "$output" | jq -e '.result.escalation | contains("free text that is not")' >/dev/null
 }
 
 @test "pr-until-green: a PASS whose check exit is non-zero is still BLOCKED" {
@@ -418,17 +420,53 @@ run_wf() { # <workflow-file> <scenario-file>
   echo "$output" | jq -e '.result.result == "ESCALATED"'
 }
 
-@test "pr-until-green: the review gate prompt runs the skill, the checker on the current head, and routes fixes to react-implementer" {
-  run_wf fe-sdlc-pr-until-green.js pug-ready.json
-  [ "$status" -eq 0 ]
-  echo "$output" | jq -e '.calls[1].label == "review-gate 1/3" and (.calls[1].prompt | contains("skills/review-gate/SKILL.md") and contains("review_gate_check.py") and contains("react-implementer") and contains("--no-verify"))'
+@test "pr-until-green: a PASS without a rendered table or a written PR body is not accepted" {
+  for edit in '.table = ""' '.table = "| role | verdict |"' '.body_updated = false'; do
+    jq "(.replies[] | select(.match == \"^review-gate\") | .reply) |= ($edit)" "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/notable.json"
+    run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/notable.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.result == "ESCALATED" and (.result.escalation | contains("without a rendered table in the PR body"))'
+  done
 }
 
-@test "pr-until-green: a gate that pushed fixes moves the head, so the PR is re-read and the gate re-runs on the new head" {
-  jq '.replies[0].reply = [.replies[0].reply, (.replies[0].reply | .head = "cccc333")] | (.replies[] | select(.match == "^review-gate") | .reply) = [{"result":"PASS","head":"cccc333","rounds":2,"check_exit":0},{"result":"PASS","head":"cccc333","rounds":1,"check_exit":0}]' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/moved.json"
+@test "pr-until-green: the review gate prompt runs the skill, the checker with --head, renders into the PR body and routes fixes to react-implementer" {
+  run_wf fe-sdlc-pr-until-green.js pug-ready.json
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.calls[1].label == "review-gate 1/5" and (.calls[1].prompt | contains("skills/review-gate/SKILL.md") and contains("review_gate_check.py") and contains("react-implementer") and contains("--no-verify"))'
+  echo "$output" | jq -e '.calls[1].prompt | contains("check --record") and contains("render --record") and contains("--head \"$(git rev-parse HEAD)\"") and contains("gh pr edit 7 --body-file") and contains("## Review gate") and contains("react-frontend-sdlc") and contains("PR #7") and contains("counts-only")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("mode \"delta\" with reviewed_commit") and contains("failed or had an open condition") and contains("mode \"full\"")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("Rounds already used for this PR: 0/5") and contains("next record has round 1") and contains("Never start round 6") and contains("this workflow may be a re-run") and contains("highest record round")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("Never return, log or post a security finding text")'
+  echo "$output" | jq -e '.result.counters.review == 1'
+}
+
+@test "pr-until-green: a gate that pushed fixes moves the head, the PR is re-read and the PASS on the new head is reused without a new round" {
+  jq '.replies[0].reply = [.replies[0].reply, (.replies[0].reply | .head = "cccc333")] | (.replies[] | select(.match == "^review-gate") | .reply) = [(.replies[] | select(.match == "^review-gate") | .reply | .head = "cccc333" | .rounds = 2)]' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/moved.json"
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/moved.json"
   [ "$status" -eq 0 ]
-  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.review == 2 and .result.review_gate.head == "cccc333"'
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.review == 2 and .result.review_gate.head == "cccc333" and ([.calls[] | select(.label | startswith("review-gate"))] | length == 1)'
+}
+
+@test "pr-until-green: the round count is per PR and carried across outer runs — a new head continues at the next round" {
+  jq '.replies[0].reply = [.replies[0].reply, (.replies[0].reply | .head = "dddd444")] | (.replies[] | select(.match == "^review-gate") | .reply) = [{"result":"PASS","head":"cccc333","rounds":2,"check_exit":0,"table":"| fr-nfr | code | security | performance | architecture | qa-ops |","body_updated":true},{"result":"PASS","head":"dddd444","rounds":3,"check_exit":0,"table":"| fr-nfr | code | security | performance | architecture | qa-ops |","body_updated":true}]' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/carry.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/carry.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.review == 3 and ([.calls[] | select(.label | startswith("review-gate"))] | map(.label) == ["review-gate 1/5","review-gate 3/5"])'
+  echo "$output" | jq -e '[.calls[] | select(.label == "review-gate 3/5")][0].prompt | contains("Rounds already used for this PR: 2/5") and contains("next record has round 3")'
+}
+
+@test "pr-until-green: with all 5 rounds used a moved head escalates and round 6 is never started" {
+  jq '.replies[0].reply = [.replies[0].reply, (.replies[0].reply | .head = "dddd444")] | (.replies[] | select(.match == "^review-gate") | .reply) = [{"result":"PASS","head":"cccc333","rounds":5,"check_exit":0,"table":"| fr-nfr | code | security | performance | architecture | qa-ops |","body_updated":true}]' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/six.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/six.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED" and .result.counters.review == 5 and (.result.escalation | contains("all 5 rounds") and contains("round 6 is never started")) and ([.calls[] | select(.label | startswith("review-gate"))] | length == 1)'
+}
+
+@test "pr-until-green: a gate that reports round 6 escalates" {
+  jq '(.replies[] | select(.match == "^review-gate") | .reply.rounds) = 6' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/r6.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/r6.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED" and (.result.escalation | contains("above the cap of 5"))'
 }
 
 @test "feature: a pr-until-green SUCCESS without a review gate PASS escalates at finish-pr" {

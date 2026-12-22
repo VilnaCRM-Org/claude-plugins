@@ -26,7 +26,9 @@ The command runs the following in order, aborting on the first hard failure.
    `npm` — the consumer repos differ, so none is hard-required), Node.js
    (>= 20.0.0, the lowest `engines.node` floor across the repos), Docker
    presence (a running daemon is optional at setup time), the YAML toolchain
-   (`yq` or `python3` + PyYAML), and the JSON toolchain (`jq` or `python3`). On
+   (`yq` or `python3` + PyYAML), the JSON toolchain (`jq` or `python3`), and `python3` >= 3.10 for the
+   review gate checker (a separate `gate-python` row, so `yq` plus `jq` alone
+   still FAIL). On
    any FAIL the command aborts before touching the repository (see
    [failing preflight](#what-a-failing-preflight-looks-like)).
 2. **BMAD bootstrap (fresh repo only)** — if `_bmad/` is absent, runs

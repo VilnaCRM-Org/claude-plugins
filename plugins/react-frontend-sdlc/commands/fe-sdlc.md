@@ -62,7 +62,7 @@ creating, so a duplicate cannot be opened even on a racing re-run.
 | no managed open issue (`gh issue list --label react-frontend-sdlc` matching the task)                  | stage 1                                |
 | issue exists; `specs/<slug>/` incomplete or readiness not PASS                                         | stage 2                                |
 | readiness PASS; stories not all done (no Ralph `EXIT_SIGNAL` success)                                  | stage 3                                |
-| stories done; no zero-findings review-gate record (or a11y gate not clean)                             | stage 4                                |
+| stories done; no zero-findings review-stage record (or a11y gate not clean)                            | stage 4                                |
 | review clean; QA verdict absent                                                                        | stage 5                                |
 | review clean; QA verdict FAIL (loop-back, stage 3 budget remaining)                                    | stage 3                                |
 | QA PASS; PR missing, checks not green, or comments unresolved                                          | stage 6                                |
@@ -110,9 +110,11 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" 
 
 A non-zero exit is BLOCKED: the run ends ESCALATED, never SUCCESS. Any push
 after the check changes the head and invalidates it, so the gate is re-run on
-the new head before the report. The mandatory accessibility gate and the
+the new head before the report. The gate has 5 rounds per PR in total, counted
+by the record's `round` and never reset by a new head; round 6 is never
+started, and a failing round 5 escalates. The mandatory accessibility gate and the
 FR/NFR gate stay in force; the review gate is additional. The final run
-report carries the `render` table.
+report carries the `render` table (rendered with `--head "$(git rev-parse HEAD)"`).
 
 ### QA loop-back rule
 
