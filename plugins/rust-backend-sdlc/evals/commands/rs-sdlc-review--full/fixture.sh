@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "rs-sdlc-review--full needs cargo on PATH: the review command stops without it" >&2
+  exit 1
+fi
 mkdir -p .claude
 cat > .claude/rust-sdlc.yml <<'YML'
 # Project profile of the rust-backend-sdlc plugin (schema_version 1).

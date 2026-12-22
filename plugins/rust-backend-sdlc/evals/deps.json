@@ -213,7 +213,6 @@
     "skill-security-audit"
   ],
   "skill-quality-standards": [
-    "skills/SKILL-DECISION-GUIDE.md",
     "skill-code-review",
     "skill-complexity-management",
     "skill-load-testing",
@@ -240,8 +239,6 @@
     "skill-rust-error-handling"
   ],
   "skill-service-scaffolding": [
-    "scripts/lib",
-    "scripts/new-service.sh",
     "skill-bounded-context-scaffolding",
     "skill-documentation-creation"
   ],
