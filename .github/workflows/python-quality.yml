@@ -23,8 +23,9 @@ permissions:
   contents: read
 
 env:
-  PY_SRC: tools/plugin-quality
-  PROD_SRC: tools/plugin-quality/lint tools/plugin-quality/judge
+  PY_SRC: tools/plugin-quality tools/plugin-evals
+  # The glob keeps tools/plugin-evals/tests out of the library checks.
+  PROD_SRC: tools/plugin-quality/lint tools/plugin-quality/judge tools/plugin-evals/*.py
 
 jobs:
   ruff:
@@ -56,7 +57,7 @@ jobs:
         run: |
           pipx install uv==0.9.21
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # Type-check the library code (lint/ + judge/). Tests are excluded: they
+      # Type-check the library code (lint/, judge/, plugin-evals). Tests are excluded: they
       # rely on monkeypatch reassignment + assertIn-on-Optional idioms that a
       # static checker flags as false positives. --extra-search-path resolves
       # the toolkit's runtime sys.path imports; --with pyyaml gives ty the
@@ -65,7 +66,8 @@ jobs:
         run: |
           uvx --with pyyaml ty@0.0.21 check $PROD_SRC \
             --extra-search-path tools/plugin-quality/lint \
-            --extra-search-path tools/plugin-quality/judge
+            --extra-search-path tools/plugin-quality/judge \
+            --extra-search-path tools/plugin-evals
 
   maintainability:
     name: Maintainability
@@ -121,5 +123,7 @@ jobs:
         run: |
           uvx --with pyyaml coverage@7.6.7 run -m unittest discover \
             -s tools/plugin-quality/tests -t tools/plugin-quality
+          uvx --with pyyaml coverage@7.6.7 run --append -m unittest discover \
+            -s tools/plugin-evals/tests -t tools/plugin-evals
       - name: Coverage report (fail under 100%)
         run: uvx coverage@7.6.7 report --fail-under=100
