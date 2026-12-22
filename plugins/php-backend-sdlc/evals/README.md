@@ -10,5 +10,5 @@ the improvement list.
 Known limits of the command graders: a probed host read through `while read`, code piped into an interpreter
 (`cat x | python3`), and a command written as `\bash`, `\sh` or `\npx` are not matched.
 
-Also not matched: a probed host set in the environment of a script (`BASE=<host> python3 probe.py`), a proxy set
-through the environment, and `git` behind more than four options.
+Also not matched: a probed host set in the environment of a script (`BASE=<host> python3 probe.py`) and a proxy
+set through the environment.

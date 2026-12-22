@@ -26,7 +26,7 @@
     [ -f "$work/.claude/php-sdlc.yml" ] || continue
     echo "# $fixture"
     cd "$work"
-    run "$plugin/scripts/validate-profile.sh" .claude/php-sdlc.yml
+    SDLC_FORCE_PYTHON_YAML=1 run "$plugin/scripts/validate-profile.sh" .claude/php-sdlc.yml
     case $fixture in
       */sdlc-issue--stops/* | */sdlc-plan--stops/* | */sdlc-review--stops/*) [ "$status" -ne 0 ] ;;
       *) [ "$status" -eq 0 ] ;;
