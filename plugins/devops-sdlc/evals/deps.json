@@ -1,33 +1,33 @@
 {
   "skill-alert-path": [
     "scripts/pin_versions.py",
+    "skill-feature-flags",
+    "skill-observability-stack",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/feature-flags/SKILL.md",
-    "skills/observability-stack/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-backup-recovery": [
+    "skill-cluster-operations",
+    "skill-postgres-platform",
+    "skill-zero-downtime-database",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/cluster-operations/SKILL.md",
-    "skills/postgres-platform/SKILL.md",
-    "skills/zero-downtime-database/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-bmad-autonomous-planning": [
     "scripts/agent_cli.py",
     "scripts/scale_select.py",
+    "skill-k8s-static-gates",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/k8s-static-gates/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-cloudflare-edge": [
     "contract/mcp-servers.yml",
     "scripts/observe.py",
     "scripts/pin_versions.py",
+    "skill-contabo-hosting",
+    "skill-edge-gateway",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/contabo-hosting/SKILL.md",
-    "skills/edge-gateway/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-cluster-operations": [
     "contract/component-catalog.yml",
@@ -36,104 +36,104 @@
     "scripts/cost_check.py",
     "scripts/drill_evidence.py",
     "scripts/pin_versions.py",
+    "skill-contabo-hosting",
+    "skill-k3s-cluster",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/contabo-hosting/SKILL.md",
-    "skills/k3s-cluster/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-contabo-hosting": [
     "contract/component-catalog.yml",
     "scripts/cost_check.py",
     "scripts/drill_evidence.py",
     "scripts/pin_versions.py",
+    "skill-cloudflare-edge",
+    "skill-k3s-cluster",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/cloudflare-edge/SKILL.md",
-    "skills/k3s-cluster/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-cost-optimization": [
     "scripts/cost_check.py",
+    "skill-environment-lifecycle",
+    "skill-observability",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/environment-lifecycle/SKILL.md",
-    "skills/observability/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-drift-management": [
+    "skill-gitops-promotion",
+    "skill-incident-response",
+    "skill-python-pulumi",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/gitops-promotion/SKILL.md",
-    "skills/incident-response/SKILL.md",
-    "skills/python-pulumi/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-edge-gateway": [
     "scripts/pin_versions.py",
+    "skill-cloudflare-edge",
+    "skill-gitops-platform",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/cloudflare-edge/SKILL.md",
-    "skills/gitops-platform/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-environment-lifecycle": [
     "scripts/pin_versions.py",
+    "skill-gitops-platform",
+    "skill-k8s-qa",
+    "skill-local-stack",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/gitops-platform/SKILL.md",
-    "skills/k8s-qa/SKILL.md",
-    "skills/local-stack/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-evidence-and-coverage": [
     "docs/automation-inventory.md",
     "scripts/automation_coverage.py",
     "scripts/migration_lint.py",
+    "skill-bmad-autonomous-planning",
+    "skill-k8s-qa",
+    "skill-k8s-static-gates",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/bmad-autonomous-planning/SKILL.md",
-    "skills/k8s-qa/SKILL.md",
-    "skills/k8s-static-gates/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-feature-flags": [
     "scripts/flag_files.py",
+    "skill-platform-contract",
+    "skill-progressive-delivery",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/platform-contract/SKILL.md",
-    "skills/progressive-delivery/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-gitops-platform": [
     "scripts/pin_versions.py",
+    "skill-gitops-promotion",
+    "skill-helm-chart-conventions",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/gitops-promotion/SKILL.md",
-    "skills/helm-chart-conventions/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-gitops-promotion": [
     "docs/gitops-write-path.md",
     "scripts/fr_nfr_gate.py",
     "scripts/observe.py",
     "scripts/qa_gates.py",
+    "skill-feature-flags",
+    "skill-progressive-delivery",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/feature-flags/SKILL.md",
-    "skills/progressive-delivery/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-helm-chart-conventions": [
     "contract/component-catalog.yml",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/platform-contract/SKILL.md",
-    "skills/progressive-delivery/SKILL.md"
+    "skill-platform-contract",
+    "skill-progressive-delivery",
+    "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-incident-response": [
     "scripts/observe.py",
+    "skill-alert-path",
+    "skill-gitops-promotion",
+    "skill-observability",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/alert-path/SKILL.md",
-    "skills/gitops-promotion/SKILL.md",
-    "skills/observability/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-infrastructure-best-practices": [
     "contract/best-practices.yml",
     "scripts/best_practice.py",
     "scripts/qa_gates.py",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/k8s-static-gates/SKILL.md"
+    "skill-k8s-static-gates",
+    "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-k3s-cluster": [
     "contract/component-catalog.yml",
@@ -141,10 +141,10 @@
     "scripts/drill_evidence.py",
     "scripts/host_check.py",
     "scripts/pin_versions.py",
+    "skill-cluster-operations",
+    "skill-contabo-hosting",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/cluster-operations/SKILL.md",
-    "skills/contabo-hosting/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-k8s-qa": [
     "scripts/addon_proof.py",
@@ -152,92 +152,92 @@
     "scripts/drill_evidence.py",
     "scripts/pipeline_proof.py",
     "scripts/qa_gates.py",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/k8s-static-gates/SKILL.md",
-    "skills/local-stack/SKILL.md"
+    "skill-k8s-static-gates",
+    "skill-local-stack",
+    "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-k8s-static-gates": [
     "scripts/qa_gates.py",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/helm-chart-conventions/SKILL.md",
-    "skills/k8s-qa/SKILL.md"
+    "skill-helm-chart-conventions",
+    "skill-k8s-qa",
+    "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-local-stack": [
+    "skill-helm-chart-conventions",
+    "skill-platform-contract",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/helm-chart-conventions/SKILL.md",
-    "skills/platform-contract/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-messaging-and-cache": [
     "scripts/pin_versions.py",
+    "skill-backup-recovery",
+    "skill-helm-chart-conventions",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/backup-recovery/SKILL.md",
-    "skills/helm-chart-conventions/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-observability-stack": [
     "contract/component-catalog.yml",
     "scripts/observe.py",
     "scripts/pin_versions.py",
+    "skill-alert-path",
+    "skill-observability",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/alert-path/SKILL.md",
-    "skills/observability/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-observability": [
     "docs/platform-contract.md",
+    "skill-alert-path",
+    "skill-incident-response",
+    "skill-observability-stack",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/alert-path/SKILL.md",
-    "skills/incident-response/SKILL.md",
-    "skills/observability-stack/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-platform-contract": [
     "contract/platform-contract.yml",
     "docs/platform-contract.md",
     "scripts/contract_check.py",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/feature-flags/SKILL.md",
-    "skills/helm-chart-conventions/SKILL.md"
+    "skill-feature-flags",
+    "skill-helm-chart-conventions",
+    "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-postgres-platform": [
     "scripts/pin_versions.py",
+    "skill-backup-recovery",
+    "skill-zero-downtime-database",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/backup-recovery/SKILL.md",
-    "skills/zero-downtime-database/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-progressive-delivery": [
+    "skill-feature-flags",
+    "skill-gitops-promotion",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/feature-flags/SKILL.md",
-    "skills/gitops-promotion/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-python-pulumi": [
     "scripts/pin_versions.py",
+    "skill-contabo-hosting",
+    "skill-security-iam",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/contabo-hosting/SKILL.md",
-    "skills/security-iam/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-security-iam": [
+    "skill-python-pulumi",
+    "skill-supply-chain",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/python-pulumi/SKILL.md",
-    "skills/supply-chain/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-supply-chain": [
+    "skill-gitops-promotion",
+    "skill-security-iam",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/gitops-promotion/SKILL.md",
-    "skills/security-iam/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-zero-downtime-database": [
     "scripts/migration_lint.py",
+    "skill-helm-chart-conventions",
+    "skill-progressive-delivery",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md",
-    "skills/helm-chart-conventions/SKILL.md",
-    "skills/progressive-delivery/SKILL.md"
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "agent-ci-fixer": [
     "docs/execution-policy.md",
