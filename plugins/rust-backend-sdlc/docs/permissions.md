@@ -655,7 +655,7 @@ Agents run through the Task tool in the session that dispatches them and are hel
 
 ### After `claude plugin update`
 
-The plugin-root entries (rows 25–27, 28 entries) hold the absolute plugin root, which includes the version directory of the plugin cache. After `claude plugin update rust-backend-sdlc@vilnacrm-plugins`, restart Claude Code and run `/rs-sdlc-setup` again in every repository that uses the plugin: the merge appends the 28 entries of the new root (`DONE: allowlist .claude/settings.local.json (+28 allow, +0 deny)`). The entries of the old root stay, because the merge never removes anything; they name a directory the plugin no longer runs from and are stale.
+The plugin-root entries (rows 25–27 and 40, 30 entries) hold the absolute plugin root, which includes the version directory of the plugin cache. After `claude plugin update rust-backend-sdlc@vilnacrm-plugins`, restart Claude Code and run `/rs-sdlc-setup` again in every repository that uses the plugin: the merge appends the 30 entries of the new root (`DONE: allowlist .claude/settings.local.json (+30 allow, +0 deny)`). The entries of the old root stay, because the merge never removes anything; they name a directory the plugin no longer runs from and are stale.
 
 Remove them by hand:
 
@@ -665,13 +665,13 @@ Remove them by hand:
    python3 -c 'import json,sys; print("\n".join(e for e in json.load(open(sys.argv[1]))["permissions"]["allow"] if "/scripts/" in e))' .claude/settings.local.json
    ```
 
-2. The listing prints the entries in file order, and setup appends the entries of the current root, so they are normally the last 28 lines. Every listed entry whose root differs from theirs is stale.
+2. The listing prints the entries in file order, and setup appends the entries of the current root, so they are normally the last 30 lines. Every listed entry whose root differs from theirs is stale.
 3. Delete the stale entries from `permissions.allow` with an editor, keep every other entry as it is, and keep the file valid JSON.
 4. Run `/rs-sdlc-setup` again: it prints `UNCHANGED: .claude/settings.local.json` when every current entry is present.
 
 ### After uninstalling the plugin
 
-`claude plugin uninstall rust-backend-sdlc@vilnacrm-plugins` does not touch `.claude/settings.local.json`. Delete the 28 plugin-root entries as above. The other 38 allow entries and the 29 deny entries are not tied to the plugin's location: keep the deny entries if you want their backstop, and delete the allow entries you do not want to keep (the allow and deny lists above are the complete set the plugin wrote).
+`claude plugin uninstall rust-backend-sdlc@vilnacrm-plugins` does not touch `.claude/settings.local.json`. Delete the 30 plugin-root (rows 25–27 and 40) entries as above. The other 38 allow entries and the 29 deny entries are not tied to the plugin's location: keep the deny entries if you want their backstop, and delete the allow entries you do not want to keep (the allow and deny lists above are the complete set the plugin wrote).
 
 ### Seeing the entries without writing them
 

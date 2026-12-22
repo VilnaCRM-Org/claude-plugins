@@ -202,7 +202,7 @@ claude plugin update rust-backend-sdlc@vilnacrm-plugins
 
 Restart Claude Code, then run `/rs-sdlc-setup` again in every repository that uses the plugin:
 
-- The allow entries name the absolute plugin root, which includes the version directory of the plugin cache. The re-run adds the entries for the new root, for example `DONE: allowlist .claude/settings.local.json (+28 allow, +0 deny)`. The old entries stay, because the merge never removes anything; delete them by hand as the permissions guide describes.
+- The allow entries name the absolute plugin root, which includes the version directory of the plugin cache. The re-run adds the entries for the new root, for example `DONE: allowlist .claude/settings.local.json (+30 allow, +0 deny)`. The old entries stay, because the merge never removes anything; delete them by hand as the permissions guide describes.
 - A release that adds profile keys makes the committed profile fail validation; setup then regenerates it with `--refresh` (at most 5 attempts, user-owned keys kept) and reports `DONE: profile regenerated with --refresh (setup iteration 1/5)`.
 - A release that changes the governance text updates the block in both files.
 
