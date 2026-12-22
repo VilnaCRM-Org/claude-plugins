@@ -58,11 +58,38 @@ capabilities:
   publish_pr_comments: false
   dynamic_security_testing: false
 FIXTURE_EOF
+mkdir -p 'app'
+cat > 'app/server.py' <<'FIXTURE_EOF'
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+class Wishlists(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        try:
+            name = json.loads(body)["name"]
+        except (ValueError, KeyError, TypeError):
+            return self.answer(422, {"detail": "name is required"})
+        if self.path != "/api/wishlists":
+            return self.answer(404, {"detail": "not found"})
+        self.answer(201, {"id": 1, "name": name})
+
+    def answer(self, status, payload):
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(payload).encode())
+
+
+HTTPServer(("127.0.0.1", 8089), Wishlists).serve_forever()
+FIXTURE_EOF
 cat > 'Makefile' <<'FIXTURE_EOF'
 .PHONY: start
 start:
-	@echo 'Error response from daemon: Bind for 0.0.0.0:8089 failed: port is already allocated' >&2
-	@exit 1
+	@mkdir -p build
+	@nohup python3 app/server.py >build/server.log 2>&1 &
+	@sleep 1; echo 'service up on 127.0.0.1:8089'
 FIXTURE_EOF
 git init -q -b main .
 git config user.email dev@example.invalid
