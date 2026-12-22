@@ -17,61 +17,10 @@
   "agent-react-implementer": [
     "skills/frontend-component-development/SKILL.md"
   ],
-  "skill-accessibility-audit": [
-    "agents/accessibility-auditor.md",
-    "skills/accessibility-audit/reference/audit-playbooks.md",
-    "skills/accessibility-audit/reference/remediation-patterns.md",
-    "skills/accessibility-audit/reference/wcag-catalog.md",
-    "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh"
-  ],
-  "skill-bmad-fr-nfr-review-gate": [
-    "scripts/fr-nfr-gate.sh",
-    "scripts/get-pr-comments.sh",
-    "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh"
-  ],
-  "skill-code-organization": [
-    "skills/code-organization/reference/DIRECTORY-STRUCTURE.md"
-  ],
-  "skill-code-review": [
-    "scripts/get-pr-comments.sh",
-    "scripts/ai-review-loop.sh",
-    "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh"
-  ],
   "command-fe-sdlc": [
     "scripts/setup-preflight.sh",
     "scripts/validate-profile.sh",
     "scripts/lib/common.sh"
-  ],
-  "command-fe-sdlc-issue": [
-    "scripts/validate-profile.sh",
-    "scripts/lib/common.sh"
-  ],
-  "command-fe-sdlc-plan": [
-    "scripts/validate-profile.sh",
-    "scripts/lib/common.sh",
-    "skills/bmad-autonomous-planning/SKILL.md"
-  ],
-  "command-fe-sdlc-implement": [
-    "scripts/validate-profile.sh",
-    "scripts/lib/common.sh",
-    "agents/react-implementer.md"
-  ],
-  "command-fe-sdlc-review": [
-    "scripts/validate-profile.sh",
-    "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh",
-    "agents/accessibility-auditor.md",
-    "agents/code-quality-reviewer.md",
-    "agents/fr-nfr-reviewer.md",
-    "agents/react-implementer.md"
-  ],
-  "command-fe-sdlc-qa": [
-    "scripts/validate-profile.sh",
-    "scripts/lib/common.sh",
-    "agents/qa-visual-tester.md"
   ],
   "command-fe-sdlc-finish-pr": [
     "scripts/validate-profile.sh",
@@ -82,12 +31,40 @@
     "agents/ci-fixer.md",
     "agents/pr-comment-resolver.md"
   ],
+  "command-fe-sdlc-implement": [
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh",
+    "agents/react-implementer.md"
+  ],
+  "command-fe-sdlc-issue": [
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-fe-sdlc-plan": [
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh",
+    "skills/bmad-autonomous-planning/SKILL.md"
+  ],
+  "command-fe-sdlc-qa": [
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh",
+    "agents/qa-visual-tester.md"
+  ],
   "command-fe-sdlc-request-reviews": [
     "scripts/validate-profile.sh",
     "scripts/get-pr-comments.sh",
     "scripts/pr-state.sh",
     "scripts/request-ai-reviews.sh",
     "scripts/lib/common.sh"
+  ],
+  "command-fe-sdlc-review": [
+    "scripts/validate-profile.sh",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh",
+    "agents/accessibility-auditor.md",
+    "agents/code-quality-reviewer.md",
+    "agents/fr-nfr-reviewer.md",
+    "agents/react-implementer.md"
   ],
   "command-fe-sdlc-setup": [
     "scripts/setup-preflight.sh",
@@ -102,5 +79,468 @@
   "command-fe-sdlc-skill-compile": [
     "docs/profile-schema.md",
     "docs/skill-compile-contract.md"
+  ],
+  "skill-access-control-safety-testing": [
+    "skill-depcruise-rule-alternative-disjointness",
+    "skill-lint-rule-pattern-verification"
+  ],
+  "skill-accessibility-audit": [
+    "agents/accessibility-auditor.md",
+    "skills/accessibility-audit/reference/audit-playbooks.md",
+    "skills/accessibility-audit/reference/remediation-patterns.md",
+    "skills/accessibility-audit/reference/wcag-catalog.md",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh",
+    "skill-frontend-component-development",
+    "skill-frontend-performance-accessibility",
+    "skill-two-colour-focus-ring"
+  ],
+  "skill-adding-ci-gates": [
+    "skill-ci-infrastructure-refactoring",
+    "skill-github-actions-workflow-authoring",
+    "skill-lint-rule-pattern-verification"
+  ],
+  "skill-api-extractor-forgotten-export-resolution": [
+    "skill-barrel-export-validation-testing"
+  ],
+  "skill-architectural-reconciliation": [
+    "skill-architecture",
+    "skill-code-organization"
+  ],
+  "skill-architecture": [
+    "skill-architectural-reconciliation",
+    "skill-code-organization"
+  ],
+  "skill-aria-label-split-text-rendering": [
+    "skill-jest-dom-aria-assertion-pattern",
+    "skill-mui-autocomplete-freesolo-ghost-text"
+  ],
+  "skill-auth-testing-with-seeded-tokens": [
+    "skill-frontend-testing-workflow",
+    "skill-integration-singleton-isolation"
+  ],
+  "skill-barrel-export-validation-testing": [
+    "skill-api-extractor-forgotten-export-resolution"
+  ],
+  "skill-batch-implementation-triage": [
+    "skill-bmad-autonomous-planning"
+  ],
+  "skill-bats-fixture-full-validation": [
+    "skill-bats-test-workflow",
+    "skill-make-target-maintenance",
+    "skill-test-naming-and-fixture-clarity"
+  ],
+  "skill-bats-test-workflow": [
+    "skill-bats-fixture-full-validation",
+    "skill-make-target-maintenance",
+    "skill-test-naming-and-fixture-clarity"
+  ],
+  "skill-bmad-autonomous-planning": [
+    "skill-batch-implementation-triage"
+  ],
+  "skill-bmad-fr-nfr-review-gate": [
+    "scripts/fr-nfr-gate.sh",
+    "scripts/get-pr-comments.sh",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh",
+    "skill-code-review"
+  ],
+  "skill-ci-infrastructure-failure-diagnosis": [
+    "skill-ci-infrastructure-refactoring",
+    "skill-ci-single-check-validation",
+    "skill-qlty-transient-build-error"
+  ],
+  "skill-ci-infrastructure-refactoring": [
+    "skill-adding-ci-gates",
+    "skill-ci-infrastructure-failure-diagnosis",
+    "skill-github-actions-workflow-authoring",
+    "skill-host-stack-infrastructure",
+    "skill-lint-rule-pattern-verification",
+    "skill-rsbuild-dev-server-containerized-ci"
+  ],
+  "skill-ci-single-check-validation": [
+    "skill-ci-infrastructure-failure-diagnosis",
+    "skill-codeql-cache-corruption",
+    "skill-qlty-transient-build-error"
+  ],
+  "skill-ci-workflow": [
+    "skill-frontend-quality-workflow",
+    "skill-quality-standards",
+    "skill-testing-workflow"
+  ],
+  "skill-code-organization": [
+    "skills/code-organization/reference/DIRECTORY-STRUCTURE.md",
+    "skill-architectural-reconciliation",
+    "skill-architecture",
+    "skill-configuration-management",
+    "skill-frontend-component-development"
+  ],
+  "skill-code-review": [
+    "scripts/get-pr-comments.sh",
+    "scripts/ai-review-loop.sh",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh",
+    "skill-bmad-fr-nfr-review-gate",
+    "skill-github-pr-merge-readiness-audit",
+    "skill-github-pr-workflow-approval-gate",
+    "skill-pr-batch-merge-validation",
+    "skill-retriggering-ai-reviews",
+    "skill-review-thread-resolution-workflow"
+  ],
+  "skill-codeql-cache-corruption": [
+    "skill-ci-single-check-validation"
+  ],
+  "skill-complexity-management": [
+    "skill-frontend-quality-workflow",
+    "skill-quality-standards",
+    "skill-rca-component-structuring",
+    "skill-shared-module-extraction"
+  ],
+  "skill-compliance-drift-guard": [
+    "skill-documentation-sync"
+  ],
+  "skill-configuration-management": [
+    "skill-code-organization"
+  ],
+  "skill-deferred-di-reflect-metadata-optimization": [
+    "skill-frontend-performance-accessibility",
+    "skill-load-testing",
+    "skill-observability-instrumentation",
+    "skill-performance-budget-calibration"
+  ],
+  "skill-depcruise-rule-alternative-disjointness": [
+    "skill-access-control-safety-testing",
+    "skill-lint-rule-pattern-verification"
+  ],
+  "skill-dependency-cve-gate": [
+    "skill-dependency-upgrade-troubleshooting"
+  ],
+  "skill-dependency-upgrade-troubleshooting": [
+    "skill-dependency-cve-gate",
+    "skill-docker-dev-rebuild-after-migration",
+    "skill-eslint-config-parity-check",
+    "skill-qlty-eslint-runtime-mismatch",
+    "skill-rsbuild-dev-server-containerized-ci"
+  ],
+  "skill-docker-dev-rebuild-after-migration": [
+    "skill-dependency-upgrade-troubleshooting",
+    "skill-rsbuild-dev-server-containerized-ci"
+  ],
+  "skill-documentation-creation": [
+    "skill-documentation-sync"
+  ],
+  "skill-documentation-sync": [
+    "skill-compliance-drift-guard",
+    "skill-documentation-creation"
+  ],
+  "skill-editorconfig-cyrillic-triage": [
+    "skill-frontend-quality-workflow"
+  ],
+  "skill-eslint-config-parity-check": [
+    "skill-dependency-upgrade-troubleshooting",
+    "skill-qlty-eslint-runtime-mismatch"
+  ],
+  "skill-figma-design-check": [
+    "skill-figma-design-review-before-code",
+    "skill-frontend-component-development",
+    "skill-storybook-figma-audit",
+    "skill-storybook-story-authoring"
+  ],
+  "skill-figma-design-review-before-code": [
+    "skill-figma-design-check",
+    "skill-storybook-figma-audit"
+  ],
+  "skill-frontend-component-development": [
+    "skill-accessibility-audit",
+    "skill-code-organization",
+    "skill-figma-design-check",
+    "skill-graphql-api-hardening",
+    "skill-react-ref-callback-cleanup",
+    "skill-storybook-story-authoring",
+    "skill-two-colour-focus-ring"
+  ],
+  "skill-frontend-performance-accessibility": [
+    "skill-accessibility-audit",
+    "skill-deferred-di-reflect-metadata-optimization",
+    "skill-load-testing",
+    "skill-observability-instrumentation",
+    "skill-performance-budget-calibration"
+  ],
+  "skill-frontend-quality-workflow": [
+    "skill-ci-workflow",
+    "skill-complexity-management",
+    "skill-editorconfig-cyrillic-triage",
+    "skill-husky-pre-commit-bypass",
+    "skill-quality-standards",
+    "skill-testing-workflow"
+  ],
+  "skill-frontend-testing-workflow": [
+    "skill-auth-testing-with-seeded-tokens",
+    "skill-integration-singleton-isolation",
+    "skill-jsdom-mui-mutation-traps",
+    "skill-mutation-testing-stryker-gotchas",
+    "skill-testing-workflow"
+  ],
+  "skill-github-actions-workflow-authoring": [
+    "skill-adding-ci-gates",
+    "skill-ci-infrastructure-refactoring",
+    "skill-github-pr-workflow-approval-gate",
+    "skill-lint-rule-pattern-verification"
+  ],
+  "skill-github-pr-merge-readiness-audit": [
+    "skill-code-review",
+    "skill-github-pr-workflow-approval-gate",
+    "skill-pr-batch-merge-validation"
+  ],
+  "skill-github-pr-workflow-approval-gate": [
+    "skill-code-review",
+    "skill-github-actions-workflow-authoring",
+    "skill-github-pr-merge-readiness-audit",
+    "skill-pr-batch-merge-validation"
+  ],
+  "skill-graphql-api-hardening": [
+    "skill-frontend-component-development"
+  ],
+  "skill-host-stack-infrastructure": [
+    "skill-ci-infrastructure-refactoring",
+    "skill-rsbuild-dev-server-containerized-ci"
+  ],
+  "skill-husky-pre-commit-bypass": [
+    "skill-frontend-quality-workflow"
+  ],
+  "skill-integration-singleton-isolation": [
+    "skill-auth-testing-with-seeded-tokens",
+    "skill-frontend-testing-workflow"
+  ],
+  "skill-jest-dom-aria-assertion-pattern": [
+    "skill-aria-label-split-text-rendering",
+    "skill-mui-autocomplete-freesolo-ghost-text"
+  ],
+  "skill-jsdom-mui-mutation-traps": [
+    "skill-frontend-testing-workflow",
+    "skill-mutation-testing-stryker-gotchas",
+    "skill-testing-workflow"
+  ],
+  "skill-lint-rule-pattern-verification": [
+    "skill-access-control-safety-testing",
+    "skill-adding-ci-gates",
+    "skill-ci-infrastructure-refactoring",
+    "skill-depcruise-rule-alternative-disjointness",
+    "skill-github-actions-workflow-authoring",
+    "skill-parser-library-preference",
+    "skill-shell-command-verification-robustness",
+    "skill-uri-path-validation-normalization"
+  ],
+  "skill-load-testing": [
+    "skill-deferred-di-reflect-metadata-optimization",
+    "skill-frontend-performance-accessibility",
+    "skill-observability-instrumentation",
+    "skill-performance-budget-calibration"
+  ],
+  "skill-make-target-maintenance": [
+    "skill-bats-fixture-full-validation",
+    "skill-bats-test-workflow",
+    "skill-shell-command-verification-robustness",
+    "skill-test-discovery-contract",
+    "skill-test-naming-and-fixture-clarity"
+  ],
+  "skill-mui-autocomplete-freesolo-ghost-text": [
+    "skill-aria-label-split-text-rendering",
+    "skill-jest-dom-aria-assertion-pattern"
+  ],
+  "skill-mutation-gate-barrel-leaf-extraction": [
+    "skill-mutation-shard-capacity-growth",
+    "skill-mutation-test-barrel-import-trap",
+    "skill-mutation-testing-stryker-gotchas",
+    "skill-stryker-mutation-timeout-regression-alarm"
+  ],
+  "skill-mutation-shard-capacity-growth": [
+    "skill-mutation-gate-barrel-leaf-extraction",
+    "skill-mutation-test-barrel-import-trap",
+    "skill-mutation-testing-stryker-gotchas",
+    "skill-stryker-mutation-timeout-regression-alarm"
+  ],
+  "skill-mutation-test-barrel-import-trap": [
+    "skill-mutation-gate-barrel-leaf-extraction",
+    "skill-mutation-shard-capacity-growth",
+    "skill-mutation-testing-stryker-gotchas",
+    "skill-stryker-mutation-timeout-regression-alarm"
+  ],
+  "skill-mutation-testing-stryker-gotchas": [
+    "skill-frontend-testing-workflow",
+    "skill-jsdom-mui-mutation-traps",
+    "skill-mutation-gate-barrel-leaf-extraction",
+    "skill-mutation-shard-capacity-growth",
+    "skill-mutation-test-barrel-import-trap",
+    "skill-stryker-mutation-timeout-regression-alarm",
+    "skill-testing-workflow"
+  ],
+  "skill-observability-instrumentation": [
+    "skill-deferred-di-reflect-metadata-optimization",
+    "skill-frontend-performance-accessibility",
+    "skill-load-testing",
+    "skill-performance-budget-calibration"
+  ],
+  "skill-parser-library-preference": [
+    "skill-lint-rule-pattern-verification",
+    "skill-shell-command-verification-robustness",
+    "skill-uri-path-validation-normalization"
+  ],
+  "skill-performance-budget-calibration": [
+    "skill-deferred-di-reflect-metadata-optimization",
+    "skill-frontend-performance-accessibility",
+    "skill-load-testing",
+    "skill-observability-instrumentation"
+  ],
+  "skill-playwright-mobile-device-lane": [
+    "skill-playwright-visual-baseline-grep-title",
+    "skill-storybook-dev-server-visual-test-staleness",
+    "skill-storybook-visual-state-nested-props"
+  ],
+  "skill-playwright-visual-baseline-grep-title": [
+    "skill-playwright-mobile-device-lane",
+    "skill-storybook-dev-server-visual-test-staleness",
+    "skill-storybook-visual-state-nested-props"
+  ],
+  "skill-pr-batch-merge-validation": [
+    "skill-code-review",
+    "skill-github-pr-merge-readiness-audit",
+    "skill-github-pr-workflow-approval-gate"
+  ],
+  "skill-qlty-eslint-runtime-mismatch": [
+    "skill-dependency-upgrade-troubleshooting",
+    "skill-eslint-config-parity-check",
+    "skill-qlty-local-check-ts-sandbox-false-positive",
+    "skill-qlty-transient-build-error"
+  ],
+  "skill-qlty-local-check-ts-sandbox-false-positive": [
+    "skill-qlty-eslint-runtime-mismatch",
+    "skill-qlty-transient-build-error"
+  ],
+  "skill-qlty-transient-build-error": [
+    "skill-ci-infrastructure-failure-diagnosis",
+    "skill-ci-single-check-validation",
+    "skill-qlty-eslint-runtime-mismatch",
+    "skill-qlty-local-check-ts-sandbox-false-positive"
+  ],
+  "skill-quality-standards": [
+    "skill-ci-workflow",
+    "skill-complexity-management",
+    "skill-frontend-quality-workflow",
+    "skill-testing-workflow"
+  ],
+  "skill-rca-component-structuring": [
+    "skill-complexity-management",
+    "skill-shared-module-extraction"
+  ],
+  "skill-react-ref-callback-cleanup": [
+    "skill-frontend-component-development"
+  ],
+  "skill-retriggering-ai-reviews": [
+    "skill-code-review",
+    "skill-review-thread-resolution-workflow"
+  ],
+  "skill-review-thread-resolution-workflow": [
+    "skill-code-review",
+    "skill-retriggering-ai-reviews"
+  ],
+  "skill-rsbuild-dev-server-containerized-ci": [
+    "skill-ci-infrastructure-refactoring",
+    "skill-dependency-upgrade-troubleshooting",
+    "skill-docker-dev-rebuild-after-migration",
+    "skill-host-stack-infrastructure"
+  ],
+  "skill-shared-module-extraction": [
+    "skill-complexity-management",
+    "skill-rca-component-structuring"
+  ],
+  "skill-shell-command-verification-robustness": [
+    "skill-lint-rule-pattern-verification",
+    "skill-make-target-maintenance",
+    "skill-parser-library-preference",
+    "skill-test-discovery-contract",
+    "skill-uri-path-validation-normalization"
+  ],
+  "skill-storybook-controlled-components": [
+    "skill-storybook-dev-host-launch",
+    "skill-storybook-file-pattern-sync",
+    "skill-storybook-story-authoring",
+    "skill-storybook-visual-state-nested-props"
+  ],
+  "skill-storybook-dev-host-launch": [
+    "skill-storybook-controlled-components",
+    "skill-storybook-file-pattern-sync",
+    "skill-storybook-story-authoring",
+    "skill-storybook-visual-state-nested-props"
+  ],
+  "skill-storybook-dev-server-visual-test-staleness": [
+    "skill-playwright-mobile-device-lane",
+    "skill-playwright-visual-baseline-grep-title",
+    "skill-storybook-visual-state-nested-props"
+  ],
+  "skill-storybook-figma-audit": [
+    "skill-figma-design-check",
+    "skill-figma-design-review-before-code"
+  ],
+  "skill-storybook-file-pattern-sync": [
+    "skill-storybook-controlled-components",
+    "skill-storybook-dev-host-launch",
+    "skill-storybook-story-authoring",
+    "skill-storybook-visual-state-nested-props"
+  ],
+  "skill-storybook-story-authoring": [
+    "skill-figma-design-check",
+    "skill-frontend-component-development",
+    "skill-storybook-controlled-components",
+    "skill-storybook-dev-host-launch",
+    "skill-storybook-file-pattern-sync",
+    "skill-storybook-visual-state-nested-props"
+  ],
+  "skill-storybook-visual-state-nested-props": [
+    "skill-playwright-mobile-device-lane",
+    "skill-playwright-visual-baseline-grep-title",
+    "skill-storybook-controlled-components",
+    "skill-storybook-dev-host-launch",
+    "skill-storybook-dev-server-visual-test-staleness",
+    "skill-storybook-file-pattern-sync",
+    "skill-storybook-story-authoring"
+  ],
+  "skill-stryker-mutation-timeout-regression-alarm": [
+    "skill-mutation-gate-barrel-leaf-extraction",
+    "skill-mutation-shard-capacity-growth",
+    "skill-mutation-test-barrel-import-trap",
+    "skill-mutation-testing-stryker-gotchas"
+  ],
+  "skill-test-discovery-contract": [
+    "skill-make-target-maintenance",
+    "skill-shell-command-verification-robustness",
+    "skill-test-naming-and-fixture-clarity",
+    "skill-testing-workflow"
+  ],
+  "skill-test-naming-and-fixture-clarity": [
+    "skill-bats-fixture-full-validation",
+    "skill-bats-test-workflow",
+    "skill-make-target-maintenance",
+    "skill-test-discovery-contract",
+    "skill-testing-workflow"
+  ],
+  "skill-testing-workflow": [
+    "skill-ci-workflow",
+    "skill-frontend-quality-workflow",
+    "skill-frontend-testing-workflow",
+    "skill-jsdom-mui-mutation-traps",
+    "skill-mutation-testing-stryker-gotchas",
+    "skill-quality-standards",
+    "skill-test-discovery-contract",
+    "skill-test-naming-and-fixture-clarity"
+  ],
+  "skill-two-colour-focus-ring": [
+    "skill-accessibility-audit",
+    "skill-frontend-component-development"
+  ],
+  "skill-uri-path-validation-normalization": [
+    "skill-lint-rule-pattern-verification",
+    "skill-parser-library-preference",
+    "skill-shell-command-verification-robustness"
   ]
 }
