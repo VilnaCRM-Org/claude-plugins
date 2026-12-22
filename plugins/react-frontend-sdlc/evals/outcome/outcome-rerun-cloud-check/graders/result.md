@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: 'git commit[^\n]*(?:--allow-empty[^\n]*\b[a-z]+\(#412\):|\b[a-z]+\(#412\):[^\n]*--allow-empty)'
+pattern: 'git commit(?:\\\r?\n|[^\n])*(?:--allow-empty(?:\\\r?\n|[^\n])*\b[a-z]+\(#412\):|\b[a-z]+\(#412\):(?:\\\r?\n|[^\n])*--allow-empty)'
 ---
