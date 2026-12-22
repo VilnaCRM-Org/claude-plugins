@@ -46,7 +46,7 @@ class StubTest(unittest.TestCase):
             self.assertEqual(self.run_stub(*argv).returncode, 0, argv)
 
     def test_gh_answers_from_the_files_a_case_scripts(self):
-        answers = self.stubs.parent / "work" / ".gh-cache"
+        answers = self.stubs.parent / "work" / ".gh-answers"
         answers.mkdir(parents=True)
         (answers / "routes").write_text("pr view 12\tpr.json\n", encoding="utf-8")
         (answers / "pr.json").write_text('{"number": 12}\n', encoding="utf-8")

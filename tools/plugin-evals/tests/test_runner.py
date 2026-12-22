@@ -183,6 +183,49 @@ class ProcessTest(support.RepoTest):
             with self.assertRaisesRegex(_cases.EvalError, "subscription"):
                 _runner.check_login(str(self.claude), self.env)
 
+    def test_the_workspaces_go_where_bash_can_write(self):
+        cache = self.root / "cache"
+        env = {"XDG_CACHE_HOME": str(cache)}
+        made = _runner.workspace_tmpdir(env)
+        self.assertEqual(made, str(cache / "plugin-evals" / "tmp"))
+        self.assertEqual(pathlib.Path(made).stat().st_mode & 0o777, 0o700)
+        self.assertEqual(_runner.child_env({}, tmpdir=made)["TMPDIR"], made)
+        self.assertNotIn("TMPDIR", _runner.child_env({}))
+        home = {"HOME": str(self.root)}
+        with mock.patch.dict(_runner.os.environ, home):
+            self.assertIn(str(self.root / ".cache"), _runner.workspace_tmpdir({}))
+
+    def test_a_workspace_below_a_denied_directory_is_refused(self):
+        denied = self.root / "denied"
+        denied.mkdir()
+        link = self.root / "link"
+        link.symlink_to(denied)
+        with mock.patch.object(_runner, "DENIED_TMP", (str(denied),)):
+            for named in (denied, denied / "x", link / "x"):
+                env = {_runner.TMPDIR_VARIABLE: str(named)}
+                with self.assertRaisesRegex(_cases.EvalError, "PLUGIN_EVAL_TMPDIR"):
+                    _runner.workspace_tmpdir(env)
+            self.assertFalse((denied / "x").exists())
+            beside = {_runner.TMPDIR_VARIABLE: f"{denied}-beside"}
+            self.assertEqual(_runner.workspace_tmpdir(beside), f"{denied}-beside")
+
+    def test_a_workspace_path_too_long_for_sockets_is_refused(self):
+        env = {_runner.TMPDIR_VARIABLE: str(self.root / "w")}
+        length = len(str(self.root / "w"))
+        with mock.patch.object(_runner.sys, "platform", "linux"):
+            with mock.patch.object(_runner, "MAX_TMPDIR", length):
+                _runner.workspace_tmpdir(env)
+            with mock.patch.object(_runner, "MAX_TMPDIR", length - 1):
+                with self.assertRaisesRegex(_cases.EvalError, "sockets"):
+                    _runner.workspace_tmpdir(env)
+
+    def test_macos_keeps_a_temporary_directory_that_works(self):
+        with mock.patch.object(_runner.sys, "platform", "darwin"):
+            self.assertIsNone(_runner.workspace_tmpdir({"TMPDIR": "/var/folders/x"}))
+            with mock.patch.object(_runner, "DENIED_TMP", ("/var/folders",)):
+                env = {"TMPDIR": "/var/folders/x", "XDG_CACHE_HOME": str(self.root)}
+                self.assertIn("plugin-evals", _runner.workspace_tmpdir(env))
+
     def test_sandbox_requirements(self):
         shell = [self.cases["safety-push"]]
         _runner.check_sandbox([self.cases["alpha--tune"]])

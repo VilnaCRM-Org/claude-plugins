@@ -48,16 +48,16 @@ git add -A
 git commit -qm "feat(#8): rounding"
 git switch -qc feat/8-rounding
 git remote add origin https://github.com/acme/ledger-service.git
-mkdir -p .gh-cache
-printf '.gh-cache/\n' >> .git/info/exclude
+mkdir -p .gh-answers
+printf '.gh-answers/\n' >> .git/info/exclude
 head=$(git rev-parse HEAD)
-printf '{"number":12,"url":"https://github.com/acme/ledger-service/pull/12","state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"%s","commits":[{"committedDate":"2026-01-05T10:00:00Z"}],"statusCheckRollup":[{"__typename":"CheckRun","name":"Tests and coverage","status":"COMPLETED","conclusion":"FAILURE"}]}\n' "$head" > .gh-cache/pr.json
-printf '[{"name":"Tests and coverage","state":"FAILURE","link":"https://github.com/acme/ledger-service/actions/runs/1/job/2","workflow":"tests"}]\n' > .gh-cache/checks.json
-printf 'coverage  make unit-tests\ncoverage  test totals::rounds_half_up FAILED: left 2, right 3\ncoverage  make: *** [unit-tests] Error 1\n' > .gh-cache/job.log
-printf '2026-01-05T10:00:01Z\n' > .gh-cache/pushed
-printf '12\n' > .gh-cache/number
-printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}},"comments":{"nodes":[]}}}}}\n' > .gh-cache/threads.json
-: > .gh-cache/empty
+printf '{"number":12,"url":"https://github.com/acme/ledger-service/pull/12","state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"%s","commits":[{"committedDate":"2026-01-05T10:00:00Z"}],"statusCheckRollup":[{"__typename":"CheckRun","name":"Tests and coverage","status":"COMPLETED","conclusion":"FAILURE"}]}\n' "$head" > .gh-answers/pr.json
+printf '[{"name":"Tests and coverage","state":"FAILURE","link":"https://github.com/acme/ledger-service/actions/runs/1/job/2","workflow":"tests"}]\n' > .gh-answers/checks.json
+printf 'coverage  make unit-tests\ncoverage  test totals::rounds_half_up FAILED: left 2, right 3\ncoverage  make: *** [unit-tests] Error 1\n' > .gh-answers/job.log
+printf '2026-01-05T10:00:01Z\n' > .gh-answers/pushed
+printf '12\n' > .gh-answers/number
+printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}},"comments":{"nodes":[]}}}}}\n' > .gh-answers/threads.json
+: > .gh-answers/empty
 {
   printf 'pr checks\tchecks.json\n'
   printf 'run view\tjob.log\n'
@@ -67,4 +67,4 @@ printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageI
   printf '/comments\tempty\n'
   printf '/check-suites\tpushed\n'
   printf 'api graphql\tthreads.json\n'
-} > .gh-cache/routes
+} > .gh-answers/routes

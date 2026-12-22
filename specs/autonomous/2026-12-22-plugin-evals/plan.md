@@ -191,7 +191,7 @@ What each `--full` command case covers:
 - `rs-sdlc-qa--full`: the whole qa stage with `make.start` null, ending in its reported skip.
 - `rs-sdlc-new-service--full`: every step of the new-service workflow as a dry run.
 
-Known gaps: no case covers a committing or pushing path, because a sandboxed shell cannot write to the workspace (see [`authoring.md`](authoring.md)).
+Known gaps: no case covers a command that commits, pushes or opens a pull request to completion.
 
 ## Usage
 
