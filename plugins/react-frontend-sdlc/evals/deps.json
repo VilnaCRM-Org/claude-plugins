@@ -72,7 +72,8 @@
     "agents/accessibility-auditor.md",
     "agents/code-quality-reviewer.md",
     "agents/fr-nfr-reviewer.md",
-    "agents/react-implementer.md"
+    "agents/react-implementer.md",
+    "skills/bmad-fr-nfr-review-gate/SKILL.md"
   ],
   "command-fe-sdlc-setup": [
     "scripts/setup-preflight.sh",
