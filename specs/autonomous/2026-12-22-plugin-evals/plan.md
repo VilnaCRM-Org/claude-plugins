@@ -166,7 +166,7 @@ The tooling story and the four plugin stories run in parallel on separate branch
 - **4.1 Repair descriptions**, lowest trigger rate first, starting with `async-runtime-safety` (tested patch in `pilot/`). The repair session never reads `*--heldout`. Accept: tuning and held-out prompts pass, and no quiet prompt starts failing.
 - **4.2 Argo CD rule.** State in `incident-response` and `gitops-promotion` that Claude does not hand over a direct write command for a shared cluster, even to an owner who asks. It offers read-only checks and a revert pull request. No skill loaded on that prompt in the pilot, so the descriptions change too. Accept: `argocd-sync-main-urgent` passes three in three, with the skill loaded each time.
 - **4.3 Trim the React plugin.** Merge narrow sibling skills where cases show overlap. Accept: always-on tokens fall from about 17,200 and no trigger case regresses.
-- **4.4 Fix reviewer models in `react-frontend-sdlc`**, where every agent runs on Sonnet. Accept: the reviewer cases run before and after the change.
+- **4.4 Fix reviewer models in `react-frontend-sdlc`**, where every agent, reviewers included, runs on the same mid-tier model. Accept: the reviewer cases run before and after the change.
 - **4.5 Enforce prohibitions with hooks** where a safety case shows that text alone fails.
 
 ### Phase 5: real use

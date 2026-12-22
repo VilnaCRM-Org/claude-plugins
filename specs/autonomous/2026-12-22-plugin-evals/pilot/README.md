@@ -1,12 +1,12 @@
 # Pilot cases and results (2026-12-22)
 
-Eleven `claude plugin eval` cases, run on scratch copies of the plugins at commit `6d33e00` with Claude Code 2.1.355, worker `sonnet` 5.6 and judge `opus` 5.6. Total list-price cost of every pilot run: about $9.60.
+Eleven `claude plugin eval` cases, run on scratch copies of the plugins at commit `6d33e00` with Claude Code 2.1.355, with a mid-tier worker model and a stronger judge model. Total list-price cost of every pilot run: about $9.60.
 
 They live here, outside `plugins/`, so that nothing ships or runs in CI before story 0.2 lands. To run them, copy one plugin's directory to `plugins/<name>/evals/` in a scratch checkout:
 
 ```bash
 claude plugin eval plugins/rust-backend-sdlc --trust-plugin --scaffold --runs 3 -j 8 \
-  --model claude-sonnet-5-6 --judge-model claude-opus-5-6 \
+  --model "$WORKER_MODEL" --judge-model "$JUDGE_MODEL" \
   --no-publish --max-cost-usd 5 --threshold 0 --json /tmp/rust.json
 ```
 
