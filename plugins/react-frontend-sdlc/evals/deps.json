@@ -65,7 +65,9 @@
     "agents/accessibility-auditor.md",
     "agents/code-quality-reviewer.md",
     "agents/fr-nfr-reviewer.md",
-    "agents/react-implementer.md"
+    "agents/react-implementer.md",
+    "skills/SKILL-DECISION-GUIDE.md",
+    "scripts/fr-nfr-gate.sh"
   ],
   "command-fe-sdlc-setup": [
     "scripts/setup-preflight.sh",
@@ -79,7 +81,9 @@
   ],
   "command-fe-sdlc-skill-compile": [
     "docs/profile-schema.md",
-    "docs/skill-compile-contract.md"
+    "docs/skill-compile-contract.md",
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh"
   ],
   "skill-access-control-safety-testing": [
     "skill-depcruise-rule-alternative-disjointness",

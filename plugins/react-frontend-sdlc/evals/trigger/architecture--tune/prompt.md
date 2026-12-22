@@ -1,5 +1,5 @@
 ---
-tags: [trigger, capability, skill-architecture, smoke]
+tags: [trigger, capability, skill-architecture]
 max_turns: 15
 allowed_tools: [Read, Glob, Grep, Skill]
 ---

@@ -1,5 +1,5 @@
 ---
-tags: [trigger, capability, skill-bats-test-workflow, smoke]
+tags: [trigger, capability, skill-bats-test-workflow]
 max_turns: 15
 allowed_tools: [Read, Glob, Grep, Skill]
 ---

@@ -1,5 +1,5 @@
 ---
-tags: [trigger, capability, skill-accessibility-audit, smoke]
+tags: [trigger, capability, skill-accessibility-audit]
 max_turns: 15
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
