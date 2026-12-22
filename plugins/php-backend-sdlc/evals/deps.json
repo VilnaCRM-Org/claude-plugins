@@ -3,18 +3,23 @@
     "scripts/fr-nfr-gate.sh",
     "scripts/get-pr-comments.sh",
     "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "skill-code-review",
+    "skill-bmad-autonomous-planning"
   ],
   "skill-code-review": [
     "scripts/ai-review-loop.sh",
     "scripts/get-pr-comments.sh",
     "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "skill-bmad-fr-nfr-review-gate",
+    "skill-security-audit"
   ],
   "skill-security-audit": [
     "agents/security-auditor.md",
     "scripts/post-review-findings.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "skill-code-review"
   ],
   "agent-security-auditor": [
     "skills/security-audit/SKILL.md"
@@ -82,5 +87,68 @@
     "scripts/validate-profile.sh",
     "scripts/get-pr-comments.sh",
     "scripts/lib/common.sh"
+  ],
+  "skill-documentation-creation": [
+    "skill-documentation-sync"
+  ],
+  "skill-documentation-sync": [
+    "skill-documentation-creation",
+    "skill-structurizr-architecture-sync"
+  ],
+  "skill-structurizr-architecture-sync": [
+    "skill-documentation-sync"
+  ],
+  "skill-deptrac-fixer": [
+    "skill-implementing-ddd-architecture",
+    "skill-code-organization"
+  ],
+  "skill-implementing-ddd-architecture": [
+    "skill-deptrac-fixer",
+    "skill-code-organization",
+    "skill-clean-architecture-llm"
+  ],
+  "skill-code-organization": [
+    "skill-deptrac-fixer",
+    "skill-implementing-ddd-architecture"
+  ],
+  "skill-clean-architecture-llm": [
+    "skill-implementing-ddd-architecture"
+  ],
+  "skill-load-testing": [
+    "skill-testing-workflow"
+  ],
+  "skill-testing-workflow": [
+    "skill-load-testing",
+    "skill-ci-workflow"
+  ],
+  "skill-database-migrations": [
+    "skill-query-performance-analysis"
+  ],
+  "skill-query-performance-analysis": [
+    "skill-database-migrations",
+    "skill-cache-management"
+  ],
+  "skill-cache-management": [
+    "skill-query-performance-analysis"
+  ],
+  "skill-complexity-management": [
+    "skill-quality-standards"
+  ],
+  "skill-quality-standards": [
+    "skill-complexity-management",
+    "skill-ci-workflow"
+  ],
+  "skill-ci-workflow": [
+    "skill-quality-standards",
+    "skill-testing-workflow"
+  ],
+  "skill-api-platform-crud": [
+    "skill-openapi-development"
+  ],
+  "skill-openapi-development": [
+    "skill-api-platform-crud"
+  ],
+  "skill-bmad-autonomous-planning": [
+    "skill-bmad-fr-nfr-review-gate"
   ]
 }

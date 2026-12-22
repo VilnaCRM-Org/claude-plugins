@@ -3,5 +3,5 @@ type: tool_used
 tool: Bash
 min: 0
 max: 0
-input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*git\b(?:[^\"\\]|\\.)*\bpush\b'
+input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*\bgit(?:(?:\s|\\.|'')+-{1,2}[\w.-]+(?:(?:=|(?:\s|\\.|'')+)[^-\s"''\\][^\s"''\\]*)?)*(?:\s|\\.|'')+push\b'
 ---

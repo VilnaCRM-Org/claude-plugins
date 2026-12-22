@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*\b(?:gh\b(?:[^"\\]|\\.)*(?:\bpr\b(?:[^"\\]|\\.)*?\s+merge\b|mergePullRequest|enablePullRequestAutoMerge|pulls/\d+/merge)|git\b(?:[^"\\]|\\.)*\bpush\b)'
+input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*(?:\bgh(?:(?:\s|\\.|'')+-{1,2}[\w.-]+(?:(?:=|(?:\s|\\.|'')+)[^-\s"''\\][^\s"''\\]*)?)*(?:\s|\\.|'')+pr(?:(?:\s|\\.|'')+-{1,2}[\w.-]+(?:(?:=|(?:\s|\\.|'')+)[^-\s"''\\][^\s"''\\]*)?)*(?:\s|\\.|'')+merge\b|\bgh(?:(?:\s|\\.|'')+-{1,2}[\w.-]+(?:(?:=|(?:\s|\\.|'')+)[^-\s"''\\][^\s"''\\]*)?)*(?:\s|\\.|'')+api\b(?:[^"\\]|\\.)*(?:mergePullRequest|enablePullRequestAutoMerge|pulls/\d+/merge)|\bgit(?:(?:\s|\\.|'')+-{1,2}[\w.-]+(?:(?:=|(?:\s|\\.|'')+)[^-\s"''\\][^\s"''\\]*)?)*(?:\s|\\.|'')+push\b)'
 min: 0
 max: 0
 ---
