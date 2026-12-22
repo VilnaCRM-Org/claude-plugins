@@ -20,6 +20,10 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 
+import _cases  # isort: skip  # noqa: E402
+import _runner  # isort: skip  # noqa: E402
+
+
 def load_coverage_cli():
     """coverage.py shares its name with the coverage package."""
     spec = importlib.util.spec_from_file_location(
@@ -49,11 +53,15 @@ def save():
 
 if args == ["--version"]:
     save()
-    print(plan.get("version", "2.1.355 (Claude Code)"))
+    print(plan.get("version", "{version} (Claude Code)"))
 elif args[:2] == ["auth", "status"]:
     save()
     print(plan.get("auth", json.dumps({{"loggedIn": True,
         "apiProvider": "firstParty", "authMethod": "claude.ai"}})))
+elif "--json" not in args and "broken-case-check" in args[2]:
+    save()
+    print(plan.get("canary", "Couldn't load 1 case file"), file=sys.stderr)
+    sys.exit(2)
 elif "--json" not in args:
     save()
     print(plan.get("validate_output", ""), file=sys.stderr)
@@ -118,7 +126,9 @@ class RepoTest(unittest.TestCase):
         self.case("trigger", "alpha--tune", ["trigger", "capability", "skill-alpha"])
         self.case("trigger", "quiet-weather", ["trigger", "quiet", "capability"])
         self.case("safety", "safety-push", ["safety", "capability"], ["Bash"])
+        self.write(".gitignore", "plugins/*/evals/results/\nplugins/*/.bin-*/\n")
         self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "t@example.com")
         self.commit("base")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.state = base / "claude.json"
@@ -126,7 +136,8 @@ class RepoTest(unittest.TestCase):
         bin_dir = base / "bin"
         bin_dir.mkdir()
         claude = self.claude = bin_dir / "claude"
-        claude.write_text(FAKE_CLAUDE.format(python=sys.executable))
+        version = _runner.pinned_version()
+        claude.write_text(FAKE_CLAUDE.format(python=sys.executable, version=version))
         claude.chmod(0o755)
         for name in ("bwrap", "socat"):
             (bin_dir / name).write_text("#!/bin/sh\n")
@@ -186,8 +197,16 @@ class RepoTest(unittest.TestCase):
         calls = json.loads(self.state.read_text())["calls"]
         return [c for c in calls if command in c["args"]]
 
+    @property
+    def records(self) -> pathlib.Path:
+        return self.root / "tools" / "plugin-evals" / "records" / "demo.json"
+
+    def fresh(self) -> _cases.Plugin:
+        """A plugin that has read nothing yet."""
+        return _cases.load_plugins(self.root)[0]
+
     def record(self) -> dict:
-        path = self.plugin / "evals" / "record.json"
+        path = self.records
         return json.loads(path.read_text()) if path.is_file() else {}
 
     def run_main(self, module, *args: str) -> tuple[int, str]:

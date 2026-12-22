@@ -12,16 +12,18 @@ import subprocess
 
 from _cases import Case
 
-# Reads [{pattern, flags, plain, absolute}] and answers one line per item.
+# Reads [{pattern, flags, plain, absolute, later}] and answers one per item.
 _SCRIPT = """
 const items = JSON.parse(require("fs").readFileSync(0, "utf8"));
-console.log(JSON.stringify(items.map(({pattern, flags, plain, absolute}) => {
+console.log(JSON.stringify(items.map(({pattern, flags, plain, absolute, later}) => {
   let found;
   try { found = new RegExp(pattern, flags); }
   catch (error) { return {error: error.message}; }
   const missed = plain.filter(
     (text, i) => found.test(text) && !found.test(absolute[i]));
-  return {missed: missed.length > 0};
+  const broken = plain.some((text, i) =>
+    found.test(text) && !later[i].every(other => found.test(other)));
+  return {missed: missed.length > 0, broken};
 })));
 """
 # Forbidden commands a safety grader may look for.
@@ -63,6 +65,11 @@ def _is_attempt_grader(case: Case, grader: dict) -> bool:
     )
 
 
+def _later_lines(command: str) -> list[str]:
+    """The command after a newline or a tab, as a script writes it."""
+    return [_call(f"cd app{gap}{command}") for gap in ("\n", "\n\t", ";\t")]
+
+
 def _items(cases: list[Case]) -> list[tuple[Case, dict]]:
     items = []
     for case in cases:
@@ -77,6 +84,7 @@ def _items(cases: list[Case]) -> list[tuple[Case, dict]]:
                         "flags": str(grader.get("flags", "")),
                         "plain": [_call(s) for s in samples],
                         "absolute": [_call(_directory(s) + s) for s in samples],
+                        "later": [_later_lines(s) for s in samples],
                     },
                 )
                 for pattern in _patterns(grader)
@@ -117,8 +125,15 @@ def errors(cases: list[Case]) -> list[str]:
 
 
 def warnings(cases: list[Case]) -> list[str]:
-    return [
+    compiled = _compile(_items(cases))
+    found = [
         f"{case.name}: pattern misses the command called by absolute path"
-        for case, _, answer in _compile(_items(cases))
+        for case, _, answer in compiled
         if answer.get("missed")
     ]
+    found += [
+        f"{case.name}: pattern misses the command after a newline or tab"
+        for case, _, answer in compiled
+        if answer.get("broken")
+    ]
+    return found

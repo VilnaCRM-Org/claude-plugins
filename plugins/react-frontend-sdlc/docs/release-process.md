@@ -29,7 +29,9 @@ listens on — so a tag maps to exactly one plugin. On tag builds the
 `manifest-validate` job derives the plugin from the tag prefix
 (`${TAG%-v*}`) and the version from the `-vX.Y.Z` suffix
 (`${TAG##*-v}`), then asserts the tag version equals that plugin's
-`plugin.json` `version` — a mismatch fails the release.
+`plugin.json` `version` — a mismatch fails the release. On tag builds the `eval-record` job also
+requires a full, current trigger pass
+(`check_record.py --release react-frontend-sdlc`).
 
 ### Tagging with the `claude plugin tag` helper
 
@@ -118,7 +120,7 @@ a gate a prior release enforced.
 
 ## Release checklist
 
-1. All seven CI jobs green on the release PR.
+1. All `ci.yml` jobs green on the release PR, `eval-record` included.
 2. `plugin.json` `version` bumped per the semver rules above.
 3. The marketplace.json react entry (`description`/`author`) still
    matches the manifest.

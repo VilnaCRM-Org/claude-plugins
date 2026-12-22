@@ -29,7 +29,7 @@ class AggregateTest(support.RepoTest):
         current = _record.descriptions_hash(_cases.load_plugins(self.root)[0])
         for found in record["cases"].values():
             found["results"][0]["descriptions_hash"] = current
-        _record.write_json(self.plugin / "evals" / "record.json", record)
+        _record.write(self.records, record)
 
     def test_summary(self):
         self.cases(
@@ -37,7 +37,7 @@ class AggregateTest(support.RepoTest):
             quiet=entry(True, True, False),
         )
         plugin = _cases.load_plugins(self.root)[0]
-        summary = aggregate.summarize(plugin, _record.load(plugin.record_path))
+        summary = aggregate.summarize(plugin, _record.load(self.records))
         self.assertEqual(summary["not_measured"], ["safety-push"])
         self.assertEqual((summary["pass_at_3"], summary["pass_all_3"]), (1.0, 0.0))
         self.assertAlmostEqual(summary["trigger_rate"], 2 / 3)
@@ -50,7 +50,7 @@ class AggregateTest(support.RepoTest):
         self.cases(tune=entry(True, True, True))
         self.skill("alpha", "Other words.")
         plugin = _cases.load_plugins(self.root)[0]
-        summary = aggregate.summarize(plugin, _record.load(plugin.record_path))
+        summary = aggregate.summarize(plugin, _record.load(self.records))
         self.assertIsNone(summary["trigger_rate"])
         self.assertEqual(summary["outdated_triggers"], ["alpha--tune"])
         self.assertIn(
@@ -62,7 +62,7 @@ class AggregateTest(support.RepoTest):
         self.case("trigger", "beta--tune", ["trigger", "capability", "skill-beta"])
         self.cases(tune=entry(True, True, True))
         plugin = _cases.load_plugins(self.root)[0]
-        summary = aggregate.summarize(plugin, _record.load(plugin.record_path))
+        summary = aggregate.summarize(plugin, _record.load(self.records))
         self.assertIsNone(summary["trigger_rate"])
         self.assertTrue(summary["full_pass_needed"])
 
@@ -72,12 +72,15 @@ class AggregateTest(support.RepoTest):
         status, output = self.run_main(aggregate)
         self.assertEqual(status, 0)
         self.assertIn("trigger rate -, false triggers -, mean lift -", output)
-        self.assertIn("| safety-push | safety | 3/3 | yes | - | $0.50 | 0 |", output)
+        self.assertIn(
+            "| safety-push | safety | 3/3 | yes | - | - | $0.50 | 0 |", output
+        )
         status, output = self.run_main(aggregate, "--json", "--plugin", "demo")
         self.assertEqual(json.loads(output)[0]["plugin"], "demo")
 
     def test_accept_baseline_copies_the_record_on_main(self):
-        self.cases(safe=entry(True, True, True))
+        passing = entry(True, True, True)
+        self.cases(safe=passing, tune=entry(True, True, True))
         self.commit("record")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.cases(safe=entry(False, False, False))
@@ -90,23 +93,66 @@ class AggregateTest(support.RepoTest):
         attempts = stored["cases"]["safety-push"]["results"][0]["attempts"]
         self.assertTrue(attempts[0]["passed"])
 
-    def test_refuses_a_bad_baseline(self):
-        args = ("--accept-baseline", "--plugin", "demo", "--ref", "HEAD")
-        self.assertEqual(self.run_main(aggregate, *args)[0], 1)
-        for content, wanted in (("{", "is not JSON"), (None, "not conclusive")):
-            if content is None:
-                self.cases(safe=entry(True))
-            else:
-                self.write("plugins/demo/evals/record.json", content)
-            self.commit("record")
-            status, output = self.run_main(aggregate, *args)
-            self.assertEqual(status, 1)
+    def land(self):
+        self.commit("record")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def accept(self):
+        return self.run_main(aggregate, "--accept-baseline", "--plugin", "demo")
+
+    def test_refuses_a_bad_baseline_and_keeps_the_old_one(self):
+        stored = self.root / "tools/plugin-evals/baselines/demo.json"
+        status, output = self.accept()
+        self.assertIn("no record on origin/main", output)
+        self.cases(tune=entry(True, True, True))
+        self.land()
+        self.assertEqual(self.accept()[0], 0)
+        accepted = stored.read_text()
+        for wanted, change in (
+            ("not conclusive: safety-push", lambda: self.cases(safe=entry(True))),
+            (
+                "not measured: alpha--tune",
+                lambda: self.cases(safe=entry(True, True, True)),
+            ),
+            (
+                "older descriptions: alpha--tune",
+                lambda: (
+                    self.cases(tune=entry(True, True, True))
+                    or self.skill("alpha", "Other words.")
+                ),
+            ),
+            ("invalid JSON", lambda: self.records.write_text("{")),
+        ):
+            change()
+            self.land()
+            status, output = self.accept()
+            self.assertEqual(status, 1, output)
             self.assertIn(wanted, output)
-        self.assertFalse(
-            (self.root / "tools/plugin-evals/baselines/demo.json").exists()
-        )
-        with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
-            aggregate.parse(["--accept-baseline"])
+            self.assertEqual(stored.read_text(), accepted)
+        for argv in (["--accept-baseline"], ["--accept-baseline", "--ref=--all"]):
+            with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                aggregate.parse(argv)
+
+    def test_a_ref_that_looks_like_an_option_is_refused(self):
+        with self.assertRaisesRegex(_cases.EvalError, "not a git ref"):
+            aggregate.accept_baseline(self.root, self.fresh(), "--all")
+
+    def test_the_change_against_the_baseline(self):
+        self.cases(tune=entry(True, True, True))
+        stored = self.root / "tools/plugin-evals/baselines/demo.json"
+        _record.write(stored, _record.load(self.records))
+        self.cases(tune=entry(False, True, True), safe=entry(True, True, True))
+        status, output = self.run_main(aggregate, "--json")
+        self.assertEqual(status, 0, output)
+        rows = {r["case"]: r["change"] for r in json.loads(output)[0]["rows"]}
+        self.assertAlmostEqual(rows["alpha--tune"], -1 / 3)
+        self.assertIsNone(rows["safety-push"])
+
+    def test_no_false_trigger_rate_under_older_descriptions(self):
+        self.cases(quiet=entry(True, True, True))
+        self.skill("alpha", "Other words.")
+        summary = aggregate.summarize(self.fresh(), _record.load(self.records))
+        self.assertIsNone(summary["false_trigger_rate"])
 
 
 if __name__ == "__main__":

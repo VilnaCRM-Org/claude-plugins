@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize record.json: pass@3, pass^3, trigger rates, lift and cost.
+"""Summarize the records: pass@3, pass^3, trigger rates, lift and cost.
 
 With --accept-baseline, copy the record as it is on main to
 tools/plugin-evals/baselines/<plugin>.json. Do that in its own pull request.
@@ -26,11 +26,18 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
-def case_row(name: str, group: str, entry: dict) -> dict:
+def _score(entry: dict) -> float | None:
+    clean = _record.clean(_record.latest(entry)["attempts"])
+    return _mean([float(a.get("score", 0.0)) for a in clean])
+
+
+def case_row(name: str, group: str, entry: dict, accepted: dict | None) -> dict:
     result = _record.latest(entry)
     clean = _record.clean(result["attempts"])
     first = [bool(a.get("passed")) for a in clean[: _record.RUNS]]
-    score = _mean([float(a.get("score", 0.0)) for a in clean])
+    score = _score(entry)
+    before = _score(accepted) if accepted else None
+    change = None if score is None or before is None else score - before
     without = result.get("without_score")
     lift = None if without is None or score is None else score - without
     return {
@@ -43,6 +50,7 @@ def case_row(name: str, group: str, entry: dict) -> dict:
         "pass_all_3": len(first) == _record.RUNS and all(first),
         "score": score,
         "lift": lift,
+        "change": change,
         "cost_usd": result.get("cost_usd") or 0.0,
         "errors": len(result["attempts"]) - len(clean),
     }
@@ -63,15 +71,17 @@ def _mean_lift(rows: list[dict]) -> float | None:
     return _mean([r["lift"] for r in rows if r["lift"] is not None])
 
 
-def summarize(plugin: Plugin, record: dict) -> dict:
+def summarize(plugin: Plugin, record: dict, baseline: dict | None = None) -> dict:
     cases = plugin.cases()
     groups = {c.name: c.group for c in cases}
+    accepted = (baseline or _record.empty_record())["cases"]
     rows = [
-        case_row(name, groups[name], entry)
+        case_row(name, groups[name], entry, accepted.get(name))
         for name, entry in sorted(record["cases"].items())
         if name in groups
     ]
-    outdated = check_record.outdated_triggers(plugin, record)
+    outdated = check_record.outdated(plugin, record)
+    quiet = check_record.outdated(plugin, record, "quiet")
     pending = outdated + check_record.unmeasured_triggers(plugin, record)
     return {
         "plugin": plugin.name,
@@ -82,7 +92,7 @@ def summarize(plugin: Plugin, record: dict) -> dict:
         "trigger_rate": _current_rate(record, cases, pending),
         "full_pass_needed": bool(pending),
         "outdated_triggers": outdated,
-        "false_trigger_rate": false_trigger_rate(rows),
+        "false_trigger_rate": None if quiet else false_trigger_rate(rows),
         "mean_lift": _mean_lift(rows),
         "cost_usd": round(sum(r["cost_usd"] for r in rows), 4),
         "rows": rows,
@@ -112,41 +122,64 @@ def render(summary: dict) -> str:
         f"{len(summary['outdated_triggers'])}."
         f"{gate if summary['full_pass_needed'] else ''}",
         "",
-        "| Case | Layer | Passed | pass^3 | Lift | Cost | Errors |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Case | Layer | Passed | pass^3 | Lift | Baseline | Cost | Errors |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     lines += [
         f"| {r['case']} | {r['group']} | {r['passes']}/{r['runs']} "
         f"| {'yes' if r['pass_all_3'] else 'no'} | {_percent(r['lift'], True)} "
-        f"| ${r['cost_usd']:.2f} | {r['errors']} |"
+        f"| {_percent(r['change'], True)} | ${r['cost_usd']:.2f} | {r['errors']} |"
         for r in summary["rows"]
     ]
     return "\n".join(lines) + "\n"
 
 
-def _record_on(root: pathlib.Path, plugin: Plugin, ref: str) -> str:
-    relative = plugin.record_path.relative_to(root).as_posix()
-    return select_cases.git(root, "show", f"{ref}:{relative}")
+def _trigger_names(root: pathlib.Path, plugin: Plugin, commit: str) -> set[str]:
+    """Trigger cases, other than quiet, as they were at ``commit``."""
+    prefix = (plugin.evals / "trigger").relative_to(root).as_posix() + "/"
+    listed = select_cases.git(root, "ls-tree", "-r", "--name-only", commit, prefix)
+    names = {
+        pathlib.PurePosixPath(p).parent.name
+        for p in listed.splitlines()
+        if p.endswith(("/prompt.md", "/case.yaml"))
+    }
+    return {n for n in names if not n.startswith("quiet-")}
+
+
+def _refusals(
+    root: pathlib.Path, plugin: Plugin, commit: str, record: dict
+) -> list[str]:
+    """Why the record at ``commit`` cannot become the baseline."""
+    entries = record["cases"]
+    found = [
+        f"not conclusive: {name}"
+        for name, entry in sorted(entries.items())
+        if len(_record.clean(_record.latest(entry)["attempts"])) < _record.RUNS
+    ]
+    current = _record.descriptions_digest(
+        select_cases.descriptions_at(root, plugin, commit)
+    )
+    for name in sorted(_trigger_names(root, plugin, commit)):
+        if name not in entries:
+            found.append(f"not measured: {name}")
+        elif _record.latest(entries[name]).get("descriptions_hash") != current:
+            found.append(f"measured under older descriptions: {name}")
+    return found
 
 
 def accept_baseline(root: pathlib.Path, plugin: Plugin, ref: str) -> pathlib.Path:
-    """Copy the record on ``ref`` once every entry in it is conclusive."""
-    try:
-        record = json.loads(_record_on(root, plugin, ref))
-    except ValueError as exc:
-        raise EvalError(f"{plugin.name}: the record on {ref} is not JSON") from exc
+    """Copy the record on ``ref``. A refusal leaves the old baseline alone."""
+    if ref.startswith("-"):
+        raise EvalError(f"not a git ref: {ref}")
+    commit = ref
+    record = check_record.record_at(root, plugin, commit)
+    if record is None:
+        raise EvalError(f"{plugin.name}: no record on {ref}")
+    refused = _refusals(root, plugin, commit, record)
+    if refused:
+        raise EvalError(f"{plugin.name}: {'; '.join(refused)}")
     target = root / check_record.BASELINES / f"{plugin.name}.json"
-    _record.write_json(target, record)
-    accepted = _record.load(target) or _record.empty_record()
-    entries = accepted["cases"]
-    open_cases = sorted(
-        name
-        for name, entry in entries.items()
-        if len(_record.clean(_record.latest(entry)["attempts"])) < _record.RUNS
-    )
-    if open_cases:
-        target.unlink()
-        raise EvalError(f"{plugin.name}: not conclusive: {', '.join(open_cases)}")
+    _record.write(target, record)
     return target
 
 
@@ -170,7 +203,8 @@ def _summaries(root: pathlib.Path, names: list[str] | None) -> list[dict]:
     for plugin in load_plugins(root, names):
         record = _record.load(plugin.record_path)
         if record:
-            found.append(summarize(plugin, record))
+            stored = root / check_record.BASELINES / f"{plugin.name}.json"
+            found.append(summarize(plugin, record, _record.load(stored)))
     return found
 
 

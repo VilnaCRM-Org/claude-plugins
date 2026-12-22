@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Turn changed files into a case list.
 
-``changed``: the cases of the components changed since the base. A changed skill
-description adds the trigger cases of its siblings and all quiet cases.
-``core`` adds the safety cases and the smoke set. ``full`` is every case.
+``changed``: the cases whose recorded result no longer matches what they cover;
+without a record entry, those of the components changed since the base. A
+changed skill description adds the trigger cases of its siblings and all quiet
+cases. ``core`` adds the safety cases, also those that cover the whole plugin,
+and the smoke set. ``full`` is every case.
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import json
 import pathlib
 import shutil
 import subprocess
@@ -16,12 +20,13 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+import _record  # noqa: E402
 from _cases import (  # noqa: E402
     Case,
     EvalError,
     Plugin,
     load_plugins,
-    parse_mapping,
+    parse_frontmatter,
 )
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -73,62 +78,110 @@ def _under(path: str, parent: str) -> bool:
     return path == parent or path.startswith(parent + "/")
 
 
-def _covered_paths(plugin: Plugin, case: Case) -> list[str]:
+def _covered_paths(plugin: Plugin, case: Case, before: dict) -> list[str]:
     """Where a change makes this case's result out of date."""
     components = plugin.components()
     paths = [case.path.relative_to(plugin.root).as_posix(), "evals/mocks"]
     for name in case.components:
         if name in components:
             paths.append(components[name].relative_to(plugin.root).as_posix())
-        paths += plugin.shared_paths(name)
+        paths += plugin.shared_paths(name) + plugin.shared_paths(name, before)
     return paths
 
 
-def _is_rerouted(plugin: Plugin, case: Case, described: set[str]) -> bool:
+def _is_rerouted(plugin: Plugin, case: Case, described: set, before: dict) -> bool:
     """A new description moves its own, its siblings' and all quiet cases."""
     if case.layer != "trigger" or not described:
         return False
     if case.group == "quiet":
         return True
-    return any(f"skill-{s}" in case.components for s in plugin.rerouted(described))
+    moved = plugin.rerouted(described) | plugin.rerouted(described, before)
+    return any(f"skill-{s}" in case.components for s in moved)
+
+
+def _deps_changed(plugin: Plugin, case: Case, changed: list, before: dict) -> bool:
+    if "evals/deps.json" not in changed:
+        return False
+    now = plugin.deps()
+    return any(now.get(n) != before.get(n) for n in case.components)
 
 
 def is_affected(
-    plugin: Plugin, case: Case, changed: list[str], described: set[str]
+    plugin: Plugin,
+    case: Case,
+    changed: list[str],
+    described: set[str],
+    before: dict | None = None,
 ) -> bool:
-    if _is_rerouted(plugin, case, described):
+    """Whether the files changed since the base reach this case. ``before`` is
+    ``deps.json`` as it was there."""
+    before = plugin.deps() if before is None else before
+    if _is_rerouted(plugin, case, described, before):
         return True
-    if not case.components and "safety" in case.tags:
-        if any(plugin.is_behavior_path(p) for p in changed):
-            return True
-    covered = _covered_paths(plugin, case)
+    if _deps_changed(plugin, case, changed, before):
+        return True
+    if case.whole_plugin and any(plugin.is_behavior_path(p) for p in changed):
+        return True
+    covered = _covered_paths(plugin, case, before)
     return any(_under(path, parent) for path in changed for parent in covered)
 
 
-def _description_at(root: pathlib.Path, commit: str, relative: str) -> str | None:
-    try:
-        text = git(root, "show", f"{commit}:{relative}")
-    except EvalError:
+def text_at(root: pathlib.Path, commit: str, relative: str) -> str | None:
+    """The file as it was at ``commit``, or None when it did not exist."""
+    if not git(root, "ls-tree", "--name-only", commit, "--", relative).strip():
         return None
-    lines = text.splitlines()
-    if not lines or lines[0] != "---" or "---" not in lines[1:]:
-        return ""
-    block = "\n".join(lines[1 : lines.index("---", 1)])
-    return str(parse_mapping(block, root / relative).get("description", ""))
+    return git(root, "show", f"{commit}:{relative}")
+
+
+def descriptions_at(root: pathlib.Path, plugin: Plugin, commit: str) -> dict:
+    prefix = plugin.root.relative_to(root).as_posix()
+    listed = git(root, "ls-tree", "--name-only", commit, f"{prefix}/skills/")
+    found = {}
+    for directory in listed.splitlines():
+        text = text_at(root, commit, f"{directory}/SKILL.md")
+        if text is not None:
+            head = parse_frontmatter(text, root / directory / "SKILL.md")
+            found[directory.rsplit("/", 1)[-1]] = str(head.get("description", ""))
+    return found
 
 
 def changed_descriptions(root: pathlib.Path, plugin: Plugin, commit: str) -> set[str]:
     """Skills added, removed or given another description since ``commit``."""
-    prefix = plugin.root.relative_to(root).as_posix()
     now = plugin.descriptions()
-    listed = git(root, "ls-tree", "--name-only", commit, f"{prefix}/skills/")
-    before = {}
-    for directory in listed.split():
-        name = directory.rsplit("/", 1)[-1]
-        found = _description_at(root, commit, f"{directory}/SKILL.md")
-        if found is not None:
-            before[name] = found
+    before = descriptions_at(root, plugin, commit)
     return {s for s in {*before, *now} if before.get(s) != now.get(s)}
+
+
+def deps_at(root: pathlib.Path, plugin: Plugin, commit: str) -> dict:
+    relative = (plugin.evals / "deps.json").relative_to(root).as_posix()
+    text = text_at(root, commit, relative)
+    try:
+        found = json.loads(text) if text else {}
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+@dataclasses.dataclass(frozen=True)
+class Changes:
+    """What differs from the base, for one plugin."""
+
+    files: list[str]
+    described: set[str]
+    deps: dict
+
+    def affects(self, plugin: Plugin, case: Case) -> bool:
+        return is_affected(plugin, case, self.files, self.described, self.deps)
+
+
+def changes(
+    root: pathlib.Path, plugin: Plugin, commit: str, files: list[str]
+) -> Changes:
+    return Changes(
+        plugin_changes(root, plugin, files),
+        changed_descriptions(root, plugin, commit),
+        deps_at(root, plugin, commit),
+    )
 
 
 def _order(case: Case) -> tuple[int, str]:
@@ -137,20 +190,33 @@ def _order(case: Case) -> tuple[int, str]:
     return index, case.name
 
 
+def _outdated(plugin: Plugin, case: Case, found: Changes, record: dict) -> bool:
+    """A recorded case goes by its hashes, any other by the diff."""
+    entry = record["cases"].get(case.name)
+    if entry:
+        return _record.is_stale(plugin, case, entry)
+    return found.affects(plugin, case)
+
+
 def _wanted(
-    plugin: Plugin, case: Case, mode: str, changed: list[str], described: set[str]
+    plugin: Plugin, case: Case, mode: str, found: Changes, record: dict
 ) -> bool:
+    if case.whole_plugin:
+        # Dear to run: safety cases before review, end-to-end before a release.
+        safety = "safety" in {case.layer, *case.tags}
+        return mode == "core" and safety
     if mode == "core" and {"safety", "smoke"} & set(case.tags):
         return True
-    return is_affected(plugin, case, changed, described)
+    return _outdated(plugin, case, found, record)
 
 
 def select(
-    plugin: Plugin, mode: str, changed: list[str], described: set[str]
+    plugin: Plugin, mode: str, found: Changes | None, record: dict | None
 ) -> list[Case]:
     cases = plugin.cases()
-    if mode != "full":
-        cases = [c for c in cases if _wanted(plugin, c, mode, changed, described)]
+    if mode != "full" and found:
+        record = record or _record.empty_record()
+        cases = [c for c in cases if _wanted(plugin, c, mode, found, record)]
     return sorted(cases, key=_order)
 
 
@@ -163,9 +229,9 @@ def select_all(
     files = [] if commit is None else changed_files(root, commit)
     selected = []
     for plugin in plugins:
-        changed = plugin_changes(root, plugin, files)
-        described = changed_descriptions(root, plugin, commit) if commit else set()
-        cases = select(plugin, mode, changed, described)
+        found = None if commit is None else changes(root, plugin, commit, files)
+        record = _record.load(plugin.record_path)
+        cases = select(plugin, mode, found, record)
         if cases:
             selected.append((plugin, cases))
     return selected

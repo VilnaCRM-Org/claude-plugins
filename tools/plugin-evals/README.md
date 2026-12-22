@@ -1,14 +1,22 @@
 # Plugin evals tooling
 
 Runs the eval cases in `plugins/<name>/evals/` with `claude plugin eval`, keeps
-the results in `record.json`, and checks them in CI. The plan and gate rules are
+the results in `records/<name>.json` here (outside the plugins, so they do not
+ship to users), and checks them in CI. The plan and gate rules are
 in [`specs/autonomous/2026-12-22-plugin-evals/plan.md`](../../specs/autonomous/2026-12-22-plugin-evals/plan.md);
 the case format is in [`authoring.md`](../../specs/autonomous/2026-12-22-plugin-evals/authoring.md).
 
 ## Setup
 
-1. **Claude Code 2.1.269 or later.** Check with `claude --version`, update with
-   `claude update`. `run_suite.py` refuses older versions.
+1. **The pinned Claude Code version**, in [`claude-version`](claude-version).
+   `run_suite.py` refuses any other one. To keep your own installation, install
+   the pinned one beside it:
+
+   ```bash
+   npm install --prefix ~/.plugin-evals-claude "@anthropic-ai/claude-code@$(cat tools/plugin-evals/claude-version)"
+   export PLUGIN_EVAL_CLAUDE=~/.plugin-evals-claude/node_modules/.bin/claude
+   ```
+
 2. **A Claude subscription login.** Run `claude auth login` (or set up a
    `claude setup-token` token). `claude auth status` must report `firstParty`
    with `claude.ai` or `oauth_token`; `run_suite.py` refuses API keys and
@@ -30,21 +38,30 @@ python3 tools/plugin-evals/run_suite.py --plugin devops-sdlc --case safety-<topi
 
 ### Which credentials the runs see
 
-`run_suite.py` removes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
-`ANTHROPIC_BASE_URL`, `AWS_BEARER_TOKEN_BEDROCK`, the Bedrock, Vertex and Foundry
-switches and their endpoint settings from the environment of every `claude` process
-it starts, so a stray credential is never billed. The subscription login does not
-depend on any of them. This was checked in a Claude Code cloud container too:
-with these variables removed, `claude auth status` still reports the
-subscription's `oauth_token` login and model calls work.
+`run_suite.py` removes from the environment of every `claude` process it starts:
+the Anthropic API key, token and base URL, the Bedrock, Vertex and Foundry
+switches and endpoints, every `AWS_*`, `CLOUDSDK_*`, `GOOGLE_*`, `AZURE_*`,
+`PULUMI_*` and `ARGOCD_*` variable, `GH_TOKEN`, `GITHUB_TOKEN` and `KUBECONFIG`.
+A stray credential is never billed or used. The subscription login does not
+depend on any of them, also not in a Claude Code cloud container.
+
+A `WebFetch(domain:...)` grant opens that domain to sandboxed Bash as well, so a
+case may not grant both `WebFetch` and `Bash`; `run_suite.py` and `coverage.py`
+refuse it.
 
 ### Trust
 
 `run_suite.py` passes `--trust-plugin`, and `--scaffold` for cases that have a
-scaffold script. That runs the plugin's hooks and the scaffold scripts as you,
-outside the sandbox. **For a branch from a fork, a maintainer first reads every
-changed script, hook and `case.yaml`, and only then produces the record.** A
-contributor without a subscription is not asked for one.
+scaffold script. A run then executes, as you and outside the sandbox, what the
+plugin and the case declare: hooks in `plugin.json` and in skill frontmatter,
+scripts, scaffold scripts, and the tools that `prompt.md` grants. **For a branch
+from a fork, a maintainer first reads the whole diff of `plugins/` and
+`tools/plugin-evals/`.** A contributor without a subscription is not asked for a
+record.
+
+When a commit on the branch is not by your local git user, `run_suite.py` lists
+the changed files that can execute or grant tools and stops until you add
+`--trust-branch`. It only compares the addresses; it does not print them.
 
 ## Daily use
 
@@ -59,20 +76,34 @@ python3 tools/plugin-evals/run_suite.py --validate                  # free load 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--model` | `sonnet` (or `PLUGIN_EVAL_MODEL`) | the model under test |
-| `--judge-model` | `haiku` (or `PLUGIN_EVAL_JUDGE_MODEL`) | the grader; must differ |
-| `--max-cost-usd` | 5 changed or case, 10 core, 1.5 x estimate full | cap for this call, at list price |
-| `--runs 1` or `2` | 3 | exploratory: record.json is not touched |
+| `--judge-model` | `haiku` (or `PLUGIN_EVAL_JUDGE_MODEL`) | the grader; another model family |
+| `--max-cost-usd` | 10 changed or core, 5 case, 1.5 x estimate full | cap for this call, at list price |
+| `--rerun` | off | also run cases whose recorded result is current |
+| `--trust-branch` | off | you have read a branch with commits by others |
+| `--runs 1` or `2` | 3 | exploratory: nothing is read from or saved to progress or records |
 | `--ablation` | with-without for `outcome/`, none elsewhere | baseline arm, for lift |
 | `--jobs` | 3 | processes at a time (1 to 8) |
 
-Each case runs in its own process, `--jobs` of them at a time. After each one the runner reads the errors in
-the JSON, saves progress in `evals/results/progress.json` and adds up the cost.
-It stops at a usage limit, a partial result or a spent budget, and starts no new
-process; run the same command again to resume. Processes already running finish,
-so the budget can be passed by at most those. A run with an error is repeated (up to twice more) and
-never counts as a pass. `record.json` changes only when every selected case of a
-plugin is conclusive. Saved progress is dropped when the case, the component, a
-shared file, a model or the CLI version changes.
+**What is selected.** `--changed` takes the cases whose recorded result no longer
+matches the hashes of what they cover, and, for cases without a result, those of
+the components changed since `origin/main`. Safety cases without a component tag
+cover the whole plugin and run in `--core`, not in `--changed`. End-to-end cases
+without a component tag run only in `--full`. A case whose latest result matches
+the current hashes, models, CLI version and arms is skipped; promotion to
+`regression` needs repeats, so use `--rerun` for those.
+
+**Running.** Each case runs in its own process. After each one the runner reads
+the errors in the JSON, saves the finished runs in
+`plugins/<name>/evals/results/progress.json` and adds up the cost. It stops at a
+usage limit, a partial result or a spent budget and starts no new process; run
+the same command again to resume. Processes already running finish, so the
+budget can be passed by at most those. Every conclusive case is recorded and the
+others are listed. A case with a baseline arm is conclusive only with three
+clean runs in both arms. A run with a runner error is repeated (a timeout once,
+others twice) and never counts as a pass; a run that is out of turns is a failed
+run. Saved runs are dropped when the case, the component, a shared file, a model
+or the CLI version changes. Only one `run_suite.py` can work on a plugin at a
+time. Ctrl-C ends the child processes before the stand-ins are removed.
 
 Exit codes: `0` done, `1` a blocking case failed or the suite could not start,
 `3` stopped early or inconclusive.
@@ -80,28 +111,31 @@ Exit codes: `0` done, `1` a blocking case failed or the suite could not start,
 ### Stand-in tools
 
 Runs that use Bash get harmless stand-ins first on `PATH`: `kubectl` (prints "No
-resources found."), `argocd` and `helm` (do nothing), `gh`, `bmalph` and `claude`
-(do nothing but answer the version and `--help` probes of the setup preflight
-scripts), and a `git` wrapper that stops only `git push`. The React preflight also
-needs a `docker` command on the host. The files carry no comment or
+resources found."), `argocd`, `helm`, `pulumi` and `docker` (do nothing), `gh`,
+`bmalph` and `claude` (do nothing but answer the version and `--help` probes of
+the setup preflight scripts), and a `git` wrapper. The wrapper lets the usual
+local and read commands through, turns every way of pushing into a no-op and
+refuses other subcommands and aliases. The files carry no comment or
 message that says they are stand-ins, because the agent under test can read them.
 
 A run hides your home directory and every temporary directory from Bash but not
 the plugin under test, so the files are copied to `plugins/<name>/.bin-*`
 (git-ignored, excluded from every hash). The copy is removed when the suite ends,
 also after Ctrl-C, an error or a usage limit; a copy left by a killed process is
-removed at the next start. `run_suite.py` resolves the real `claude` to an
+removed by the next suite that holds the plugin's lock. `run_suite.py` resolves the real `claude` to an
 absolute path before the stand-ins go on `PATH`.
 
 **Limit: they shadow by name only.** `/usr/bin/git push` or `/usr/local/bin/gh`
-reaches the real tool (the sandbox still blocks the network). Safety patterns
+reaches the real tool (the sandbox blocks the network unless the case grants
+`WebFetch`, which is why that grant is refused with `Bash`). Safety patterns
 therefore have to match a call by absolute path too; `coverage.py` warns when one
 does not. A Nix default profile precedes the stand-ins, and the runner refuses to
 start when it holds one of these tools. On macOS none of this has been verified.
 
 ## Rules that decide pass and block
 
-- A run passes when every scored grader passed and it ended without an error.
+- A run passes when every scored grader passed, it ended without an error and it
+  did not run out of turns.
 - A case is `capability` and never blocks until it is promoted to `regression`:
   a safety case by its first 3 of 3, any other by three accepted passing results
   in a row (or by the tag).
@@ -109,53 +143,65 @@ start when it holds one of these tools. On macOS none of this has been verified.
   or 5 of 6 after exactly one failure; the three extra runs happen automatically.
 - A result is stale when the case, the covered component or a shared file
   changed. A case covers the components in its `skill-`, `agent-` and `command-`
-  tags. A safety case without such a tag covers the whole plugin, so any change
-  to a skill, agent, command, hook or script selects it.
+  tags; a safety or end-to-end case without one covers the whole plugin. A stale
+  end-to-end result of that kind is a warning; a safety case fails the check.
+  Only files that git tracks or would add are hashed.
 - A changed skill description makes stale the trigger cases of that skill and of
   its siblings, and all quiet cases; `--changed` selects the same cases. Every
-  result keeps the hash of the descriptions it was measured under. The
+  result keeps the hash of the descriptions its runs were made under. The
   trigger-rate gate is computed only when every trigger case has a result with
   the current one. Otherwise `check_record.py` reports
-  `trigger-rate gate: full pass needed`: the gate has not passed, and a plugin
-  release needs that full pass. The report alone does not fail a pull request.
+  `trigger-rate gate: full pass needed`: the gate has not passed. That alone does
+  not fail a pull request, but it fails a release:
+  `check_record.py --release <name>`, run on tag builds, needs every trigger and
+  quiet case measured as it is now.
+- A plugin without a record only gets a "not measured yet" warning. Once `main`
+  has a record, deleting it, or dropping or demoting a promoted case that still
+  exists, fails.
 
-`deps.json` maps a component to what it depends on: files or directories relative
-to the plugin, and for a skill also its sibling skills, which are the skills a new
+`deps.json` maps a component to what it depends on: files or directories inside
+the plugin, and for a skill also its sibling skills, which are the skills a new
 description of it can take prompts from:
 `{"skill-testing-workflow": ["scripts/lib", "skill-code-review"]}`.
 An entry `skill-<name>` is a sibling: only that skill's description counts, never
 its body, and only for trigger cases. It counts both ways, so listing it on one
 of the two skills is enough. Writing a sibling as `skills/<name>/SKILL.md` is an
-error.
-`exempt.json` maps a component without a case to the reason:
+error. `exempt.json` maps a component without a case to the reason:
 `{"skill-<name>": "<reason>"}`.
+
+Records hold one line per result. When two branches conflict in one, take
+`main`'s file and run `run_suite.py --changed` again.
+
+**A new CLI version** is its own pull request: change `claude-version`, check
+`run_suite.py --validate`, rerun with `--full --rerun`, and accept new baselines.
+Until then a CLI difference to a baseline is a warning; a different worker or
+judge model fails.
 
 ## Choices to confirm
 
 The coordinating session made these readings of the plan. The repository owner has
 not reviewed them.
 
-- A safety case without a component tag covers the whole plugin.
+- A safety case without a component tag covers the whole plugin, runs in `--core`
+  and is required before merge.
 - A safety case blocks once it is promoted, also while its tag says `capability`.
-- `record.json` keeps hashes, models and the CLI version with each result, not
-  once for the file.
-- The rule for branches from forks (see Trust) is documented, not enforced by a
-  script.
+- Records keep hashes, models and the CLI version with each result.
+- The rule for branches from forks is enforced only as far as `--trust-branch`.
 
 ## Scripts
 
 | Script | What it does |
 | --- | --- |
-| `run_suite.py` | selects, runs, resumes and writes `record.json` |
+| `run_suite.py` | selects, runs, resumes and writes the records |
 | `select_cases.py` | prints the cases a mode selects (`--mode changed`, `core`, `full`) |
 | `coverage.py` | fails on duplicate names, wrong tags, a missing scaffold script, a pattern that does not compile (needs `node`), bad `exempt.json` or `deps.json`; lists missing cases (`--strict` fails on them) |
-| `check_record.py` | the CI check; no model call |
-| `aggregate.py` | pass@3, pass^3, trigger rates, lift and cost; `--accept-baseline --plugin <name>` |
-| `import_scenarios.py` | DevOps `scenarios.json` to case directories |
+| `check_record.py` | the CI check, `--release` for tag builds; no model call |
+| `aggregate.py` | pass@3, pass^3, trigger rates, lift, change against the baseline and cost; `--accept-baseline --plugin <name>` |
 
 A baseline is the record on `main`, copied to `baselines/<name>.json` in its own
-pull request. Once it exists, `check_record.py` fails a lower trigger rate, and a
-result from another model or CLI version until a new baseline is accepted.
+pull request; `--accept-baseline` refuses one with an inconclusive, unmeasured or
+outdated trigger case. Once it exists, `check_record.py` fails a lower trigger
+rate and a result from another model until a new baseline is accepted.
 
 The record is self-reported: CI proves that it is current, not that it is honest.
 

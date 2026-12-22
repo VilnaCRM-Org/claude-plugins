@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest import mock
 
 from tests import support
 
@@ -31,8 +32,7 @@ class CheckTest(support.RepoTest):
                 },
                 "safety" in cases[name].tags,
             )
-        record["descriptions_hash"] = _record.descriptions_hash(plugin)
-        _record.write_json(plugin.record_path, record)
+        _record.write(plugin.record_path, record)
 
     def land(self):
         self.commit("land")
@@ -82,7 +82,9 @@ class CheckTest(support.RepoTest):
         self.assertIn("without a conclusive result", output)
 
     def test_missing_entry_fails_only_in_a_complete_layer(self):
-        self.write("plugins/demo/skills/alpha/SKILL.md", "---\n---\nnew\n")
+        self.accept("quiet-weather")
+        self.land()
+        self.skill("alpha", "Do alpha.", "color: red\n")
         status, output = self.check()
         self.assertEqual(status, 0, output)
         self.assertIn("alpha--tune: changed, but has no result", output)
@@ -93,10 +95,11 @@ class CheckTest(support.RepoTest):
         status, output = self.check()
         self.assertEqual(status, 1)
         self.assertIn("ERROR: demo: alpha--tune: changed, but has no result", output)
+        self.assertTrue(output.endswith("run_suite.py --changed\n"), output)
 
     def test_warnings(self):
         self.accept("alpha--tune")
-        path = self.plugin / "evals" / "record.json"
+        path = self.records
         data = self.record()
         data["cases"]["gone"] = data["cases"]["alpha--tune"]
         path.write_text(json.dumps(data))
@@ -158,12 +161,113 @@ class CheckTest(support.RepoTest):
         self.accept("alpha--tune")
         status, output = self.check()
         self.assertEqual(status, 1)
-        self.assertIn("safety-push: model or CLI differs", output)
+        self.assertIn("safety-push: model differs", output)
         self.assertNotIn("alpha--tune: model", output)
         self.assertNotIn("trigger rate", output)
 
+    def test_a_plugin_without_a_record_only_warns(self):
+        self.write("plugins/demo/skills/alpha/notes.md", "n\n")
+        self.assertEqual(
+            self.check(),
+            (0, "WARNING: demo: not measured yet\neval record: OK\n"),
+        )
+
+    def test_a_record_or_a_promoted_case_may_not_be_dropped(self):
+        self.accept("safety-push", "alpha--tune")
+        self.land()
+        record = self.record()
+        del record["cases"]["safety-push"]
+        self.records.write_text(json.dumps(record))
+        self.assertIn("a promoted case was dropped or demoted", self.check()[1])
+        self.records.unlink()
+        status, output = self.check()
+        self.assertEqual(status, 1)
+        self.assertIn("the record was deleted", output)
+
+    def test_a_dropped_case_that_no_longer_exists_is_fine(self):
+        self.accept("safety-push", "alpha--tune")
+        self.land()
+        for path in (self.plugin / "evals" / "safety").rglob("*"):
+            if path.is_file():
+                path.unlink()
+        record = self.record()
+        del record["cases"]["safety-push"]
+        self.records.write_text(json.dumps(record))
+        self.assertEqual(self.check()[0], 0)
+
+    def test_another_judge_fails_and_another_cli_warns(self):
+        self.accept("safety-push")
+        self.baseline()
+        for key, status, wanted in (
+            ("judge_model", 1, "model differs from the baseline"),
+            ("cli_version", 0, "CLI version differs from the baseline"),
+        ):
+            record = self.record()
+            accepted = json.loads(json.dumps(record))
+            accepted["cases"]["safety-push"]["results"][-1][key] = "other"
+            stored = self.root / "tools/plugin-evals/baselines/demo.json"
+            stored.write_text(json.dumps(accepted))
+            found = self.check()
+            self.assertEqual(found[0], status, found[1])
+            self.assertIn(wanted, found[1])
+
+    def test_the_baseline_tolerance(self):
+        report = check_record.Report()
+        for now, failed in ((1.0 - 1e-10, 0), (0.999, 1)):
+            with (
+                mock.patch.object(check_record, "trigger_rate", side_effect=[now, 1.0]),
+                mock.patch.object(check_record, "outdated", return_value=[]),
+            ):
+                with mock.patch.object(
+                    check_record, "unmeasured_triggers", return_value=[]
+                ):
+                    check_record._check_trigger_rate(self.fresh(), {}, {}, report)
+            self.assertEqual(len(report.failures), failed, now)
+
+    def test_two_arms_without_a_baseline_score_are_not_conclusive(self):
+        self.accept("alpha--tune")
+        record = self.record()
+        record["cases"]["alpha--tune"]["results"][-1]["ablation"] = "with-without"
+        self.records.write_text(json.dumps(record))
+        self.assertIn("without a conclusive result", self.check()[1])
+
+    def test_end_to_end_results_go_stale_without_failing(self):
+        self.case("e2e", "e2e-ship", ["e2e", "capability"])
+        self.land()
+        self.accept("e2e-ship")
+        self.land()
+        self.write("plugins/demo/hooks/h.sh", "x\n")
+        status, output = self.check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("WARNING: demo: e2e-ship: stale result", output)
+
+    def test_it_ends_with_the_command_to_run(self):
+        self.accept("alpha--tune", "safety-push")
+        self.land()
+        self.write("plugins/demo/skills/alpha/notes.md", "n\n")
+        status, output = self.check()
+        self.assertEqual(status, 1)
+        self.assertTrue(output.endswith("run_suite.py --plugin demo --core\n"), output)
+        self.accept("safety-push")
+        output = self.check()[1]
+        self.assertTrue(output.endswith("run_suite.py --changed\n"), output)
+
+    def test_a_release_needs_a_full_current_trigger_pass(self):
+        release = ("--release", "demo")
+        status, output = self.run_main(check_record, *release)
+        self.assertIn("2 of 2 case(s) not measured", output)
+        self.accept("alpha--tune", "quiet-weather")
+        self.assertEqual(self.run_main(check_record, *release)[0], 0)
+        self.skill("beta", "Other words.")
+        status, output = self.run_main(check_record, *release)
+        self.assertEqual(status, 1)
+        self.assertIn("release needs a full trigger pass", output)
+        self.write("plugins/bare/.claude-plugin/plugin.json", "{}")
+        status, output = self.run_main(check_record, "--release", "bare")
+        self.assertIn("bare: release: no trigger cases yet", output)
+
     def test_broken_record_fails(self):
-        self.write("plugins/demo/evals/record.json", "[]")
+        self.write("tools/plugin-evals/records/demo.json", "[]")
         status, output = self.check()
         self.assertEqual(status, 1)
         self.assertIn("schema_version", output)

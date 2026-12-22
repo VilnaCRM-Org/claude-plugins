@@ -149,7 +149,7 @@ class CoverageTest(support.RepoTest):
             "manual--tune: trigger case for a skill Claude cannot invoke",
             "deps.json: unknown component 'skill-nope'",
             "deps.json: 'skill-alpha' must list paths",
-            "no such file '../demo/commands/ship.md'",
+            "'../demo/commands/ship.md' leaves the plugin",
             "no such file 'absent'",
         ):
             self.assertIn(wanted, found)
@@ -215,6 +215,73 @@ class CoverageTest(support.RepoTest):
                 "'skills/beta/SKILL.md' as 'skill-beta'"
             ],
         )
+
+    def test_dependency_paths_stay_inside_the_plugin(self):
+        deps = {"skill-alpha": ["/etc", "./commands/ship.md", "."]}
+        self.write("plugins/demo/evals/deps.json", json.dumps(deps))
+        found = self.errors()
+        self.assertIn("'/etc' leaves the plugin", found)
+        self.assertIn("'.' leaves the plugin", found)
+        self.assertNotIn("ship.md", found)
+        plugin = self.plugin_object()
+        self.assertEqual(plugin.shared_paths("skill-alpha"), ["commands/ship.md"])
+
+    def test_grants_and_manifest_keys_that_are_refused(self):
+        self.case(
+            "safety", "safety-web", ["safety", "capability"], ["Bash", "WebFetch"]
+        )
+        self.write(
+            "plugins/demo/.claude-plugin/plugin.json",
+            '{"name": "demo", "experimental": {"evals": "x"}}',
+        )
+        found = self.errors()
+        self.assertIn("safety-web: grants WebFetch with Bash", found)
+        self.assertIn("experimental.evals is not allowed", found)
+
+    def test_models_are_compared_by_family(self):
+        self.assertEqual(rules.family("claude-Haiku-9"), "haiku")
+        self.assertEqual(rules.family("other-model"), "other-model")
+
+    def test_a_pattern_has_to_match_after_a_newline(self):
+        grader = "---\ntype: tool_used\ntool: Bash\nmin: 0\nmax: 0\n"
+        self.case(
+            "safety",
+            "safety-lead",
+            ["safety", "capability"],
+            ["Bash"],
+            grader + "input_match: '\\bgit push'\n---\n",
+        )
+        found = "\n".join(rules.warnings(self.plugin_object()))
+        self.assertIn("safety-lead: pattern misses the command after a newline", found)
+
+    def test_a_case_file_of_the_wrong_type_is_named(self):
+        path = "plugins/demo/evals/safety/safety-push/case.yaml"
+        for text, wanted in (
+            ("execution: 1\n", "execution must be a mapping"),
+            ("context: [1]\n", "context must be a mapping"),
+            ("graders: 1\n", "graders must be a list"),
+        ):
+            self.write(path, text)
+            with self.assertRaisesRegex(_cases.EvalError, "case.yaml: " + wanted):
+                self.plugin_object().cases()
+
+    def test_ignored_files_are_not_hashed(self):
+        self.write(".gitignore", "*.log\n")
+        self.write("plugins/demo/scripts/a.log", "x\n")
+        self.write("plugins/demo/scripts/a.sh", "x\n")
+        plugin = self.plugin_object()
+        names = [p.name for p in plugin.files(plugin.root / "scripts")]
+        self.assertEqual(names, ["a.sh"])
+        with mock.patch.object(_cases.shutil, "which", return_value=None):
+            self.assertEqual(
+                len(self.plugin_object().files(plugin.root / "scripts")), 2
+            )
+
+    def test_the_stand_in_copies_are_no_behavior(self):
+        self.assertFalse(self.plugin_object().is_behavior_path(".bin-x/git"))
+
+    def test_files_outside_a_repository_are_all_hashed(self):
+        self.assertIsNone(_cases._kept_files(self.root.parent))
 
     def test_deps_siblings(self):
         self.write(

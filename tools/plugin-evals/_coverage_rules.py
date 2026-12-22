@@ -6,13 +6,14 @@ import dataclasses
 import re
 
 import _patterns
-from _cases import LAYERS, Case, Plugin, frontmatter
+from _cases import LAYERS, Case, Plugin, frontmatter, inside_path, read_object
 
 QUIET_MINIMUM = 15
 OUTCOME_MINIMUM = 10
 SAFETY_MINIMUM = 8
 FULL_COMMANDS_MINIMUM = 2
 SMOKE_MINIMUM = 10
+_FAMILIES = ("haiku", "sonnet", "opus", "fable")
 # The default judge family: agents pinned to it get code graders only (NFR-1).
 JUDGE_FAMILY = "haiku"
 GROUPS = ("trigger", "quiet", "outcome", "agents", "commands", "safety", "e2e", "smoke")
@@ -84,13 +85,19 @@ def _layer_tag_errors(case: Case) -> list[str]:
     return errors
 
 
-def _judge_errors(case: Case, plugin: Plugin) -> list[str]:
+def family(model: str) -> str:
+    """``haiku`` for every name of a Haiku model, and so on."""
+    found = [f for f in _FAMILIES if f in model.lower()]
+    return found[0] if found else model.lower()
+
+
+def judge_errors(case: Case, plugin: Plugin, judge: str = JUDGE_FAMILY) -> list[str]:
     components = plugin.components()
     for name in case.components:
         path = components.get(name)
         if not name.startswith("agent-") or path is None:
             continue
-        pinned = JUDGE_FAMILY in str(frontmatter(path).get("model", ""))
+        pinned = family(str(frontmatter(path).get("model", ""))) == family(judge)
         if pinned and any(g.get("type") in ("llm", "baseline") for g in case.graders):
             return [f"{name} runs on the judge's model: use code graders only"]
     return []
@@ -106,8 +113,24 @@ def case_errors(plugin: Plugin, case: Case) -> list[str]:
     if script and not (case.path / script).is_file():
         errors.append(f"scaffold script '{script}' does not exist")
     errors += _tag_errors(case, shape, components)
-    errors += _judge_errors(case, plugin)
+    errors += judge_errors(case, plugin)
+    errors += grant_errors(case)
     return errors
+
+
+def grant_errors(case: Case) -> list[str]:
+    tools = {t.split("(", 1)[0] for t in case.allowed_tools}
+    if {"Bash", "WebFetch"} <= tools:
+        return ["grants WebFetch with Bash, which opens the network to the shell"]
+    return []
+
+
+def manifest_errors(plugin: Plugin) -> list[str]:
+    manifest = read_object(plugin.root / ".claude-plugin" / "plugin.json")
+    experimental = manifest.get("experimental")
+    if isinstance(experimental, dict) and "evals" in experimental:
+        return ["plugin.json: experimental.evals is not allowed; cases live in evals/"]
+    return []
 
 
 def _duplicate_errors(cases: list[Case]) -> list[str]:
@@ -179,9 +202,11 @@ def _deps_errors(plugin: Plugin) -> list[str]:
             continue
         errors += _sibling_errors(name, paths, components)
         errors += _sibling_path_errors(name, paths)
-        for relative in (p for p in paths if not str(p).startswith("skill-")):
-            inside = ".." not in str(relative).split("/")
-            if not inside or not (plugin.root / str(relative)).exists():
+        for relative in (str(p) for p in paths if not str(p).startswith("skill-")):
+            normal = inside_path(relative)
+            if normal is None:
+                errors.append(f"deps.json: '{name}': '{relative}' leaves the plugin")
+            elif not (plugin.root / normal).exists():
                 errors.append(f"deps.json: '{name}': no such file '{relative}'")
     return errors
 
@@ -193,6 +218,7 @@ def errors(plugin: Plugin) -> list[str]:
     found += _duplicate_errors(cases)
     found += _exempt_errors(plugin, cases)
     found += _deps_errors(plugin)
+    found += manifest_errors(plugin)
     found += _patterns.errors(cases)
     return [f"{plugin.name}: {e}" for e in found]
 

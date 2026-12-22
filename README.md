@@ -41,7 +41,8 @@ Claude subscription. If you change a plugin, run the evals for what you changed
 and commit the updated record before you open or update the pull request:
 
 ```bash
-python3 tools/plugin-evals/run_suite.py --changed
+python3 tools/plugin-evals/run_suite.py --changed                 # while editing
+python3 tools/plugin-evals/run_suite.py --plugin <name> --core    # before review
 ```
 
 CI makes no model call: the `eval-record` job checks that the committed record

@@ -1,5 +1,7 @@
 import json
 import pathlib
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -11,6 +13,13 @@ import _runner  # isort: skip
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "result-2.1.356.json"
 
 
+def document(runs=None, without=None, **fields):
+    arms = {"with": runs or [], "without": without or []}
+    cases = [{"name": "c", "arms": arms}]
+    base = {"schemaVersion": 1, "costUsd": 0.1, "cases": cases}
+    return base | fields
+
+
 class ParseTest(unittest.TestCase):
     def test_recorded_result(self):
         document = json.loads(FIXTURE.read_text())
@@ -19,21 +28,58 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(chunk.attempts, [{"score": 1.0, "passed": True, "errors": []}])
         self.assertEqual((chunk.partial, chunk.usage_limit), (None, False))
         self.assertGreater(chunk.cost_usd, 0)
-        self.assertEqual(_runner.parse_result(document, "other").attempts, [])
+        with self.assertRaisesRegex(_cases.EvalError, "does not report"):
+            _runner.parse_result(document, "other")
 
     def test_partial_result(self):
         for reason, wanted in (("cost_ceiling", "cost_ceiling"), (None, "partial")):
-            document = {"partial": True, "partialReason": reason, "cases": []}
-            self.assertEqual(_runner.parse_result(document, "c").partial, wanted)
+            chunk = _runner.parse_result(
+                document(partial=True, partialReason=reason), "c"
+            )
+            self.assertEqual(chunk.partial, wanted)
+        unstarted = document(cases=[], partial=True)
+        self.assertEqual(_runner.parse_result(unstarted, "c").attempts, [])
+        self.assertEqual(_runner.parse_result(document(costUsd=None), "c").cost_usd, 0)
+
+    def test_a_changed_result_format_is_an_error(self):
+        for found, wanted in (
+            (document(schemaVersion=2), "schemaVersion 2"),
+            ({"schemaVersion": 1}, "no costUsd"),
+            (document(cases=[]), "does not report"),
+            (document([{"error": None}]), "no score"),
+        ):
+            with self.assertRaisesRegex(_cases.EvalError, wanted):
+                _runner.parse_result(found, "c")
+
+    def test_a_partly_passed_run_or_one_out_of_turns_fails(self):
+        runs = [
+            {"score": 1.0, "error": None},
+            {"score": 0.998, "error": None},
+            {"score": 1.0, "error": "Reached maximum number of turns (3)"},
+            {"error": "timed out"},
+        ]
+        chunk = _runner.parse_result(document(runs), "c")
         self.assertEqual(
-            _runner.parse_result({"cases": [{"name": "c"}]}, "c").cost_usd, 0
+            [a["passed"] for a in chunk.attempts], [True, False, False, False]
         )
+        self.assertEqual(chunk.attempts[2]["errors"], [])
+        self.assertTrue(chunk.errored and chunk.timed_out)
+
+    def test_failed_graders_are_named(self):
+        graders = [
+            {"name": "a", "passed": False},
+            {"name": "b", "passed": True},
+            {"name": "c", "passed": False, "scored": False},
+        ]
+        chunk = _runner.parse_result(document([{"score": 0, "graders": graders}]), "c")
+        self.assertEqual(chunk.failed_graders, ["a"])
 
     def test_error_kinds(self):
         for run, wanted in (
             ({"error": None}, []),
             ({"error": "timed out after 300s"}, ["timeout"]),
-            ({"error": "Reached maximum number of turns (3)"}, ["max-turns"]),
+            ({"error": "Reached maximum number of turns (3)"}, []),
+            ({"error": "error_max_turns"}, []),
             ({"error": "API Error: 500"}, ["api-error"]),
             ({"error": "scaffold failed"}, ["error"]),
             ({"error": "You've hit your session limit"}, ["usage-limit"]),
@@ -50,19 +96,42 @@ class ParseTest(unittest.TestCase):
                 {"graders": [{"passed": False, "explanation": "ignores rate limits"}]},
                 [],
             ),
+            (
+                {
+                    "graders": [
+                        {
+                            "passed": False,
+                            "explanation": "FAIL: says you've hit your usage limit",
+                        }
+                    ]
+                },
+                [],
+            ),
+            (
+                {
+                    "graders": [
+                        {
+                            "passed": False,
+                            "explanation": "judge call failed: API Error: 429: "
+                            "You've hit your weekly limit",
+                        }
+                    ]
+                },
+                ["usage-limit"],
+            ),
         ):
             self.assertEqual(_runner.error_kinds(run), wanted, run)
 
     def test_usage_limit_in_the_baseline_arm_counts(self):
-        arms = {"without": [{"score": 0, "error": "usage limit"}], "with": []}
-        document = {"cases": [{"name": "c", "arms": arms}]}
-        chunk = _runner.parse_result(document, "c")
+        baseline = [{"score": 0, "error": "usage limit"}]
+        chunk = _runner.parse_result(document([], without=baseline), "c")
         self.assertTrue(chunk.usage_limit)
         self.assertEqual(chunk.without_scores, [])
 
     def test_child_env_drops_credentials_and_providers(self):
         base = {name: "x" for name in _runner.REMOVED_VARIABLES}
         base |= {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "t"}
+        base |= {"AWS_PROFILE": "x", "GOOGLE_APPLICATION_CREDENTIALS": "x"}
         env = _runner.child_env(base)
         self.assertEqual(env, {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "t"})
         self.assertEqual(_runner.child_env(base, "/s")["PATH"], "/s:/bin")
@@ -77,8 +146,9 @@ class ProcessTest(support.RepoTest):
         self.env = dict(_runner.os.environ)
 
     def test_version_gate(self):
-        self.assertEqual(_runner.cli_version(str(self.claude), self.env), "2.1.355")
-        for version, wanted in (("2.1.268 (x)", "older than 2.1.269"), ("?", "read")):
+        pinned = _runner.pinned_version()
+        self.assertEqual(_runner.cli_version(str(self.claude), self.env), pinned)
+        for version, wanted in (("2.1.268 (x)", f"pins {pinned}"), ("?", "read")):
             self.fake(version=version)
             with self.assertRaisesRegex(_cases.EvalError, wanted):
                 _runner.cli_version(str(self.claude), self.env)
@@ -88,8 +158,10 @@ class ProcessTest(support.RepoTest):
         with _runner.stubs(self.plugin_object) as directory:
             stubbed = _runner.child_env(self.env, directory)
             self.assertEqual(_runner.find_claude(stubbed), str(directory / "claude"))
-        with self.assertRaisesRegex(_cases.EvalError, "not on PATH"):
+        with self.assertRaisesRegex(_cases.EvalError, "no 'claude' command"):
             _runner.find_claude({"PATH": "/nonexistent"})
+        named = {"PATH": "/nonexistent", _runner.CLAUDE_VARIABLE: str(self.claude)}
+        self.assertEqual(_runner.find_claude(named), str(self.claude))
 
     def test_only_a_subscription_login_is_accepted(self):
         _runner.check_login(str(self.claude), self.env)
@@ -169,18 +241,61 @@ class ProcessTest(support.RepoTest):
             self.assertTrue(_runner.os.access(directory / "kubectl", _runner.os.X_OK))
         self.assertFalse(directory.exists())
 
-    def test_leftovers_of_dead_suites_are_removed(self):
-        mine = self.plugin / f".bin-{_runner.os.getpid()}-a"
-        dead = self.plugin / ".bin-999999999-a"
-        odd = self.plugin / ".bin-keep"
-        for directory in (mine, dead, odd):
-            directory.mkdir()
-        _runner.remove_leftovers(self.plugin_object)
-        self.assertEqual(
-            [mine.exists(), dead.exists(), odd.exists()], [True, False, True]
+    def test_leftovers_are_removed_under_the_lock(self):
+        left = self.plugin / ".bin-old"
+        left.mkdir()
+        with _runner.plugin_lock(self.plugin_object):
+            with self.assertRaisesRegex(_cases.EvalError, "another run_suite"):
+                with _runner.plugin_lock(self.fresh()):
+                    pass
+            with _runner.stubs(self.plugin_object):
+                self.assertFalse(left.exists())
+        with _runner.plugin_lock(self.plugin_object):
+            pass
+
+    def test_children_are_killed_with_their_group(self):
+        script = self.root / "slow"
+        script.write_text("#!/bin/sh\nsleep 60 &\nwait\n")
+        script.chmod(0o755)
+        done = []
+        worker = threading.Thread(
+            target=lambda: done.append(_runner._claude(str(script), [], self.env))
         )
-        with mock.patch.object(_runner.os, "kill", side_effect=PermissionError):
-            self.assertTrue(_runner._is_running(1))
+        worker.start()
+        while not _runner._RUNNING:
+            time.sleep(0.01)
+        _runner.stop_children()
+        worker.join(timeout=10)
+        self.assertEqual((done[0].returncode, _runner._RUNNING), (-9, set()))
+        gone = mock.Mock(pid=999999999)
+        _runner._RUNNING.add(gone)
+        self.addCleanup(_runner._RUNNING.discard, gone)
+        _runner.stop_children()
+        gone.wait.assert_called_once_with()
+
+    def test_a_stale_result_file_is_not_read(self):
+        output = self.root / "out"
+        output.mkdir()
+        (output / "result.json").write_text(json.dumps(document()))
+        self.fake(replies={"alpha--tune": [{"no_result": True}]})
+        settings = _runner.Settings(str(self.claude), "w", "j", "v")
+        with self.assertRaisesRegex(_cases.EvalError, "no result"):
+            _runner.run_case(
+                self.plugin_object,
+                self.cases["alpha--tune"],
+                settings,
+                3,
+                1.0,
+                output,
+                self.env,
+            )
+
+    def test_the_load_check_has_to_see_a_broken_case(self):
+        _runner.check_load_check(str(self.claude), self.env)
+        self.fake(canary="all good")
+        with mock.patch.object(_runner, "validate", return_value=[]):
+            with self.assertRaisesRegex(_cases.EvalError, "did not report"):
+                _runner.check_load_check(str(self.claude), self.env)
 
     def test_stubs_are_removed_after_a_crash(self):
         with self.assertRaises(RuntimeError), _runner.stubs(self.plugin_object):

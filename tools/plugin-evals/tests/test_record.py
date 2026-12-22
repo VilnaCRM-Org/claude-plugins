@@ -41,6 +41,7 @@ class HashTest(support.RepoTest):
         self.plugin_object = _cases.load_plugins(self.root)[0]
 
     def hashes(self, name):
+        self.plugin_object = self.fresh()
         case = {c.name: c for c in self.plugin_object.cases()}[name]
         return _record.hashes(self.plugin_object, case)
 
@@ -82,7 +83,7 @@ class HashTest(support.RepoTest):
     def test_descriptions_hash(self):
         before = _record.descriptions_hash(self.plugin_object)
         self.skill("alpha", "New words.")
-        self.assertNotEqual(before, _record.descriptions_hash(self.plugin_object))
+        self.assertNotEqual(before, _record.descriptions_hash(self.fresh()))
 
     def test_kind(self):
         cases = {c.name: c for c in self.plugin_object.cases()}
@@ -116,10 +117,9 @@ class HashTest(support.RepoTest):
             '{"skill-beta": ["skill-alpha"]}',
         ):
             self.write("plugins/demo/evals/deps.json", deps)
-            self.assertEqual(
-                self.plugin_object.rerouted({"beta"}), {"alpha", "beta"}, deps
-            )
-            self.assertEqual(self.plugin_object.rerouted({"gamma"}), {"gamma"})
+            plugin = self.fresh()
+            self.assertEqual(plugin.rerouted({"beta"}), {"alpha", "beta"}, deps)
+            self.assertEqual(plugin.rerouted({"gamma"}), {"gamma"})
             before = self.hashes("alpha--tune")
             self.write(
                 "plugins/demo/skills/beta/SKILL.md",
@@ -131,11 +131,11 @@ class HashTest(support.RepoTest):
 
 
 def result(case="c", model="m", verdict="PASS"):
+    passed = verdict == "PASS"
     return {
         "hashes": {"case": case},
         "worker_model": model,
-        "verdict": verdict,
-        "attempts": [],
+        "attempts": [{"passed": passed, "errors": []}] * 3,
     }
 
 
@@ -171,9 +171,41 @@ class RecordFileTest(support.RepoTest):
     def test_load_and_write(self):
         path = self.root / "x" / "record.json"
         self.assertIsNone(_record.load(path))
-        _record.write_json(path, _record.empty_record())
+        _record.write(path, _record.empty_record())
         self.assertEqual(_record.load(path), _record.empty_record())
         self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_one_line_per_result(self):
+        record = _record.empty_record()
+        _record.add_result(record, "b", result())
+        _record.add_result(record, "a", result())
+        _record.add_result(record, "a", result())
+        path = self.root / "record.json"
+        _record.write(path, record)
+        self.assertEqual(_record.load(path), record)
+        lines = path.read_text().splitlines()
+        self.assertEqual(sum('"attempts"' in line for line in lines), 3)
+
+    def test_a_merge_conflict_says_what_to_do(self):
+        for text in ("<<<<<<< ours\n{}", "{\n<<<<<<< ours\n}"):
+            with self.assertRaisesRegex(_cases.EvalError, "run_suite.py --changed"):
+                _record.parse(text, "r.json")
+        with self.assertRaisesRegex(_cases.EvalError, "invalid JSON"):
+            _record.parse("{", "r.json")
+
+    def test_five_in_six_counts_as_a_pass(self):
+        outcomes = [True, False, True, True, True, True]
+        six = {"attempts": [{"passed": p, "errors": []} for p in outcomes]}
+        self.assertTrue(_record.passed(six))
+        self.assertFalse(_record.passed({"attempts": six["attempts"][:3]}))
+
+    def test_another_worker_model_starts_a_new_history(self):
+        record = _record.empty_record()
+        _record.add_result(record, "a", result())
+        _record.add_result(record, "a", result())
+        _record.add_result(record, "a", result(model="other"))
+        entry = record["cases"]["a"]
+        self.assertEqual((entry["status"], len(entry["results"])), ("capability", 1))
 
     def test_load_rejects_malformed_records(self):
         path = self.root / "record.json"

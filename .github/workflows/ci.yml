@@ -110,7 +110,8 @@ jobs:
       - name: Install Claude Code (pinned) for the free load check
         run: |
           set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.356
+          version="$(cat tools/plugin-evals/claude-version)"
+          npm install --prefix "$RUNNER_TEMP/claude" "@anthropic-ai/claude-code@$version"
           echo "$RUNNER_TEMP/claude/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Load every case (--max-cost-usd 0, no run starts)
         run: python3 tools/plugin-evals/run_suite.py --validate
@@ -118,6 +119,11 @@ jobs:
         env:
           BASE_BRANCH: ${{ github.base_ref || 'main' }}
         run: python3 tools/plugin-evals/check_record.py --base "origin/$BASE_BRANCH"
+      - name: A release needs a full trigger pass (tag builds)
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          python3 tools/plugin-evals/check_record.py --release "${GITHUB_REF_NAME%-v*}"
 
   shellcheck:
     runs-on: ubuntu-latest

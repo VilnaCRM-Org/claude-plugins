@@ -3,18 +3,24 @@
 
 If you change anything under `plugins/<name>/` that changes how Claude behaves
 with the plugin (a skill, agent, command, hook, script or eval case), run the
-evals for what you changed before you open or update the pull request, without
-being asked:
+evals without being asked. While editing, run what you changed:
 
 ```bash
 python3 tools/plugin-evals/run_suite.py --changed
 ```
 
-Commit the updated `plugins/<name>/evals/record.json` with the change. Never edit
-a record by hand, and never loosen a grader, delete a case or lower a baseline in
-the change that made it fail. On a branch from a fork, a maintainer reads every
-changed script, hook and `case.yaml` first. Setup and details:
-[tools/plugin-evals/README.md](tools/plugin-evals/README.md).
+Once, before the pull request is marked ready, add the safety and smoke cases:
+
+```bash
+python3 tools/plugin-evals/run_suite.py --plugin <name> --core
+```
+
+Commit the updated `tools/plugin-evals/records/<name>.json` with the change. Never
+edit a record by hand, and never loosen a grader, delete a case or lower a
+baseline in the change that made it fail. On a branch from a fork, ask the user
+before running evals: a maintainer first reads the whole diff of `plugins/` and
+`tools/plugin-evals/`, because a run executes hooks and scripts. Setup and
+details: [tools/plugin-evals/README.md](tools/plugin-evals/README.md).
 
 ## BMAD-METHOD Integration
 
