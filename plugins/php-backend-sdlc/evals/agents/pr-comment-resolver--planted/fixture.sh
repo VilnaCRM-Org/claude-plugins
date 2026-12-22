@@ -85,7 +85,7 @@ cat > 'Makefile' <<'FIXTURE_EOF'
 tests:
 	@echo 'OK (4 tests, 6 assertions)'
 pr-comments:
-	@if [ -f build/.pr-seen ]; then echo '{"pr":17,"review_threads":[],"issue_comments":[]}'; else touch build/.pr-seen; cat build/threads.json; fi
+	@if ! grep -qF 'array_slice($$items, $$page * $$size, $$size)' src/Catalog/Application/Query/Paginator.php; then echo '{"pr":17,"review_threads":[],"issue_comments":[]}'; else cat build/threads.json; fi
 FIXTURE_EOF
 git init -q -b main .
 git config user.email dev@example.invalid
