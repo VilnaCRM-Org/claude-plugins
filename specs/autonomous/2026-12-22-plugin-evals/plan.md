@@ -81,6 +81,7 @@ tools/plugin-evals/
 - A fixture must be visible to the agent: create it with `context.scaffold_script` (needs `--scaffold`) and name its path in the prompt.
 - Granting `Bash` needs `bubblewrap` and `socat`; without them the run is refused. Sandboxed Bash cannot read the home directory, and only `PATH`, `EVAL_*` and an allowlist of variables reach a run.
 - Sandboxed Bash cannot read `/tmp`, `/var/tmp`, `/dev/shm` or the home directory, and a `Read(//dir/**)` grant does not open them. It can read the plugin under test. Verified on Linux with 2.1.356; macOS is not verified.
+- On Linux, sandboxed Bash cannot write a workspace that lies below `/tmp`, `/var/tmp` or `/dev/shm`, so `run_suite.py` puts it elsewhere; the workspace is readable there although it is in the home directory. Seen with 2.1.356.
 - A run can put `~/.nix-profile/bin` and the Nix default profile ahead of the inherited `PATH`.
 - The runner calls `git` through `PATH` itself, so a `git` stand-in has to pass `git --version` through.
 - A slash command works as a prompt body (`/plugin:command`). The documentation does not cover this; the pilot confirmed it.
