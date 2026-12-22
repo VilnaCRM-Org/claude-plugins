@@ -13,8 +13,10 @@ shared file at that path is refused.
 
 Safety: the tool refuses (exit 2) a shared source without ``SKILL.md`` or
 without all six gate agents, with a symlink, or with a lens-map file. A
-destination that is a symlink, or sits below one, is reported as drift and never
-written through. Writes go through a temp file and ``os.replace`` and stay
+destination that is a symlink, sits below one, is not a regular file (for
+example a directory) or has a non-directory parent is reported as drift and
+never written through; a stale symlink or non-file is likewise refused, not
+removed. Writes go through a temp file and ``os.replace`` and stay
 under ``<root>/plugins``.
 
 Exit codes: 0 in sync, 1 drift found (``--check``) or a write refused,
@@ -115,14 +117,21 @@ def _mapping_errors(mapping: dict[Path, Path]) -> list[str]:
 
 
 def unsafe_reason(plugin: Path, rel: Path) -> str | None:
-    """Why ``plugin/rel`` must not be written: a symlink in its path."""
+    """Why ``plugin/rel`` must not be written: a symlink in its path, a
+    non-directory where a parent directory belongs, or anything but a regular
+    file (for example a directory) at the destination itself."""
     current = plugin
     if plugin.parent.is_symlink() or plugin.is_symlink():
         return "symlinked plugin directory"
-    for part in rel.parts:
+    last = len(rel.parts) - 1
+    for index, part in enumerate(rel.parts):
         current = current / part
         if current.is_symlink():
             return "symlinked path"
+        if index < last and current.exists() and not current.is_dir():
+            return "parent is not a directory"
+    if current.exists() and not current.is_file():
+        return "not a regular file"
     return None
 
 
@@ -156,7 +165,8 @@ def plugin_problems(
         problem = unsafe or _file_problem(src, plugin / rel)
         if problem:
             problems.append(f"{plugin.name}/{rel}: {problem}")
-    problems += [f"{plugin.name}/{r}: stale" for r in stale_files(plugin, mapping)]
+    for rel in stale_files(plugin, mapping):
+        problems.append(f"{plugin.name}/{rel}: {unsafe_reason(plugin, rel) or 'stale'}")
     if not allow_missing_lenses and not (plugin / LENSES).is_file():
         problems.append(f"{plugin.name}/{LENSES}: missing (plugin-owned)")
     return problems
@@ -189,7 +199,10 @@ def write_plugin(
             atomic_copy(src, plugin / rel)
             changed.append(f"{plugin.name}/{rel}")
     for rel in stale_files(plugin, mapping):
-        if unsafe_reason(plugin, rel) is None:
+        unsafe = unsafe_reason(plugin, rel)
+        if unsafe:
+            refused.append(f"{plugin.name}/{rel}: {unsafe}")
+        else:
             (plugin / rel).unlink()
             changed.append(f"{plugin.name}/{rel} (removed)")
     return changed, refused

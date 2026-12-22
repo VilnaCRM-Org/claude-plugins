@@ -11,7 +11,7 @@ directory, so it is never committed or pushed.
 | --- | --- | --- | --- |
 | `schema` | string | yes | Exactly `review-gate/v1` |
 | `plugin` | string | yes | Non-empty name of the plugin that ran the gate |
-| `target` | string | yes | Non-empty: what was reviewed, for example `PR #123` or a task id |
+| `target` | string | yes | Non-empty: `PR #<n>` once the pull request exists, `branch <name>` before it, or a task id |
 | `head_sha` | string | yes | Full 40 lowercase hex head commit; must equal `--head` |
 | `round` | integer | yes | Gate round for this `target`, 1 to 5 (see Rounds) |
 | `reviewers` | array | yes | Exactly one entry per role, six in total |
@@ -22,8 +22,8 @@ directory, so it is never committed or pushed.
 | --- | --- | --- | --- |
 | `role` | string | yes | One of `fr-nfr`, `code`, `security`, `performance`, `architecture`, `qa-ops` |
 | `agent` | string | yes | The gate agent name for the role (table below) |
-| `model` | string | yes | Model the reviewer ran on |
-| `model_override_reason` | string | when `model` is not the routed default | Why the routed model was not used; at least 10 characters |
+| `model` | string | yes | Model the reviewer ran on: the family alias (`opus`, `sonnet`, ...) or a full model id of that family (for example `claude-opus-5-5`) |
+| `model_override_reason` | string | when the `model` family is not the routed one | Why the routed model was not used; at least 10 characters |
 | `session` | string | yes | Where it ran: `claude-p:<session or process id>`, `remote:<session id>` or `subagent:<agent>` |
 | `commit` | string | yes | Full 40-hex head commit the verdict applies to; must equal `--head` |
 | `mode` | string | yes | `full` or `delta` |
@@ -36,8 +36,11 @@ directory, so it is never committed or pushed.
 | `fr_nfr` | object | for `fr-nfr` only | Requirement counts (below) |
 
 A condition is `{"id": "C1", "text": "...", "resolved": true, "evidence": "..."}`.
-`resolved` must be the boolean `true` and `evidence` non-empty before the gate
-accepts it.
+Every listed condition, under `PASS` and under `PASS WITH CONDITIONS` alike,
+needs `resolved` as the boolean `true` and a non-empty `evidence`; the checker
+rejects it otherwise. Ids echoed in `REVIEW_GATE_FAIL` lines (condition, finding,
+unknown role) appear only if they fullmatch `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`,
+else as `?`.
 
 `fr_nfr` is `{"ready": 18, "partial": 1, "gap": 0, "partial_decisions": [...]}`.
 `gap` must be the integer `0`, `partial` must equal the number of
@@ -55,7 +58,9 @@ accepts it.
 | `architecture` | `gate-architecture-reviewer` | `opus` |
 | `qa-ops` | `gate-qa-ops-reviewer` | `opus` |
 
-A different model needs a `model_override_reason` of at least 10 characters.
+The check compares the model family: `opus` and a full id such as
+`claude-opus-5-5` both count as opus, and `render` shows the family. A different
+family needs a `model_override_reason` of at least 10 characters.
 
 ## Security summary
 
@@ -72,9 +77,16 @@ reordered clauses or any extra text fail the check.
 ## Rounds
 
 Each target (one pull request or one task) gets at most 5 gate rounds, counted by
-`round`. A new head never resets the count and records for a different `target`
-never count. The checker rejects `round` outside 1 to 5. After `BLOCKED` at round 5
-the run stops and a human decides; the plugin must not start round 6.
+`round`. A new head never resets the count and records for any other `target`
+never count. Once a pull request exists the target is `PR #<n>`; before that it is
+`branch <name>`, and rounds recorded for `branch <name>` count towards `PR #<n>`
+for that branch's pull request (next round = highest round across both + 1), so
+opening the PR never restarts the count. Before computing or reserving a new
+round, run `<checker command> check` on the record for the current head; on exit 0
+reuse it (render the table) and spend no round. The 5-round cap applies only when
+no passing record exists for the head. The checker rejects `round` outside 1 to 5.
+After `BLOCKED` at round 5 the run stops and a human decides; the plugin must not
+start round 6.
 
 ## Checker
 
@@ -90,7 +102,8 @@ Run the checker with the exact command the plugin lens map gives under its
 `check` exits 0 on `REVIEW_GATE: PASS (6/6 on <sha12>)` and 1 with
 `REVIEW_GATE_FAIL: <role>: <reason>` lines plus `REVIEW_GATE_RERUN: <roles>`.
 `render` prints the table only for a record that passes `check` for that head,
-and never prints evidence, conditions or findings.
+and never prints evidence, conditions or findings. Cells have URL schemes
+(`://`) and `www.` defanged with a zero-width space so they do not autolink.
 
 ## Example
 

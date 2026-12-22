@@ -20,10 +20,16 @@ python3 tools/review-gate/sync.py --check   # exit 1 on drift, missing or stale 
   plugin-owned lens-map path.
 - A destination that is a symlink, or lies below one, is never written through:
   `--check` reports `symlinked path` and `--write` prints `refused ...` and exits 1.
+  The same applies to a stale symlink in the synced skill area: it is never
+  removed, `--check` reports `symlinked path` and `--write` refuses (exit 1).
+- A destination that exists but is not a regular file (for example a directory),
+  or whose parent is not a directory, is refused the same way (`not a regular
+  file`, `parent is not a directory`); `--write` never crashes on it.
 - Writes go to a temp file in the destination directory and are moved with
   `os.replace`, under `plugins/` only.
 - `--check` lists each problem as `REVIEW_GATE_SYNC: <plugin>/<path>: missing`,
-  `drifted`, `not executable`, `stale` or `symlinked path`.
+  `drifted`, `not executable`, `stale`, `symlinked path`, `not a regular file`
+  or `parent is not a directory`.
 - `skills/review-gate/references/plugin-lenses.md` is plugin-owned and never
   touched. `--check` fails when it is missing; pass `--allow-missing-lenses`
   while plugins are still adding theirs.

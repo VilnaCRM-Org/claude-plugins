@@ -199,10 +199,43 @@ class SymlinkTests(FakeRepo):
         link.symlink_to(self.outside)
         code, out = self.run_sync("--check", "--allow-missing-lenses")
         self.assertEqual(code, 1)
-        self.assertIn("review-gate/extra: stale", out)
-        self.run_sync("--write")
+        self.assertIn("review-gate/extra: symlinked path", out)
+        code, out = self.run_sync("--write")
+        self.assertEqual(code, 1)
+        self.assertIn("refused alpha/skills/review-gate/extra: symlinked path", out)
+        self.assertIn("incomplete", out)
         self.assertTrue(link.is_symlink())
         self.assertTrue(self.outside.is_dir())
+
+    def test_stale_symlink_to_file_is_refused_not_silently_skipped(self):
+        self.run_sync("--write")
+        link = self.plugin / "skills/review-gate/old.md"
+        link.symlink_to(put(self.outside / "t.md", "keep\n"))
+        code, out = self.run_sync("--write")
+        self.assertEqual(code, 1)
+        self.assertNotIn("done", out)
+        self.assertTrue(link.is_symlink())
+
+    def test_directory_at_destination_refused_not_crash(self):
+        (self.plugin / "skills/review-gate/SKILL.md").mkdir(parents=True)
+        code, out = self.run_sync("--check", "--allow-missing-lenses")
+        self.assertEqual(code, 1)
+        self.assertIn("SKILL.md: not a regular file", out)
+        code, out = self.run_sync("--write")
+        self.assertEqual(code, 1)
+        self.assertIn("refused alpha/skills/review-gate/SKILL.md: not a regular", out)
+        self.assertTrue((self.plugin / "skills/review-gate/SKILL.md").is_dir())
+        self.assertTrue((self.plugin / "skills/review-gate/references").is_dir())
+
+    def test_file_where_parent_directory_belongs_refused(self):
+        put(self.plugin / "agents", "not a dir\n")
+        code, out = self.run_sync("--check", "--allow-missing-lenses")
+        self.assertEqual(code, 1)
+        self.assertIn("parent is not a directory", out)
+        code, out = self.run_sync("--write")
+        self.assertEqual(code, 1)
+        self.assertIn("refused alpha/agents/", out)
+        self.assertEqual((self.plugin / "agents").read_text(), "not a dir\n")
 
     def test_symlinked_plugin_directory_refused(self):
         real = self.root / "real"

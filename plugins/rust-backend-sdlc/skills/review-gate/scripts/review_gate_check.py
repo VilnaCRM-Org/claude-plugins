@@ -36,6 +36,11 @@ SECURITY_SUMMARY_RE = re.compile(
 )
 ESCAPED = set("\\`*_[]<>&!@#|")
 ZERO_WIDTH = "\u200b"
+ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
+MODEL_RE = re.compile(
+    r"(?:claude-(?:[0-9]+(?:-[0-9]+)?-)?)?(fable|opus|sonnet|haiku)"
+    r"(?:-[A-Za-z0-9._\[\]-]+)?"
+)
 
 # role id -> (expected agent name, routed model). Order is the table order.
 ROUTING = {
@@ -46,7 +51,6 @@ ROUTING = {
     "architecture": ("gate-architecture-reviewer", "opus"),
     "qa-ops": ("gate-qa-ops-reviewer", "opus"),
 }
-KNOWN_MODELS = ("fable", "opus", "sonnet", "haiku")
 
 RECORD_ROLE = "record"
 COLUMNS = ("Reviewer", "Agent", "Model", "Session", "Commit", "Verdict", "Summary")
@@ -85,6 +89,18 @@ def load_record(path: str) -> dict:
     return data
 
 
+def _label(value) -> str:
+    """An id safe to echo: a short identifier, otherwise ``?``."""
+    text = _text(value)
+    return text if ID_RE.fullmatch(text) else "?"
+
+
+def _family(value) -> str | None:
+    """Model family (``opus``...) of an alias or full model id, else None."""
+    match = MODEL_RE.fullmatch(_text(value))
+    return match.group(1) if match else None
+
+
 def _is_count(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -98,7 +114,7 @@ def _check_agent_model(rev: dict, role: str) -> list[str]:
     agent, model = ROUTING[role]
     if _text(rev.get("agent")) != agent:
         reasons.append(f"agent must be {agent}")
-    if _text(rev.get("model")) == model:
+    if _family(rev.get("model")) == model:
         return reasons
     if len(_text(rev.get("model_override_reason"))) < MIN_REASON:
         reasons.append(
@@ -141,13 +157,13 @@ def _list_of(rev: dict, key: str) -> list:
     return value if isinstance(value, list) else []
 
 
-def _condition_reasons(cond, with_evidence: bool) -> list[str]:
+def _condition_reasons(cond) -> list[str]:
     if not isinstance(cond, dict):
         return ["condition is not an object"]
-    label = _text(cond.get("id")) or "?"
+    label = _label(cond.get("id"))
     if cond.get("resolved") is not True:
         return [f"condition {label} is unresolved"]
-    if with_evidence and not _text(cond.get("evidence")):
+    if not _text(cond.get("evidence")):
         return [f"condition {label} has no resolution evidence"]
     return []
 
@@ -160,7 +176,7 @@ def _finding_reasons(rev: dict) -> list[str]:
         if not isinstance(finding, dict):
             reasons.append("finding is not an object")
         elif finding.get("severity") == "blocking":
-            label = _text(finding.get("id")) or "?"
+            label = _label(finding.get("id"))
             reasons.append(f"blocking finding {label} under a passing verdict")
     return reasons
 
@@ -177,7 +193,7 @@ def _check_verdict(rev: dict) -> list[str]:
     if with_conditions and not conds:
         reasons.append("PASS WITH CONDITIONS needs at least one condition")
     for cond in conds:
-        reasons += _condition_reasons(cond, with_conditions)
+        reasons += _condition_reasons(cond)
     return reasons
 
 
@@ -253,7 +269,7 @@ def evaluate(record: dict, head: str) -> tuple[list[tuple[str, str]], list[str]]
     grouped = _group_by_role(record["reviewers"])
     for role in grouped:
         if role not in ROUTING:
-            failures.append((role or "?", "unknown reviewer role"))
+            failures.append((_label(role), "unknown reviewer role"))
     for role in ROUTING:
         reasons = _role_reasons(grouped.get(role, []), role, head)
         failures += [(role, reason) for reason in reasons]
@@ -291,6 +307,8 @@ def cmd_check(args: argparse.Namespace) -> int:
 def _cell(value) -> str:
     """Escape untrusted text for a Markdown table cell, capped at CELL_CAP chars."""
     text = " ".join(str(value).split())[:CELL_CAP]
+    text = text.replace("://", ":" + ZERO_WIDTH + "//")
+    text = re.sub(r"(?i)www\.", lambda m: m.group(0)[:3] + ZERO_WIDTH + ".", text)
     out = []
     for ch in text:
         if ch in ESCAPED:
@@ -305,7 +323,7 @@ def _row(role: str, rev: dict) -> str:
     cells = (
         role,
         ROUTING[role][0],
-        model if model in KNOWN_MODELS else "other",
+        _family(model) or "other",
         _cell(rev["session"]),
         rev["commit"][:SHORT_SHA],
         rev["verdict"],

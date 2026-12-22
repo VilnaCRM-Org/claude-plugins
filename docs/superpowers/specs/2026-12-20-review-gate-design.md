@@ -37,7 +37,7 @@ routes goes to the plugin's implementer agent, which runs on sonnet.
 
 Each reviewer returns exactly one of `PASS`, `PASS WITH CONDITIONS`, `FAIL`
 on a named commit. The gate passes only when every one of the six reviewers
-has `PASS`, or `PASS WITH CONDITIONS` with every condition resolved and its
+has `PASS`, or `PASS WITH CONDITIONS`, with every listed condition resolved and its
 resolution evidenced, on the current head commit.
 
 ### Isolation
@@ -45,7 +45,10 @@ resolution evidenced, on the current head commit.
 Every reviewer runs in its own dedicated Claude session or isolated subagent,
 reads the code fresh, and receives only: the repository, the base and head
 commits, the requirement source, and the plugin's lens map. It never receives
-the implementer's summary, conclusions, or another reviewer's verdict.
+the implementer's summary, conclusions, or another reviewer's verdict. Two extra
+inputs are allowed: a reviewer's own `mode` and `reviewed_commit` for a delta
+re-run, and, for the security reviewer only, its earlier finding ids as bare ids
+for re-verification.
 
 ### Loop
 
@@ -63,9 +66,15 @@ the implementer's summary, conclusions, or another reviewer's verdict.
 
 One rule for every plugin. A target is one pull request or one task and gets at
 most 5 rounds, counted by the record's `round` (the checker rejects anything
-outside 1 to 5). A new head never resets the count, and records for a different
-`target` never count. After `BLOCKED` at round 5 the run stops and a human
-decides; the plugin must not start round 6.
+outside 1 to 5). A new head never resets the count. Once a pull request exists the
+`target` is `PR #<n>`; before it exists it is `branch <name>`, and rounds recorded
+for `branch <name>` count towards `PR #<n>` for that branch's pull request (next
+round = highest round across both + 1), so opening the PR never restarts the
+count. Records for any other `target` never count. Before computing or reserving a
+new round, run `<checker command> check` on the record for the current head; on
+exit 0 reuse it (render the table) and spend no round. The 5-round cap applies
+only when no passing record exists for the head. After `BLOCKED` at round 5 the
+run stops and a human decides; the plugin must not start round 6.
 
 ### Record
 
@@ -132,18 +141,24 @@ Output contract (the implemented strings):
 The check fails closed. Record: `schema`, a 40-hex `head_sha` equal to `--head`,
 non-empty `plugin` and `target`, `round` an integer 1 to 5. Reviewer: exactly one
 per role, the expected agent, a 40-hex `commit` equal to `--head`, `mode` `full`
-or `delta` (delta needs a 40-hex `reviewed_commit`), a routed model or a
+or `delta` (delta needs a 40-hex `reviewed_commit`), a model of the routed family
+(the alias, or a full id such as `claude-opus-5-5`) or a
 `model_override_reason` of at least 10 characters, non-empty session, summary and
 evidence, a security summary in the counts-only grammar, `fr_nfr` only on the
 `fr-nfr` role, no `blocking` finding under `PASS` or `PASS WITH CONDITIONS`, and
-every condition resolved with evidence.
+every listed condition resolved with non-empty evidence (under `PASS` too).
+Condition ids, finding ids and unknown roles are echoed in `REVIEW_GATE_FAIL`
+lines only when they fullmatch `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`, else as `?`.
 
 `render` prints only validated values: role, agent, verdict and model name come
-from fixed enums (an overridden model outside the known names shows as `other`),
+from fixed enums (the model shows as its family, or `other` for an overridden
+model outside the known families),
 the session and summary cells are capped at 200 characters and escaped
 (backslash, backtick, `*`, `_`, `[`, `]`, `<`, `>`, `&`, `!`, `@`, `#` and `|`
 are backslash-escaped, newlines collapsed; `@` and `#` also get a
-zero-width space so mentions and issue references do not link). Evidence,
+zero-width space so mentions and issue references do not link; `://` and
+`www.` are defanged with a zero-width space so bare URLs do not autolink).
+Evidence,
 conditions and findings are never printed for any role.
 
 ### Shipping one definition in every plugin
