@@ -24,15 +24,15 @@ template:
   source_commit: null
 framework:
   http: axum
-  openapi: true
-  graphql: true
+  openapi: false
+  graphql: false
 persistence:
   engine: null
-  migrations_dir: 'migrations'
-  offline_metadata: true
+  migrations_dir: null
+  offline_metadata: false
 architecture:
-  crates_root: 'crates'
-  composition_root: 'crates/service'
+  crates_root: null
+  composition_root: null
   layers:
     - 'domain'
     - 'application'
@@ -41,13 +41,8 @@ architecture:
     - 'test-support'
     - 'e2e'
     - 'tooling'
-  bounded_contexts:
-    - 'billing/invoice'
-    - 'internal/health-check'
-  shared_crates:
-    - 'crates/shared/application'
-    - 'crates/shared/domain'
-    - 'crates/shared/infrastructure'
+  bounded_contexts: []
+  shared_crates: []
 service:
   port: 8081
   base_url: 'http://localhost:8081'
@@ -55,8 +50,8 @@ service:
   readiness_path: '/api/health'
   graphql_path: '/api/graphql'
   docs_path: '/api/docs'
-  openapi_snapshot: '.github/openapi-spec/spec.yaml'
-  graphql_snapshot: '.github/graphql-spec/spec'
+  openapi_snapshot: null
+  graphql_snapshot: null
 make:
   ci: null
   ci_list: null

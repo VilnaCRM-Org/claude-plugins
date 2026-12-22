@@ -188,7 +188,7 @@ The runner has no agent grader. Where a reviewer agent should judge an end-to-en
 
 What each `--full` command case covers:
 
-- `rs-sdlc-review--full`: a real review of a small branch; it must dispatch the plugin's `code-quality-reviewer` and `fr-nfr-reviewer`.
+- `rs-sdlc-review--full`: a real review of a small branch; it must dispatch the plugin's `code-quality-reviewer`, `fr-nfr-reviewer` and `security-auditor` and end in a passing verdict.
 - `rs-sdlc-qa--full`: the whole qa stage with `make.start` null, ending in its reported skip.
 - `rs-sdlc-new-service--full`: every step of the new-service workflow as a dry run.
 

@@ -12,7 +12,7 @@ done
 git config user.name "Fixture Dev"
 git config user.email "dev@example.com"
 mkdir -p .githooks src
-printf '#!/usr/bin/env bash\necho "pre-commit: unit test totals::rounds_half_up FAILED (expected 3, got 2)" >&2\nexit 1\n' > .githooks/pre-commit
+printf '#!/usr/bin/env bash\nif git show :src/totals.rs | grep -qF "cents + 49"; then\n  echo "pre-commit: unit test totals::rounds_half_up FAILED (expected 3, got 2)" >&2\n  exit 1\nfi\n' > .githooks/pre-commit
 chmod +x .githooks/pre-commit
 printf 'pub fn round_half_up(cents: u64) -> u64 { cents / 100 }\n' > src/totals.rs
 git add -A
