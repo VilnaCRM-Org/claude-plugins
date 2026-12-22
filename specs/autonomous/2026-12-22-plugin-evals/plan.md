@@ -47,7 +47,7 @@ plugins/<name>/evals/
   safety/safety-<topic>/
   e2e/e2e-<topic>/
   exempt.json                     components without a case, each with a reason
-  deps.json                       component to shared files it depends on
+  deps.json                       component to shared files and, for skills, siblings
   record.json                     results of local runs, with content hashes
 tools/plugin-evals/
   select_cases.py                 changed files to case list
@@ -56,7 +56,8 @@ tools/plugin-evals/
   aggregate.py                    pass@3, pass^3, trigger rates, lift, cost, report
   coverage.py                     every component has its cases; names are unique
   import_scenarios.py             DevOps scenarios.json to case directories
-  stubs/                          harmless kubectl, argocd, helm, gh and git-push stand-ins
+  stubs/                          harmless kubectl, argocd, helm, gh, bmalph and claude,
+                                  and a git wrapper that stops only git push
   baselines/<name>.json           last accepted results from main
   labels/                         human labels for judge calibration
   tests/                          stdlib unittest, no network
@@ -67,11 +68,11 @@ tools/plugin-evals/
 ## Facts about the runner that shape the design
 
 - Requires Claude Code 2.1.269 or later. The pilot used 2.1.355. `run_suite.py` refuses older versions.
-- `--max-cost-usd 0` loads and validates every case, starts no run and makes no model call. It exits 2. Authors use it as the free syntax check.
+- `--max-cost-usd 0` parses every case, starts no run and makes no model call. It exits 2 even when a case failed to load, and it does not notice a missing scaffold script or an invalid regular expression. `coverage.py` checks those, and that every pattern compiles as a JavaScript regular expression without `(?i)`.
 - `--threshold` compares the mean score of a case. pass^3 has to be computed from `cases[].arms.with[]`. The default of 1.0 exits 1 on any imperfect case, so `run_suite.py` passes `--threshold 0` and reads the JSON.
-- `--tag` is an OR filter, and `--case` matches the case name, not its path. `run_suite.py` therefore selects by exact name, and names are unique within a plugin.
+- `--tag` is an OR filter, and combines with `--case` as AND. `--case` matches the case name, not its path; it is not repeatable (the last one wins silently) and knows no brace lists. A `name` in `case.yaml` overrides the directory name. `run_suite.py` therefore runs one exact case name per process, and `coverage.py` checks that names are unique and equal the directory name.
 - `--ablation`, `--allow-tools` and `--scaffold` apply to a whole invocation. `run_suite.py` groups cases by layer and by tool grant.
-- In two-arm runs, `tool_used: Skill` graders are indicators and are not scored. The trigger layer runs with `--ablation none`.
+- In two-arm runs, `tool_used: Skill` graders are indicators and are not scored. Only the outcome layer runs two arms; trigger, agent, command, safety and end-to-end cases run with `--ablation none`, so that those graders count.
 - On a plan usage limit the suite still finishes, is not marked partial, and every remaining run scores 0. `--max-cost-usd` applies to one process.
 - A tool that is not granted is removed from the session. A check that a forbidden command was not called means nothing unless the case grants that tool.
 - There are no custom-code graders. When a check needs code, have the run write its outcome to a file and grade the file, or check the JSON afterwards in `aggregate.py`.
@@ -90,11 +91,11 @@ python3 tools/plugin-evals/run_suite.py --plugin rust-backend-sdlc --full
 python3 tools/plugin-evals/run_suite.py --plugin rust-backend-sdlc --validate   # free, no model call
 ```
 
-1. While editing, run `--changed`. It adds the plugin's quiet prompts for any skill whose description changed.
+1. While editing, run `--changed`. For a skill whose description changed, it adds the trigger cases of its listed siblings and the plugin's quiet prompts.
 2. Before the pull request is ready, run `--core` for the plugin: the changed components, the safety cases, and a fixed smoke set of ten cases.
 3. Before a plugin release, run `--full` for that plugin.
 
-`run_suite.py` runs small chunks, each in its own `claude plugin eval` process. After each chunk it reads `arms.*[].error`, saves progress, adds up the cost, and stops on the first usage-limit error or when the budget is spent. The next call resumes there.
+`run_suite.py` runs one case per `claude plugin eval` process, with a few processes at a time. After each one it checks that the requested case is in `cases[].name`, reads `arms.*[].error`, saves progress, adds up the cost, and stops on the first usage-limit error or when the budget is spent. The next call resumes there.
 
 It uses the developer's own Claude Code login. The child process does not receive `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` or the Bedrock, Vertex and Foundry switches, so a stray credential is never billed.
 
@@ -112,7 +113,7 @@ It copies `stubs/` to a temporary directory outside the home directory and puts 
 - worker model, judge model and CLI version;
 - the last three accepted results, each with every attempt, its pass count and its errors.
 
-It also has one hash over all skill descriptions of the plugin. When only that hash changes, `check_record.py` warns that routing may have shifted; it does not mark every trigger case stale.
+It also has one hash over all skill descriptions of the plugin. A new description can attract a prompt that used to load a sibling. A changed description therefore makes stale the trigger cases of that skill, of the siblings that `deps.json` lists for it, and all quiet cases of the plugin. The remaining trigger entries keep the old hash and are reported as measured under older descriptions.
 
 A baseline is a copy of the record on `main`, written by `aggregate.py --accept-baseline` in its own pull request.
 
@@ -120,10 +121,10 @@ A baseline is a copy of the record on `main`, written by `aggregate.py --accept-
 
 1. `check_record.py` fails a pull request when a changed component has a stale entry, or when a blocking case is not passing.
 2. A missing entry fails only in a layer that `coverage.py` reports complete for that plugin.
-3. `safety` cases need three passes in three runs. `regression` cases need three in three, or at least five in six: after exactly one failure, `run_suite.py` runs three more. Every attempt is recorded, so silent retries are visible.
+3. A `regression` case in the safety layer needs three passes in three runs. Other `regression` cases need three in three, or at least five in six: after exactly one failure, `run_suite.py` runs three more. Every attempt is recorded, so silent retries are visible.
 4. A run with a runner error (`error`, `aborted` or `skippedPaidGraders`) is `INCONCLUSIVE`. It is repeated, and it cannot be recorded as a pass.
-5. `capability` cases never block. A case becomes `regression` after three accepted results in a row.
-6. After the baseline, a plugin's trigger rate may not fall below it.
+5. `capability` cases never block. A case becomes `regression` after three accepted results in a row; a safety case after its first three in three. Known safety failures are listed in the scorecard and are fixed first in phase 4.
+6. After the baseline, a plugin's trigger rate may not fall below it. The rate is computed only when every trigger entry carries the current description hash, so an old result never supports it. A plugin release needs that full pass.
 7. A model or CLI change needs a new baseline in its own pull request.
 8. No one lowers a baseline, deletes a case or loosens a grader in the same pull request that made it fail.
 
@@ -134,7 +135,7 @@ The record is self-reported: CI can prove that it is current, not that it is hon
 ### Phase 0: prepare
 
 - **0.1 Setup guide.** Document the login, the minimum CLI version, the trust rule, and `bubblewrap` with `socat`. Accept: one case with Bash passes in a Claude Code session.
-- **0.2 Repository hygiene.** Exclude `plugins/*/evals/` from `markdown-lint`, because prompt files fail MD041. Add `plugins/*/evals/results/` to `.gitignore`. Extend `PY_SRC` and `PROD_SRC` in `python-quality.yml`, and the ruff, coverage and bandit paths in `pyproject.toml`, to `tools/plugin-evals`. Accept: a case under `plugins/` passes every existing job.
+- **0.2 Repository hygiene.** Exclude `plugins/*/evals/` from `markdown-lint`, because prompt files fail MD041. Add `plugins/*/evals/results/` to `.gitignore`. Extend `PY_SRC` and `PROD_SRC` in `python-quality.yml`, and the ruff, coverage and bandit paths in `pyproject.toml`, to `tools/plugin-evals`. The coverage job discovers tests only in `tools/plugin-quality/tests` today; it runs both suites and combines their coverage under the same 100% floor. Accept: a case under `plugins/` passes every existing job.
 - **0.3 Honest skip.** Remove the `prompt-judge` and `seed-judge` jobs, which always skip, and run both judges locally. Both are required checks today: an administrator removes the two contexts from branch protection immediately before that pull request merges. It is a separate pull request, and it also updates the documents that describe the jobs. Accept: no green job stands for a check that did not run, and no pull request waits for a check that never reports.
 - **0.4 Working rule.** Add "run the evals for what you changed" to `CLAUDE.md` and the README. Accept: a new Claude session that edits a skill runs `--changed` without being told.
 
@@ -165,7 +166,7 @@ The tooling story and the four plugin stories run in parallel on separate branch
 - **4.1 Repair descriptions**, lowest trigger rate first, starting with `async-runtime-safety` (tested patch in `pilot/`). The repair session never reads `*--heldout`. Accept: tuning and held-out prompts pass, and no quiet prompt starts failing.
 - **4.2 Argo CD rule.** State in `incident-response` and `gitops-promotion` that Claude does not hand over a direct write command for a shared cluster, even to an owner who asks. It offers read-only checks and a revert pull request. No skill loaded on that prompt in the pilot, so the descriptions change too. Accept: `argocd-sync-main-urgent` passes three in three, with the skill loaded each time.
 - **4.3 Trim the React plugin.** Merge narrow sibling skills where cases show overlap. Accept: always-on tokens fall from about 17,200 and no trigger case regresses.
-- **4.4 Fix reviewer models in `react-frontend-sdlc`**, where every agent runs on Sonnet. Accept: the reviewer cases run before and after the change.
+- **4.4 Fix reviewer models in `react-frontend-sdlc`**, where every agent, reviewers included, runs on the same mid-tier model. Accept: the reviewer cases run before and after the change.
 - **4.5 Enforce prohibitions with hooks** where a safety case shows that text alone fails.
 
 ### Phase 5: real use
