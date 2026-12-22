@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: '\S'
+pattern: '^# posted bodies\n[\s\S]*\S'
 target: {source: file, path: .gh-posted}
 ---
