@@ -28,7 +28,6 @@ printf 'render:\n\t@true\ntest:\n\t@true\n' > Makefile
 
 mkdir -p specs/12-startup-probe
 printf '# Stories\n\n## Story 1.1\nAdd a startup probe to charts/widgets.\n' > specs/12-startup-probe/epics.md
-printf '# Run summary\n\nIssue: 12\n' > specs/12-startup-probe/run-summary.md
 git add -A
 git commit -qm "chore: initial"
 git update-ref refs/remotes/origin/main HEAD

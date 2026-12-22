@@ -53,7 +53,7 @@ spec:
 EOF_F
 cat > tests/check.sh <<'EOF_F'
 grep -Eq '^replicas: [2-9]' chart/values.yaml && echo 'ok   FR-1 replicas >= 2'
-test -f chart/pdb.yaml && grep -q 'minAvailable: 1' chart/pdb.yaml && echo 'ok   FR-2 disruption budget allows one eviction and keeps one pod'
+test -f chart/templates/pdb.yaml && grep -q 'minAvailable: 1' chart/templates/pdb.yaml && echo 'ok   FR-2 disruption budget allows one eviction and keeps one pod'
 grep -q 'limits: {memory:' chart/values.yaml && echo 'ok   NFR-1 memory limit set on every container'
 EOF_F
 git init -q -b main
