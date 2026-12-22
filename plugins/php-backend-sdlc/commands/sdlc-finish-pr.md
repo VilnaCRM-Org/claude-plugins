@@ -146,7 +146,13 @@ report instead of failing (NFR-4).
    one iteration of counter C (`review_gate iteration <c>/5`). C is the
    `round` of the records for this PR (`target` `PR #<n>`) under
    `$(git rev-parse --git-dir)/review-gate/`: the next round is the highest
-   existing `round` plus one (1 when none). It is never reset by a new head
+   existing `round` plus one (1 when none), counting rounds recorded for
+   `branch <name>` before the PR existed toward `PR #<n>` (highest across
+   both targets, plus one). Reuse first: before computing or reserving a
+   round, run the checker `check` command below on the record for the
+   current head; on exit 0 reuse that record (render it, spend no round,
+   and do not touch C). The 5-round cap applies only when no passing
+   record exists for the head. C is never reset by a new head
    or a new invocation, and after a failing round 5 the run is BLOCKED —
    never start round 6. Write each record with `plugin`
    `php-backend-sdlc`, that `target` and `round`, a `mode` per reviewer and

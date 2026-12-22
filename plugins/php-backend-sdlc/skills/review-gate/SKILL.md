@@ -39,15 +39,21 @@ implementer agent, which runs on sonnet.
   tool with the matching gate agent.
 - The reviewer prompt carries only: the repository, the base sha, the head sha,
   the requirement source path, and the lens map
-  [references/plugin-lenses.md](references/plugin-lenses.md).
+  [references/plugin-lenses.md](references/plugin-lenses.md). Two inputs may be
+  added: that reviewer's own `mode` (`full` or `delta`) with its
+  `reviewed_commit` for a delta re-run, and, for the security reviewer, its
+  earlier finding ids as bare ids for re-verification.
 - Never pass the implementer's summary, conclusions, earlier prose or any other
-  reviewer's verdict. The only exception is the security reviewer's earlier
-  finding ids, passed as bare ids for re-verification.
+  reviewer's verdict.
 - The reviewer reads the code fresh and answers in the reply format of
   [the record format](references/record-format.md).
 
 ## Loop
 
+0. Before computing or reserving a new round, run `<checker command> check` on
+   the record for the current head (see [Checker command](#checker-command)). On
+   exit 0 reuse that record: render the table and spend no round (see
+   [Rounds](#rounds)).
 1. Run every reviewer that still needs a verdict on the head commit, in parallel.
 2. Collect each reply into the record.
 3. Route every `FAIL` finding and every open condition to the plugin's
@@ -63,11 +69,19 @@ implementer agent, which runs on sonnet.
 
 One rule for every plugin:
 
-- A target is one pull request or one task. Each target gets at most 5 gate
-  rounds, counted by the record's `round` field (1 to 5). The checker rejects any
-  other value.
+- A target is one pull request or one task. Once a pull request exists the
+  `target` is `PR #<n>`; before it exists it is `branch <name>`. Each target gets
+  at most 5 gate rounds, counted by the record's `round` field (1 to 5). The
+  checker rejects any other value.
+- Rounds already recorded for `branch <name>` count towards `PR #<n>` for that
+  branch's pull request: the next round is the highest `round` across both
+  targets plus 1, so opening the pull request never restarts the count.
 - A new head commit never resets the count: round 2 on a new head is still round 2
-  of the same target. Records for a different `target` never count towards it.
+  of the same target. Records for any other `target` never count towards it.
+- Reuse before counting: before computing or reserving a new round, run
+  `<checker command> check` on the record for the current head. On exit 0 reuse it
+  (render the table) and spend no round. The 5-round cap applies only when no
+  passing record exists for the head.
 - A failing round 5 ends the run as `BLOCKED`. The plugin stops and a human
   decides what happens next. The plugin must not start round 6, must not edit
   `round` to get under the cap and must not open a fresh target to restart the

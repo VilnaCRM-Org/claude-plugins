@@ -239,3 +239,32 @@ assert_frontmatter_keys() {
     fi
   done
 }
+
+# --- review gate: reuse rule, target identity, record write scope -----------
+
+@test "review-gate rules: reuse-first and target identity in every plugin text" {
+  local f
+  for f in commands/sdlc-finish-pr.md commands/sdlc-review-gate.md commands/sdlc.md \
+           skills/review-gate/references/plugin-lenses.md; do
+    grep -qi 'reuse' "$PLUGIN_ROOT/$f" || { echo "no reuse rule in $f"; return 1; }
+    grep -qF 'branch <name>' "$PLUGIN_ROOT/$f" || { echo "no target identity in $f"; return 1; }
+    grep -qF 'PR #<n>' "$PLUGIN_ROOT/$f" || { echo "no PR target in $f"; return 1; }
+  done
+  grep -q 'spend no round' "$PLUGIN_ROOT/commands/sdlc-finish-pr.md"
+}
+
+@test "review-gate command allows Write for the record under the git dir" {
+  local f="$PLUGIN_ROOT/commands/sdlc-review-gate.md"
+  grep -E '^allowed-tools:' "$f" | grep -q '"Write"'
+  grep -qF 'the only path this command' "$f"
+  grep -qF 'review-gate/' "$f"
+}
+
+@test "architecture records the ADR-6 review-gate amendment and the finish-prerequisite ADR" {
+  local a="$BATS_TEST_DIRNAME/../../../specs/autonomous/2026-06-09-php-backend-sdlc-plugin/architecture.md"
+  [ -f "$a" ]
+  grep -q 'Amendment (2026-12-22, review gate)' "$a"
+  grep -q 'settings.local.json' "$a"
+  grep -q 'ADR-12 — Review gate is a finish prerequisite' "$a"
+  grep -q '2026-12-20-review-gate-design.md' "$a"
+}

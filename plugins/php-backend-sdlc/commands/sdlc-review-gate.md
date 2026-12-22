@@ -1,7 +1,7 @@
 ---
 description: "Run the shared six-reviewer review gate on a PR or branch: FR/NFR, code, security, performance, architecture and QA/ops, looped through php-implementer until all six pass or BLOCKED"
 argument-hint: "[pr-number | branch]"
-allowed-tools: ["Bash", "Read", "Glob", "Grep", "Task"]
+allowed-tools: ["Bash", "Read", "Write", "Glob", "Grep", "Task"]
 ---
 
 # /sdlc-review-gate — standalone review gate
@@ -23,7 +23,9 @@ not ready until it passes on the current head commit.
   On exit 1, ABORT and instruct the user to run `/sdlc-setup`.
 - The target: the `pr-number` or `branch` argument, else the current
   branch's PR (`gh pr view`), else the current branch against the default
-  branch.
+  branch. Target identity: `PR #<n>` once a PR exists, else
+  `branch <name>`; rounds recorded for `branch <name>` count toward that
+  branch's `PR #<n>`.
 - `specs/<slug>/` — the requirement source for the `fr-nfr` reviewer.
 - The lens map: `${CLAUDE_PLUGIN_ROOT}/skills/review-gate/references/plugin-lenses.md`.
 
@@ -33,9 +35,13 @@ not ready until it passes on the current head commit.
    Check out the target branch if the argument names another one. The
    working tree must be clean and pushed; otherwise report BLOCKED with
    the dirty or unpushed state.
-2. Follow the review-gate skill: run the six gate reviewers in isolated
-   sessions, collect the verdicts into the record under
-   `$(git rev-parse --git-dir)/review-gate/`, and route every `FAIL`
+2. Reuse first: run the `check` command from step 3 on the record for the
+   current head; on exit 0 reuse it (go to step 4, spend no round). The
+   5-round cap in the iteration guard applies only when no passing record
+   exists for the head. Otherwise follow the review-gate skill: run the six
+   gate reviewers in isolated sessions, collect the verdicts into the record under
+   `$(git rev-parse --git-dir)/review-gate/` (the only path this command
+   writes with `Write`), and route every `FAIL`
    finding and open condition to a `php-implementer` subagent (Task
    tool). This command commits and pushes that remediation (the implementer
    runs no git), which changes the head, so each push starts the next
@@ -66,7 +72,8 @@ record is keyed by head sha, so a new head needs a new run.
 one gate round (reviewers, then the implementer fix and push). The counter
 `<n>` is the record's `round` for this target: before starting, read the
 highest `round` among the records under `$(git rev-parse --git-dir)/review-gate/`
-whose `target` matches and use that plus one (1 when none). A new head or a
+whose `target` matches and use that plus one (1 when none), taking the highest across `branch <name>`
+and `PR #<n>` for the same branch. A new head or a
 new invocation never resets it. Restate `review_gate iteration <n>/5` every
 turn. A failing round 5 ends the run as BLOCKED; never start round 6, edit
 `round`, or open a fresh target to restart the count.

@@ -115,6 +115,12 @@ A non-zero exit is not SUCCESS: if stage 6 budget remains, re-enter stage 6
 `blocking_finding: review-gate BLOCKED — <failing roles>`. Gate rounds are
 counted per PR by the record's `round`, never reset by a new head or a new
 invocation, and a failing round 5 ends the run BLOCKED (never a round 6).
+Reuse first: before computing or reserving a round, run the `check` command
+above on the record for the current head; on exit 0 reuse it (render it,
+spend no round); the 5-round cap applies only when no passing record exists
+for the head. The `target` is `PR #<n>` once the PR exists, else
+`branch <name>`; rounds recorded for `branch <name>` count toward that
+branch's `PR #<n>` (next round = highest across both, plus one).
 Escalation text carries only `REVIEW_GATE_FAIL` lines and finding ids and
 roles, never security finding text. A push after the
 gate (a later fix, a loop-back to stage 3) changes the head and invalidates

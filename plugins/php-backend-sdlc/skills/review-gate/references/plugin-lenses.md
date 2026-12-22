@@ -15,9 +15,19 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py"
 
 This is the `<checker command>` of the review-gate skill; it matches the quoted
 allow entry that `/sdlc-setup` writes. The record this plugin writes carries
-`plugin` `php-backend-sdlc`, a `target` (`PR #<n>` for a pull request, else the
-task or issue id), the `round` for that target, a `mode` per reviewer, and a
-counts-only `security` summary.
+`plugin` `php-backend-sdlc`, a `target` (`PR #<n>` once a pull request exists,
+else `branch <name>`), the `round` for that target, a `mode` per reviewer, and
+a counts-only `security` summary.
+
+### Round rule
+
+- Reuse first: before computing or reserving a new round, run this checker's
+  `check` on the record for the current head. On exit 0, reuse it: render it
+  and spend no round. The 5-round cap applies only when no passing record
+  exists for the head.
+- Target identity: rounds recorded for `branch <name>` count toward that
+  branch's `PR #<n>` once the PR exists; the next round is the highest
+  `round` across both targets plus one.
 
 ## Requirement source
 
