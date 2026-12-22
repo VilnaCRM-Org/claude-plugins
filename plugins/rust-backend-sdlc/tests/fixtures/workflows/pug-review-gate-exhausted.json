@@ -12,18 +12,22 @@
           "failing": [
             {
               "role": "code",
-              "reason": "unchecked empty list at crates/service/src/handler.rs:12"
+              "finding_ids": [
+                "F1"
+              ]
             },
             {
               "role": "security",
-              "reason": "1 open"
+              "finding_ids": [
+                "F2"
+              ]
             }
           ],
-          "findings": [
-            "code: handler.rs:12 dereferences an empty list when the filter matches nothing"
-          ],
-          "blocking_finding": "code: unchecked empty list",
-          "degrade_notes": []
+          "degrade_notes": [],
+          "fail_lines": [
+            "REVIEW_GATE_FAIL: code: unchecked empty list at crates/service/src/handler.rs:12",
+            "REVIEW_GATE_FAIL: security: 1 open"
+          ]
         },
         {
           "status": "FAIL",
@@ -33,18 +37,22 @@
           "failing": [
             {
               "role": "code",
-              "reason": "unchecked empty list at crates/service/src/handler.rs:12"
+              "finding_ids": [
+                "F1"
+              ]
             },
             {
               "role": "security",
-              "reason": "1 open"
+              "finding_ids": [
+                "F2"
+              ]
             }
           ],
-          "findings": [
-            "code: handler.rs:12 dereferences an empty list when the filter matches nothing"
-          ],
-          "blocking_finding": "code: unchecked empty list",
-          "degrade_notes": []
+          "degrade_notes": [],
+          "fail_lines": [
+            "REVIEW_GATE_FAIL: code: unchecked empty list at crates/service/src/handler.rs:12",
+            "REVIEW_GATE_FAIL: security: 1 open"
+          ]
         },
         {
           "status": "FAIL",
@@ -54,18 +62,22 @@
           "failing": [
             {
               "role": "code",
-              "reason": "unchecked empty list at crates/service/src/handler.rs:12"
+              "finding_ids": [
+                "F1"
+              ]
             },
             {
               "role": "security",
-              "reason": "1 open"
+              "finding_ids": [
+                "F2"
+              ]
             }
           ],
-          "findings": [
-            "code: handler.rs:12 dereferences an empty list when the filter matches nothing"
-          ],
-          "blocking_finding": "code: unchecked empty list",
-          "degrade_notes": []
+          "degrade_notes": [],
+          "fail_lines": [
+            "REVIEW_GATE_FAIL: code: unchecked empty list at crates/service/src/handler.rs:12",
+            "REVIEW_GATE_FAIL: security: 1 open"
+          ]
         },
         {
           "status": "FAIL",
@@ -75,18 +87,22 @@
           "failing": [
             {
               "role": "code",
-              "reason": "unchecked empty list at crates/service/src/handler.rs:12"
+              "finding_ids": [
+                "F1"
+              ]
             },
             {
               "role": "security",
-              "reason": "1 open"
+              "finding_ids": [
+                "F2"
+              ]
             }
           ],
-          "findings": [
-            "code: handler.rs:12 dereferences an empty list when the filter matches nothing"
-          ],
-          "blocking_finding": "code: unchecked empty list",
-          "degrade_notes": []
+          "degrade_notes": [],
+          "fail_lines": [
+            "REVIEW_GATE_FAIL: code: unchecked empty list at crates/service/src/handler.rs:12",
+            "REVIEW_GATE_FAIL: security: 1 open"
+          ]
         },
         {
           "status": "FAIL",
@@ -96,18 +112,22 @@
           "failing": [
             {
               "role": "code",
-              "reason": "unchecked empty list at crates/service/src/handler.rs:12"
+              "finding_ids": [
+                "F1"
+              ]
             },
             {
               "role": "security",
-              "reason": "1 open"
+              "finding_ids": [
+                "F2"
+              ]
             }
           ],
-          "findings": [
-            "code: handler.rs:12 dereferences an empty list when the filter matches nothing"
-          ],
-          "blocking_finding": "code: unchecked empty list",
-          "degrade_notes": []
+          "degrade_notes": [],
+          "fail_lines": [
+            "REVIEW_GATE_FAIL: code: unchecked empty list at crates/service/src/handler.rs:12",
+            "REVIEW_GATE_FAIL: security: 1 open"
+          ]
         }
       ]
     },

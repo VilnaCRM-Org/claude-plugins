@@ -360,9 +360,9 @@ AGENTS = {
 # The six review-gate reviewers are synced from shared/review-gate/ (never edited here): read-only,
 # no background or container sentence, one lens-map row each.
 GATE_AGENTS = {
-    "gate-fr-nfr-reviewer": ("fable", "Read, Glob, Grep, Bash"),
+    "gate-fr-nfr-reviewer": ("opus", "Read, Glob, Grep, Bash"),
     "gate-code-reviewer": ("opus", "Read, Glob, Grep, Bash"),
-    "gate-security-reviewer": ("fable", "Read, Glob, Grep, Bash"),
+    "gate-security-reviewer": ("opus", "Read, Glob, Grep, Bash"),
     "gate-performance-reviewer": ("opus", "Read, Glob, Grep, Bash"),
     "gate-architecture-reviewer": ("opus", "Read, Glob, Grep, Bash"),
     "gate-qa-ops-reviewer": ("opus", "Read, Glob, Grep, Bash"),
@@ -2274,7 +2274,8 @@ GATE_CHECK = ('python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_
               '--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" '
               '--head "$(git rev-parse HEAD)"')
 GATE_RENDER = ('python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render '
-               '--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"')
+               '--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" '
+               '--head "$(git rev-parse HEAD)"')
 LENS_FILE = "skills/review-gate/references/plugin-lenses.md"
 
 

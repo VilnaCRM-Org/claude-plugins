@@ -1077,7 +1077,7 @@ wf_same_as_child() {
   wf_scenario rs-sdlc-pr-until-green pug-ready
   wf_expect 'r.result === "SUCCESS" && r.review_gate && r.review_gate.round === 1 && has(r.review_gate.table, "gate-fr-nfr-reviewer")' \
     'seq("pr-state", "pr-state confirm", "review-gate 1/5")' \
-    'has(call("review-gate 1/5").prompt, "skills/review-gate/SKILL.md", "plugin-lenses.md", "review_gate_check.py\" check --record", "review-gate/$(git rev-parse HEAD).json", "--head \"$(git rev-parse HEAD)\"", "render --record", "## Review gate", BG, CT)' \
+    'has(call("review-gate 1/5").prompt, "skills/review-gate/SKILL.md", "plugin-lenses.md", "review_gate_check.py\" check --record", "review-gate/$(git rev-parse HEAD).json", "--head \"$(git rev-parse HEAD)\"", "render --record", "--head \"$(git rev-parse HEAD)\"", "## Review gate", BG, CT)' \
     'has(call("review-gate 1/5").prompt, "fr-nfr, code, security, performance, architecture, qa-ops", "never fix a finding, never commit, push")' \
     'r.journal.some((e) => has(e, "review gate round 1/5", "PASS on a1b2c3d"))' \
     'o.calls.filter((c) => /^review-gate/.test(c.label || "")).every((c) => !c.agentType)'
@@ -1088,9 +1088,45 @@ wf_same_as_child() {
   wf_expect 'r.result === "SUCCESS" && r.head === "c3d4e5f" && r.review_gate.round === 2 && r.review_gate.head.startsWith("c3d4e5f")' \
     'seq("pr-state", "pr-state confirm", "review-gate 1/5", "review-gate fix 1/5", "publish 1", "pr-state", "pr-state confirm", "review-gate 2/5")' \
     'call("review-gate fix 1/5").agentType === "rust-backend-sdlc:rust-implementer"' \
-    'has(call("review-gate fix 1/5").prompt, "failing code: unchecked empty list", "finding: code: handler.rs:12", "review_gate 1/5")' \
+    'has(call("review-gate fix 1/5").prompt, "failing code: finding ids F1", "failing security: finding ids F2", "REVIEW_GATE_FAIL: code: unchecked empty list", "review_gate 1/5", "review-gate/$(git rev-parse HEAD).json")' \
     'has(call("publish 1").prompt, "fix(#<N>): address review gate round 1 findings")' \
     'r.journal.some((e) => has(e, "review gate round 1/5 fix, publish", "pushed c3d4e5f"))'
+}
+
+@test "workflows: pug-review-gate-target-round: the round is counted over the records of this PR only, a stale higher-round record of another target never counts and a round above 5 is never started" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-fix
+  wf_expect 'seq("pr-state", "pr-state confirm", "review-gate 1/5", "review-gate fix 1/5", "publish 1", "pr-state", "pr-state confirm", "review-gate 2/5")' \
+    'has(call("review-gate 1/5").prompt, "target \"PR #7\", plugin \"rust-backend-sdlc\"", "whose target field equals \"PR #7\"", "a record of any other target never counts", "highest round among them + 1", "a new head never resets it", "never start round 6", "target \"PR #7\", the full 40-hex head_sha")' \
+    '!has(call("review-gate 1/5").prompt, "newest record")' \
+    'r.result === "SUCCESS" && r.review_gate.round === 2'
+  # The agent reads a stale record of another PR (round 5) next to this PR's own records: it still reports this PR's round 1, so the run fixes instead of escalating after one attempt.
+  # An agent that counted the stale record anyway reports round 6: the run stops and starts no fix.
+  local stale="$BATS_TEST_TMPDIR/pug-gate-stale-round.json"
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); s.replies[0].reply[0].round = 6; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-fix.json" "$stale"
+  wf_scenario rs-sdlc-pr-until-green "$stale"
+  wf_expect 'r.result === "ESCALATED" && !r.review_gate && count(/^review-gate fix/) === 0 && count(/^publish /) === 0 && field("iteration") === "5/5 (review_gate)"' \
+    'has(field("blocking_finding"), "reported round 6", "never started")'
+}
+
+@test "workflows: pug-review-gate-delta: reviewers that passed the previous head re-run in delta mode with their reviewed commit, failed ones and ones with open conditions in full mode" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-fix
+  local first="a1b2c3d000000000000000000000000000000000"
+  wf_expect 'has(call("review-gate 1/5").prompt, "  fr-nfr: full", "  code: full", "  security: full", "  performance: full", "  architecture: full", "  qa-ops: full") && !has(call("review-gate 1/5").prompt, "delta, reviewed_commit")' \
+    "has(call(\"review-gate 2/5\").prompt, \"  fr-nfr: delta, reviewed_commit $first\", \"  code: full\", \"  security: full\", \"  performance: delta, reviewed_commit $first\", \"  architecture: delta, reviewed_commit $first\", \"  qa-ops: delta, reviewed_commit $first\")" \
+    'has(call("review-gate 2/5").prompt, "the record entry carries mode delta and that reviewed_commit", "a counts-only security summary")'
+}
+
+@test "workflows: pug-review-gate-private: finding text of a gate reply never reaches the fix prompt, the escalation block, the iteration log or the result; only roles, finding ids and REVIEW_GATE_FAIL lines do" {
+  local leaky="$BATS_TEST_TMPDIR/pug-gate-leaky.json" leaky_stop="$BATS_TEST_TMPDIR/pug-gate-leaky-stop.json"
+  local mut='const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = [].concat(s.replies[0].reply)[0]; g.findings = ["SECRETDETAIL sql injection in handler.rs:12"]; g.blocking_finding = "SECRETDETAIL"; g.failing[1].reason = "SECRETDETAIL"; g.failing[1].finding_ids.push("SECRETDETAIL with spaces"); g.fail_lines.push("security: SECRETDETAIL prose line without the prefix"); fs.writeFileSync(process.argv[2], JSON.stringify(s))'
+  node -e "$mut" "$FX/pug-review-gate-fix.json" "$leaky"
+  wf_scenario rs-sdlc-pr-until-green "$leaky"
+  wf_expect 'r.result === "SUCCESS" && !has(JSON.stringify(r), "SECRETDETAIL") && !has(call("review-gate fix 1/5").prompt, "SECRETDETAIL")' \
+    'has(call("review-gate fix 1/5").prompt, "failing security: finding ids F2", "REVIEW_GATE_FAIL: security: 1 open") && !has(call("review-gate fix 1/5").prompt, "prose line")'
+  node -e "$mut" "$FX/pug-review-gate-no-fix.json" "$leaky_stop"
+  wf_scenario rs-sdlc-pr-until-green "$leaky_stop"
+  wf_expect 'r.result === "ESCALATED" && !has(JSON.stringify(r), "SECRETDETAIL")' \
+    'has(field("blocking_finding"), "review gate FAIL on a1b2c3d: code, security", "REVIEW_GATE_FAIL: code: unchecked empty list")'
 }
 
 @test "workflows: pug-review-gate-exhausted: five failing gate rounds end ESCALATED with iteration 5/5 (review_gate), no SUCCESS" {

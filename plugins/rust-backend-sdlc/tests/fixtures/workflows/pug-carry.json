@@ -29,7 +29,7 @@
         "status": "PASS",
         "round": 1,
         "head": "e5f6a7b000000000000000000000000000000000",
-        "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | fable | subagent:gate-fr-nfr-reviewer | e5f6a7b | PASS | 3 READY, 0 GAP |",
+        "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | opus | subagent:gate-fr-nfr-reviewer | e5f6a7b | PASS | 3 READY, 0 GAP |",
         "failing": [],
         "findings": [],
         "blocking_finding": null,

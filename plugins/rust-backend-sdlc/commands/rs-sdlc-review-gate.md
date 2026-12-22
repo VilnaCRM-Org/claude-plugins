@@ -35,11 +35,11 @@ Exit 1 → stop with `run /rs-sdlc-setup on the default branch and commit the re
 1. `git rev-parse HEAD` gives `<head>`. With `--pr <n>`, `gh pr view <n> --json number,state,headRefOid` must show an `OPEN` pull request whose `headRefOid` equals `<head>`; a mismatch or a non-zero exit → `ESCALATED` (`blocking_finding: PR #<n> head <sha7> is not the checked-out commit <head7>`, `recommended_action: check out the pull-request head, then re-run /rs-sdlc-review-gate`).
 2. `git status --porcelain --untracked-files=no` prints nothing; tracked changes → `ESCALATED` (`blocking_finding: uncommitted tracked changes: <files>`, `recommended_action: commit them through the stage that owns them, then re-run /rs-sdlc-review-gate`). The reviewers judge the commit, never a working tree.
 3. Base: `git merge-base <ci.base_ref> HEAD` prints `<base>` (one `git fetch origin <project.default_branch>` when the ref is missing; still missing → `<base>` is `HEAD` with `DEGRADED: base ref <ci.base_ref> unavailable; the gate reviewed against HEAD (D24)`).
-4. Restate `review-gate round <r>/5`, `<r>` being the `round` of the newest record under `$(git rev-parse --git-dir)/review-gate/` plus one (1 without a record).
+4. Restate `review-gate round <r>/5`, `<r>` being the highest `round` among the records under `$(git rev-parse --git-dir)/review-gate/` whose `target` equals this pull request (`PR #<n>`, else the branch name) plus one (1 without such a record). Records of another target never count and a new head never resets `<r>`; when that highest round is already 5, stop `BLOCKED` with `iteration: 5/5 (review_gate)` and never start round 6.
 
 ### 3. Run the gate
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/review-gate/SKILL.md` with the Read tool and follow its isolation and record rules for exactly one round on `<head>`: every reviewer without a verdict on `<head>` runs in parallel, in a dedicated session when the host can start one, else as the isolated subagent `rust-backend-sdlc:gate-<role>-reviewer`; the prompt of each carries only the repository, `<base>`, `<head>`, the requirement source and the lens map. Write the record, then run:
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review-gate/SKILL.md` with the Read tool and follow its isolation and record rules for exactly one round on `<head>`: every reviewer without a verdict on `<head>` runs in parallel, in a dedicated session when the host can start one, else as the isolated subagent `rust-backend-sdlc:gate-<role>-reviewer`; the prompt of each carries only the repository, `<base>`, `<head>`, the requirement source, the lens map and its mode (`delta` with `reviewed_commit` for a reviewer that passed the previous head, `full` for one that failed or has an open condition). Write the record with `plugin` `rust-backend-sdlc`, `target`, `round`, each reviewer's `mode` (and `reviewed_commit` in delta mode) and a counts-only `security` summary, then run:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
@@ -50,7 +50,7 @@ Exit 0 → the gate passes. Exit 1 → the `REVIEW_GATE_FAIL:` lines are the fai
 ### 4. Print the result
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
 ```
 
 Print, in this order: the degrade notes (one `DEGRADED: <note>` line each, or `degrade_notes: none`); the rendered table; `review-gate round <r>/5`; then `## Review Gate: PASS` as the last line of a passing run, or `## Review Gate: BLOCKED` followed by the failing roles with their reasons and the escalation block. A security finding's details are never printed; only the counts-only summary is.
@@ -63,7 +63,7 @@ One invocation is one round: it never loops. The fix loop belongs to /rs-sdlc-fi
 
 ## Iteration guard
 
-`MAX_ITERATIONS=5`: the gate's round cap. The round is restated as `review-gate round <r>/5`, is stored in the record's `round` field, and the next head's record continues from the newest one, so a push never resets it. A failing round at `review-gate round 5/5`, or an invocation that would start a sixth round, ends `BLOCKED` with `iteration: 5/5 (review_gate)` and the last failing verdicts.
+`MAX_ITERATIONS=5`: the gate's round cap. The round is restated as `review-gate round <r>/5`, is stored in the record's `round` field, and the next head's record continues from the highest round of the same target, so a push never resets it. A failing round at `review-gate round 5/5`, or an invocation that would start a sixth round, ends `BLOCKED` with `iteration: 5/5 (review_gate)` and the last failing verdicts.
 
 ## Failure escalation
 

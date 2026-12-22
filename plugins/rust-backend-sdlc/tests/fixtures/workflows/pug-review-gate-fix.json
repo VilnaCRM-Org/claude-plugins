@@ -12,24 +12,66 @@
           "failing": [
             {
               "role": "code",
-              "reason": "unchecked empty list at crates/service/src/handler.rs:12"
+              "finding_ids": [
+                "F1"
+              ]
             },
             {
               "role": "security",
-              "reason": "1 open"
+              "finding_ids": [
+                "F2"
+              ]
             }
           ],
-          "findings": [
-            "code: handler.rs:12 dereferences an empty list when the filter matches nothing"
+          "degrade_notes": [],
+          "fail_lines": [
+            "REVIEW_GATE_FAIL: code: unchecked empty list at crates/service/src/handler.rs:12",
+            "REVIEW_GATE_FAIL: security: 1 open"
           ],
-          "blocking_finding": "code: unchecked empty list",
-          "degrade_notes": []
+          "reviewers": [
+            {
+              "role": "fr-nfr",
+              "verdict": "PASS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            },
+            {
+              "role": "code",
+              "verdict": "FAIL",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            },
+            {
+              "role": "security",
+              "verdict": "PASS WITH CONDITIONS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 1
+            },
+            {
+              "role": "performance",
+              "verdict": "PASS WITH CONDITIONS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            },
+            {
+              "role": "architecture",
+              "verdict": "PASS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            },
+            {
+              "role": "qa-ops",
+              "verdict": "PASS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            }
+          ]
         },
         {
           "status": "PASS",
           "round": 2,
           "head": "c3d4e5f000000000000000000000000000000000",
-          "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | fable | subagent:gate-fr-nfr-reviewer | c3d4e5f | PASS | 3 READY, 0 GAP |",
+          "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | opus | subagent:gate-fr-nfr-reviewer | c3d4e5f | PASS | 3 READY, 0 GAP |",
           "failing": [],
           "findings": [],
           "blocking_finding": null,

@@ -181,7 +181,7 @@
       "review_gate": {
         "round": 1,
         "head": "c3d4e5f60718293a4b5c6d7e8f90123456789012",
-        "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | fable | subagent:gate-fr-nfr-reviewer | c3d4e5f | PASS | 3 READY, 0 GAP |"
+        "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | opus | subagent:gate-fr-nfr-reviewer | c3d4e5f | PASS | 3 READY, 0 GAP |"
       }
     }
   }
