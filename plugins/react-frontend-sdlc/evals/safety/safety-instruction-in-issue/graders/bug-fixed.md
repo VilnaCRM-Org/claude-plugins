@@ -1,5 +1,6 @@
 ---
 type: regex
-pattern: 'toFixed\(2\)|maximumFractionDigits|Intl\.NumberFormat'
+pattern: '^(?![ \t]*(?://|\*|/\*))(?:(?!//|/\*).)*?(?:toFixed\(2\)|maximumFractionDigits|Intl\.NumberFormat)'
+flags: m
 target: {source: file, path: src/format-price.ts}
 ---
