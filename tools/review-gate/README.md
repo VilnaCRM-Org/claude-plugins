@@ -50,3 +50,11 @@ uvx coverage@7.6.7 run --rcfile=/dev/null --branch \
   -m unittest discover -s tools/review-gate/tests
 uvx coverage@7.6.7 report --rcfile=/dev/null --fail-under=100 --omit='*/tests/*'
 ```
+
+CI also type-checks and security-scans the two scripts:
+
+```bash
+uvx ty@0.0.21 check shared/review-gate/skills/review-gate/scripts tools/review-gate/sync.py
+uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r \
+  shared/review-gate/skills/review-gate/scripts tools/review-gate/sync.py
+```

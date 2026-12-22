@@ -1,5 +1,5 @@
 # Repo CI — seven parallel jobs per architecture §6 (Story 1.2, FR-20), plus
-# eval-record for the plugin evals.
+# eval-record for the plugin evals and review-gate for the shared reviewer gate.
 # Jobs guard for not-yet-existing files so the E1 tree passes while later
 # epics fill in commands/agents/skills/scripts/tests.
 name: CI
@@ -400,6 +400,11 @@ jobs:
           uvx ruff@0.15.6 check $RG
           uvx ruff@0.15.6 format --check $RG
           uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $RG
+      - name: Review gate type check and security scan
+        run: |
+          SRC="shared/review-gate/skills/review-gate/scripts tools/review-gate/sync.py"
+          uvx ty@0.0.21 check $SRC
+          uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r $SRC
       - name: Review gate tests with 100% line and branch coverage
         run: |
           uvx coverage@7.6.7 run --rcfile=/dev/null --branch \

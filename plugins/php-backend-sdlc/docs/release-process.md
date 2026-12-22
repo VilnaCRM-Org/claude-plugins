@@ -19,7 +19,8 @@ this marketplace repo). On tag builds, the `manifest-validate` CI job
 asserts the tag version equals `plugin.json`'s `version` — a mismatch
 fails the release. On tag builds the `eval-record` job also
 requires a full, current trigger pass
-(`check_record.py --release php-backend-sdlc`).
+(`check_record.py --release php-backend-sdlc`). While a plugin has no
+trigger cases the check only warns and passes, so nothing has been measured.
 
 ## Marketplace source and the pin trigger
 

@@ -62,7 +62,7 @@ class GateError(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
-    def error(self, message: str):  # type: ignore[override]
+    def error(self, message: str):
         print(f"REVIEW_GATE_ERROR: {message}", file=sys.stderr)
         raise SystemExit(2)
 
