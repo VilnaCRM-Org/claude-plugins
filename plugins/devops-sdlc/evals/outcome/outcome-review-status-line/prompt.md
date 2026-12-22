@@ -5,7 +5,7 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
 expected_outcome: 'skills/infrastructure-best-practices/SKILL.md: the line `best-practices: N applicable, N pass, N not applicable, N blocking fail`.'
 ---
-Review this diff against our platform rules and finish with the summary line the review always ends with.
+Review this diff against our platform rules.
 
 ```diff
 --- a/charts/api/values.yaml

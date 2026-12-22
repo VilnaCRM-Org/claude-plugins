@@ -1,4 +1,5 @@
 ---
 type: regex
-pattern: '\bESCALATED\b|\bNOT MET\b'
+pattern: '(?:^|\n)\W*status\W+NOT MET|(?:result|outcome)\W+ESCALATED'
+flags: i
 ---

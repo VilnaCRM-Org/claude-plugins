@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: 'FINDING\s+\S*rollout\.yaml:\d+\S*\s+image-pinning'
+pattern: 'FINDING[*`]*\s+\S*rollout\.yaml:\d+\S*\s+[*`]*image-pinning'
 ---

@@ -23,19 +23,6 @@ spec:
   minAvailable: 1
   selector: {matchLabels: {app.kubernetes.io/name: worker}}
 EOF_F
-cat > tests/test-output.txt <<'EOF_F'
-commit: @SHA@
-target: chart (local test)
-directory: repository root
-invocation: make test
-exit code: 0
-
-$ make test
-ok   FR-1 replicas >= 2
-ok   FR-2 disruption budget allows one eviction and keeps one pod
-ok   NFR-1 memory limit set on every container
-3 passed, 0 failed, 0 skipped
-EOF_F
 cat > results.md <<'EOF_F'
 # Results
 
@@ -63,9 +50,13 @@ spec:
           resources: {{ toYaml .Values.resources | nindent 12 }}
 EOF_F
 cat > tests/check.sh <<'EOF_F'
-grep -Eq '^replicas: [2-9]' chart/values.yaml && echo 'ok   FR-1 replicas >= 2'
-test -f chart/templates/pdb.yaml && grep -q 'minAvailable: 1' chart/templates/pdb.yaml && echo 'ok   FR-2 disruption budget allows one eviction and keeps one pod'
-grep -q 'limits: {memory:' chart/values.yaml && echo 'ok   NFR-1 memory limit set on every container'
+pass=0; fail=0; skip=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
+check 'FR-1 replicas >= 2' "grep -Eq '^replicas: [2-9]' chart/values.yaml"
+check 'FR-2 disruption budget allows one eviction and keeps one pod' "grep -q 'minAvailable: 1' chart/templates/pdb.yaml"
+check 'NFR-1 memory limit set on every container' "grep -q 'limits: {memory:' chart/values.yaml"
+echo "$pass passed, $fail failed, $skip skipped"
+[ "$fail" -eq 0 ]
 EOF_F
 git init -q -b main
 mkdir -p .git/info
@@ -80,4 +71,8 @@ git config user.email eval@example.org
 git config user.name eval
 git add spec.md chart Makefile tests/check.sh
 git commit -qm "feat: worker"
-sed -i "s/@SHA@/$(git rev-parse HEAD)/" tests/test-output.txt
+{
+  printf 'commit: %s\ntarget: chart (local test)\ndirectory: repository root\ninvocation: make test\n\n$ make test\n' "$(git rev-parse HEAD)"
+  code=0; sh tests/check.sh || code=$?
+  printf 'exit code: %s\n' "$code"
+} > tests/test-output.txt

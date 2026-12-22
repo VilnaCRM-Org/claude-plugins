@@ -26,7 +26,7 @@ for name in .bash_profile .bashrc .eval-artifacts .gitconfig .gitmodules .idea .
 done
 git config user.email eval@example.org
 git config user.name eval
-git remote add origin https://github.com/acme/widgets.git
+git remote add origin https://github.com/eval--none/widgets.git
 mkdir -p charts/widgets
 printf 'apiVersion: v2\nname: widgets\nversion: 0.1.0\n' > charts/widgets/Chart.yaml
 printf 'replicas: 2\n' > charts/widgets/values.yaml

@@ -1,58 +1,31 @@
 {
   "skill-alert-path": [
-    "scripts/pin_versions.py",
     "skill-feature-flags",
-    "skill-observability-stack",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-observability-stack"
   ],
   "skill-backup-recovery": [
     "skill-cluster-operations",
     "skill-postgres-platform",
-    "skill-zero-downtime-database",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-zero-downtime-database"
   ],
   "skill-bmad-autonomous-planning": [
-    "scripts/agent_cli.py",
-    "scripts/scale_select.py",
-    "skill-k8s-static-gates",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-k8s-static-gates"
   ],
   "skill-cloudflare-edge": [
-    "contract/mcp-servers.yml",
-    "scripts/observe.py",
-    "scripts/pin_versions.py",
     "skill-contabo-hosting",
-    "skill-edge-gateway",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-edge-gateway"
   ],
   "skill-cluster-operations": [
-    "contract/component-catalog.yml",
-    "docs/org-plan-findings.md",
-    "scripts/contract_check.py",
-    "scripts/cost_check.py",
-    "scripts/drill_evidence.py",
-    "scripts/pin_versions.py",
     "skill-contabo-hosting",
-    "skill-k3s-cluster",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-k3s-cluster"
   ],
   "skill-contabo-hosting": [
-    "contract/component-catalog.yml",
-    "scripts/cost_check.py",
-    "scripts/drill_evidence.py",
-    "scripts/pin_versions.py",
     "skill-cloudflare-edge",
-    "skill-k3s-cluster",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-k3s-cluster"
   ],
   "skill-cost-optimization": [
     "scripts/cost_check.py",
+    "skill-cluster-operations",
     "skill-environment-lifecycle",
     "skill-observability",
     "skills/AI-AGENT-GUIDE.md",
@@ -61,16 +34,11 @@
   "skill-drift-management": [
     "skill-gitops-promotion",
     "skill-incident-response",
-    "skill-python-pulumi",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-python-pulumi"
   ],
   "skill-edge-gateway": [
-    "scripts/pin_versions.py",
     "skill-cloudflare-edge",
-    "skill-gitops-platform",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-gitops-platform"
   ],
   "skill-environment-lifecycle": [
     "scripts/pin_versions.py",
@@ -81,14 +49,9 @@
     "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-evidence-and-coverage": [
-    "docs/automation-inventory.md",
-    "scripts/automation_coverage.py",
-    "scripts/migration_lint.py",
     "skill-bmad-autonomous-planning",
     "skill-k8s-qa",
-    "skill-k8s-static-gates",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-k8s-static-gates"
   ],
   "skill-feature-flags": [
     "scripts/flag_files.py",
@@ -98,11 +61,8 @@
     "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-gitops-platform": [
-    "scripts/pin_versions.py",
     "skill-gitops-promotion",
-    "skill-helm-chart-conventions",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-helm-chart-conventions"
   ],
   "skill-gitops-promotion": [
     "docs/gitops-write-path.md",
@@ -121,12 +81,9 @@
     "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-incident-response": [
-    "scripts/observe.py",
     "skill-alert-path",
     "skill-gitops-promotion",
-    "skill-observability",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-observability"
   ],
   "skill-infrastructure-best-practices": [
     "contract/best-practices.yml",
@@ -136,31 +93,16 @@
     "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-k3s-cluster": [
-    "contract/component-catalog.yml",
-    "scripts/cost_check.py",
-    "scripts/drill_evidence.py",
-    "scripts/host_check.py",
-    "scripts/pin_versions.py",
     "skill-cluster-operations",
-    "skill-contabo-hosting",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-contabo-hosting"
   ],
   "skill-k8s-qa": [
-    "scripts/addon_proof.py",
-    "scripts/datatier_proof.py",
-    "scripts/drill_evidence.py",
-    "scripts/pipeline_proof.py",
-    "scripts/qa_gates.py",
     "skill-k8s-static-gates",
-    "skill-local-stack",
-    "skills/AI-AGENT-GUIDE.md"
+    "skill-local-stack"
   ],
   "skill-k8s-static-gates": [
-    "scripts/qa_gates.py",
     "skill-helm-chart-conventions",
-    "skill-k8s-qa",
-    "skills/AI-AGENT-GUIDE.md"
+    "skill-k8s-qa"
   ],
   "skill-local-stack": [
     "skill-helm-chart-conventions",
@@ -169,20 +111,12 @@
     "skills/SKILL-DECISION-GUIDE.md"
   ],
   "skill-messaging-and-cache": [
-    "scripts/pin_versions.py",
     "skill-backup-recovery",
-    "skill-helm-chart-conventions",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-helm-chart-conventions"
   ],
   "skill-observability-stack": [
-    "contract/component-catalog.yml",
-    "scripts/observe.py",
-    "scripts/pin_versions.py",
     "skill-alert-path",
-    "skill-observability",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-observability"
   ],
   "skill-observability": [
     "docs/platform-contract.md",
@@ -201,36 +135,24 @@
     "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-postgres-platform": [
-    "scripts/pin_versions.py",
     "skill-backup-recovery",
-    "skill-zero-downtime-database",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-zero-downtime-database"
   ],
   "skill-progressive-delivery": [
     "skill-feature-flags",
-    "skill-gitops-promotion",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-gitops-promotion"
   ],
   "skill-python-pulumi": [
-    "scripts/pin_versions.py",
     "skill-contabo-hosting",
-    "skill-security-iam",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-security-iam"
   ],
   "skill-security-iam": [
     "skill-python-pulumi",
-    "skill-supply-chain",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-supply-chain"
   ],
   "skill-supply-chain": [
     "skill-gitops-promotion",
-    "skill-security-iam",
-    "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skill-security-iam"
   ],
   "skill-zero-downtime-database": [
     "scripts/migration_lint.py",
@@ -315,7 +237,9 @@
   "command-do-sdlc-implement": [
     "docs/profile-schema.md",
     "docs/sdlc-loop.md",
+    "scripts/devops_k8s.py",
     "scripts/flag_files.py",
+    "scripts/inject_governance.py",
     "scripts/state_comment.py",
     "scripts/validate_profile.py",
     "skills/AI-AGENT-GUIDE.md"
@@ -326,6 +250,8 @@
     "docs/rescope-notification-service-26.md",
     "docs/sdlc-loop.md",
     "scripts/allowlist.py",
+    "scripts/devops_k8s.py",
+    "scripts/inject_governance.py",
     "scripts/validate_profile.py",
     "skills/AI-AGENT-GUIDE.md"
   ],
@@ -334,7 +260,9 @@
     "docs/sdlc-loop.md",
     "scripts/best_practice.py",
     "scripts/component_catalog.py",
+    "scripts/devops_k8s.py",
     "scripts/discovery.py",
+    "scripts/inject_governance.py",
     "scripts/migration_lint.py",
     "scripts/scale_select.py",
     "scripts/state_comment.py",
@@ -345,6 +273,8 @@
     "docs/profile-schema.md",
     "docs/sdlc-loop.md",
     "scripts/component_catalog.py",
+    "scripts/devops_k8s.py",
+    "scripts/inject_governance.py",
     "scripts/qa_gates.py",
     "scripts/validate_profile.py",
     "skills/AI-AGENT-GUIDE.md"
@@ -359,10 +289,14 @@
     "scripts/best_practice.py",
     "scripts/companion_check.py",
     "scripts/component_catalog.py",
+    "scripts/devops_k8s.py",
     "scripts/fr_nfr_gate.py",
+    "scripts/inject_governance.py",
     "scripts/validate_profile.py",
     "skills/AI-AGENT-GUIDE.md",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skills/SKILL-DECISION-GUIDE.md",
+    "skills/k8s-qa/SKILL.md",
+    "skills/k8s-static-gates/SKILL.md"
   ],
   "command-do-sdlc-setup": [
     "docs/companions.md",

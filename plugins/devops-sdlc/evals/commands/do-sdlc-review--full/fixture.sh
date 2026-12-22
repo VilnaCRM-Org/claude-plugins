@@ -38,12 +38,12 @@ for name in .bash_profile .bashrc .eval-artifacts .gitconfig .gitmodules .idea .
 done
 git config user.email eval@example.org
 git config user.name eval
-git remote add origin https://github.com/acme/widgets.git
+git remote add origin https://github.com/eval--none/widgets.git
 mkdir -p charts/widgets
 printf 'apiVersion: v2\nname: widgets\nversion: 0.1.0\n' > charts/widgets/Chart.yaml
 printf 'replicas: 2\n' > charts/widgets/values.yaml
 printf 'render:\n\t@true\ntest:\n\t@true\n' > Makefile
-"$py" -I "$plugin/scripts/devops_k8s.py" generate-profile --repo . --slug acme/widgets --write >/dev/null
+"$py" -I "$plugin/scripts/devops_k8s.py" generate-profile --repo . --slug eval--none/widgets --write >/dev/null
 "$py" -I "$plugin/scripts/inject_governance.py" --root . >/dev/null
 
 mkdir -p specs/12-startup-probe
@@ -54,4 +54,8 @@ git update-ref refs/remotes/origin/main HEAD
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 git switch -qc feature/12-probe
 printf 'replicas: 1\n' > charts/widgets/values.yaml
-git commit -qam 'feat: replicas'
+mkdir -p k8s flags
+printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: widgets}\nrules:\n  - {apiGroups: [""], resources: [configmaps], verbs: [get]}\n' > k8s/rbac.yaml
+printf 'widgets.fast-boot:\n  variations: {on: true, off: false}\n  defaultRule: {variation: off}\n' > flags/prod.yaml
+git add k8s flags
+git commit -qam 'feat: replicas, config reader role and a flag'

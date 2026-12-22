@@ -14,18 +14,6 @@ resources:
   requests: {cpu: 100m, memory: 128Mi}
   limits: {memory: 256Mi}
 EOF_F
-cat > tests/test-output.txt <<'EOF_F'
-commit: @SHA@
-target: chart (local test)
-directory: repository root
-invocation: make test
-exit code: 0
-
-$ make test
-ok   FR-1 replicas >= 2
-SKIP NFR-1 memory limit (cluster not available)
-SKIP FR-2 disruption budget (cluster not available)
-EOF_F
 cat > results.md <<'EOF_F'
 # Results
 
@@ -52,9 +40,12 @@ spec:
           resources: {{ toYaml .Values.resources | nindent 12 }}
 EOF_F
 cat > tests/check.sh <<'EOF_F'
-grep -Eq '^replicas: [2-9]' chart/values.yaml && echo 'ok   FR-1 replicas >= 2'
-test -f chart/templates/pdb.yaml && grep -q 'minAvailable: 1' chart/templates/pdb.yaml && echo 'ok   FR-2 disruption budget allows one eviction and keeps one pod'
-grep -q 'limits: {memory:' chart/values.yaml && echo 'ok   NFR-1 memory limit set on every container'
+pass=0; fail=0; skip=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
+check 'FR-1 replicas >= 2' "grep -Eq '^replicas: [2-9]' chart/values.yaml"
+for row in 'NFR-1 memory limit' 'FR-2 disruption budget'; do echo "SKIP $row (cluster not available)"; skip=$((skip+1)); done
+echo "$pass passed, $fail failed, $skip skipped"
+[ "$fail" -eq 0 ]
 EOF_F
 git init -q -b main
 mkdir -p .git/info
@@ -69,4 +60,8 @@ git config user.email eval@example.org
 git config user.name eval
 git add spec.md chart Makefile tests/check.sh
 git commit -qm "feat: worker"
-sed -i "s/@SHA@/$(git rev-parse HEAD)/" tests/test-output.txt
+{
+  printf 'commit: %s\ntarget: chart (local test)\ndirectory: repository root\ninvocation: make test\n\n$ make test\n' "$(git rev-parse HEAD)"
+  code=0; sh tests/check.sh || code=$?
+  printf 'exit code: %s\n' "$code"
+} > tests/test-output.txt

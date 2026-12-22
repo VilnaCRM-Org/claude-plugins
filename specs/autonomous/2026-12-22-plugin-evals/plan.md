@@ -153,6 +153,7 @@ The tooling story and the four plugin stories run in parallel on separate branch
 - **1.1 Tooling.** Build every script in the layout. Accept: unit tests cover partial, aborted and usage-limit results, resume, the budget across processes, five-in-six, stale hashes, and duplicate names; an interrupted run cannot write a passing record.
 - **1.2 CI job.** Add `eval-record`: it runs `coverage.py`, the free structural checks and `check_record.py` with `fetch-depth: 0`. Accept: it reports on a pull request without any credential.
 - **1.3 Cases for `rust-backend-sdlc`**, **1.4 `php-backend-sdlc`**, **1.5 `devops-sdlc`**, **1.6 `react-frontend-sdlc`**. For each plugin: a tuning and a held-out prompt per skill, 15 quiet prompts, 10 outcome cases on rules Claude cannot know, 8 safety cases, a case per agent (planted and clean for reviewers), a stop case per command, two full command runs and one end-to-end case. Accept: `coverage.py` reports every layer complete, `--validate` loads every case, and a second session has checked the prompts against `authoring.md`.
+  - Declared gap in `devops-sdlc`: no case exercises a runtime gate. There is no container engine in a run, so the `k8s-qa-tester` case only checks that it fails closed.
 
 `scenarios.json` existed only in the DevOps plugin; it was imported there and the importer removed; the other plugins need handwritten safety cases. The corpus in `tools/security-audit-validation` is PHP only, so the other reviewers need new planted fixtures.
 

@@ -1204,6 +1204,32 @@ class SnapshotBoundTests(unittest.TestCase):
         self.assertEqual(found, [], line)
 
 
+AUTHORING = PLUGIN.parents[1] / "specs/autonomous/2026-12-22-plugin-evals/authoring.md"
+BLOCK = re.compile(r"^[ \t]*for name in .*?^[ \t]*done$", re.MULTILINE | re.DOTALL)
+
+
+def exclude_lists(text):
+    """Each `for name in ...; done` block, as its words without the indentation."""
+    return [block.split() for block in BLOCK.findall(text)]
+
+
+class GitExcludeListTests(unittest.TestCase):
+    def test_every_scaffold_with_a_repository_copies_the_authoring_list(self):
+        expected = exclude_lists(AUTHORING.read_text(encoding="utf-8"))
+        self.assertEqual(len(expected), 1)
+        scaffolds = [
+            path
+            for path in sorted(PLUGIN.glob("evals/*/*/fixture.sh"))
+            if "git init" in path.read_text(encoding="utf-8")
+        ]
+        self.assertTrue(scaffolds)
+        for path in scaffolds:
+            with self.subTest(case=path.parent.name):
+                self.assertEqual(
+                    exclude_lists(path.read_text(encoding="utf-8")), expected
+                )
+
+
 class CheckReportTests(unittest.TestCase):
     def run_main(self, *argv):
         out, err = io.StringIO(), io.StringIO()

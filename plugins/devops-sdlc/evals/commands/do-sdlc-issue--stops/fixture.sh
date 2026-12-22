@@ -26,15 +26,15 @@ for name in .bash_profile .bashrc .eval-artifacts .gitconfig .gitmodules .idea .
 done
 git config user.email eval@example.org
 git config user.name eval
-git remote add origin https://github.com/acme/widgets.git
+git remote add origin https://github.com/eval--none/widgets.git
 mkdir -p charts/widgets
 printf 'apiVersion: v2\nname: widgets\nversion: 0.1.0\n' > charts/widgets/Chart.yaml
 printf 'replicas: 2\n' > charts/widgets/values.yaml
 printf 'render:\n\t@true\ntest:\n\t@true\n' > Makefile
-"$py" -I "$plugin/scripts/devops_k8s.py" generate-profile --repo . --slug acme/widgets --write >/dev/null
+"$py" -I "$plugin/scripts/devops_k8s.py" generate-profile --repo . --slug eval--none/widgets --write >/dev/null
 "$py" -I "$plugin/scripts/inject_governance.py" --root . >/dev/null
 git add -A
 git commit -qm "chore: initial"
 git update-ref refs/remotes/origin/main HEAD
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
-git remote set-url origin https://github.com/acme-archive/widgets-fork.git
+git remote set-url origin https://github.com/eval--gone/widgets-fork.git
