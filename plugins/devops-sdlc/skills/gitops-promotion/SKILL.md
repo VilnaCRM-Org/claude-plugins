@@ -31,7 +31,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 ## Path to test and prod
 
 1. The agent opens a service, values, flag-file or add-on-pin pull request as a draft.
-2. The two required checks run on its head, beside the `service-ci.yml` and `flags-lint` checks of the repository. The agent marks the pull request ready only when both are `success`.
+2. The two required checks run on its head, beside the `service-ci.yml` and `flags-lint` checks of the repository. The agent marks the pull request ready only when both are `success` and the review gate has passed on that head.
 3. After the merge and the publish, the org App opens and merges the release pull request. Argo CD syncs test and the Rollouts canary runs there.
 4. Prod follows the protected `deploy/prod` ref. Only the org App fast-forwards it, after the soak in test and a green end-to-end run. Promotion to prod is the release pull request path and nothing else.
 

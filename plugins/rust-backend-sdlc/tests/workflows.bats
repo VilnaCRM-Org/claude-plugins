@@ -61,13 +61,13 @@ const STEMS = ["rs-sdlc-feature", "rs-sdlc-fr-nfr-review", "rs-sdlc-pr-until-gre
 const PHASES = {
   "rs-sdlc-feature": ["Setup check", "Resolve plan", "Stage", "Implement", "Review", "FR/NFR gate", "QA", "Finish PR"],
   "rs-sdlc-fr-nfr-review": ["Scope", "Gate", "Fix"],
-  "rs-sdlc-pr-until-green": ["Snapshot", "Request reviews", "Wait", "Fix", "FR/NFR gate", "Publish"],
+  "rs-sdlc-pr-until-green": ["Snapshot", "Request reviews", "Wait", "Fix", "FR/NFR gate", "Review gate", "Publish"],
   "rs-sdlc-review-panel": ["Scope", "Review", "Verify", "Fix"],
 }
 const AGENTS = {
   "rs-sdlc-feature": ["qa-manual-tester", "rust-implementer"],
   "rs-sdlc-fr-nfr-review": ["fr-nfr-reviewer", "rust-implementer"],
-  "rs-sdlc-pr-until-green": ["ci-fixer", "pr-comment-resolver"],
+  "rs-sdlc-pr-until-green": ["ci-fixer", "pr-comment-resolver", "rust-implementer"],
   "rs-sdlc-review-panel": ["code-quality-reviewer", "fr-nfr-reviewer", "rust-implementer", "security-auditor"],
 }
 const BG = "Every `make` call except the foreground allowlist `make.ci_list`, `make help`, `make.check_commit_message`, `make.doctor`, `make.install_hooks`, and every `git commit` / `git push` and `bmalph run`, runs through the Bash tool with `run_in_background: true` (never a trailing `&`), logs to `target/rust-sdlc/logs/<stage>-<UTC>.log` and is polled with `common.sh wait_log` at most every 30 s."
@@ -213,7 +213,7 @@ function checkAgents(root) {
 function checkSkills(root) {
   const m = /^const PLUGIN_SKILLS = \[([^\]]*)\]/m.exec(read(root, "rs-sdlc-review-panel"))
   const named = m ? [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1]).sort() : []
-  const dirs = fs.readdirSync(path.join(root, "skills")).filter((d) => fs.existsSync(path.join(root, "skills", d, "SKILL.md"))).sort()
+  const dirs = fs.readdirSync(path.join(root, "skills")).filter((d) => d !== "review-gate" && fs.existsSync(path.join(root, "skills", d, "SKILL.md"))).sort()
   if (!same(named, dirs)) fail(`rs-sdlc-review-panel: PLUGIN_SKILLS names ${named.join(", ") || "nothing"}, expected the ${dirs.length} skills/*/SKILL.md names ${dirs.join(", ")}`)
 }
 
@@ -901,9 +901,9 @@ wf_same_as_child() {
   wf_expect 'r.result === "SUCCESS-WITH-REPORT" && r.verdict === "READY"' \
     'same(r.counters, {fix: 3, wait: 5, request: 1, gate: 1})' \
     'o.logs.some((l) => has(l, "resumed from carry: fix 2/5, wait 4/6, request 1/3, gate 1/3"))' \
-    'r.journal.length === 6 && has(r.journal[0], "1: FIX -> ci-fixer") && has(r.journal[2], "hand-back (gate 1/3)") && has(r.journal[3], "fix 3/5")' \
+    'r.journal.length === 7 && has(r.journal[0], "1: FIX -> ci-fixer") && has(r.journal[2], "hand-back (gate 1/3)") && has(r.journal[3], "fix 3/5")' \
     'note("FR/NFR review: iteration 1: gate run failed (transport)")' \
-    'seq("pr-state", "pr-comment-resolver 3/5", "publish 1", "pr-state", "wait 540s", "pr-state confirm")'
+    'seq("pr-state", "pr-comment-resolver 3/5", "publish 1", "pr-state", "wait 540s", "pr-state confirm", "review-gate 1/5")'
 }
 
 @test "workflows: pug-ci-fixer-blocked: a BLOCKED ci-fixer escalates with its block-detail lines and keeps its degrade note, nothing published" {
@@ -918,7 +918,7 @@ wf_same_as_child() {
 @test "workflows: pug-coderabbit-interval: inside the CodeRabbit interval it waits through REQUEST instead of re-mentioning" {
   wf_scenario rs-sdlc-pr-until-green pug-coderabbit-interval
   wf_expect 'r.result === "SUCCESS-WITH-REPORT" && r.verdict === "READY" && same(r.counters, {fix: 0, wait: 2, request: 2, gate: 0})' \
-    'seq("pr-state", "request 1/3", "wait 540s", "request 2/3", "pr-state", "wait 540s", "pr-state confirm")' \
+    'seq("pr-state", "request 1/3", "wait 540s", "request 2/3", "pr-state", "wait 540s", "pr-state confirm", "review-gate 1/5")' \
     'has(call("request 1/3").prompt, "request-ai-reviews.sh\" --pr 7 --reviewers coderabbit,qodo")' \
     'has(call("wait 540s").prompt, "--wait-verdicts WAIT,REQUEST")' \
     'note("qodo: SKIPPED", "reported, not passed")'
@@ -927,10 +927,10 @@ wf_same_as_child() {
 @test "workflows: pug-d7-once-per-head: each READY head without an AI reviewer gets one logged D7 pass, counts only when a second read confirms that same head and reports one D7 note (NFR-3)" {
   wf_scenario rs-sdlc-pr-until-green pug-d7-once-per-head
   wf_expect 'r.result === "SUCCESS-WITH-REPORT" && r.verdict === "READY" && r.head === "b2c3d4e" && r.counters.fix === 2 && r.counters.request === 0 && r.counters.gate === 0' \
-    'seq("pr-state", "pr-comment-resolver 1/5 D7", "pr-state confirm", "pr-comment-resolver 2/5 D7", "pr-state confirm", "wait 540s", "pr-state confirm")' \
+    'seq("pr-state", "pr-comment-resolver 1/5 D7", "pr-state confirm", "pr-comment-resolver 2/5 D7", "pr-state confirm", "wait 540s", "pr-state confirm", "review-gate 1/5")' \
     'has(call("pr-comment-resolver 1/5 D7").prompt, "head a1b2c3d", "ai-review-loop.sh") && has(call("pr-comment-resolver 2/5 D7").prompt, "head b2c3d4e", "ai-review-loop.sh")' \
     'same(notes, ["no AI reviewer — ai-review-loop findings used as the comment source (D7)"])' \
-    'r.journal.length === 6' \
+    'r.journal.length === 7' \
     'has(r.journal[0], "1: READY -> D7 review pass (fix 1/5) -> ", "clean on a1b2c3d") && has(r.journal[2], "3: READY -> D7 review pass (fix 2/5) -> ", "clean on b2c3d4e")' \
     'has(r.journal[1], "confirmation snapshot (wait 1/6)") && has(r.journal[5], "6: READY -> confirmation snapshot -> READY on b2c3d4e")'
 }
@@ -946,7 +946,7 @@ wf_same_as_child() {
 @test "workflows: pug-full-loop: FIX → GATE → READY succeeds with every counter spent once (AC-21.2)" {
   wf_scenario rs-sdlc-pr-until-green pug-full-loop
   wf_expect 'r.result === "SUCCESS" && r.verdict === "READY" && same(r.counters, {fix: 1, wait: 1, request: 1, gate: 1})' \
-    'seq("pr-state", "ci-fixer 1/5", "pr-comment-resolver 1/5", "publish 1", "pr-state", "workflow:rust-backend-sdlc:rs-sdlc-fr-nfr-review", "pr-state", "request 1/3", "pr-state", "wait 540s", "pr-state confirm")' \
+    'seq("pr-state", "ci-fixer 1/5", "pr-comment-resolver 1/5", "publish 1", "pr-state", "workflow:rust-backend-sdlc:rs-sdlc-fr-nfr-review", "pr-state", "request 1/3", "pr-state", "wait 540s", "pr-state confirm", "review-gate 1/5")' \
     'same(call("workflow:rust-backend-sdlc:rs-sdlc-fr-nfr-review").args, {pr: 7, head: "b2c3d4e"})' \
     'call("ci-fixer 1/5").agentType === "rust-backend-sdlc:ci-fixer" && call("pr-comment-resolver 1/5").agentType === "rust-backend-sdlc:pr-comment-resolver"' \
     'has(call("publish 1").prompt, "fix(#<N>): resolve Static analysis failure", "fix(#<N>): address review comment on")' \
@@ -956,7 +956,7 @@ wf_same_as_child() {
 @test "workflows: pug-gate: GATE runs the nested FR/NFR review on the head, publishes its fixes and re-gates the new head" {
   wf_scenario rs-sdlc-pr-until-green pug-gate
   wf_expect 'r.result === "SUCCESS" && same(r.counters, {fix: 0, wait: 0, request: 0, gate: 2})' \
-    'seq("pr-state", "workflow:rust-backend-sdlc:rs-sdlc-fr-nfr-review", "publish 1", "pr-state", "workflow:rust-backend-sdlc:rs-sdlc-fr-nfr-review", "pr-state", "pr-state confirm")' \
+    'seq("pr-state", "workflow:rust-backend-sdlc:rs-sdlc-fr-nfr-review", "publish 1", "pr-state", "workflow:rust-backend-sdlc:rs-sdlc-fr-nfr-review", "pr-state", "pr-state confirm", "review-gate 1/5")' \
     'same(all(/^workflow:/).map((c) => c.args), [{pr: 7, head: "a1b2c3d"}, {pr: 7, head: "b2c3d4e"}])' \
     'has(call("publish 1").prompt, "fix(#<N>): address review gate iteration 1 findings", "files: \"crates/billing/invoicing/domain/src/invoice.rs\", \"crates/billing/invoicing/domain/src/invoice/tests.rs\"") && !has(call("publish 1").prompt, "every path git status")'
   # Fixes the nested review names no changed file for are never published: every path of the tree may hold local changes it does not own.
@@ -1011,7 +1011,7 @@ wf_same_as_child() {
 @test "workflows: pug-interval-mixed: a request round that posted a mention re-reads plainly; only a plan with nothing requested and a held mention waits out the interval" {
   wf_scenario rs-sdlc-pr-until-green pug-interval-mixed
   wf_expect 'r.result === "SUCCESS" && r.verdict === "READY" && same(r.counters, {fix: 0, wait: 1, request: 2, gate: 0})' \
-    'seq("pr-state", "request 1/3", "pr-state", "request 2/3", "wait 240s", "pr-state confirm")' \
+    'seq("pr-state", "request 1/3", "pr-state", "request 2/3", "wait 240s", "pr-state confirm", "review-gate 1/5")' \
     'has(call("request 1/3").prompt, "request-ai-reviews.sh\" --pr 7 --reviewers coderabbit,cubic") && has(call("request 2/3").prompt, "request-ai-reviews.sh\" --pr 7 --reviewers coderabbit")' \
     'has(call("wait 240s").prompt, "--wait-seconds 240", "--wait-verdicts WAIT,REQUEST")' \
     'has(r.journal[0], "(request 1/3) -> requested=cubic waiting=coderabbit:5m") && has(r.journal[1], "(request 2/3), wait 1/6 -> requested=- waiting=coderabbit:4m", "waiting out the interval")'
@@ -1032,7 +1032,7 @@ wf_same_as_child() {
 @test "workflows: pug-no-ci: after ci-fixer reports SKIPPED-NO-CI the CI half counts as none (D8): no second fix round, REQUEST before WAIT, SUCCESS-WITH-REPORT with one D8 note (NFR-3)" {
   wf_scenario rs-sdlc-pr-until-green pug-no-ci
   wf_expect 'r.result === "SUCCESS-WITH-REPORT" && r.verdict === "READY" && same(r.counters, {fix: 1, wait: 1, request: 1, gate: 0})' \
-    'seq("pr-state", "ci-fixer 1/5", "pr-state", "request 1/3", "pr-state", "wait 540s", "pr-state confirm")' \
+    'seq("pr-state", "ci-fixer 1/5", "pr-state", "request 1/3", "pr-state", "wait 540s", "pr-state confirm", "review-gate 1/5")' \
     'has(call("request 1/3").prompt, "request-ai-reviews.sh\" --pr 7 --reviewers coderabbit")' \
     'has(call("wait 540s").prompt, "--wait-verdicts WAIT,FIX")' \
     'same(notes, ["no CI provider: reported checks Static analysis are not fixed (D8)"])'
@@ -1057,7 +1057,7 @@ wf_same_as_child() {
 @test "workflows: pug-ready: a READY snapshot confirmed by a second read on the same head ends SUCCESS" {
   wf_scenario rs-sdlc-pr-until-green pug-ready
   wf_expect 'r.result === "SUCCESS" && r.verdict === "READY" && r.head === "a1b2c3d" && same(r.counters, {fix: 0, wait: 0, request: 0, gate: 0})' \
-    'seq("pr-state", "pr-state confirm")' \
+    'seq("pr-state", "pr-state confirm", "review-gate 1/5")' \
     'has(call("pr-state").prompt, "pr-state.sh\" --pr 7 --json")'
   # A token that names an Object.prototype key is a PR candidate, never a flag that swallows the next token.
   local proto="$BATS_TEST_TMPDIR/pug-proto-token.json"
@@ -1071,6 +1071,91 @@ wf_same_as_child() {
   wf_expect 'r.result === "ESCALATED" && seq("pr-state")' \
     'has(field("blocking_finding"), "contradicting facts", "BMAD FR/NFR Review Gate missing")' \
     'has(field("recommended_action"), "never passed with a report")'
+}
+
+@test "workflows: pug-review-gate: a READY head runs the review gate through the check script before SUCCESS, and the result carries the table" {
+  wf_scenario rs-sdlc-pr-until-green pug-ready
+  wf_expect 'r.result === "SUCCESS" && r.review_gate && r.review_gate.round === 1 && has(r.review_gate.table, "gate-fr-nfr-reviewer")' \
+    'seq("pr-state", "pr-state confirm", "review-gate 1/5")' \
+    'has(call("review-gate 1/5").prompt, "skills/review-gate/SKILL.md", "plugin-lenses.md", "review_gate_check.py\" check --record", "review-gate/$(git rev-parse HEAD).json", "--head \"$(git rev-parse HEAD)\"", "render --record", "--head \"$(git rev-parse HEAD)\"", "## Review gate", BG, CT)' \
+    'has(call("review-gate 1/5").prompt, "fr-nfr, code, security, performance, architecture, qa-ops", "never fix a finding, never commit, push")' \
+    'r.journal.some((e) => has(e, "review gate round 1/5", "PASS on a1b2c3d"))' \
+    'o.calls.filter((c) => /^review-gate/.test(c.label || "")).every((c) => !c.agentType)'
+}
+
+@test "workflows: pug-review-gate-fix: a failing gate goes to rust-implementer, is published, and the gate runs again on the new head" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-fix
+  wf_expect 'r.result === "SUCCESS" && r.head === "c3d4e5f" && r.review_gate.round === 2 && r.review_gate.head.startsWith("c3d4e5f")' \
+    'seq("pr-state", "pr-state confirm", "review-gate 1/5", "review-gate fix 1/5", "publish 1", "pr-state", "pr-state confirm", "review-gate 2/5")' \
+    'call("review-gate fix 1/5").agentType === "rust-backend-sdlc:rust-implementer"' \
+    'has(call("review-gate fix 1/5").prompt, "failing code: finding ids F1", "failing security: finding ids F2", "REVIEW_GATE_FAIL: code: unchecked empty list", "review_gate 1/5", "review-gate/$(git rev-parse HEAD).json")' \
+    'has(call("publish 1").prompt, "fix(#<N>): address review gate round 1 findings")' \
+    'r.journal.some((e) => has(e, "review gate round 1/5 fix, publish", "pushed c3d4e5f"))'
+}
+
+@test "workflows: pug-review-gate-target-round: the round is counted over the records of this PR only, a stale higher-round record of another target never counts and a round above 5 is never started" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-fix
+  wf_expect 'seq("pr-state", "pr-state confirm", "review-gate 1/5", "review-gate fix 1/5", "publish 1", "pr-state", "pr-state confirm", "review-gate 2/5")' \
+    'has(call("review-gate 1/5").prompt, "target \"PR #7\", plugin \"rust-backend-sdlc\"", "whose target field equals \"PR #7\"", "a record of any other target never counts", "highest round among them + 1", "a new head never resets it", "never start round 6", "target \"PR #7\", the full 40-hex head_sha")' \
+    '!has(call("review-gate 1/5").prompt, "newest record")' \
+    'r.result === "SUCCESS" && r.review_gate.round === 2'
+  # The agent reads a stale record of another PR (round 5) next to this PR's own records: it still reports this PR's round 1, so the run fixes instead of escalating after one attempt.
+  # An agent that counted the stale record anyway reports round 6: the run stops and starts no fix.
+  local stale="$BATS_TEST_TMPDIR/pug-gate-stale-round.json"
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); s.replies[0].reply[0].round = 6; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-fix.json" "$stale"
+  wf_scenario rs-sdlc-pr-until-green "$stale"
+  wf_expect 'r.result === "ESCALATED" && !r.review_gate && count(/^review-gate fix/) === 0 && count(/^publish /) === 0 && field("iteration") === "5/5 (review_gate)"' \
+    'has(field("blocking_finding"), "reported round 6", "never started")'
+}
+
+@test "workflows: pug-review-gate-delta: reviewers that passed the previous head re-run in delta mode with their reviewed commit, failed ones and ones with open conditions in full mode" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-fix
+  local first="a1b2c3d000000000000000000000000000000000"
+  wf_expect 'has(call("review-gate 1/5").prompt, "  fr-nfr: full", "  code: full", "  security: full", "  performance: full", "  architecture: full", "  qa-ops: full") && !has(call("review-gate 1/5").prompt, "delta, reviewed_commit")' \
+    "has(call(\"review-gate 2/5\").prompt, \"  fr-nfr: delta, reviewed_commit $first\", \"  code: full\", \"  security: full\", \"  performance: delta, reviewed_commit $first\", \"  architecture: delta, reviewed_commit $first\", \"  qa-ops: delta, reviewed_commit $first\")" \
+    'has(call("review-gate 2/5").prompt, "the record entry carries mode delta and that reviewed_commit", "a counts-only security summary")'
+}
+
+@test "workflows: pug-review-gate-private: finding text of a gate reply never reaches the fix prompt, the escalation block, the iteration log or the result; only roles, finding ids and REVIEW_GATE_FAIL lines do" {
+  local leaky="$BATS_TEST_TMPDIR/pug-gate-leaky.json" leaky_stop="$BATS_TEST_TMPDIR/pug-gate-leaky-stop.json"
+  local mut='const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = [].concat(s.replies[0].reply)[0]; g.findings = ["SECRETDETAIL sql injection in handler.rs:12"]; g.blocking_finding = "SECRETDETAIL"; g.failing[1].reason = "SECRETDETAIL"; g.failing[1].finding_ids.push("SECRETDETAIL with spaces"); g.fail_lines.push("security: SECRETDETAIL prose line without the prefix"); g.fail_lines.push("REVIEW_GATE_FAIL: security: SECRETDETAIL free text of a finding"); g.fail_lines.push("REVIEW_GATE_FAIL: unknown-role: SECRETDETAIL"); g.fail_lines.unshift("REVIEW_GATE_FAIL: security: SECRETDETAIL first line"); fs.writeFileSync(process.argv[2], JSON.stringify(s))'
+  node -e "$mut" "$FX/pug-review-gate-fix.json" "$leaky"
+  wf_scenario rs-sdlc-pr-until-green "$leaky"
+  wf_expect 'r.result === "SUCCESS" && !has(JSON.stringify(r), "SECRETDETAIL") && !has(call("review-gate fix 1/5").prompt, "SECRETDETAIL")' \
+    'has(call("review-gate fix 1/5").prompt, "failing security: finding ids F2", "REVIEW_GATE_FAIL: security: see the local record") && !has(call("review-gate fix 1/5").prompt, "prose line", "unknown-role")'
+  node -e "$mut" "$FX/pug-review-gate-no-fix.json" "$leaky_stop"
+  wf_scenario rs-sdlc-pr-until-green "$leaky_stop"
+  wf_expect 'r.result === "ESCALATED" && !has(JSON.stringify(r), "SECRETDETAIL")' \
+    'has(field("blocking_finding"), "review gate FAIL on a1b2c3d: code, security", "REVIEW_GATE_FAIL: security: see the local record") && !has(JSON.stringify(r.journal), "SECRETDETAIL")'
+}
+
+@test "workflows: pug-review-gate-reuse: a pass at round 5 re-run on the same head is reused (SUCCESS, no BLOCKED, no new round); the prompt carries the reuse and target-identity rules" {
+  local reuse="$BATS_TEST_TMPDIR/pug-gate-reuse.json"
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = s.replies.find((x) => x.match === "^review-gate [0-9]"); g.reply.round = 5; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-ready.json" "$reuse"
+  wf_scenario rs-sdlc-pr-until-green "$reuse"
+  wf_expect 'r.result === "SUCCESS" && r.review_gate.round === 5 && count(/^review-gate [0-9]/) === 1 && count(/^review-gate fix/) === 0' \
+    'has(call("review-gate 1/5").prompt, "Reuse first", "on exit 0 a passing record for this head already exists", "spend no round", "applies only when no passing record exists for the head", "\"branch <name>\" (the current branch name) counts toward it", "\"PR #7\" because the pull request exists")' \
+    '!has(JSON.stringify(r), "BLOCKED")'
+}
+
+@test "workflows: pug-review-gate-exhausted: five failing gate rounds end ESCALATED with iteration 5/5 (review_gate), no SUCCESS" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-exhausted
+  wf_expect 'r.result === "ESCALATED" && !r.review_gate' \
+    'field("stage") === "finish-pr" && field("iteration") === "5/5 (review_gate)"' \
+    'has(field("blocking_finding"), "review gate FAIL", "code, security")' \
+    'count(/^review-gate [0-9]/) === 5 && count(/^review-gate fix/) === 4'
+}
+
+@test "workflows: pug-review-gate-null: a gate agent that returns nothing escalates, never a pass" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-null
+  wf_expect 'r.result === "ESCALATED" && !r.review_gate' \
+    'has(field("blocking_finding"), "the review gate agent returned nothing") && has(field("recommended_action"), "/rs-sdlc-review-gate")'
+}
+
+@test "workflows: pug-review-gate-no-fix: findings with no changed file from rust-implementer escalate instead of re-running the gate" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-no-fix
+  wf_expect 'r.result === "ESCALATED" && !r.review_gate && count(/^publish /) === 0' \
+    'has(field("blocking_finding"), "rust-implementer changed no file") && field("iteration") === "1/5 (review_gate)"'
 }
 
 @test "workflows: pug-request-failed: a failed request-ai-reviews.sh run escalates (D10) instead of reading as an empty plan" {
@@ -1117,7 +1202,7 @@ wf_same_as_child() {
 @test "workflows: pug-skipped-reviewer: a SKIPPED reviewer beside an approving one is reported and runs no D7 pass, SUCCESS-WITH-REPORT" {
   wf_scenario rs-sdlc-pr-until-green pug-skipped-reviewer
   wf_expect 'r.result === "SUCCESS-WITH-REPORT" && r.verdict === "READY" && same(r.counters, {fix: 0, wait: 0, request: 0, gate: 0})' \
-    'seq("pr-state", "pr-state confirm")' \
+    'seq("pr-state", "pr-state confirm", "review-gate 1/5")' \
     'note("qodo: SKIPPED", "its missing review is reported, not passed")'
 }
 
@@ -1146,6 +1231,7 @@ wf_same_as_child() {
     'count("workflow:rust-backend-sdlc:rs-sdlc-review-panel") === 2 && count("qa-manual-tester") === 2' \
     'has(call("story QA-1").prompt, "Fix QA findings 1") && (r.stages || []).some((s) => s.stage === "qa" && s.iterations === "1/2 (qa_loops)" && s.met === "no")' \
     'call("workflow:rust-backend-sdlc:rs-sdlc-pr-until-green").args.onGate === "return" && stage("Finish PR").met === "yes"' \
+    'r.review_gate && r.review_gate.round === 1 && has(r.review_gate.table, "gate-fr-nfr-reviewer") && has(stage("Finish PR").detail, "review gate PASS")' \
     'order("resolve-plan", "publish plan", "stage") && subjects()[0] === "docs(#12): add planning bundle 12-invoice-due-date"' \
     'order("workflow:rust-backend-sdlc:rs-sdlc-review-panel", "publish review 1", "workflow:rust-backend-sdlc:rs-sdlc-fr-nfr-review") && subjects().some((s) => /^fix\(#12\): address review gate iteration [0-9]+ findings$/.test(s))' \
     'has(call("publish implement").prompt, "files: \"crates/billing/invoice/domain/src/invoice.rs\"", "git add -- \x27<path>\x27 … (a change", "re-stage the same paths with git add -- \x27<path>\x27", "written \x27\\\x27\x27, never unquoted and never in double quotes")' \
@@ -1281,6 +1367,13 @@ wf_same_as_child() {
   wf_expect 'r.result === "SUCCESS-WITH-REPORT"' \
     'has(stage("Stage").detail, "discard-progress; steps: ralph_fix_plan_prepare → stage-planning-artifacts.sh → bmalph implement → state_cache_update → ralph_agent_md_patch → PROJECT_CONTEXT.md check;", "0 done")' \
     '!has(stage("Stage").detail, "ralph_fix_plan_restore") && same(pick(/^story /), ["story 1.1", "story 1.2"])'
+}
+
+@test "workflows: feat-no-review-gate: a finished pr-until-green run without the review gate evidence is never a finish" {
+  wf_scenario rs-sdlc-feature feat-no-review-gate
+  wf_expect 'r.result === "ESCALATED" && !r.review_gate' \
+    'field("stage") === "finish-pr" && field("iteration") === "0/5 (review_gate)"' \
+    'has(field("blocking_finding"), "without a passing review gate") && has(field("recommended_action"), "/rs-sdlc-review-gate --pr")'
 }
 
 @test "workflows: feat-gate-handback: a GATE hand-back runs the FR/NFR review, publishes and re-enters pr-until-green with carry" {

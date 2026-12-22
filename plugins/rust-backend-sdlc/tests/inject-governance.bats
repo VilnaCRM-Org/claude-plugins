@@ -47,7 +47,8 @@ The rust-backend-sdlc plugin writes this block and restores it when its setup co
 - Execution through make: every tool runs through the target that the `make.*` keys of the profile map; the order of the checks is the verification section of `AGENTS.md`.
 - Commits and pull-request titles use the form type(#issue): subject, and the git hooks are never bypassed.
 - Protected configuration is escalated to a maintainer with the approval label, never edited by an agent.
-- Plugin commands, named here in prose: /rs-sdlc drives a feature from issue to finished pull request; /rs-sdlc-setup restores this block; /rs-sdlc-new-service, /rs-sdlc-new-context, /rs-sdlc-issue, /rs-sdlc-plan, /rs-sdlc-implement, /rs-sdlc-review, /rs-sdlc-qa and /rs-sdlc-finish-pr run one step each.
+- Review gate: before any finish step (marking a pull request ready, reporting a task finished, posting a close-out record) the review gate must pass on the head commit: six independent reviewers (FR/NFR, code, security, performance, architecture, QA/ops) each PASS, run by /rs-sdlc-review-gate or by the finish step itself; a push after the gate runs it again.
+- Plugin commands, named here in prose: /rs-sdlc drives a feature from issue to finished pull request; /rs-sdlc-setup restores this block; /rs-sdlc-new-service, /rs-sdlc-new-context, /rs-sdlc-issue, /rs-sdlc-plan, /rs-sdlc-implement, /rs-sdlc-review, /rs-sdlc-qa, /rs-sdlc-review-gate and /rs-sdlc-finish-pr run one step each.
 
 <!-- rust-backend-sdlc:end -->
 BLOCK
@@ -703,7 +704,7 @@ ig_template_repository_name() {
   [ "$status" -eq 0 ]
   ig_block_of "$REPO/CLAUDE.md" | cmp - "$BLOCK"
   ig_block_of "$REPO/AGENTS.md" | cmp - "$BLOCK"
-  [ "$(ig_size "$BLOCK")" -eq 1736 ]
+  [ "$(ig_size "$BLOCK")" -eq 2120 ]
 }
 
 @test "inject-governance: the block equals the Exact text section of architecture.md" {
@@ -753,7 +754,7 @@ ig_template_repository_name() {
 @test "inject-governance: the block has no make span, numbered list, fence or table" {
   "$SCRIPT" "$REPO" >/dev/null
   ig_block_of "$REPO/AGENTS.md" >"$BATS_TEST_TMPDIR/written.txt"
-  [ "$(wc -l <"$BATS_TEST_TMPDIR/written.txt")" -eq 15 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/written.txt")" -eq 16 ]
   ig_spans "$BATS_TEST_TMPDIR/written.txt" >"$BATS_TEST_TMPDIR/spans.txt"
   [ "$(wc -l <"$BATS_TEST_TMPDIR/spans.txt")" -eq 7 ]
   ig_refute grep -qE '^`[[:space:]]*make([[:space:]]|`)' "$BATS_TEST_TMPDIR/spans.txt"

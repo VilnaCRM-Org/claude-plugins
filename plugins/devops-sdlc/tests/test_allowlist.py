@@ -896,6 +896,11 @@ class GitTests(unittest.TestCase):
                 for span in spans:
                     form = re.split(r"\s(?:>|2>|;|&&|\|)", span)[0]
                     form = form.replace("PLATFORM_CHECKOUT", al.PLATFORM_CHECKOUT)
+                    if "review-gate/" in form:
+                        # The record path of the review gate check is built by command
+                        # substitution inside a quoted argument of the checker, which
+                        # runs through the trusted interpreter and not as a git form.
+                        continue
                     words = shlex.split(placeholder.sub("x", form))
                     if len(words) < 3:
                         continue

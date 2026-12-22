@@ -17,6 +17,8 @@ remediation):
 - bmalph ≥ 2.11.0, and a healthy `_bmad/` workspace when one already
   exists (`bmalph doctor`; fresh repos are bootstrapped by `/sdlc-setup`)
 - `yq`, or `python3` with PyYAML
+- `python3` ≥ 3.10 (the review gate checker requires it, even when `yq` and
+  `jq` are installed)
 
 ## Install
 
@@ -54,12 +56,26 @@ quality thresholds it carries are raise-only; see the
 | `/sdlc-implement` | 3 | bmalph/Ralph implementation, parallel story dispatch, breaker safety |
 | `/sdlc-review` | 4 | 22-skill triage, multi-lens review, FR/NFR gate loop |
 | `/sdlc-qa` | 5 | Black-box HTTP verification against the acceptance criteria |
-| `/sdlc-finish-pr` | 6 | PR creation, CI-fix loop, comment-resolution loop |
+| `/sdlc-finish-pr` | 6 | PR creation, CI-fix loop, comment-resolution loop, then the blocking review gate |
+| `/sdlc-review-gate` | 6 | Standalone six-reviewer review gate on a PR or branch |
 
-Commands delegate to seven subagents (php-implementer,
+Commands delegate to thirteen subagents (php-implementer,
 code-quality-reviewer, fr-nfr-reviewer, qa-manual-tester, ci-fixer,
-pr-comment-resolver, security-auditor) and a 22-skill library with
-applicability triage.
+pr-comment-resolver, security-auditor, plus the six `gate-*-reviewer`
+agents of the review gate) and a 23-skill library: 22 with applicability
+triage plus the shared `review-gate` skill.
+
+## Review gate
+
+Before a PR is marked ready, `/sdlc-finish-pr` and `/sdlc` require the
+shared review gate to pass on the head commit: six independent reviewers
+(FR/NFR, code, security, performance, architecture, QA/ops) each return
+`PASS`, with fixes routed to `php-implementer` for up to five rounds per PR
+(counted by the record's `round`, never reset by a new head), else BLOCKED. The record lives in the git directory and is verified by
+`skills/review-gate/scripts/review_gate_check.py`; the verdict table goes
+into the PR description (`render --head "$(git rev-parse HEAD)"`). The gate is additional to the per-stage
+reviewers. Run it alone with `/sdlc-review-gate`; the per-role lens map is
+`skills/review-gate/references/plugin-lenses.md`.
 
 ## Documentation
 

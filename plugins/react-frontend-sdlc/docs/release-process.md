@@ -136,6 +136,17 @@ a gate a prior release enforced.
 
 ## Changelog
 
+### 0.6.0
+
+- The shared six-reviewer review gate (FR/NFR, code, security, performance,
+  architecture, QA/ops) is a blocking step before every finish: new
+  `/fe-sdlc-review-gate` command, the `review-gate` skill and six
+  `gate-*-reviewer` agents, a plugin lens map, and the gate wired into
+  `/fe-sdlc-finish-pr`, `/fe-sdlc` and the `fe-sdlc-pr-until-green` and
+  `fe-sdlc-feature` workflows. The managed governance block names the gate.
+
+Changelog entries for 0.2.0 to 0.5.0 were not recorded.
+
 ### 0.1.0
 
 - Initial plugin: 8 `/fe-sdlc*` commands, 7 SDLC agents, setup/review/PR

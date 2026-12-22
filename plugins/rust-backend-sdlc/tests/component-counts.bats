@@ -6,7 +6,8 @@
 # NFR-15 runtime-read check and two cases proving that the checks fail on
 # broken or drifted copies of the plugin.
 #
-# Pinned counts (§ Constraints): 10 commands, 7 agents, 28 skills,
+# Pinned counts (§ Constraints): 11 commands, 13 agents (7 plugin agents and the 6 synced
+# review-gate reviewers), 29 skill directories (28 plugin skills and the synced review-gate),
 # 2 meta-guides, 13 scripts + scripts/lib/common.sh (17 dispatcher names),
 # 4 workflows, 9 docs and 16 suites at or above their floors. A change that
 # adds or removes a component, drifts an exit string, leaks a service literal
@@ -340,8 +341,11 @@ COMMANDS = {
         "Black-box QA of the running service over REST, GraphQL and the health probes against every acceptance criterion, with HTTP evidence and a PASS/FAIL verdict.",
         "[SPECS_DIR | #N]"),
     "rs-sdlc-finish-pr": (
-        "Create or update the pull request and loop until CI is green, the FR/NFR gate is green on the head commit and every review thread is resolved.",
+        "Create or update the pull request and loop until CI is green, the FR/NFR gate is green on the head commit, every review thread is resolved and the six-reviewer review gate passes on the head.",
         "[--pr <n>]"),
+    "rs-sdlc-review-gate": (
+        "Run the six-reviewer review gate on a pull request or the checked-out branch head and print the verdict table: FR/NFR, code, security, performance, architecture and QA/ops must all pass before any finish step.",
+        "[--pr <n>] [--base <ref>]"),
 }
 ALLOWED_TOOLS = '["Bash", "Read", "Glob", "Grep", "Task"]'
 AGENTS = {
@@ -353,6 +357,18 @@ AGENTS = {
     "pr-comment-resolver": ("sonnet", "Read, Edit, Write, Glob, Grep, Bash"),
     "security-auditor": ("opus", "Read, Glob, Grep, Bash"),
 }
+# The six review-gate reviewers are synced from shared/review-gate/ (never edited here): read-only,
+# no background or container sentence, one lens-map row each.
+GATE_AGENTS = {
+    "gate-fr-nfr-reviewer": ("opus", "Read, Glob, Grep, Bash"),
+    "gate-code-reviewer": ("opus", "Read, Glob, Grep, Bash"),
+    "gate-security-reviewer": ("opus", "Read, Glob, Grep, Bash"),
+    "gate-performance-reviewer": ("opus", "Read, Glob, Grep, Bash"),
+    "gate-architecture-reviewer": ("opus", "Read, Glob, Grep, Bash"),
+    "gate-qa-ops-reviewer": ("opus", "Read, Glob, Grep, Bash"),
+}
+GATE_ROLES = ["fr-nfr", "code", "security", "performance", "architecture", "qa-ops"]
+GATE_SKILL = "review-gate"
 AGENT_H2 = ["Profile keys consumed", "Role", "Inputs", "Outputs", "Allowed actions",
             "Degrade paths", "Iteration discipline", "Smoke prompt"]
 SKILLS = [
@@ -393,7 +409,7 @@ def skill(name):
 def check_cc01():
     found = sorted(Path(p).stem for p in rels("commands/*.md"))
     if found != sorted(COMMANDS) or rels("commands/**/*") != rels("commands/*.md"):
-        bad(f"commands/ holds {rels('commands/**/*')}, expected the 10 stems {sorted(COMMANDS)}")
+        bad(f"commands/ holds {rels('commands/**/*')}, expected the 11 stems {sorted(COMMANDS)}")
 
 
 def check_agent_contract(name, model, tools):
@@ -411,17 +427,19 @@ def check_agent_contract(name, model, tools):
 
 def check_cc02():
     found = sorted(Path(p).stem for p in rels("agents/*.md"))
-    if found != sorted(AGENTS) or rels("agents/**/*") != rels("agents/*.md"):
-        bad(f"agents/ holds {rels('agents/**/*')}, expected {sorted(AGENTS)}")
-    for name, (model, tools) in AGENTS.items():
+    every = {**AGENTS, **GATE_AGENTS}
+    if found != sorted(every) or rels("agents/**/*") != rels("agents/*.md"):
+        bad(f"agents/ holds {rels('agents/**/*')}, expected {sorted(every)}")
+    for name, (model, tools) in every.items():
         if (ROOT / agent(name)).is_file():
             check_agent_contract(name, model, tools)
 
 
 def check_cc03():
     dirs = sorted(p.name for p in (ROOT / "skills").iterdir() if p.is_dir())
-    if dirs != sorted(SKILLS):
-        bad(f"skills/ holds {len(dirs)} directories; missing {sorted(set(SKILLS) - set(dirs))}, extra {sorted(set(dirs) - set(SKILLS))}")
+    expected = sorted(SKILLS + [GATE_SKILL])
+    if dirs != expected:
+        bad(f"skills/ holds {len(dirs)} directories; missing {sorted(set(expected) - set(dirs))}, extra {sorted(set(dirs) - set(expected))}")
     for name in dirs:
         rel = skill(name)
         if not (ROOT / rel).is_file():
@@ -441,7 +459,7 @@ def check_cc04():
         if len(headings(rel, 1)) != 1:
             bad(f"{rel}: needs exactly one H1")
     text = read("skills/AI-AGENT-GUIDE.md")
-    missing = [n for n in SKILLS if f"`{n}`" not in text] + [a for a in AGENTS if f"`{a}`" not in text]
+    missing = [n for n in SKILLS + [GATE_SKILL] if f"`{n}`" not in text] + [a for a in [*AGENTS, *GATE_AGENTS] if f"`{a}`" not in text]
     if missing:
         bad(f"skills/AI-AGENT-GUIDE.md: does not name {missing}")
 
@@ -667,13 +685,14 @@ EXIT_STRINGS = {
     "setup": "preflight without FAIL, profile valid, markers in both files, allowlist present or printed, docs-check passed or degraded with a note",
     "new-service": "S1–S14 executed or printed as NEXT, bootstrap PR handed to finish-pr (GitHub mode)",
     "new-context": "context gate set green, 0 protected files changed, committed",
+    "review-gate": "review gate PASS on the head SHA: six reviewers, each PASS or PASS WITH CONDITIONS with every condition resolved",
 }
 
 
 def exit_scope(stage):
     if stage in ("setup-check", "branch"):
         return [cmd("rs-sdlc"), "docs/sdlc-loop.md"]
-    if stage in ("setup", "new-service", "new-context"):
+    if stage in ("setup", "new-service", "new-context", "review-gate"):
         return [cmd("rs-sdlc-" + stage), "docs/sdlc-loop.md"]
     return [cmd("rs-sdlc-" + stage), cmd("rs-sdlc"), "docs/sdlc-loop.md"]
 
@@ -690,6 +709,7 @@ GUARDS = {  # the Guard column of the architecture's exit-strings table
     "implement": "5 + Ralph circuit breaker (never reset)", "review": "5", "qa": "5",
     "finish-pr": "A 5, B 5, C 3, W 6, R 3", "setup": "5 (regeneration attempts)",
     "new-service": "5 (hook-failure remediation rounds)", "new-context": "5 (remediation rounds)",
+    "review-gate": "5 (gate rounds)",
 }
 LOOP_STAGES = ["setup-check", "issue", "branch", "plan", "implement", "review", "qa", "finish-pr"]
 # AC-3.1: the second clause of the setup-check guard (PRD FR-3), on one line of Step 0 of rs-sdlc.md.
@@ -1668,7 +1688,7 @@ DESCRIPTION = ("Full-SDLC automation for Rust microservices built from the Rust 
                "PR is finished.")
 AUTHOR = {"name": ORG, "url": f"https://github.com/{ORG}-Org"}
 MANIFEST = {
-    "name": "rust-backend-sdlc", "version": "0.1.0", "description": DESCRIPTION, "author": AUTHOR,
+    "name": "rust-backend-sdlc", "version": "0.2.0", "description": DESCRIPTION, "author": AUTHOR,
     "homepage": f"https://github.com/{ORG}-Org/claude-plugins/tree/main/plugins/rust-backend-sdlc",
     "repository": f"https://github.com/{ORG}-Org/claude-plugins", "license": "MIT",
     "keywords": ["rust", "sdlc", "bmad", "ralph", "microservices", "axum", "automation", "code-review", "qa", "ci", "github"],
@@ -2248,6 +2268,99 @@ def check_dmap_row(row, own_ids):
             bad(f"{row[0]}: no scenario tests/fixtures/workflows/{scenario}")
 
 
+# --- RG: the review gate is required before every finish step ---------------------------
+
+GATE_CHECK = ('python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check '
+              '--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" '
+              '--head "$(git rev-parse HEAD)"')
+GATE_RENDER = ('python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render '
+               '--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" '
+               '--head "$(git rev-parse HEAD)"')
+LENS_FILE = "skills/review-gate/references/plugin-lenses.md"
+
+
+def check_rg_finish_pr():
+    rel = cmd("rs-sdlc-finish-pr")
+    text = read(rel)
+    need(rel, [GATE_CHECK, "skills/review-gate/SKILL.md", "rust-backend-sdlc:rust-implementer",
+               "review_gate", "`iteration: 5/5 (review_gate)`".strip("`"), "review-gate round <g>/5",
+               "fix(#<N>): address review gate round <g> findings", "## Review gate"])
+    ready = section(rel, "Procedure")
+    in_order(rel, ready, ["#### READY: confirmation, conclusion and status", "**Second snapshot.**",
+                          "**Review gate (blocking).**", "**Conclusion**", "**Status.**"])
+    gate = ready[ready.find("**Review gate (blocking).**"):ready.find("**Conclusion**")]
+    in_order(rel, gate, ["**Run.**", "**Check.**", GATE_CHECK, "**Table.**", "**Fix.**", "**Blocked.**"])
+    if "Only with the review gate passed" not in ready:
+        bad(f"{rel}: the Status item does not require the passed review gate")
+    for status in ("ALL-GREEN", "SKIPPED-NO-CI"):
+        row = line_with(ready, f"| `{status}` |")
+        if "review gate passed on the head" not in row:
+            bad(f"{rel}: the {status} status row does not require the review gate")
+    if "never edits the record to make it pass" not in text:
+        bad(f"{rel}: the gate record may be edited to pass")
+
+
+def check_rg_orchestrators():
+    rel = cmd("rs-sdlc")
+    need(rel, [GATE_CHECK, "**Review gate (blocking).**", "/rs-sdlc-review-gate", "iteration: 5/5 (review_gate)"],
+         section(rel, "Procedure") + section(rel, "Failure escalation") + section(rel, "Loop & exit condition"))
+    in_order(rel, section(rel, "Procedure"), ["finish-pr", "**Review gate (blocking).**", "The run ends `SUCCESS`"])
+    for stem in ("rs-sdlc-new-service", "rs-sdlc-new-context"):
+        need(cmd(stem), ["review gate"])
+    need(cmd("rs-sdlc-review"), ["not a finish and not the review gate"])
+    workflow = "workflows/rs-sdlc-pr-until-green.js"
+    need(workflow, ["review_gate_check.py", "check --record", "render --record", "REVIEW_PASSED", "review_gate:",
+                    "IMPLEMENTER", "address review gate round"])
+    in_order(workflow, read(workflow), ["async function reviewGate(rc)", "async function confirmReady(rc)",
+                                        "await reviewGate(rc)", "return report("])
+    feature = "workflows/rs-sdlc-feature.js"
+    need(feature, ["without a passing review gate", "0/5 (review_gate)", "/rs-sdlc-review-gate --pr"])
+
+
+def check_rg_command():
+    rel = cmd("rs-sdlc-review-gate")
+    need(rel, [GATE_CHECK, GATE_RENDER, "skills/review-gate/SKILL.md", "plugin-lenses.md", "## Review Gate: PASS",
+               "## Review Gate: BLOCKED", "review-gate round <r>/5", "report-only"])
+    block = esc_blocks(rel)
+    if len(block) != 1 or "stage: review-gate" not in block[0]:
+        bad(f"{rel}: needs one escalation block with stage: review-gate")
+
+
+def check_rg_governance():
+    rel = "scripts/inject-governance.sh"
+    need(rel, ["- Review gate: before any finish step", "six independent reviewers", "/rs-sdlc-review-gate"])
+
+
+def check_rg_lenses():
+    need(LENS_FILE, [f"| `{role}` |" for role in GATE_ROLES] + ["rust-implementer", "/rs-sdlc-finish-pr",
+                                                                "/rs-sdlc]", "fr-nfr-gate", "/rs-sdlc-review-gate",
+                                                                "SPECS_DIR"])
+    for target in links(LENS_FILE):
+        if not (ROOT / LENS_FILE).parent.joinpath(target.split("#")[0]).resolve().exists():
+            bad(f"{LENS_FILE}: the link {target} does not resolve")
+    for name in GATE_AGENTS:
+        text = read(agent(name))
+        if "plugin-lenses.md" not in text or GATE_SKILL not in text:
+            bad(f"{agent(name)}: does not read the lens map of the review-gate skill")
+    for role in GATE_ROLES:
+        if f"gate-{role}-reviewer" not in GATE_AGENTS:
+            bad(f"no gate agent for the role {role}")
+    for rel in ("SKILL.md", "references/record-format.md", "scripts/review_gate_check.py"):
+        if not (ROOT / "skills" / GATE_SKILL / rel).is_file():
+            bad(f"skills/{GATE_SKILL}/{rel}: missing")
+    manifest = json.loads(read(".claude-plugin/plugin.json"))
+    if manifest.get("version") != "0.2.0" or "### 0.2.0 " not in read("docs/release-process.md"):
+        bad("the plugin version and the release-process changelog disagree on 0.2.0")
+
+
+def check_rg():
+    check_rg_finish_pr()
+    check_rg_orchestrators()
+    check_rg_command()
+    check_rg_governance()
+    check_rg_lenses()
+
+
 def check_dmap():
     rel = "docs/testing/test-strategy.md"
     rows = table_rows(section(rel, "Degrade map (D1–D25)"), r"D\d+")
@@ -2275,20 +2388,20 @@ CC_DISPATCH=(validate_context_name resume_point derive_issue_number is_commit_su
 
 # --- CC-01 to CC-08: inventory and suites -------------------------------------------
 
-@test "component-counts: CC-01 exactly 10 commands with the pinned stems" {
+@test "component-counts: CC-01 exactly 11 commands with the pinned stems" {
   cc_assert cc01
-  [ "$(cc_count commands '*.md')" -eq 10 ]
+  [ "$(cc_count commands '*.md')" -eq 11 ]
 }
 
-@test "component-counts: CC-02 exactly 7 agents with the names, models, tools and 8 H2s of the agent contracts" {
+@test "component-counts: CC-02 exactly 13 agents (7 plugin agents and the 6 review-gate reviewers) with the names, models, tools and 8 H2s of the agent contracts" {
   cc_assert cc02
-  [ "$(cc_count agents '*.md')" -eq 7 ]
+  [ "$(cc_count agents '*.md')" -eq 13 ]
 }
 
-@test "component-counts: CC-03 exactly 28 skill directories with the pinned names, each with SKILL.md named after it" {
+@test "component-counts: CC-03 exactly 29 skill directories (28 plugin skills and review-gate) with the pinned names, each with SKILL.md named after it" {
   cc_assert cc03
-  [ "$(find "$PLUGIN_ROOT/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 28 ]
-  [ "$(find "$PLUGIN_ROOT/skills" -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l)" -eq 28 ]
+  [ "$(find "$PLUGIN_ROOT/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 29 ]
+  [ "$(find "$PLUGIN_ROOT/skills" -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l)" -eq 29 ]
 }
 
 @test "component-counts: CC-04 exactly 2 meta-guides without frontmatter" {
@@ -2342,7 +2455,7 @@ CC_DISPATCH=(validate_context_name resume_point derive_issue_number is_commit_su
   cc_assert cc10
 }
 
-@test "component-counts: CC-11 background and container sentences verbatim in 9 commands and 6 agents, and no & after make, git or bmalph" {
+@test "component-counts: CC-11 background and container sentences verbatim in 10 commands and 6 agents, and no & after make, git or bmalph" {
   cc_assert cc11
 }
 
@@ -2350,12 +2463,12 @@ CC_DISPATCH=(validate_context_name resume_point derive_issue_number is_commit_su
   cc_assert cc12
 }
 
-@test "component-counts: CC-13 command tokens are only the 10 stems (AC-1.4), and a path is never a token" {
+@test "component-counts: CC-13 command tokens are only the 11 stems (AC-1.4), and a path is never a token" {
   local tokens
   tokens="$(cc_tokens "$PLUGIN_ROOT/commands" "$PLUGIN_ROOT/agents" "$PLUGIN_ROOT/skills" \
     "$PLUGIN_ROOT/workflows" "$PLUGIN_ROOT/docs" "$PLUGIN_ROOT/README.md" | sort -u)"
   [ -n "$tokens" ]
-  run grep -vxE '/rs-sdlc(-(setup|new-service|new-context|issue|plan|implement|review|qa|finish-pr))?' <<<"$tokens"
+  run grep -vxE '/rs-sdlc(-(setup|new-service|new-context|issue|plan|implement|review|review-gate|qa|finish-pr))?' <<<"$tokens"
   [ "$status" -eq 1 ] || { echo "illegal command tokens: $output"; return 1; }
   [ -z "$(cc_tokens_in 'see workflows/rs-sdlc-feature.js and plugins/php-backend-sdlc/commands/sdlc-review.md')" ]
   [ "$(cc_tokens_in 'run /rs-sdlc-plan, then (/sdlc-review) and `/rs-sdlc`')" = $'/rs-sdlc-plan\n/sdlc-review\n/rs-sdlc' ]
@@ -2500,6 +2613,36 @@ CC_DISPATCH=(validate_context_name resume_point derive_issue_number is_commit_su
 
 @test "component-counts: NFR-15 template lists read at runtime, never restated outside a # profile-example fence" {
   cc_assert runtime_reads
+}
+
+@test "component-counts: RG the review gate is a blocking step of finish-pr, /rs-sdlc and the workflows, with its command, governance bullet and lens map" {
+  cc_assert rg
+}
+
+@test "component-counts: RG the review gate checks fail on a copy whose finish step, orchestrator or workflow drops the gate" {
+  local copy="$BATS_TEST_TMPDIR/rg-copy" good="$PLUGIN_ROOT" rel
+  cp -R "$good" "$copy"
+  rel=commands/rs-sdlc-finish-pr.md
+  sed 's/review_gate_check.py" check --record/review_gate_check.py" status --record/' "$good/$rel" >"$copy/$rel"
+  cc_fails "$copy" rg "$rel: missing"
+  sed 's/^5\. \*\*Status\.\*\* Only with the review gate passed on the head (item 3)\. /5. **Status.** /' "$good/$rel" >"$copy/$rel"
+  cc_fails "$copy" rg 'does not require the passed review gate'
+  cp "$good/$rel" "$copy/$rel"
+  rel=commands/rs-sdlc.md
+  sed 's/^6\. \*\*Review gate (blocking)\.\*\*/6. **Review step.**/' "$good/$rel" >"$copy/$rel"
+  cc_fails "$copy" rg 'Review gate (blocking)'
+  cp "$good/$rel" "$copy/$rel"
+  rel=workflows/rs-sdlc-pr-until-green.js
+  sed 's/await reviewGate(rc)/REVIEW_PASSED/' "$good/$rel" >"$copy/$rel"
+  cc_fails "$copy" rg 'await reviewGate(rc)'
+  cp "$good/$rel" "$copy/$rel"
+  rel=scripts/inject-governance.sh
+  sed '/^- Review gate: /d' "$good/$rel" >"$copy/$rel"
+  cc_fails "$copy" rg 'Review gate: before any finish step'
+  cp "$good/$rel" "$copy/$rel"
+  rel=skills/review-gate/references/plugin-lenses.md
+  sed 's/^| `qa-ops` |/| `qa` |/' "$good/$rel" >"$copy/$rel"
+  cc_fails "$copy" rg '| `qa-ops` |'
 }
 
 @test "component-counts: the checks fail on a broken copy (a removed agent, a drifted exit string, a leaked slug or example-context path, a dropped FR-31 token, an unmapped degrade row)" {

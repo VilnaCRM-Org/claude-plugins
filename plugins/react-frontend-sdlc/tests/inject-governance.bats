@@ -34,6 +34,7 @@ stat_mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
     grep -q 'Skill-triage gate' "$REPO/$f"
     grep -q 'Protected quality thresholds' "$REPO/$f"
     grep -q 'Make-map execution' "$REPO/$f"
+    grep -q 'Mandatory review gate' "$REPO/$f"
   done
 }
 
@@ -465,4 +466,15 @@ EOF
   before_end="$(sed -n "$((end_line - 1))p" "$REPO/AGENTS.md")"
   [ -z "$after_begin" ] || { echo "expected blank after begin marker, got: $after_begin"; false; }
   [ -z "$before_end" ] || { echo "expected blank before end marker, got: $before_end"; false; }
+}
+
+@test "managed block names the review gate as required before any finish step" {
+  run "$INJECT" "$REPO"
+  [ "$status" -eq 0 ]
+  for f in CLAUDE.md AGENTS.md; do
+    grep -q 'Mandatory review gate' "$REPO/$f"
+    grep -q '/fe-sdlc-review-gate' "$REPO/$f"
+    grep -q 'finish step' "$REPO/$f"
+    grep -q 'react-implementer' "$REPO/$f"
+  done
 }

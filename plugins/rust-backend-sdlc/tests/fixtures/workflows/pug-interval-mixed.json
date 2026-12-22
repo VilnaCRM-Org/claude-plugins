@@ -2,6 +2,19 @@
   "args": "7 --reviewers coderabbit,cubic",
   "replies": [
     {
+      "match": "^review-gate [0-9]",
+      "reply": {
+        "status": "PASS",
+        "round": 1,
+        "head": "a1b2c3d000000000000000000000000000000000",
+        "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | opus | subagent:gate-fr-nfr-reviewer | a1b2c3d | PASS | 3 READY, 0 GAP |",
+        "failing": [],
+        "findings": [],
+        "blocking_finding": null,
+        "degrade_notes": []
+      }
+    },
+    {
       "match": "^(pr-state|wait )",
       "reply": [
         {

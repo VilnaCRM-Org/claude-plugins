@@ -298,6 +298,73 @@ class Loops(unittest.TestCase):
         self.assertIn("target/do-sdlc/logs/", _step(3))
 
 
+class ReviewGate(unittest.TestCase):
+    """The shared review gate is a blocking prerequisite of the ready mark."""
+
+    CHECK = (
+        'review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/'
+        '$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"'
+    )
+
+    def test_the_gate_check_runs_through_the_trusted_interpreter(self) -> None:
+        raw = _raw_step(10)
+        self.assertIn(
+            '"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/'
+            + self.CHECK,
+            raw,
+        )
+        self.assertIn("render --record", raw)
+        self.assertTrue(
+            (
+                PLUGIN / "skills" / "review-gate" / "scripts" / "review_gate_check.py"
+            ).is_file()
+        )
+
+    def test_the_gate_runs_after_the_last_push_and_before_ready(self) -> None:
+        raw = _raw_step(10)
+        self.assertLess(raw.index("review_gate_check.py"), raw.index("gh pr ready"))
+        step = _step(10)
+        self.assertIn("the review gate passing on this same SHA", step)
+        self.assertIn("last check before the ready mark", step)
+        self.assertIn("after the last code change is pushed", step)
+        self.assertLess(
+            step.index("review gate is the last check"), step.index("Only then mark it")
+        )
+
+    def test_a_failing_gate_blocks_loops_through_the_implementer_and_escalates(
+        self,
+    ) -> None:
+        step = _step(10)
+        self.assertIn(
+            "A non-zero exit is BLOCKED and the pull request stays a draft", step
+        )
+        self.assertIn("`platform-implementer` agent", step)
+        self.assertIn("A new push invalidates the gate", step)
+        self.assertIn("return to step 3", step)
+        self.assertIn("stage key `review-gate` (five rounds, never reset", step)
+        self.assertIn("The fifth failing round ends the run `ESCALATED`", step)
+        self.assertIn("Never edit the record", step)
+
+    def test_the_table_goes_into_the_pull_request_body_and_the_summary(self) -> None:
+        step = _step(10)
+        self.assertIn("`## Review gate`", step)
+        self.assertIn("target/do-sdlc/pr-body.md", step)
+        self.assertIn("the soak note is still in it", step)
+        self.assertIn("`review-gate n/5`", _step(11))
+
+    def test_the_inputs_name_the_skill_the_lens_map_and_the_six_roles(self) -> None:
+        inputs = _section("Inputs")
+        self.assertIn("review-gate/SKILL.md", inputs)
+        self.assertIn("plugin-lenses.md", inputs)
+        self.assertIn("`gate-*-reviewer`", inputs)
+
+    def test_the_exit_string_is_unchanged_and_the_gate_is_named_beside_it(self) -> None:
+        text = _flat()
+        self.assertEqual(text.count(EXIT), 3)
+        self.assertIn("The exit string is not the whole bar", text)
+        self.assertIn("No pull request is marked ready and no `SUCCESS` record", text)
+
+
 class PlatformAndHandoff(unittest.TestCase):
     def test_ladder_reruns_on_the_published_body(self) -> None:
         raw = _raw_step(8)

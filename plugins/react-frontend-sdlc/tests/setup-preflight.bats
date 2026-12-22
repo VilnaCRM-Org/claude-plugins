@@ -4,7 +4,7 @@
 # The frontend preflight checks, in order: git-repo, claude-cli (>= 2.1),
 # gh-cli (>= 2), gh-auth, bmalph (>= 2.11.0), bmalph-doctor, package-manager
 # (any of bun|pnpm|npm), node (>= 20.0.0), docker, yaml-toolchain, and
-# json-toolchain. Logging is prefixed [react-sdlc] and the profile lives at
+# json-toolchain, gate-python (python3 >= 3.10 for the review gate). Logging is prefixed [react-sdlc] and the profile lives at
 # .claude/react-sdlc.yml (do NOT copy the backend [php-sdlc] text).
 #
 # Stub claude/gh/bmalph binaries from fixtures/bin are prepended to PATH so
@@ -55,7 +55,7 @@ SCRIPT_DEPS="bash git grep sort head dirname env"
   run "$PREFLIGHT"
   [ "$status" -eq 0 ]
   for check in git-repo claude-cli gh-cli gh-auth bmalph bmalph-doctor \
-    package-manager node docker yaml-toolchain json-toolchain; do
+    package-manager node docker yaml-toolchain json-toolchain gate-python; do
     [[ "$output" == *"PASS: $check"* ]]
   done
   # detail stays pipe-free: record() rows are '|'-delimited for --report
@@ -70,7 +70,7 @@ SCRIPT_DEPS="bash git grep sort head dirname env"
   [ "$status" -eq 0 ]
   [[ "$output" == *CHECK*RESULT* ]]
   for check in git-repo claude-cli gh-cli gh-auth bmalph bmalph-doctor \
-    package-manager node docker yaml-toolchain json-toolchain; do
+    package-manager node docker yaml-toolchain json-toolchain gate-python; do
     [[ "$output" == *"$check"* ]]
   done
   [[ "$output" =~ package-manager[[:space:]]+PASS ]]
@@ -279,6 +279,32 @@ SCRIPT_DEPS="bash git grep sort head dirname env"
   PATH="$sandbox" run "$PREFLIGHT" --report
   [[ "$output" =~ json-toolchain[[:space:]]+PASS ]]
   [[ "$output" == *"python3 available"* ]]
+}
+
+@test "yq and jq without python3: gate-python FAIL with python3 >= 3.10 remediation" {
+  if [ "$(printf 'a: [1]\n' | yq '.a | type' 2>/dev/null)" != "!!seq" ] || ! command -v jq >/dev/null 2>&1; then
+    skip "a mikefarah yq and jq are both needed to isolate the gate-python failure"
+  fi
+  pm="$(command -v bun || command -v pnpm || command -v npm)"
+  pm="${pm##*/}"
+  # shellcheck disable=SC2086
+  sandbox="$(sandbox_path $SCRIPT_DEPS claude gh bmalph "$pm" node docker yq jq)"
+  PATH="$sandbox" run "$PREFLIGHT" --report
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ yaml-toolchain[[:space:]]+PASS ]]
+  [[ "$output" =~ json-toolchain[[:space:]]+PASS ]]
+  [[ "$output" =~ gate-python[[:space:]]+FAIL ]]
+  [[ "$output" == *"install python3 >= 3.10"* ]]
+}
+
+@test "python3 older than 3.10: gate-python FAIL with upgrade remediation" {
+  mkdir -p "$BATS_TEST_TMPDIR/oldpy"
+  printf '#!/usr/bin/env bash\n# old python3 stub: PyYAML import works, the version probe reports < 3.10\ncase "$*" in *version_info*) exit 1 ;; *) exit 0 ;; esac\n' >"$BATS_TEST_TMPDIR/oldpy/python3"
+  chmod +x "$BATS_TEST_TMPDIR/oldpy/python3"
+  PATH="$BATS_TEST_TMPDIR/oldpy:$PATH" run "$PREFLIGHT" --report
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ gate-python[[:space:]]+FAIL ]]
+  [[ "$output" == *"upgrade python3 to >= 3.10"* ]]
 }
 
 @test "--report with multiple failures lists every FAIL row, exit 1" {

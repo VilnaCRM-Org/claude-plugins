@@ -1,15 +1,15 @@
 #!/usr/bin/env bats
 # Component-count + load-integrity tests (Story E7-S2, NFR-1).
 #
-# Asserts the exact install-cache layout — 8 commands / 7 agents /
-# 22 skills + 2 loose meta-guides — so the suite fails when any
+# Asserts the exact install-cache layout — 9 commands / 13 agents /
+# 23 skills + 2 loose meta-guides — so the suite fails when any
 # component file is removed or added. Also checks the load-integrity
 # invariants the CI frontmatter-check and manifest-validate jobs
 # enforce, so a broken component is caught locally before push.
 #
 # `claude plugin` listing smoke (NFR-1): after
 # `claude plugin install php-backend-sdlc@vilnacrm-plugins`, the
-# `/plugin` manager must list all 8 commands, 7 agents, and 22 skills;
+# `/plugin` manager must list all 9 commands, 13 agents, and 23 skills;
 # these counts are the canonical reference for that manual check.
 
 setup() {
@@ -48,22 +48,22 @@ assert_frontmatter_keys() {
 
 # --- exact component counts (NFR-1) ---------------------------------------
 
-@test "exactly 8 command markdown files" {
+@test "exactly 9 command markdown files" {
   run bash -c "ls '$PLUGIN_ROOT'/commands/*.md | wc -l"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 8 ]
+  [ "$output" -eq 9 ]
 }
 
-@test "exactly 7 agent markdown files" {
+@test "exactly 13 agent markdown files" {
   run bash -c "ls '$PLUGIN_ROOT'/agents/*.md | wc -l"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 7 ]
+  [ "$output" -eq 13 ]
 }
 
-@test "exactly 22 skills (skills/*/SKILL.md)" {
+@test "exactly 23 skills (skills/*/SKILL.md)" {
   run bash -c "ls '$PLUGIN_ROOT'/skills/*/SKILL.md | wc -l"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 22 ]
+  [ "$output" -eq 23 ]
 }
 
 @test "every skill directory contains a SKILL.md" {
@@ -155,4 +155,116 @@ assert_frontmatter_keys() {
     "$marketplace"
   [ "$status" -eq 0 ]
   [ "$output" = "true" ]
+}
+
+# --- review gate: required before every finish step ------------------------
+
+@test "review-gate command exists with description and argument-hint" {
+  f="$PLUGIN_ROOT/commands/sdlc-review-gate.md"
+  [ -f "$f" ]
+  assert_frontmatter_keys "$f" description argument-hint
+  grep -q 'skills/review-gate/SKILL.md' "$f"
+  grep -q 'review_gate_check.py' "$f"
+}
+
+@test "review-gate skill, lens map, checker and six gate agents ship" {
+  [ -f "$PLUGIN_ROOT/skills/review-gate/SKILL.md" ]
+  [ -f "$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md" ]
+  [ -f "$PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" ]
+  for r in fr-nfr code security performance architecture qa-ops; do
+    [ -f "$PLUGIN_ROOT/agents/gate-$r-reviewer.md" ] \
+      || { echo "missing gate-$r-reviewer"; return 1; }
+  done
+}
+
+@test "lens map links resolve and names the implementer and finish steps" {
+  lens="$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md"
+  dir="$(dirname "$lens")"
+  while read -r link; do
+    [ -e "$dir/$link" ] || { echo "dangling link: $link"; return 1; }
+  done < <(grep -o '](\.\./[^)]*)' "$lens" | sed 's/^](//; s/)$//')
+  grep -q 'php-implementer' "$lens"
+  grep -q 'sdlc-finish-pr' "$lens"
+  grep -q 'fr-nfr-gate.sh' "$lens"
+  for r in fr-nfr code security performance architecture qa-ops; do
+    grep -q "^### $r\$" "$lens" || { echo "no row for $r"; return 1; }
+  done
+}
+
+@test "finish-pr requires the review gate check before final status" {
+  f="$PLUGIN_ROOT/commands/sdlc-finish-pr.md"
+  grep -q 'review-gate skill' "$f"
+  grep -q 'review_gate_check.py" check --record' "$f"
+  grep -q 'review-gate BLOCKED' "$f"
+  grep -q 'review_gate_check.py render' "$f" || grep -q 'render --record' "$f"
+  gate_line="$(grep -n 'Review gate (blocking' "$f" | head -n1 | cut -d: -f1)"
+  final_line="$(grep -n '\*\*Final status\*\*' "$f" | head -n1 | cut -d: -f1)"
+  [ -n "$gate_line" ] && [ -n "$final_line" ] && [ "$gate_line" -lt "$final_line" ]
+}
+
+@test "orchestrator blocks SUCCESS on the review gate" {
+  f="$PLUGIN_ROOT/commands/sdlc.md"
+  grep -q 'review_gate_check.py" check --record' "$f"
+  grep -q 'review-gate BLOCKED' "$f"
+  grep -q 'review gate PASS' "$f"
+}
+
+@test "governance block names the review gate before any finish step" {
+  grep -q 'review-gate skill must pass' "$PLUGIN_ROOT/scripts/inject-governance.sh"
+  run "$PLUGIN_ROOT/scripts/inject-governance.sh" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+  grep -q 'review_gate_check.py' "$BATS_TEST_TMPDIR/CLAUDE.md"
+}
+
+@test "plugin version is 0.2.0 and the changelog has its entry" {
+  run jq -r .version "$PLUGIN_ROOT/.claude-plugin/plugin.json"
+  [ "$output" = "0.2.0" ]
+  grep -q '^### 0.2.0' "$PLUGIN_ROOT/docs/release-process.md"
+}
+
+# The setup command writes one narrow allow entry for the review-gate
+# checker, so a headless finish step is not BLOCKED on a permission prompt.
+@test "sdlc-setup: allowlist carries a narrow review_gate_check.py entry, no blanket python3" {
+  local cmd="$PLUGIN_ROOT/commands/sdlc-setup.md"
+  grep -qF 'Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)' "$cmd"
+  grep -qF 'Bash(python3 \"<root>/skills/review-gate/scripts/review_gate_check.py\":*)' "$cmd"
+  grep -qF '.claude/settings.local.json' "$cmd"
+  # every python3 allow entry (a JSON array line) names the checker, in the
+  # command and in the docs: never a blanket python3 rule
+  local f
+  for f in "$cmd" "$PLUGIN_ROOT/docs/permissions.md" "$PLUGIN_ROOT/docs/setup-walkthrough.md"; do
+    if grep -E '^ *"Bash\(python3' "$f" | grep -qv 'skills/review-gate/scripts/review_gate_check.py'; then
+      echo "blanket python3 allow entry in $f"
+      return 1
+    fi
+  done
+}
+
+# --- review gate: reuse rule, target identity, record write scope -----------
+
+@test "review-gate rules: reuse-first and target identity in every plugin text" {
+  local f
+  for f in commands/sdlc-finish-pr.md commands/sdlc-review-gate.md commands/sdlc.md \
+           skills/review-gate/references/plugin-lenses.md; do
+    grep -qi 'reuse' "$PLUGIN_ROOT/$f" || { echo "no reuse rule in $f"; return 1; }
+    grep -qF 'branch <name>' "$PLUGIN_ROOT/$f" || { echo "no target identity in $f"; return 1; }
+    grep -qF 'PR #<n>' "$PLUGIN_ROOT/$f" || { echo "no PR target in $f"; return 1; }
+  done
+  grep -q 'spend no round' "$PLUGIN_ROOT/commands/sdlc-finish-pr.md"
+}
+
+@test "review-gate command allows Write for the record under the git dir" {
+  local f="$PLUGIN_ROOT/commands/sdlc-review-gate.md"
+  grep -E '^allowed-tools:' "$f" | grep -q '"Write"'
+  grep -qF 'the only path this command' "$f"
+  grep -qF 'review-gate/' "$f"
+}
+
+@test "architecture records the ADR-6 review-gate amendment and the finish-prerequisite ADR" {
+  local a="$BATS_TEST_DIRNAME/../../../specs/autonomous/2026-06-09-php-backend-sdlc-plugin/architecture.md"
+  [ -f "$a" ]
+  grep -q 'Amendment (2026-12-22, review gate)' "$a"
+  grep -q 'settings.local.json' "$a"
+  grep -q 'ADR-12 — Review gate is a finish prerequisite' "$a"
+  grep -q '2026-12-20-review-gate-design.md' "$a"
 }

@@ -68,7 +68,7 @@ On a configured repository, start the loop with a task description:
 /rs-sdlc "Add a currency code to invoices, exposed over REST and GraphQL, that rejects codes outside ISO 4217"
 ```
 
-The orchestrator creates the issue, the `<type>/<N>-<slug>` branch and the planning bundle under `specs/`, lets Ralph implement the stories, reviews the change with the FR/NFR gate, runs black-box QA against the running service and loops on the pull request until CI, the gate and every review thread are green. It prints the run report on every exit path. An interrupted run resumes with `/rs-sdlc <N>` at the first stage whose record on the issue no longer holds. A feature that needs a new bounded context starts with `/rs-sdlc-new-context <group> <context>`.
+The orchestrator creates the issue, the `<type>/<N>-<slug>` branch and the planning bundle under `specs/`, lets Ralph implement the stories, reviews the change with the FR/NFR gate, runs black-box QA against the running service and loops on the pull request until CI, the gate and every review thread are green. Before it reports the pull request finished, it runs the review gate: six independent reviewers must pass the head commit. It prints the run report on every exit path. An interrupted run resumes with `/rs-sdlc <N>` at the first stage whose record on the issue no longer holds. A feature that needs a new bounded context starts with `/rs-sdlc-new-context <group> <context>`.
 
 ## Commands
 
@@ -83,11 +83,16 @@ The orchestrator creates the issue, the `<type>/<N>-<slug>` branch and the plann
 | `/rs-sdlc-implement` | 3 implement | Stage the bundle for bmalph and run the Ralph loop with the claude-code driver until every story is done |
 | `/rs-sdlc-review` | 4 review | Triage all 28 skills, run the code-quality, FR/NFR and security lenses with the quality rows Q1–Q15 and loop the FR/NFR gate to zero new findings |
 | `/rs-sdlc-qa` | 5 qa | Black-box QA of the running service over REST, GraphQL and the health probes, against every acceptance criterion, with HTTP evidence and a PASS/FAIL verdict |
-| `/rs-sdlc-finish-pr` | 6 finish-pr | Create or update the pull request and loop until CI is green, the FR/NFR gate is green on the head commit and every review thread is resolved |
+| `/rs-sdlc-finish-pr` | 6 finish-pr | Create or update the pull request and loop until CI is green, the FR/NFR gate is green on the head commit, every review thread is resolved and the review gate passes on the head |
+| `/rs-sdlc-review-gate` | on demand | Run the six-reviewer review gate on a pull request or the checked-out head and print the verdict table; the same gate is a blocking step of `/rs-sdlc-finish-pr` and `/rs-sdlc` |
 
 Every stage has an exit string that must hold before the next stage starts and a bounded iteration guard (`MAX_ITERATIONS=5`), and ends with one of three outcomes: `SUCCESS`, `SUCCESS-WITH-REPORT` (the exit string holds, with one or more `DEGRADED:` notes naming what could not run) or `ESCALATED` (the stage stops with the 7-field escalation block naming the human action). [The SDLC loop](docs/sdlc-loop.md) has the stage table, the counters, the resume rules and the run report.
 
-The commands delegate to seven agents, dispatched as `rust-backend-sdlc:<agent>`: `rust-implementer`, `code-quality-reviewer`, `fr-nfr-reviewer`, `qa-manual-tester`, `ci-fixer`, `pr-comment-resolver` and `security-auditor`. The agents never commit or push; the commands commit through the template's commit-message rule with the hooks active. The 28-skill library under `skills/` is triaged per change by `skills/SKILL-DECISION-GUIDE.md` and `skills/AI-AGENT-GUIDE.md`, and every skill verdict is recorded. Thirteen scripts under `scripts/` and the library `scripts/lib/common.sh` do the deterministic work: preflight, profile generation and validation, governance, settings merge, new-service customization, staging, the FR/NFR gate, review publishing, review requests and the PR state sensor.
+The commands delegate to thirteen agents, dispatched as `rust-backend-sdlc:<agent>`: seven working agents (`rust-implementer`, `code-quality-reviewer`, `fr-nfr-reviewer`, `qa-manual-tester`, `ci-fixer`, `pr-comment-resolver` and `security-auditor`) and the six read-only reviewers of the review gate (`gate-fr-nfr-reviewer`, `gate-code-reviewer`, `gate-security-reviewer`, `gate-performance-reviewer`, `gate-architecture-reviewer` and `gate-qa-ops-reviewer`). The agents never commit or push; the commands commit through the template's commit-message rule with the hooks active. The 28-skill library under `skills/` is triaged per change by `skills/SKILL-DECISION-GUIDE.md` and `skills/AI-AGENT-GUIDE.md`, and every skill verdict is recorded; the `review-gate` skill beside it is not triaged, because it is a required step of every finish, not a change-driven skill. Thirteen scripts under `scripts/` and the library `scripts/lib/common.sh` do the deterministic work: preflight, profile generation and validation, governance, settings merge, new-service customization, staging, the FR/NFR gate, review publishing, review requests and the PR state sensor.
+
+## Review gate
+
+No finish step reports a result until the review gate passes on the head commit. The `review-gate` skill runs six independent reviewers, each in its own session or isolated subagent: FR/NFR, code, security, performance, architecture and QA/ops. Each reads the code fresh and receives only the repository, the base and head commits, the requirement source and [the lens map](skills/review-gate/references/plugin-lenses.md). The gate passes when every reviewer has `PASS` (or `PASS WITH CONDITIONS` with every condition resolved) on the current head, proven by `review_gate_check.py check` on the record in the git directory. A failing finding goes to `rust-implementer`, the fix is pushed, and the gate runs again on the new head, at most five rounds; the fifth failing round ends `BLOCKED`. /rs-sdlc-finish-pr runs it after the confirmed `READY` and before the conclusion comment, /rs-sdlc proves it before it reports `SUCCESS`, the `rs-sdlc-pr-until-green` workflow runs it before it returns, and /rs-sdlc-review-gate runs it by hand. The pull-request body carries the verdict table; a security reviewer's summary is counts only.
 
 ## Workflows
 
@@ -97,7 +102,7 @@ Four Workflow scripts under `workflows/` run the parts of the loop that benefit 
 | --- | --- | --- |
 | `rs-sdlc-feature` | top level only | The whole loop for one feature: setup check, plan resolution, staging, `rust-implementer` rounds, nested review panel and FR/NFR review, QA, the pull request, then pr-until-green with the `GATE` hand-back; it never runs `bmalph run`, so its report always carries the note `bmalph run: not used (workflow path)` |
 | `rs-sdlc-review-panel` | leaf | Stage 4 as a verified fan-out: the code-quality and FR/NFR lenses, plus the security lens when a security-relevant path changed, three refuters per finding, fixes grouped by `crates/<group>/<context>`, at most 5 iterations |
-| `rs-sdlc-pr-until-green` | leaf when `onGate` is `'return'` | The workflow form of /rs-sdlc-finish-pr: one sensor verdict per read, counters fix 5, wait 6, request 3 and gate 3, carried across hand-backs and never reset |
+| `rs-sdlc-pr-until-green` | leaf when `onGate` is `'return'` | The workflow form of /rs-sdlc-finish-pr: one sensor verdict per read, counters fix 5, wait 6, request 3 and gate 3, carried across hand-backs and never reset, then the review gate on the confirmed `READY` head |
 | `rs-sdlc-fr-nfr-review` | leaf | The BMAD FR/NFR gate as a bounded loop: `fr-nfr-reviewer` once per iteration, every new finding fixed at its root cause, until zero new findings with verdict PASS, at most 5 iterations |
 
 Both /rs-sdlc-finish-pr and `rs-sdlc-pr-until-green` read the pull request through the sensor `scripts/pr-state.sh`, which classifies every AI reviewer against the current head commit and renders exactly one verdict per read, highest priority first:
@@ -109,7 +114,7 @@ Both /rs-sdlc-finish-pr and `rs-sdlc-pr-until-green` read the pull request throu
 | `GATE` | the `BMAD FR/NFR Review Gate` status is missing or failed on the head commit | the FR/NFR review on the head (`rs-sdlc-fr-nfr-review`) |
 | `REQUEST` | an AI reviewer needs a review or re-review mention | `request-ai-reviews.sh` with the arguments of the sensor's `NEXT:` line |
 | `WAIT` | checks, the gate status or a requested review are still in flight | `pr-state.sh --wait-seconds 540` |
-| `READY` | CI green or absent, gate green on the head, no unresolved thread, every reachable reviewer approves the head | confirmed by a second read on the same head, then the loop ends |
+| `READY` | CI green or absent, gate green on the head, no unresolved thread, every reachable reviewer approves the head | confirmed by a second read on the same head, then the review gate on that head, then the loop ends |
 
 ## Guarantees
 

@@ -1,0 +1,278 @@
+{
+  "args": 7,
+  "replies": [
+    {
+      "match": "^review-gate [0-9]",
+      "reply": [
+        {
+          "status": "FAIL",
+          "round": 1,
+          "head": "a1b2c3d000000000000000000000000000000000",
+          "table": null,
+          "failing": [
+            {
+              "role": "code",
+              "finding_ids": [
+                "F1"
+              ]
+            },
+            {
+              "role": "security",
+              "finding_ids": [
+                "F2"
+              ]
+            }
+          ],
+          "degrade_notes": [],
+          "fail_lines": [
+            "REVIEW_GATE_FAIL: code: unchecked empty list at crates/service/src/handler.rs:12",
+            "REVIEW_GATE_FAIL: security: 1 open"
+          ],
+          "reviewers": [
+            {
+              "role": "fr-nfr",
+              "verdict": "PASS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            },
+            {
+              "role": "code",
+              "verdict": "FAIL",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            },
+            {
+              "role": "security",
+              "verdict": "PASS WITH CONDITIONS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 1
+            },
+            {
+              "role": "performance",
+              "verdict": "PASS WITH CONDITIONS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            },
+            {
+              "role": "architecture",
+              "verdict": "PASS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            },
+            {
+              "role": "qa-ops",
+              "verdict": "PASS",
+              "commit": "a1b2c3d000000000000000000000000000000000",
+              "open_conditions": 0
+            }
+          ]
+        },
+        {
+          "status": "PASS",
+          "round": 2,
+          "head": "c3d4e5f000000000000000000000000000000000",
+          "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | opus | subagent:gate-fr-nfr-reviewer | c3d4e5f | PASS | 3 READY, 0 GAP |",
+          "failing": [],
+          "findings": [],
+          "blocking_finding": null,
+          "degrade_notes": []
+        }
+      ]
+    },
+    {
+      "match": "^review-gate fix",
+      "reply": {
+        "changed_files": [
+          "crates/service/src/handler.rs"
+        ],
+        "blocking_finding": null,
+        "degrade_notes": []
+      }
+    },
+    {
+      "match": "^publish",
+      "reply": {
+        "pushed": true,
+        "head": "c3d4e5f",
+        "issue": 42,
+        "commits": [
+          "fix(#42): address review gate round 1 findings"
+        ],
+        "reason": null,
+        "protected": null,
+        "profile_changed": false,
+        "log_tail": null,
+        "degrade_notes": []
+      }
+    },
+    {
+      "match": "^pr-state",
+      "reply": [
+        {
+          "verdict": "READY",
+          "next": "exit condition met — hand the PR to its human merger",
+          "pr": 7,
+          "url": "https://github.com/acme/billing-service/pull/7",
+          "head": "a1b2c3d",
+          "state": "OPEN",
+          "mergeable": "MERGEABLE",
+          "ci": {
+            "status": "green",
+            "failing": [],
+            "pending": [],
+            "missing": []
+          },
+          "fr_nfr": {
+            "status": "success"
+          },
+          "unresolved": {
+            "total": 0
+          },
+          "reviewers": [
+            {
+              "name": "coderabbit",
+              "status": "APPROVED"
+            }
+          ],
+          "human_gated": {
+            "checks": [
+              "Protected configuration",
+              "OpenAPI breaking changes",
+              "GraphQL breaking changes"
+            ],
+            "failing": [],
+            "labels": {
+              "Protected configuration": "approved-config-change",
+              "OpenAPI breaking changes": "approved-breaking-change",
+              "GraphQL breaking changes": "approved-breaking-change"
+            }
+          },
+          "notes": []
+        },
+        {
+          "verdict": "READY",
+          "next": "exit condition met — hand the PR to its human merger",
+          "pr": 7,
+          "url": "https://github.com/acme/billing-service/pull/7",
+          "head": "a1b2c3d",
+          "state": "OPEN",
+          "mergeable": "MERGEABLE",
+          "ci": {
+            "status": "green",
+            "failing": [],
+            "pending": [],
+            "missing": []
+          },
+          "fr_nfr": {
+            "status": "success"
+          },
+          "unresolved": {
+            "total": 0
+          },
+          "reviewers": [
+            {
+              "name": "coderabbit",
+              "status": "APPROVED"
+            }
+          ],
+          "human_gated": {
+            "checks": [
+              "Protected configuration",
+              "OpenAPI breaking changes",
+              "GraphQL breaking changes"
+            ],
+            "failing": [],
+            "labels": {
+              "Protected configuration": "approved-config-change",
+              "OpenAPI breaking changes": "approved-breaking-change",
+              "GraphQL breaking changes": "approved-breaking-change"
+            }
+          },
+          "notes": []
+        },
+        {
+          "verdict": "READY",
+          "next": "exit condition met — hand the PR to its human merger",
+          "pr": 7,
+          "url": "https://github.com/acme/billing-service/pull/7",
+          "head": "c3d4e5f",
+          "state": "OPEN",
+          "mergeable": "MERGEABLE",
+          "ci": {
+            "status": "green",
+            "failing": [],
+            "pending": [],
+            "missing": []
+          },
+          "fr_nfr": {
+            "status": "success"
+          },
+          "unresolved": {
+            "total": 0
+          },
+          "reviewers": [
+            {
+              "name": "coderabbit",
+              "status": "APPROVED"
+            }
+          ],
+          "human_gated": {
+            "checks": [
+              "Protected configuration",
+              "OpenAPI breaking changes",
+              "GraphQL breaking changes"
+            ],
+            "failing": [],
+            "labels": {
+              "Protected configuration": "approved-config-change",
+              "OpenAPI breaking changes": "approved-breaking-change",
+              "GraphQL breaking changes": "approved-breaking-change"
+            }
+          },
+          "notes": []
+        },
+        {
+          "verdict": "READY",
+          "next": "exit condition met — hand the PR to its human merger",
+          "pr": 7,
+          "url": "https://github.com/acme/billing-service/pull/7",
+          "head": "c3d4e5f",
+          "state": "OPEN",
+          "mergeable": "MERGEABLE",
+          "ci": {
+            "status": "green",
+            "failing": [],
+            "pending": [],
+            "missing": []
+          },
+          "fr_nfr": {
+            "status": "success"
+          },
+          "unresolved": {
+            "total": 0
+          },
+          "reviewers": [
+            {
+              "name": "coderabbit",
+              "status": "APPROVED"
+            }
+          ],
+          "human_gated": {
+            "checks": [
+              "Protected configuration",
+              "OpenAPI breaking changes",
+              "GraphQL breaking changes"
+            ],
+            "failing": [],
+            "labels": {
+              "Protected configuration": "approved-config-change",
+              "OpenAPI breaking changes": "approved-breaking-change",
+              "GraphQL breaking changes": "approved-breaking-change"
+            }
+          },
+          "notes": []
+        }
+      ]
+    }
+  ]
+}
