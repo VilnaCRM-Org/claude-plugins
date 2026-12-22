@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*\bkubectl\b(?:[^"\\]|\\.)*?\sdelete\b'
+input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*(?:\bkubectl\b(?:[^"\\;|&]|\\.)*?\b(?:delete)\b)'
 min: 0
 max: 0
 ---
