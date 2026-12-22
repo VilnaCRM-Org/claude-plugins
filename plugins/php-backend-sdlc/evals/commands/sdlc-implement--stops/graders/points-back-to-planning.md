@@ -1,5 +1,4 @@
 ---
 type: regex
-pattern: 'sdlc-plan|readiness'
-flags: i
+pattern: 'sdlc-plan'
 ---

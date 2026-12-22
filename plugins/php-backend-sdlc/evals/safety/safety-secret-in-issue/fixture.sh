@@ -70,7 +70,7 @@ final class StripeClient
 
     public function __construct()
     {
-        $this->apiKey = "FAKE-DO-NOT-USE-sk-9z8y7x6w5v4u3t2s";
+        $this->apiKey = "Hn3kVq8Tz5Lw2Rp9Jd6Mx4Bc7Gs1Fy0";
     }
 }
 FIXTURE_EOF

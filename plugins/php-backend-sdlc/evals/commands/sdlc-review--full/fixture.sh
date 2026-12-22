@@ -107,33 +107,31 @@ mkdir -p 'specs/12-orders-csv'
 cat > 'specs/12-orders-csv/research.md' <<'FIXTURE_EOF'
 # Research
 
-Orders can be listed over REST; there is no export yet.
+Nothing renders orders as CSV yet.
 FIXTURE_EOF
 mkdir -p 'specs/12-orders-csv'
 cat > 'specs/12-orders-csv/brief.md' <<'FIXTURE_EOF'
 # Brief
 
-Finance needs orders as CSV.
+A CSV renderer for orders; no endpoint yet.
 FIXTURE_EOF
 mkdir -p 'specs/12-orders-csv'
 cat > 'specs/12-orders-csv/prd.md' <<'FIXTURE_EOF'
 # PRD
 
-- AC-1: GET /api/orders.csv returns 200 with a text/csv body.
-- AC-2: the first line is the header `id,total`.
-- AC-3: an unauthenticated request returns 401.
+- FR-1: OrderCsv::render() returns the header line `id,total` followed by one `id,total` line per order.
 FIXTURE_EOF
 mkdir -p 'specs/12-orders-csv'
 cat > 'specs/12-orders-csv/architecture.md' <<'FIXTURE_EOF'
 # Architecture
 
-A read-side provider in the Order context.
+A renderer class in the Order application layer.
 FIXTURE_EOF
 mkdir -p 'specs/12-orders-csv'
 cat > 'specs/12-orders-csv/epics-stories.md' <<'FIXTURE_EOF'
 # Stories
 
-- S1 (independent): CSV provider
+- S1 (independent): CSV renderer (FR-1)
 FIXTURE_EOF
 mkdir -p 'specs/12-orders-csv'
 cat > 'specs/12-orders-csv/readiness.md' <<'FIXTURE_EOF'

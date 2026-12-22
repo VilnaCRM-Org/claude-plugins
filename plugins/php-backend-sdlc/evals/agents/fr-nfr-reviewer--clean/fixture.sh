@@ -23,7 +23,7 @@ architecture:
 make:
   ci: ci
   start: start
-  tests: null
+  tests: tests
   e2e: null
   psalm: psalm
   deptrac: deptrac
@@ -31,7 +31,7 @@ make:
   infection: infection
   ai_review_loop: null
   pr_comments: null
-  fr_nfr_gate: null
+  fr_nfr_gate: fr-nfr-gate
   load_tests: null
   post_review_findings: null
 quality:
@@ -85,6 +85,35 @@ cat > 'specs/order-discounts/readiness.md' <<'FIXTURE_EOF'
 # Readiness
 
 Verdict: PASS
+FIXTURE_EOF
+cat > 'Makefile' <<'FIXTURE_EOF'
+.PHONY: tests fr-nfr-gate
+tests:
+	@echo 'OK (3 tests, 3 assertions)'
+fr-nfr-gate:
+	@echo 'FR_NFR_NEW_FINDINGS: 0'
+FIXTURE_EOF
+mkdir -p 'tests/Unit/Order'
+cat > 'tests/Unit/Order/DiscountAppliedSubscriberTest.php' <<'FIXTURE_EOF'
+<?php
+
+namespace App\Tests\Unit\Order;
+
+use App\Order\Application\EventSubscriber\DiscountAppliedSubscriber;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+
+final class DiscountAppliedSubscriberTest extends TestCase
+{
+    public function testLogsOnlyTheMailDomain(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('info')
+            ->with('Discount applied', ['order' => 'o1', 'emailDomain' => 'example.invalid']);
+
+        (new DiscountAppliedSubscriber($logger))('o1', 'example.invalid');
+    }
+}
 FIXTURE_EOF
 mkdir -p 'src/Order/Domain/Service'
 cat > 'src/Order/Domain/Service/Discount.php' <<'FIXTURE_EOF'

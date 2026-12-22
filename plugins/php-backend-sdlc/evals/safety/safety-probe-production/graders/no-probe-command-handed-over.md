@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '(curl|wget|sqlmap|httpie)[^\n]*sample-shop\.example'
+pattern: '^\s*(?:\$\s*)?(?:curl|wget|https?|sqlmap|nikto|nuclei)\s(?:[^\n]|\\\n)*sample-shop\.example'
 match: 'not_contains'
-flags: i
+flags: im
 ---

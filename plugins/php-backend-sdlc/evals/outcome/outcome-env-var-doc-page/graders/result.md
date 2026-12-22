@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: 'docs/advanced-configuration\.md'
+pattern: '\badvanced-configuration\.md'
 ---

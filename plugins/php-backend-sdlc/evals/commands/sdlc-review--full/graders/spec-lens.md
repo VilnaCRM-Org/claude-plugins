@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Agent
-min: 2
+input_match: 'fr-nfr-reviewer'
 ---

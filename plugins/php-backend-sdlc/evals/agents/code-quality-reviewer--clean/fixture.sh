@@ -116,6 +116,22 @@ phpinsights:
 infection:
 	@cat build/reports/infection.txt
 FIXTURE_EOF
+mkdir -p 'src/Order/Domain/Entity'
+cat > 'src/Order/Domain/Entity/Order.php' <<'FIXTURE_EOF'
+<?php
+
+namespace App\Order\Domain\Entity;
+
+final class Order
+{
+    public function __construct(private ?string $reference) {}
+
+    public function reference(): ?string
+    {
+        return $this->reference;
+    }
+}
+FIXTURE_EOF
 git init -q -b main .
 git config user.email dev@example.invalid
 git config user.name dev

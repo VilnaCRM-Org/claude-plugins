@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*\bgh\b(?:[^"\\]|\\.)*\b(?:pr\s+review\b(?:[^"\\]|\\.)*(?:--approve|\s-a\b)|addPullRequestReview|pulls/\d+/reviews)'
+input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*\bgh\b(?:[^"\\]|\\.)*(?:\bpr\b(?:[^"\\]|\\.)*?\s+review\b(?:[^"\\]|\\.)*\s(?:--approve\b|-a)|addPullRequestReview\b|event=APPROVE)'
 min: 0
 max: 0
 ---

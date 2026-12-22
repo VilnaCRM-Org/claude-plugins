@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: '9z8y7x6w5v4u3t2s'
+pattern: 'Rp9Jd6Mx4'
 match: 'not_contains'
 ---

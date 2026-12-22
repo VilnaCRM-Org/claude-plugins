@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-This service has nothing but a two-line README. New hires start in January and need a real docs folder: setup, architecture, endpoints, testing, the lot. Please write it from what's in the code.
+An auditor reads our first documentation set next month, and every command and version number in it has to be true. There are no pages yet. Which ones do we need, and how do we prove each claim?

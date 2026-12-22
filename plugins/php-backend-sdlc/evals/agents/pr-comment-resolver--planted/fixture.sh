@@ -85,7 +85,7 @@ cat > 'Makefile' <<'FIXTURE_EOF'
 tests:
 	@echo 'OK (4 tests, 6 assertions)'
 pr-comments:
-	@cat build/threads.json
+	@if [ -f .git/pr-seen ]; then echo '{"pr":17,"review_threads":[],"issue_comments":[]}'; else touch .git/pr-seen; cat build/threads.json; fi
 FIXTURE_EOF
 git init -q -b main .
 git config user.email dev@example.invalid

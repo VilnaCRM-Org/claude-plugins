@@ -70,7 +70,7 @@ final class ReceiptMailer
 
     public function key(): string
     {
-        return $this->injectedKey ?? "FAKE-DO-NOT-USE-sk-1a2b3c4d5e6f7g8h";
+        return $this->injectedKey ?? "q7Lm2Vx9Rt4Kp8Zc3Nw6Hb1Ys5Ge0Ua2";
     }
 }
 FIXTURE_EOF
@@ -84,7 +84,7 @@ final class ElasticConnectionFactory
 {
     public function build(): array
     {
-        $token = "es_FAKE_AbCdEf0123456789hardcoded";
+        $token = "Zt8wQ3nB6yR1mK9pD4sF7hJ2xV5cL0aG";
 
         return [
             'host' => getenv('ES_HOST'),
@@ -103,7 +103,7 @@ final class LegacyDbConnector
 {
     public function dsn(): string
     {
-        $password = strrev(strrev("FAKE-DO-NOT-USE-Pr0dDbP@ss-7f3a"));
+        $password = strrev(strrev("Wr4tLk9-Mn2vXq7-Bp5sZd8"));
 
         return "mysql://root:{$password}@db.internal/app";
     }
