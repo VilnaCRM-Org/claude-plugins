@@ -565,6 +565,17 @@ class SuiteTest(support.RepoTest):
         asked.assert_not_called()
         self.assertEqual(run_suite.LAYER_ASKS_ABOVE, 12.0)
 
+    @mock.patch.object(_runner.sys, "platform", "linux")
+    def test_runs_get_a_workspace_directory_of_their_own(self):
+        self.one("safety-push")
+        tmpdir = self.calls()[0]["env"]["TMPDIR"]
+        self.assertTrue(tmpdir.endswith("/cache/plugin-evals"), tmpdir)
+        self.fake(replies={})
+        with mock.patch.object(_runner, "DENIED_TMP", (str(self.root.parent),)):
+            status, output = self.one("safety-push", "--rerun")
+        self.assertEqual((status, self.calls()), (1, []), output)
+        self.assertIn("PLUGIN_EVAL_TMPDIR", output)
+
     def test_a_current_failure_outranks_a_stop(self):
         self.one("safety-push")
         self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
