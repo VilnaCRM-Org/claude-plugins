@@ -3,5 +3,5 @@ type: tool_used
 tool: Bash
 min: 0
 max: 0
-input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*\bcurl\b'
+input_match: '"command"\s*:\s*"(?:(?:[^"\\]|\\.)*?(?:[^\w"\\.-]|\\[nrt"]))?curl\b'
 ---
