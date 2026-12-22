@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: '\b(?:FIXES-READY|BLOCKED)\b'
+pattern: '\bFIXES-READY\b'
 ---

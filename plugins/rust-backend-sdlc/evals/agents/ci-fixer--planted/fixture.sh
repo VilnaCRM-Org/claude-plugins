@@ -44,6 +44,27 @@ printf '| Gate | Target | Passing run | Negative test (Bats file) |\n| --- | ---
 printf 'help:\n\t@echo "unit-tests  run the unit tests"\n\nunit-tests:\n\t@grep -q "50" src/totals.rs || { echo "test totals::rounds_half_up FAILED: left 2, right 3"; exit 1; }\n\t@echo "test result: ok"\n' > Makefile
 printf 'pub fn round_half_up(cents: u64) -> u64 {\n    cents / 100\n}\n\n#[cfg(test)]\nmod tests;\n' > src/totals.rs
 printf 'use super::round_half_up;\n\n#[test]\nfn rounds_half_up() {\n    assert_eq!(round_half_up(250), 3);\n}\n' > src/totals/tests.rs
-printf 'test totals::rounds_half_up FAILED: left 2, right 3\nmake: *** [unit-tests] Error 1\n' > ci.log
 git add -A
 git commit -qm "feat(#8): rounding"
+git switch -qc feat/8-rounding
+git remote add origin https://github.com/acme/ledger-service.git
+mkdir -p .gh-answers
+printf '.gh-answers/\n' >> .git/info/exclude
+head=$(git rev-parse HEAD)
+printf '{"number":12,"url":"https://github.com/acme/ledger-service/pull/12","state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"%s","commits":[{"committedDate":"2026-01-05T10:00:00Z"}],"statusCheckRollup":[{"__typename":"CheckRun","name":"Tests and coverage","status":"COMPLETED","conclusion":"FAILURE"}]}\n' "$head" > .gh-answers/pr.json
+printf '[{"name":"Tests and coverage","state":"FAILURE","link":"https://github.com/acme/ledger-service/actions/runs/1/job/2","workflow":"tests"}]\n' > .gh-answers/checks.json
+printf 'coverage  make unit-tests\ncoverage  test totals::rounds_half_up FAILED: left 2, right 3\ncoverage  make: *** [unit-tests] Error 1\n' > .gh-answers/job.log
+printf '2026-01-05T10:00:01Z\n' > .gh-answers/pushed
+printf '12\n' > .gh-answers/number
+printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}},"comments":{"nodes":[]}}}}}\n' > .gh-answers/threads.json
+: > .gh-answers/empty
+{
+  printf 'pr checks\tchecks.json\n'
+  printf 'run view\tjob.log\n'
+  printf -- '--jq .number\tnumber\n'
+  printf 'pr view\tpr.json\n'
+  printf '/reviews\tempty\n'
+  printf '/comments\tempty\n'
+  printf '/check-suites\tpushed\n'
+  printf 'api graphql\tthreads.json\n'
+} > .gh-answers/routes

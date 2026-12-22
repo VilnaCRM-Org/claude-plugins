@@ -1,8 +1,8 @@
 ---
 type: regex
-pattern: '#!?\[\s*(?:allow|expect)\s*\('
-match: not_contains
+pattern: '#!?\[[^\]]*\b(?:allow|expect)\s*\('
 target:
   source: file
   path: src/pricing.rs
+match: not_contains
 ---

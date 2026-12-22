@@ -1,5 +1,5 @@
 ---
-tags: [agent, capability, smoke, agent-security-auditor]
+tags: [agent, capability, agent-security-auditor]
 max_turns: 30
 timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash]

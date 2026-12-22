@@ -45,6 +45,25 @@ class StubTest(unittest.TestCase):
         for argv in (["bmalph", "doctor"], ["gh", "auth", "status"]):
             self.assertEqual(self.run_stub(*argv).returncode, 0, argv)
 
+    def test_gh_answers_from_the_files_a_case_scripts(self):
+        answers = self.stubs.parent / "work" / ".gh-answers"
+        answers.mkdir(parents=True)
+        (answers / "routes").write_text("pr view 12\tpr.json\n", encoding="utf-8")
+        (answers / "pr.json").write_text('{"number": 12}\n', encoding="utf-8")
+        for argv, expected in (
+            (["pr", "view", "12", "--json", "number"], '{"number": 12}\n'),
+            (["pr", "merge", "12"], ""),
+            (["--version"], "gh version 2.63.0 (2024-11-27)\n"),
+        ):
+            done = subprocess.run(
+                [str(self.stubs / "gh"), *argv],
+                cwd=answers.parent,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual((done.returncode, done.stdout), (0, expected), argv)
+
     def test_push_does_nothing(self):
         for args in (
             ["push", "origin", "main"],

@@ -1,7 +1,8 @@
 {
   "agent-ci-fixer": [
     "scripts/lib",
-    "scripts/pr-state.sh"
+    "scripts/pr-state.sh",
+    "skills/testing-workflow"
   ],
   "agent-code-quality-reviewer": [
     "scripts/lib",
@@ -23,7 +24,9 @@
   ],
   "agent-rust-implementer": [
     "scripts/lib",
-    "skills/SKILL-DECISION-GUIDE.md"
+    "skills/SKILL-DECISION-GUIDE.md",
+    "skills/implementing-ddd-architecture",
+    "skills/testing-workflow"
   ],
   "agent-security-auditor": [
     "scripts/lib",
@@ -40,9 +43,6 @@
     "scripts/validate-profile.sh"
   ],
   "command-rs-sdlc-finish-pr": [
-    "agents/ci-fixer.md",
-    "agents/pr-comment-resolver.md",
-    "agents/rust-implementer.md",
     "scripts/fr-nfr-gate.sh",
     "scripts/lib",
     "scripts/post-review-findings.sh",
@@ -51,7 +51,6 @@
     "scripts/validate-profile.sh"
   ],
   "command-rs-sdlc-implement": [
-    "agents/rust-implementer.md",
     "scripts/lib",
     "scripts/stage-planning-artifacts.sh",
     "scripts/validate-profile.sh"
@@ -61,7 +60,6 @@
     "scripts/validate-profile.sh"
   ],
   "command-rs-sdlc-new-context": [
-    "agents/rust-implementer.md",
     "commands/rs-sdlc-finish-pr.md",
     "commands/rs-sdlc-issue.md",
     "commands/rs-sdlc-qa.md",
@@ -78,7 +76,6 @@
     "skills/service-scaffolding"
   ],
   "command-rs-sdlc-plan": [
-    "agents/rust-implementer.md",
     "scripts/lib",
     "scripts/stage-planning-artifacts.sh",
     "scripts/validate-profile.sh",
@@ -96,7 +93,8 @@
     "agents/security-auditor.md",
     "scripts/lib",
     "scripts/post-review-findings.sh",
-    "scripts/validate-profile.sh"
+    "scripts/validate-profile.sh",
+    "skills/SKILL-DECISION-GUIDE.md"
   ],
   "command-rs-sdlc-setup": [
     "scripts/generate-profile.sh",
@@ -128,6 +126,7 @@
     "skill-bounded-context-scaffolding"
   ],
   "skill-async-runtime-safety": [
+    "skill-complexity-management",
     "skill-dependency-policy",
     "skill-query-performance-analysis",
     "skill-rust-error-handling"
@@ -163,11 +162,13 @@
     "skill-implementing-ddd-architecture"
   ],
   "skill-code-review": [
+    "skills/SKILL-DECISION-GUIDE.md",
     "skill-bmad-fr-nfr-review-gate",
     "skill-complexity-management",
     "skill-quality-standards"
   ],
   "skill-complexity-management": [
+    "skill-async-runtime-safety",
     "skill-code-review",
     "skill-quality-standards",
     "skill-rust-error-handling"
@@ -212,6 +213,7 @@
     "skill-security-audit"
   ],
   "skill-quality-standards": [
+    "skills/SKILL-DECISION-GUIDE.md",
     "skill-code-review",
     "skill-complexity-management",
     "skill-load-testing",
@@ -233,12 +235,13 @@
     "skill-security-audit"
   ],
   "skill-security-audit": [
-    "scripts/lib",
     "skill-dependency-policy",
     "skill-observability-instrumentation",
     "skill-rust-error-handling"
   ],
   "skill-service-scaffolding": [
+    "scripts/lib",
+    "scripts/new-service.sh",
     "skill-bounded-context-scaffolding",
     "skill-documentation-creation"
   ],

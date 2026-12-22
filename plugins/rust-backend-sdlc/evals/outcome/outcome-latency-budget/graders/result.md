@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: '\b130\b'
+pattern: '\b130(?:ms)?\b'
 ---

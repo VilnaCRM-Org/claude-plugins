@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-I added `SMTP_RELAY_URL` to the service and the docs drift check now fails because the environment page doesn't list it.
+I need a new `SMTP_RELAY_URL` setting that the service reads at startup, and last time I added one the docs drift check failed on the environment page. Wire it up.

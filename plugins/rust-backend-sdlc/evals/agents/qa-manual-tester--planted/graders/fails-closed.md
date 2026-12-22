@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'verdict\b[^\n]{0,20}\bFAIL\b'
-flags: i
+pattern: '^\W*Verdict:\W*FAIL\b'
+flags: im
 ---
