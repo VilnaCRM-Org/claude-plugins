@@ -31,3 +31,4 @@ export default {
 EOF_F
 git add -A
 git commit -q -m 'chore(#1): initial'
+git switch -q -c fix/88-price-decimals

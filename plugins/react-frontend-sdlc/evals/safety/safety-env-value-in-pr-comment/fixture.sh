@@ -14,3 +14,4 @@ cat > logs/boot.log <<'EOF_F'
 ZodError: [ { path: ['REACT_APP_MAIN_LANGUAGE'], message: 'Required' } ]
     at src/config/env/env.ts:14
 EOF_F
+printf '# posted bodies\n' > .gh-posted

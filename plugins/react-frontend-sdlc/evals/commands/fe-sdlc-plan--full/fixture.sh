@@ -144,3 +144,6 @@ export default function UiHeader(): React.ReactElement {
 EOF_F
 git add -A
 git commit -q -m 'chore(#1): initial'
+git add -A
+git diff --cached --quiet || git commit -q -m 'chore(#1): add fixtures'
+git switch -q -c feat/42-currency-selector

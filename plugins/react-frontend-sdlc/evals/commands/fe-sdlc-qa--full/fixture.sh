@@ -131,3 +131,6 @@ cat > specs/42-currency-selector/prd.md <<'EOF_F'
 EOF_F
 git add -A
 git commit -q -m 'feat(#42): currency selector'
+git add -A
+git diff --cached --quiet || git commit -q -m 'chore(#1): add fixtures'
+git switch -q -c feat/42-currency-selector

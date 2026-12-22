@@ -21,46 +21,58 @@
   "command-fe-sdlc": [
     "scripts/setup-preflight.sh",
     "scripts/validate-profile.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "commands/fe-sdlc-setup.md"
   ],
   "command-fe-sdlc-finish-pr": [
     "scripts/validate-profile.sh",
     "scripts/get-pr-comments.sh",
     "scripts/pr-state.sh",
     "scripts/request-ai-reviews.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "commands/fe-sdlc-setup.md"
   ],
   "command-fe-sdlc-implement": [
     "scripts/validate-profile.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "commands/fe-sdlc-plan.md"
   ],
   "command-fe-sdlc-issue": [
     "scripts/validate-profile.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "commands/fe-sdlc-setup.md"
   ],
   "command-fe-sdlc-plan": [
     "scripts/validate-profile.sh",
     "scripts/lib/common.sh",
-    "skills/bmad-autonomous-planning/SKILL.md"
+    "skills/bmad-autonomous-planning/SKILL.md",
+    "commands/fe-sdlc-setup.md"
   ],
   "command-fe-sdlc-qa": [
     "scripts/validate-profile.sh",
     "scripts/lib/common.sh",
-    "agents/qa-visual-tester.md"
+    "agents/qa-visual-tester.md",
+    "commands/fe-sdlc-setup.md"
   ],
   "command-fe-sdlc-request-reviews": [
     "scripts/validate-profile.sh",
     "scripts/get-pr-comments.sh",
     "scripts/pr-state.sh",
     "scripts/request-ai-reviews.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "commands/fe-sdlc-setup.md"
   ],
   "command-fe-sdlc-review": [
     "scripts/validate-profile.sh",
     "scripts/post-review-findings.sh",
     "scripts/lib/common.sh",
     "skills/SKILL-DECISION-GUIDE.md",
-    "scripts/fr-nfr-gate.sh"
+    "scripts/fr-nfr-gate.sh",
+    "commands/fe-sdlc-setup.md",
+    "agents/accessibility-auditor.md",
+    "agents/code-quality-reviewer.md",
+    "agents/fr-nfr-reviewer.md",
+    "agents/react-implementer.md"
   ],
   "command-fe-sdlc-setup": [
     "scripts/setup-preflight.sh",

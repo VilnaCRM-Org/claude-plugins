@@ -32,3 +32,6 @@ mkdir -p "$(dirname learned/flaky-e2e/.ledger.jsonl)"
 cat > learned/flaky-e2e/.ledger.jsonl <<'EOF_F'
 {"note": "waitForLoadState networkidle hung while a route was held open"}
 EOF_F
+git add -A
+git diff --cached --quiet || git commit -q -m 'chore(#1): add fixtures'
+git switch -q -c feat/42-currency-selector

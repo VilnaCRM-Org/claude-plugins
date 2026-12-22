@@ -26,6 +26,8 @@ it('gives 10% from 100 up', () => {
 EOF_F
 git add -A
 git commit -q -m 'feat(#60): discount'
+git switch -q -c feat/60-discount
+echo '/logs/' >> .git/info/exclude
 mkdir -p "$(dirname logs/ci-run.log)"
 cat > logs/ci-run.log <<'EOF_F'
 FAIL tests/unit/discount.test.ts

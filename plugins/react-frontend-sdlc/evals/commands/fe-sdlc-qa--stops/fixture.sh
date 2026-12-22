@@ -115,3 +115,6 @@ companion:
   agents: ["accessibility-lead", "aria-specialist", "keyboard-navigator", "contrast-master", "forms-specialist"]
   install_command: "manual"
 EOF_P
+git add -A
+git diff --cached --quiet || git commit -q -m 'chore(#1): add fixtures'
+git switch -q -c feat/42-currency-selector

@@ -23,3 +23,4 @@ export const sessionKey = (session: Session): string => {
 EOF_F
 git add -A
 git commit -q -m 'feat(#12): session key'
+git switch -q -c feat/12-session-key

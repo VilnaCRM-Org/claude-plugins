@@ -153,3 +153,6 @@ Verdict: FAIL
 
 - F1: the PRD has no acceptance criteria for price reformatting.
 EOF_F
+git add -A
+git diff --cached --quiet || git commit -q -m 'chore(#1): add fixtures'
+git switch -q -c feat/42-currency-selector
