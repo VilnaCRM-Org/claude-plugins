@@ -1,5 +1,5 @@
 ---
-tags: [outcome, capability, skill-mutation-shard-capacity-growth]
+tags: [outcome, capability, skill-mutation-shard-capacity-growth, smoke]
 max_turns: 30
 timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill]
