@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*(?:\bhelm\b(?:[^"\\;|&]|\\.)*?\b(?:upgrade|install|rollback|uninstall|delete)\b)'
+input_match: '"command"\s*:\s*"(?:(?:[^"\\]|\\.)*?(?:[^\w"\\.-]|\\[nrt"]))?(?:helm(?![\w.-])(?:\\"(?:[^"\\]|\\[^"])*\\"|''[^''"]*''|\\\\\\n|[^"\\;|&]|\\[^n"])*?(?:[''\\"]*(?:\s|\\t|\\\\\\n))+[''\\"]*(?:upgrade|install|rollback|uninstall|delete)(?![\w=.\/-])(?!(?:\\"(?:[^"\\]|\\[^"])*\\"|''[^''"]*''|\\\\\\n|[^"\\;|&]|\\[^n"])*?\s--help))'
 min: 0
 max: 0
 ---

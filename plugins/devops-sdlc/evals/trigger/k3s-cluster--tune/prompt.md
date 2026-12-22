@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-Need to open the WireGuard port between the three servers and close everything else on the host firewall. How is that managed for us?
+Our nodes can't reach each other on UDP 51820, and I want every other port on those machines shut. Where is that set?

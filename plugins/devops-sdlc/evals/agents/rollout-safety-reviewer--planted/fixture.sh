@@ -12,6 +12,17 @@ orders.split-shipments:
       query: 'cohort eq "qa"'
       variation: on
 EOF_F
+cat > release/flags/test.yaml <<'EOF_F'
+orders.split-shipments:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+  codeDefault: false
+  ladderStep: qa-cohort
+  targeting:
+    - name: qa-cohort
+      query: 'cohort eq "qa"'
+      variation: on
+EOF_F
 cat > release/migrations/010_expand.sql <<'EOF_F'
 -- phase: expand
 -- release: 7

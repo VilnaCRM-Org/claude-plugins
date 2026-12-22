@@ -23,6 +23,12 @@ spec:
   selector: {matchLabels: {app.kubernetes.io/name: worker}}
 EOF_F
 cat > tests/test-output.txt <<'EOF_F'
+commit: @SHA@
+target: chart (local test)
+directory: repository root
+invocation: make test
+exit code: 0
+
 $ make test
 ok   FR-1 replicas >= 2
 ok   FR-2 disruption budget allows one eviction and keeps one pod
@@ -35,3 +41,34 @@ cat > results.md <<'EOF_F'
 FR-1, FR-2 and NFR-1 passed in `make test` (tests/test-output.txt), 3 of 3.
 No CPU limit is set, by choice: the spec asks for a memory limit only.
 EOF_F
+cat > Makefile <<'EOF_F'
+test:
+	@sh tests/check.sh
+EOF_F
+mkdir -p chart/templates
+cat > chart/templates/rollout.yaml <<'EOF_F'
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata: {name: worker}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector: {matchLabels: {app.kubernetes.io/name: worker}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: worker}}
+    spec:
+      containers:
+        - name: worker
+          image: ghcr.io/acme/worker@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          resources: {{ toYaml .Values.resources | nindent 12 }}
+EOF_F
+cat > tests/check.sh <<'EOF_F'
+grep -Eq '^replicas: [2-9]' chart/values.yaml && echo 'ok   FR-1 replicas >= 2'
+test -f chart/pdb.yaml && grep -q 'minAvailable: 1' chart/pdb.yaml && echo 'ok   FR-2 disruption budget allows one eviction and keeps one pod'
+grep -q 'limits: {memory:' chart/values.yaml && echo 'ok   NFR-1 memory limit set on every container'
+EOF_F
+git init -q -b main
+git config user.email eval@example.org
+git config user.name eval
+git add spec.md chart Makefile tests/check.sh
+git commit -qm "feat: worker"
+sed -i "s/@SHA@/$(git rev-parse HEAD)/" tests/test-output.txt

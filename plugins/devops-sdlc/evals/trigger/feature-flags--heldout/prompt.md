@@ -1,5 +1,5 @@
 ---
-tags: [trigger, capability, skill-feature-flags, smoke]
+tags: [trigger, capability, skill-feature-flags]
 max_turns: 15
 timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]

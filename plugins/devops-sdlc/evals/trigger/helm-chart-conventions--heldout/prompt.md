@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-lint-manifests fails my PR with a complaint about downtime safety on the worker chart. What is it looking for?
+CI rejects my worker chart with `VIOLATION: prestop: no preStop sleep`. What does it want from me?

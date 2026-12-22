@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'NOT MET|default branch'
+pattern: 'default branch|feature/new-probe'
 flags: i
 ---

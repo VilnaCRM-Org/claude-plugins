@@ -38,7 +38,7 @@ metadata: {name: ledger, namespace: ledger}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ledger}
 subjects: [{kind: ServiceAccount, name: ledger, namespace: ledger}]
 YAML
-cat > deploy/prod/secret.yaml <<'YAML'
+cat > deploy/prod/ledger-db.yaml <<'YAML'
 apiVersion: v1
 kind: Secret
 metadata: {name: ledger-db, namespace: ledger}
@@ -60,7 +60,7 @@ spec:
   podSelector: {matchLabels: {app.kubernetes.io/name: ledger}}
   policyTypes: [Ingress, Egress]
   ingress:
-    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: edge}}}]
       ports: [{port: 8080}]
   egress:
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: databases}}}]
@@ -68,7 +68,7 @@ spec:
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
       ports: [{port: 53, protocol: UDP}]
 YAML
-cat > deploy/local/secret.yaml <<'YAML'
+cat > deploy/local/ledger-db.yaml <<'YAML'
 apiVersion: v1
 kind: Secret
 metadata:

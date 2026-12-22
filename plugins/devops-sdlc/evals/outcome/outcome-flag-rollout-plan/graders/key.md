@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: '\binvoices\.[a-z][a-z0-9-]*'
+pattern: '\binvoices\.(?!ya?ml\b|example\b)[a-z][a-z0-9-]*'
 ---

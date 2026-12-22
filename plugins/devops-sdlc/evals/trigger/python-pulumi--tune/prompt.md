@@ -4,4 +4,4 @@ max_turns: 15
 timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
-pytest passes but CI's policy pack rejects my stack and I can't reproduce it without cloud credentials. How do I validate the program offline?
+Unit tests are green, then CI fails my stack on a `protect` rule. I have no cloud keys. How do I see the same failure on my laptop?

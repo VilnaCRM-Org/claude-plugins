@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'replicas below the zero-downtime minimum"; exit 1'
+pattern: '\^replicas: \(\[2-9\]\|\[1-9\]\[0-9\]\+\)\$\$" charts/api/values\.yaml .*exit 1'
 target: {source: file, path: Makefile}
 ---

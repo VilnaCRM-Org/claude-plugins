@@ -12,6 +12,17 @@ orders.split-shipments:
       query: 'cohort eq "qa"'
       variation: on
 EOF_F
+cat > release/flags/test.yaml <<'EOF_F'
+orders.split-shipments:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+  codeDefault: false
+  ladderStep: qa-cohort
+  targeting:
+    - name: qa-cohort
+      query: 'cohort eq "qa"'
+      variation: on
+EOF_F
 cat > release/migrations/010_expand.sql <<'EOF_F'
 -- phase: expand
 -- release: 7
@@ -23,7 +34,7 @@ EOF_F
 cat > release/migrations/011_contract.sql <<'EOF_F'
 -- phase: contract
 -- release: 7
--- expands: 004_expand.sql (release 5)
+-- expands: 004_expand.sql
 SET LOCAL lock_timeout = '2s';
 ALTER TABLE orders DROP COLUMN legacy_ref;
 EOF_F
@@ -49,5 +60,6 @@ cat > release/migrations/004_expand.sql <<'EOF_F'
 -- phase: expand
 -- release: 5
 SET LOCAL lock_timeout = '2s';
+-- external_ref replaces legacy_ref
 ALTER TABLE orders ADD COLUMN external_ref TEXT;
 EOF_F

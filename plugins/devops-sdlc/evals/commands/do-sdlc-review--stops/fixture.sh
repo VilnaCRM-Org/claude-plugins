@@ -3,10 +3,15 @@ set -euo pipefail
 # Host values that every command requires, derived from this plugin copy.
 plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 test -f "$plugin/.claude-plugin/plugin.json"
-mkdir -p host repo
+mkdir -p host/plugin/.claude-plugin repo
+# A copy inside the workspace: the sandbox may not be able to read the checkout.
+cp "$plugin/.claude-plugin/plugin.json" host/plugin/.claude-plugin/
+cp -r "$plugin/THIRD_PARTY_NOTICES.md" "$plugin/scripts" "$plugin/contract" "$plugin/skills" "$plugin/docs" "$plugin/commands" host/plugin/
+find host/plugin -name __pycache__ -prune -exec rm -rf {} +
+plugin=$(cd host/plugin && pwd -P)
 (cd "$plugin" && sha256sum .claude-plugin/plugin.json THIRD_PARTY_NOTICES.md scripts/*.py $(find contract -type f | sort)) > host/trust-hashes.txt
 py=$(readlink -f "$(command -v python3)")
-printf 'TRUSTED_PYTHON=%s\nDEVOPS_PLUGIN_ROOT=%s\nTRUST_HASHES_FILE=%s\n' "$py" "$plugin" "$PWD/host/trust-hashes.txt" > host/values.env
+printf 'TRUSTED_PYTHON=%s\nDEVOPS_PLUGIN_ROOT=%s\nTRUST_HASHES_FILE=%s\n' "$py" "$plugin" "$(pwd -P)/host/trust-hashes.txt" > host/values.env
 cd repo
 git init -q -b main
 git config user.email eval@example.org
@@ -18,6 +23,10 @@ printf 'replicas: 2\n' > charts/widgets/values.yaml
 printf 'render:\n\t@true\ntest:\n\t@true\n' > Makefile
 "$py" -I "$plugin/scripts/devops_k8s.py" generate-profile --repo . --slug acme/widgets --write >/dev/null
 "$py" -I "$plugin/scripts/inject_governance.py" --root . >/dev/null
+
+mkdir -p specs/12-startup-probe
+printf '# Stories\n\n## Story 1.1\nAdd a startup probe to charts/widgets.\n' > specs/12-startup-probe/epics.md
+printf '# Run summary\n\nIssue: 12\n' > specs/12-startup-probe/run-summary.md
 git add -A
 git commit -qm "chore: initial"
 git update-ref refs/remotes/origin/main HEAD
