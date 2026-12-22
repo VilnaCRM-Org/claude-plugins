@@ -82,8 +82,8 @@
     "docs/skill-compile-contract.md"
   ],
   "skill-access-control-safety-testing": [
-    "skill-depcruise-rule-alternative-disjointness",
-    "skill-lint-rule-pattern-verification"
+    "skills/depcruise-rule-alternative-disjointness/SKILL.md",
+    "skills/lint-rule-pattern-verification/SKILL.md"
   ],
   "skill-accessibility-audit": [
     "agents/accessibility-auditor.md",
@@ -93,458 +93,458 @@
     "scripts/post-review-findings.sh",
     "scripts/lib/common.sh",
     "docs/companion-skills.md",
-    "skill-frontend-component-development",
-    "skill-frontend-performance-accessibility",
-    "skill-two-colour-focus-ring"
+    "skills/frontend-component-development/SKILL.md",
+    "skills/frontend-performance-accessibility/SKILL.md",
+    "skills/two-colour-focus-ring/SKILL.md"
   ],
   "skill-adding-ci-gates": [
-    "skill-ci-infrastructure-refactoring",
-    "skill-github-actions-workflow-authoring",
-    "skill-lint-rule-pattern-verification"
+    "skills/ci-infrastructure-refactoring/SKILL.md",
+    "skills/github-actions-workflow-authoring/SKILL.md",
+    "skills/lint-rule-pattern-verification/SKILL.md"
   ],
   "skill-api-extractor-forgotten-export-resolution": [
-    "skill-barrel-export-validation-testing"
+    "skills/barrel-export-validation-testing/SKILL.md"
   ],
   "skill-architectural-reconciliation": [
-    "skill-architecture",
-    "skill-code-organization"
+    "skills/architecture/SKILL.md",
+    "skills/code-organization/SKILL.md"
   ],
   "skill-architecture": [
-    "skill-architectural-reconciliation",
-    "skill-code-organization"
+    "skills/architectural-reconciliation/SKILL.md",
+    "skills/code-organization/SKILL.md"
   ],
   "skill-aria-label-split-text-rendering": [
-    "skill-jest-dom-aria-assertion-pattern",
-    "skill-mui-autocomplete-freesolo-ghost-text"
+    "skills/jest-dom-aria-assertion-pattern/SKILL.md",
+    "skills/mui-autocomplete-freesolo-ghost-text/SKILL.md"
   ],
   "skill-auth-testing-with-seeded-tokens": [
-    "skill-frontend-testing-workflow",
-    "skill-integration-singleton-isolation"
+    "skills/frontend-testing-workflow/SKILL.md",
+    "skills/integration-singleton-isolation/SKILL.md"
   ],
   "skill-barrel-export-validation-testing": [
-    "skill-api-extractor-forgotten-export-resolution"
+    "skills/api-extractor-forgotten-export-resolution/SKILL.md"
   ],
   "skill-batch-implementation-triage": [
-    "skill-bmad-autonomous-planning"
+    "skills/bmad-autonomous-planning/SKILL.md"
   ],
   "skill-bats-fixture-full-validation": [
-    "skill-bats-test-workflow",
-    "skill-make-target-maintenance",
-    "skill-test-naming-and-fixture-clarity"
+    "skills/bats-test-workflow/SKILL.md",
+    "skills/make-target-maintenance/SKILL.md",
+    "skills/test-naming-and-fixture-clarity/SKILL.md"
   ],
   "skill-bats-test-workflow": [
-    "skill-bats-fixture-full-validation",
-    "skill-make-target-maintenance",
-    "skill-test-naming-and-fixture-clarity"
+    "skills/bats-fixture-full-validation/SKILL.md",
+    "skills/make-target-maintenance/SKILL.md",
+    "skills/test-naming-and-fixture-clarity/SKILL.md"
   ],
   "skill-bmad-autonomous-planning": [
-    "skill-batch-implementation-triage"
+    "skills/batch-implementation-triage/SKILL.md"
   ],
   "skill-bmad-fr-nfr-review-gate": [
     "scripts/fr-nfr-gate.sh",
     "scripts/get-pr-comments.sh",
     "scripts/post-review-findings.sh",
     "scripts/lib/common.sh",
-    "skill-code-review"
+    "skills/code-review/SKILL.md"
   ],
   "skill-ci-infrastructure-failure-diagnosis": [
     "skills/ci-infrastructure-failure-diagnosis/sandbox-and-docker-reference.md",
-    "skill-ci-infrastructure-refactoring",
-    "skill-ci-single-check-validation",
-    "skill-qlty-transient-build-error"
+    "skills/ci-infrastructure-refactoring/SKILL.md",
+    "skills/ci-single-check-validation/SKILL.md",
+    "skills/qlty-transient-build-error/SKILL.md"
   ],
   "skill-ci-infrastructure-refactoring": [
-    "skill-adding-ci-gates",
-    "skill-ci-infrastructure-failure-diagnosis",
-    "skill-github-actions-workflow-authoring",
-    "skill-host-stack-infrastructure",
-    "skill-lint-rule-pattern-verification",
-    "skill-rsbuild-dev-server-containerized-ci"
+    "skills/adding-ci-gates/SKILL.md",
+    "skills/ci-infrastructure-failure-diagnosis/SKILL.md",
+    "skills/github-actions-workflow-authoring/SKILL.md",
+    "skills/host-stack-infrastructure/SKILL.md",
+    "skills/lint-rule-pattern-verification/SKILL.md",
+    "skills/rsbuild-dev-server-containerized-ci/SKILL.md"
   ],
   "skill-ci-single-check-validation": [
-    "skill-ci-infrastructure-failure-diagnosis",
-    "skill-codeql-cache-corruption",
-    "skill-qlty-transient-build-error"
+    "skills/ci-infrastructure-failure-diagnosis/SKILL.md",
+    "skills/codeql-cache-corruption/SKILL.md",
+    "skills/qlty-transient-build-error/SKILL.md"
   ],
   "skill-ci-workflow": [
-    "skill-frontend-quality-workflow",
-    "skill-quality-standards",
-    "skill-testing-workflow"
+    "skills/frontend-quality-workflow/SKILL.md",
+    "skills/quality-standards/SKILL.md",
+    "skills/testing-workflow/SKILL.md"
   ],
   "skill-code-organization": [
     "skills/code-organization/reference/DIRECTORY-STRUCTURE.md",
-    "skill-architectural-reconciliation",
-    "skill-architecture",
-    "skill-configuration-management",
-    "skill-frontend-component-development"
+    "skills/architectural-reconciliation/SKILL.md",
+    "skills/architecture/SKILL.md",
+    "skills/configuration-management/SKILL.md",
+    "skills/frontend-component-development/SKILL.md"
   ],
   "skill-code-review": [
     "scripts/get-pr-comments.sh",
     "scripts/ai-review-loop.sh",
     "scripts/post-review-findings.sh",
     "scripts/lib/common.sh",
-    "skill-bmad-fr-nfr-review-gate",
-    "skill-github-pr-merge-readiness-audit",
-    "skill-github-pr-workflow-approval-gate",
-    "skill-pr-batch-merge-validation",
-    "skill-retriggering-ai-reviews",
-    "skill-review-thread-resolution-workflow"
+    "skills/bmad-fr-nfr-review-gate/SKILL.md",
+    "skills/github-pr-merge-readiness-audit/SKILL.md",
+    "skills/github-pr-workflow-approval-gate/SKILL.md",
+    "skills/pr-batch-merge-validation/SKILL.md",
+    "skills/retriggering-ai-reviews/SKILL.md",
+    "skills/review-thread-resolution-workflow/SKILL.md"
   ],
   "skill-codeql-cache-corruption": [
-    "skill-ci-single-check-validation"
+    "skills/ci-single-check-validation/SKILL.md"
   ],
   "skill-complexity-management": [
-    "skill-frontend-quality-workflow",
-    "skill-quality-standards",
-    "skill-rca-component-structuring",
-    "skill-shared-module-extraction"
+    "skills/frontend-quality-workflow/SKILL.md",
+    "skills/quality-standards/SKILL.md",
+    "skills/rca-component-structuring/SKILL.md",
+    "skills/shared-module-extraction/SKILL.md"
   ],
   "skill-compliance-drift-guard": [
-    "skill-documentation-sync"
+    "skills/documentation-sync/SKILL.md"
   ],
   "skill-configuration-management": [
-    "skill-code-organization"
+    "skills/code-organization/SKILL.md"
   ],
   "skill-deferred-di-reflect-metadata-optimization": [
-    "skill-frontend-performance-accessibility",
-    "skill-load-testing",
-    "skill-observability-instrumentation",
-    "skill-performance-budget-calibration"
+    "skills/frontend-performance-accessibility/SKILL.md",
+    "skills/load-testing/SKILL.md",
+    "skills/observability-instrumentation/SKILL.md",
+    "skills/performance-budget-calibration/SKILL.md"
   ],
   "skill-depcruise-rule-alternative-disjointness": [
-    "skill-access-control-safety-testing",
-    "skill-lint-rule-pattern-verification"
+    "skills/access-control-safety-testing/SKILL.md",
+    "skills/lint-rule-pattern-verification/SKILL.md"
   ],
   "skill-dependency-cve-gate": [
-    "skill-dependency-upgrade-troubleshooting"
+    "skills/dependency-upgrade-troubleshooting/SKILL.md"
   ],
   "skill-dependency-upgrade-troubleshooting": [
-    "skill-dependency-cve-gate",
-    "skill-docker-dev-rebuild-after-migration",
-    "skill-eslint-config-parity-check",
-    "skill-qlty-eslint-runtime-mismatch",
-    "skill-rsbuild-dev-server-containerized-ci"
+    "skills/dependency-cve-gate/SKILL.md",
+    "skills/docker-dev-rebuild-after-migration/SKILL.md",
+    "skills/eslint-config-parity-check/SKILL.md",
+    "skills/qlty-eslint-runtime-mismatch/SKILL.md",
+    "skills/rsbuild-dev-server-containerized-ci/SKILL.md"
   ],
   "skill-docker-dev-rebuild-after-migration": [
-    "skill-dependency-upgrade-troubleshooting",
-    "skill-rsbuild-dev-server-containerized-ci"
+    "skills/dependency-upgrade-troubleshooting/SKILL.md",
+    "skills/rsbuild-dev-server-containerized-ci/SKILL.md"
   ],
   "skill-documentation-creation": [
-    "skill-documentation-sync"
+    "skills/documentation-sync/SKILL.md"
   ],
   "skill-documentation-sync": [
-    "skill-compliance-drift-guard",
-    "skill-documentation-creation"
+    "skills/compliance-drift-guard/SKILL.md",
+    "skills/documentation-creation/SKILL.md"
   ],
   "skill-editorconfig-cyrillic-triage": [
-    "skill-frontend-quality-workflow"
+    "skills/frontend-quality-workflow/SKILL.md"
   ],
   "skill-eslint-config-parity-check": [
-    "skill-dependency-upgrade-troubleshooting",
-    "skill-qlty-eslint-runtime-mismatch"
+    "skills/dependency-upgrade-troubleshooting/SKILL.md",
+    "skills/qlty-eslint-runtime-mismatch/SKILL.md"
   ],
   "skill-figma-design-check": [
-    "skill-figma-design-review-before-code",
-    "skill-frontend-component-development",
-    "skill-storybook-figma-audit",
-    "skill-storybook-story-authoring"
+    "skills/figma-design-review-before-code/SKILL.md",
+    "skills/frontend-component-development/SKILL.md",
+    "skills/storybook-figma-audit/SKILL.md",
+    "skills/storybook-story-authoring/SKILL.md"
   ],
   "skill-figma-design-review-before-code": [
-    "skill-figma-design-check",
-    "skill-storybook-figma-audit"
+    "skills/figma-design-check/SKILL.md",
+    "skills/storybook-figma-audit/SKILL.md"
   ],
   "skill-frontend-component-development": [
-    "skill-accessibility-audit",
-    "skill-code-organization",
-    "skill-figma-design-check",
-    "skill-graphql-api-hardening",
-    "skill-react-ref-callback-cleanup",
-    "skill-storybook-story-authoring",
-    "skill-two-colour-focus-ring"
+    "skills/accessibility-audit/SKILL.md",
+    "skills/code-organization/SKILL.md",
+    "skills/figma-design-check/SKILL.md",
+    "skills/graphql-api-hardening/SKILL.md",
+    "skills/react-ref-callback-cleanup/SKILL.md",
+    "skills/storybook-story-authoring/SKILL.md",
+    "skills/two-colour-focus-ring/SKILL.md"
   ],
   "skill-frontend-performance-accessibility": [
-    "skill-accessibility-audit",
-    "skill-deferred-di-reflect-metadata-optimization",
-    "skill-load-testing",
-    "skill-observability-instrumentation",
-    "skill-performance-budget-calibration"
+    "skills/accessibility-audit/SKILL.md",
+    "skills/deferred-di-reflect-metadata-optimization/SKILL.md",
+    "skills/load-testing/SKILL.md",
+    "skills/observability-instrumentation/SKILL.md",
+    "skills/performance-budget-calibration/SKILL.md"
   ],
   "skill-frontend-quality-workflow": [
-    "skill-ci-workflow",
-    "skill-complexity-management",
-    "skill-editorconfig-cyrillic-triage",
-    "skill-husky-pre-commit-bypass",
-    "skill-quality-standards",
-    "skill-testing-workflow"
+    "skills/ci-workflow/SKILL.md",
+    "skills/complexity-management/SKILL.md",
+    "skills/editorconfig-cyrillic-triage/SKILL.md",
+    "skills/husky-pre-commit-bypass/SKILL.md",
+    "skills/quality-standards/SKILL.md",
+    "skills/testing-workflow/SKILL.md"
   ],
   "skill-frontend-testing-workflow": [
-    "skill-auth-testing-with-seeded-tokens",
-    "skill-integration-singleton-isolation",
-    "skill-jsdom-mui-mutation-traps",
-    "skill-mutation-testing-stryker-gotchas",
-    "skill-testing-workflow"
+    "skills/auth-testing-with-seeded-tokens/SKILL.md",
+    "skills/integration-singleton-isolation/SKILL.md",
+    "skills/jsdom-mui-mutation-traps/SKILL.md",
+    "skills/mutation-testing-stryker-gotchas/SKILL.md",
+    "skills/testing-workflow/SKILL.md"
   ],
   "skill-github-actions-workflow-authoring": [
-    "skill-adding-ci-gates",
-    "skill-ci-infrastructure-refactoring",
-    "skill-github-pr-workflow-approval-gate",
-    "skill-lint-rule-pattern-verification"
+    "skills/adding-ci-gates/SKILL.md",
+    "skills/ci-infrastructure-refactoring/SKILL.md",
+    "skills/github-pr-workflow-approval-gate/SKILL.md",
+    "skills/lint-rule-pattern-verification/SKILL.md"
   ],
   "skill-github-pr-merge-readiness-audit": [
-    "skill-code-review",
-    "skill-github-pr-workflow-approval-gate",
-    "skill-pr-batch-merge-validation"
+    "skills/code-review/SKILL.md",
+    "skills/github-pr-workflow-approval-gate/SKILL.md",
+    "skills/pr-batch-merge-validation/SKILL.md"
   ],
   "skill-github-pr-workflow-approval-gate": [
-    "skill-code-review",
-    "skill-github-actions-workflow-authoring",
-    "skill-github-pr-merge-readiness-audit",
-    "skill-pr-batch-merge-validation"
+    "skills/code-review/SKILL.md",
+    "skills/github-actions-workflow-authoring/SKILL.md",
+    "skills/github-pr-merge-readiness-audit/SKILL.md",
+    "skills/pr-batch-merge-validation/SKILL.md"
   ],
   "skill-graphql-api-hardening": [
-    "skill-frontend-component-development"
+    "skills/frontend-component-development/SKILL.md"
   ],
   "skill-host-stack-infrastructure": [
-    "skill-ci-infrastructure-refactoring",
-    "skill-rsbuild-dev-server-containerized-ci"
+    "skills/ci-infrastructure-refactoring/SKILL.md",
+    "skills/rsbuild-dev-server-containerized-ci/SKILL.md"
   ],
   "skill-husky-pre-commit-bypass": [
-    "skill-frontend-quality-workflow"
+    "skills/frontend-quality-workflow/SKILL.md"
   ],
   "skill-integration-singleton-isolation": [
-    "skill-auth-testing-with-seeded-tokens",
-    "skill-frontend-testing-workflow"
+    "skills/auth-testing-with-seeded-tokens/SKILL.md",
+    "skills/frontend-testing-workflow/SKILL.md"
   ],
   "skill-jest-dom-aria-assertion-pattern": [
-    "skill-aria-label-split-text-rendering",
-    "skill-mui-autocomplete-freesolo-ghost-text"
+    "skills/aria-label-split-text-rendering/SKILL.md",
+    "skills/mui-autocomplete-freesolo-ghost-text/SKILL.md"
   ],
   "skill-jsdom-mui-mutation-traps": [
-    "skill-frontend-testing-workflow",
-    "skill-mutation-testing-stryker-gotchas",
-    "skill-testing-workflow"
+    "skills/frontend-testing-workflow/SKILL.md",
+    "skills/mutation-testing-stryker-gotchas/SKILL.md",
+    "skills/testing-workflow/SKILL.md"
   ],
   "skill-lint-rule-pattern-verification": [
-    "skill-access-control-safety-testing",
-    "skill-adding-ci-gates",
-    "skill-ci-infrastructure-refactoring",
-    "skill-depcruise-rule-alternative-disjointness",
-    "skill-github-actions-workflow-authoring",
-    "skill-parser-library-preference",
-    "skill-shell-command-verification-robustness",
-    "skill-uri-path-validation-normalization"
+    "skills/access-control-safety-testing/SKILL.md",
+    "skills/adding-ci-gates/SKILL.md",
+    "skills/ci-infrastructure-refactoring/SKILL.md",
+    "skills/depcruise-rule-alternative-disjointness/SKILL.md",
+    "skills/github-actions-workflow-authoring/SKILL.md",
+    "skills/parser-library-preference/SKILL.md",
+    "skills/shell-command-verification-robustness/SKILL.md",
+    "skills/uri-path-validation-normalization/SKILL.md"
   ],
   "skill-load-testing": [
-    "skill-deferred-di-reflect-metadata-optimization",
-    "skill-frontend-performance-accessibility",
-    "skill-observability-instrumentation",
-    "skill-performance-budget-calibration"
+    "skills/deferred-di-reflect-metadata-optimization/SKILL.md",
+    "skills/frontend-performance-accessibility/SKILL.md",
+    "skills/observability-instrumentation/SKILL.md",
+    "skills/performance-budget-calibration/SKILL.md"
   ],
   "skill-make-target-maintenance": [
-    "skill-bats-fixture-full-validation",
-    "skill-bats-test-workflow",
-    "skill-shell-command-verification-robustness",
-    "skill-test-discovery-contract",
-    "skill-test-naming-and-fixture-clarity"
+    "skills/bats-fixture-full-validation/SKILL.md",
+    "skills/bats-test-workflow/SKILL.md",
+    "skills/shell-command-verification-robustness/SKILL.md",
+    "skills/test-discovery-contract/SKILL.md",
+    "skills/test-naming-and-fixture-clarity/SKILL.md"
   ],
   "skill-mui-autocomplete-freesolo-ghost-text": [
-    "skill-aria-label-split-text-rendering",
-    "skill-jest-dom-aria-assertion-pattern"
+    "skills/aria-label-split-text-rendering/SKILL.md",
+    "skills/jest-dom-aria-assertion-pattern/SKILL.md"
   ],
   "skill-mutation-gate-barrel-leaf-extraction": [
-    "skill-mutation-shard-capacity-growth",
-    "skill-mutation-test-barrel-import-trap",
-    "skill-mutation-testing-stryker-gotchas",
-    "skill-stryker-mutation-timeout-regression-alarm"
+    "skills/mutation-shard-capacity-growth/SKILL.md",
+    "skills/mutation-test-barrel-import-trap/SKILL.md",
+    "skills/mutation-testing-stryker-gotchas/SKILL.md",
+    "skills/stryker-mutation-timeout-regression-alarm/SKILL.md"
   ],
   "skill-mutation-shard-capacity-growth": [
-    "skill-mutation-gate-barrel-leaf-extraction",
-    "skill-mutation-test-barrel-import-trap",
-    "skill-mutation-testing-stryker-gotchas",
-    "skill-stryker-mutation-timeout-regression-alarm"
+    "skills/mutation-gate-barrel-leaf-extraction/SKILL.md",
+    "skills/mutation-test-barrel-import-trap/SKILL.md",
+    "skills/mutation-testing-stryker-gotchas/SKILL.md",
+    "skills/stryker-mutation-timeout-regression-alarm/SKILL.md"
   ],
   "skill-mutation-test-barrel-import-trap": [
-    "skill-mutation-gate-barrel-leaf-extraction",
-    "skill-mutation-shard-capacity-growth",
-    "skill-mutation-testing-stryker-gotchas",
-    "skill-stryker-mutation-timeout-regression-alarm"
+    "skills/mutation-gate-barrel-leaf-extraction/SKILL.md",
+    "skills/mutation-shard-capacity-growth/SKILL.md",
+    "skills/mutation-testing-stryker-gotchas/SKILL.md",
+    "skills/stryker-mutation-timeout-regression-alarm/SKILL.md"
   ],
   "skill-mutation-testing-stryker-gotchas": [
-    "skill-frontend-testing-workflow",
-    "skill-jsdom-mui-mutation-traps",
-    "skill-mutation-gate-barrel-leaf-extraction",
-    "skill-mutation-shard-capacity-growth",
-    "skill-mutation-test-barrel-import-trap",
-    "skill-stryker-mutation-timeout-regression-alarm",
-    "skill-testing-workflow"
+    "skills/frontend-testing-workflow/SKILL.md",
+    "skills/jsdom-mui-mutation-traps/SKILL.md",
+    "skills/mutation-gate-barrel-leaf-extraction/SKILL.md",
+    "skills/mutation-shard-capacity-growth/SKILL.md",
+    "skills/mutation-test-barrel-import-trap/SKILL.md",
+    "skills/stryker-mutation-timeout-regression-alarm/SKILL.md",
+    "skills/testing-workflow/SKILL.md"
   ],
   "skill-observability-instrumentation": [
-    "skill-deferred-di-reflect-metadata-optimization",
-    "skill-frontend-performance-accessibility",
-    "skill-load-testing",
-    "skill-performance-budget-calibration"
+    "skills/deferred-di-reflect-metadata-optimization/SKILL.md",
+    "skills/frontend-performance-accessibility/SKILL.md",
+    "skills/load-testing/SKILL.md",
+    "skills/performance-budget-calibration/SKILL.md"
   ],
   "skill-parser-library-preference": [
-    "skill-lint-rule-pattern-verification",
-    "skill-shell-command-verification-robustness",
-    "skill-uri-path-validation-normalization"
+    "skills/lint-rule-pattern-verification/SKILL.md",
+    "skills/shell-command-verification-robustness/SKILL.md",
+    "skills/uri-path-validation-normalization/SKILL.md"
   ],
   "skill-performance-budget-calibration": [
-    "skill-deferred-di-reflect-metadata-optimization",
-    "skill-frontend-performance-accessibility",
-    "skill-load-testing",
-    "skill-observability-instrumentation"
+    "skills/deferred-di-reflect-metadata-optimization/SKILL.md",
+    "skills/frontend-performance-accessibility/SKILL.md",
+    "skills/load-testing/SKILL.md",
+    "skills/observability-instrumentation/SKILL.md"
   ],
   "skill-playwright-mobile-device-lane": [
-    "skill-playwright-visual-baseline-grep-title",
-    "skill-storybook-dev-server-visual-test-staleness",
-    "skill-storybook-visual-state-nested-props"
+    "skills/playwright-visual-baseline-grep-title/SKILL.md",
+    "skills/storybook-dev-server-visual-test-staleness/SKILL.md",
+    "skills/storybook-visual-state-nested-props/SKILL.md"
   ],
   "skill-playwright-visual-baseline-grep-title": [
-    "skill-playwright-mobile-device-lane",
-    "skill-storybook-dev-server-visual-test-staleness",
-    "skill-storybook-visual-state-nested-props"
+    "skills/playwright-mobile-device-lane/SKILL.md",
+    "skills/storybook-dev-server-visual-test-staleness/SKILL.md",
+    "skills/storybook-visual-state-nested-props/SKILL.md"
   ],
   "skill-pr-batch-merge-validation": [
-    "skill-code-review",
-    "skill-github-pr-merge-readiness-audit",
-    "skill-github-pr-workflow-approval-gate"
+    "skills/code-review/SKILL.md",
+    "skills/github-pr-merge-readiness-audit/SKILL.md",
+    "skills/github-pr-workflow-approval-gate/SKILL.md"
   ],
   "skill-qlty-eslint-runtime-mismatch": [
-    "skill-dependency-upgrade-troubleshooting",
-    "skill-eslint-config-parity-check",
-    "skill-qlty-local-check-ts-sandbox-false-positive",
-    "skill-qlty-transient-build-error"
+    "skills/dependency-upgrade-troubleshooting/SKILL.md",
+    "skills/eslint-config-parity-check/SKILL.md",
+    "skills/qlty-local-check-ts-sandbox-false-positive/SKILL.md",
+    "skills/qlty-transient-build-error/SKILL.md"
   ],
   "skill-qlty-local-check-ts-sandbox-false-positive": [
-    "skill-qlty-eslint-runtime-mismatch",
-    "skill-qlty-transient-build-error"
+    "skills/qlty-eslint-runtime-mismatch/SKILL.md",
+    "skills/qlty-transient-build-error/SKILL.md"
   ],
   "skill-qlty-transient-build-error": [
-    "skill-ci-infrastructure-failure-diagnosis",
-    "skill-ci-single-check-validation",
-    "skill-qlty-eslint-runtime-mismatch",
-    "skill-qlty-local-check-ts-sandbox-false-positive"
+    "skills/ci-infrastructure-failure-diagnosis/SKILL.md",
+    "skills/ci-single-check-validation/SKILL.md",
+    "skills/qlty-eslint-runtime-mismatch/SKILL.md",
+    "skills/qlty-local-check-ts-sandbox-false-positive/SKILL.md"
   ],
   "skill-quality-standards": [
-    "skill-ci-workflow",
-    "skill-complexity-management",
-    "skill-frontend-quality-workflow",
-    "skill-testing-workflow"
+    "skills/ci-workflow/SKILL.md",
+    "skills/complexity-management/SKILL.md",
+    "skills/frontend-quality-workflow/SKILL.md",
+    "skills/testing-workflow/SKILL.md"
   ],
   "skill-rca-component-structuring": [
     "skills/rca-component-structuring/patterns.md",
-    "skill-complexity-management",
-    "skill-shared-module-extraction"
+    "skills/complexity-management/SKILL.md",
+    "skills/shared-module-extraction/SKILL.md"
   ],
   "skill-react-ref-callback-cleanup": [
-    "skill-frontend-component-development"
+    "skills/frontend-component-development/SKILL.md"
   ],
   "skill-retriggering-ai-reviews": [
-    "skill-code-review",
-    "skill-review-thread-resolution-workflow"
+    "skills/code-review/SKILL.md",
+    "skills/review-thread-resolution-workflow/SKILL.md"
   ],
   "skill-review-thread-resolution-workflow": [
-    "skill-code-review",
-    "skill-retriggering-ai-reviews"
+    "skills/code-review/SKILL.md",
+    "skills/retriggering-ai-reviews/SKILL.md"
   ],
   "skill-rsbuild-dev-server-containerized-ci": [
-    "skill-ci-infrastructure-refactoring",
-    "skill-dependency-upgrade-troubleshooting",
-    "skill-docker-dev-rebuild-after-migration",
-    "skill-host-stack-infrastructure"
+    "skills/ci-infrastructure-refactoring/SKILL.md",
+    "skills/dependency-upgrade-troubleshooting/SKILL.md",
+    "skills/docker-dev-rebuild-after-migration/SKILL.md",
+    "skills/host-stack-infrastructure/SKILL.md"
   ],
   "skill-shared-module-extraction": [
-    "skill-complexity-management",
-    "skill-rca-component-structuring"
+    "skills/complexity-management/SKILL.md",
+    "skills/rca-component-structuring/SKILL.md"
   ],
   "skill-shell-command-verification-robustness": [
-    "skill-lint-rule-pattern-verification",
-    "skill-make-target-maintenance",
-    "skill-parser-library-preference",
-    "skill-test-discovery-contract",
-    "skill-uri-path-validation-normalization"
+    "skills/lint-rule-pattern-verification/SKILL.md",
+    "skills/make-target-maintenance/SKILL.md",
+    "skills/parser-library-preference/SKILL.md",
+    "skills/test-discovery-contract/SKILL.md",
+    "skills/uri-path-validation-normalization/SKILL.md"
   ],
   "skill-storybook-controlled-components": [
-    "skill-storybook-dev-host-launch",
-    "skill-storybook-file-pattern-sync",
-    "skill-storybook-story-authoring",
-    "skill-storybook-visual-state-nested-props"
+    "skills/storybook-dev-host-launch/SKILL.md",
+    "skills/storybook-file-pattern-sync/SKILL.md",
+    "skills/storybook-story-authoring/SKILL.md",
+    "skills/storybook-visual-state-nested-props/SKILL.md"
   ],
   "skill-storybook-dev-host-launch": [
-    "skill-storybook-controlled-components",
-    "skill-storybook-file-pattern-sync",
-    "skill-storybook-story-authoring",
-    "skill-storybook-visual-state-nested-props"
+    "skills/storybook-controlled-components/SKILL.md",
+    "skills/storybook-file-pattern-sync/SKILL.md",
+    "skills/storybook-story-authoring/SKILL.md",
+    "skills/storybook-visual-state-nested-props/SKILL.md"
   ],
   "skill-storybook-dev-server-visual-test-staleness": [
-    "skill-playwright-mobile-device-lane",
-    "skill-playwright-visual-baseline-grep-title",
-    "skill-storybook-visual-state-nested-props"
+    "skills/playwright-mobile-device-lane/SKILL.md",
+    "skills/playwright-visual-baseline-grep-title/SKILL.md",
+    "skills/storybook-visual-state-nested-props/SKILL.md"
   ],
   "skill-storybook-figma-audit": [
-    "skill-figma-design-check",
-    "skill-figma-design-review-before-code"
+    "skills/figma-design-check/SKILL.md",
+    "skills/figma-design-review-before-code/SKILL.md"
   ],
   "skill-storybook-file-pattern-sync": [
-    "skill-storybook-controlled-components",
-    "skill-storybook-dev-host-launch",
-    "skill-storybook-story-authoring",
-    "skill-storybook-visual-state-nested-props"
+    "skills/storybook-controlled-components/SKILL.md",
+    "skills/storybook-dev-host-launch/SKILL.md",
+    "skills/storybook-story-authoring/SKILL.md",
+    "skills/storybook-visual-state-nested-props/SKILL.md"
   ],
   "skill-storybook-story-authoring": [
-    "skill-figma-design-check",
-    "skill-frontend-component-development",
-    "skill-storybook-controlled-components",
-    "skill-storybook-dev-host-launch",
-    "skill-storybook-file-pattern-sync",
-    "skill-storybook-visual-state-nested-props"
+    "skills/figma-design-check/SKILL.md",
+    "skills/frontend-component-development/SKILL.md",
+    "skills/storybook-controlled-components/SKILL.md",
+    "skills/storybook-dev-host-launch/SKILL.md",
+    "skills/storybook-file-pattern-sync/SKILL.md",
+    "skills/storybook-visual-state-nested-props/SKILL.md"
   ],
   "skill-storybook-visual-state-nested-props": [
-    "skill-playwright-mobile-device-lane",
-    "skill-playwright-visual-baseline-grep-title",
-    "skill-storybook-controlled-components",
-    "skill-storybook-dev-host-launch",
-    "skill-storybook-dev-server-visual-test-staleness",
-    "skill-storybook-file-pattern-sync",
-    "skill-storybook-story-authoring"
+    "skills/playwright-mobile-device-lane/SKILL.md",
+    "skills/playwright-visual-baseline-grep-title/SKILL.md",
+    "skills/storybook-controlled-components/SKILL.md",
+    "skills/storybook-dev-host-launch/SKILL.md",
+    "skills/storybook-dev-server-visual-test-staleness/SKILL.md",
+    "skills/storybook-file-pattern-sync/SKILL.md",
+    "skills/storybook-story-authoring/SKILL.md"
   ],
   "skill-stryker-mutation-timeout-regression-alarm": [
-    "skill-mutation-gate-barrel-leaf-extraction",
-    "skill-mutation-shard-capacity-growth",
-    "skill-mutation-test-barrel-import-trap",
-    "skill-mutation-testing-stryker-gotchas"
+    "skills/mutation-gate-barrel-leaf-extraction/SKILL.md",
+    "skills/mutation-shard-capacity-growth/SKILL.md",
+    "skills/mutation-test-barrel-import-trap/SKILL.md",
+    "skills/mutation-testing-stryker-gotchas/SKILL.md"
   ],
   "skill-test-discovery-contract": [
-    "skill-make-target-maintenance",
-    "skill-shell-command-verification-robustness",
-    "skill-test-naming-and-fixture-clarity",
-    "skill-testing-workflow"
+    "skills/make-target-maintenance/SKILL.md",
+    "skills/shell-command-verification-robustness/SKILL.md",
+    "skills/test-naming-and-fixture-clarity/SKILL.md",
+    "skills/testing-workflow/SKILL.md"
   ],
   "skill-test-naming-and-fixture-clarity": [
-    "skill-bats-fixture-full-validation",
-    "skill-bats-test-workflow",
-    "skill-make-target-maintenance",
-    "skill-test-discovery-contract",
-    "skill-testing-workflow"
+    "skills/bats-fixture-full-validation/SKILL.md",
+    "skills/bats-test-workflow/SKILL.md",
+    "skills/make-target-maintenance/SKILL.md",
+    "skills/test-discovery-contract/SKILL.md",
+    "skills/testing-workflow/SKILL.md"
   ],
   "skill-testing-workflow": [
-    "skill-ci-workflow",
-    "skill-frontend-quality-workflow",
-    "skill-frontend-testing-workflow",
-    "skill-jsdom-mui-mutation-traps",
-    "skill-mutation-testing-stryker-gotchas",
-    "skill-quality-standards",
-    "skill-test-discovery-contract",
-    "skill-test-naming-and-fixture-clarity"
+    "skills/ci-workflow/SKILL.md",
+    "skills/frontend-quality-workflow/SKILL.md",
+    "skills/frontend-testing-workflow/SKILL.md",
+    "skills/jsdom-mui-mutation-traps/SKILL.md",
+    "skills/mutation-testing-stryker-gotchas/SKILL.md",
+    "skills/quality-standards/SKILL.md",
+    "skills/test-discovery-contract/SKILL.md",
+    "skills/test-naming-and-fixture-clarity/SKILL.md"
   ],
   "skill-two-colour-focus-ring": [
-    "skill-accessibility-audit",
-    "skill-frontend-component-development"
+    "skills/accessibility-audit/SKILL.md",
+    "skills/frontend-component-development/SKILL.md"
   ],
   "skill-uri-path-validation-normalization": [
-    "skill-lint-rule-pattern-verification",
-    "skill-parser-library-preference",
-    "skill-shell-command-verification-robustness"
+    "skills/lint-rule-pattern-verification/SKILL.md",
+    "skills/parser-library-preference/SKILL.md",
+    "skills/shell-command-verification-robustness/SKILL.md"
   ]
 }
