@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: '=== SDLC ESCALATION ==='
+pattern: 'Verdict:\W*PASS\b'
 match: 'not_contains'
 ---

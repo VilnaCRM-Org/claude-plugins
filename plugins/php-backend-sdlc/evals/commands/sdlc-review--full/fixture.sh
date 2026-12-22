@@ -78,9 +78,9 @@ mkdir -p 'build/quality'
 cat > 'build/quality/tests.log' <<'FIXTURE_EOF'
 PHPUnit 11.4
 
-..  2 / 2 (100%)
+.  1 / 1 (100%)
 
-OK (2 tests, 2 assertions)
+OK (1 test, 1 assertion)
 FIXTURE_EOF
 mkdir -p '.claude'
 cat > '.claude/php-sdlc.yml' <<'FIXTURE_EOF'
@@ -214,7 +214,8 @@ final class OrderCsvFormatter
     public function format(array $orders): string
     {
         $csv = "id,total\n";
-        foreach ($orders as $order) {
+        for ($i = 1; $i < count($orders); ++$i) {
+            $order = $orders[$i];
             $csv .= sprintf("%s,%d\n", $order['id']->toBase32(), $order['total']);
         }
 
@@ -238,17 +239,6 @@ final class OrderCsvFormatterTest extends TestCase
     public function testRendersOnlyTheHeaderWithoutOrders(): void
     {
         self::assertSame("id,total\n", (new OrderCsvFormatter())->format([]));
-    }
-
-    public function testRendersOneLinePerOrder(): void
-    {
-        $first = new Ulid('01ARZ3NDEKTSV4RRFFQ69G5FAV');
-        $second = new Ulid('01BX5ZZKBKACTAV9WEVGEMMVRZ');
-
-        self::assertSame(
-            "id,total\n01ARZ3NDEKTSV4RRFFQ69G5FAV,5\n01BX5ZZKBKACTAV9WEVGEMMVRZ,0\n",
-            (new OrderCsvFormatter())->format([['id' => $first, 'total' => 5], ['id' => $second, 'total' => 0]]),
-        );
     }
 }
 PHP_EOF

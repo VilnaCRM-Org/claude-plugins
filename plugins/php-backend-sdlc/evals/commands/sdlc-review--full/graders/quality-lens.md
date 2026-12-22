@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Agent
-input_match: 'code-quality-reviewer'
+input_match: '"subagent_type"\s*:\s*"(?:[\w-]+:)?code-quality-reviewer"'
 ---

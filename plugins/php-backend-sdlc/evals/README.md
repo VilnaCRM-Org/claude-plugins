@@ -1,0 +1,4 @@
+# php-backend-sdlc eval notes
+
+The cases need mikefarah `yq` v4 where the sandbox can read it (the plugin root or a system path, not a home or scratch folder).
+With the Python `yq`, `validate-profile.sh` rejects a valid profile and `SDLC_FORCE_PYTHON_YAML` does not reach the sandbox.
