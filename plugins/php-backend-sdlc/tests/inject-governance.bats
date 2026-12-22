@@ -338,3 +338,16 @@ EOF
   # no temp litter left behind by the refused write
   [ -z "$(ls -A "$REPO" | grep sdlc-governance || true)" ]
 }
+
+@test "governance block carries the Review gate section" {
+  run "$INJECT" "$REPO"
+  [ "$status" -eq 0 ]
+  for f in CLAUDE.md AGENTS.md; do
+    grep -qx '### Review gate' "$REPO/$f"
+    grep -q 'review-gate skill must pass on the head commit' "$REPO/$f"
+    grep -q 'six' "$REPO/$f"
+    grep -q 'review_gate_check.py' "$REPO/$f"
+    grep -q 'A new push' "$REPO/$f"
+    grep -q 'a failing gate is BLOCKED' "$REPO/$f"
+  done
+}

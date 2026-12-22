@@ -25,6 +25,8 @@ claude plugin install devops-sdlc@vilnacrm-plugins
 ```text
 .claude-plugin/marketplace.json   # marketplace manifest
 plugins/<name>/                   # one directory per plugin
+shared/review-gate/               # single source of the shared reviewer gate
+tools/                            # repository tooling (review-gate sync, plugin quality)
 docs/superpowers/specs/           # design documents
 ```
 
@@ -33,6 +35,7 @@ docs/superpowers/specs/           # design documents
 Plugins follow the [Claude Code plugin format](https://docs.claude.com/en/docs/claude-code/plugins):
 `.claude-plugin/plugin.json` plus `commands/`, `agents/`, `skills/`, `hooks/`, `scripts/`.
 Open an issue before submitting a new plugin or a major change.
+The shared reviewer gate lives in `shared/review-gate/`: edit it there and run `python3 tools/review-gate/sync.py --write` instead of editing a plugin's copy.
 
 ## Plugin evals
 
@@ -50,7 +53,7 @@ is current and passing. See the [setup guide](tools/plugin-evals/README.md).
 
 ## DevOps automation
 
-[devops-sdlc](plugins/devops-sdlc/README.md) version 0.2.0 covers the Kubernetes platform: Helm, Kustomize, Argo CD and Argo Rollouts delivery, GO Feature Flag, k3d with Tilt and the Pulumi hosting layer. Its release is gated by the plugin release gate.
+[devops-sdlc](plugins/devops-sdlc/README.md) version 0.3.0 covers the Kubernetes platform: Helm, Kustomize, Argo CD and Argo Rollouts delivery, GO Feature Flag, k3d with Tilt and the Pulumi hosting layer. Its release is gated by the plugin release gate.
 It also covers the infrastructure: Contabo k3s and Cloudflare hosting, CloudNativePG PostgreSQL, Kafka and Valkey data services, VictoriaMetrics and VictoriaLogs observability, backup and recovery, supply chain, and the component and best-practice catalog.
 It takes one issue through BMAD planning, BMALPH implementation, independent review, QA, CI repair and a pull request marked ready, and ends every run with one result record.
 Its behavioral simulator can use an authenticated Claude or Codex CLI through a no-tool adapter; Codex receives explicit Markdown context and does not natively load the Claude plugin.

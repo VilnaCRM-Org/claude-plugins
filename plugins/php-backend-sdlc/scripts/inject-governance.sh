@@ -61,6 +61,13 @@ raise-only: score thresholds (phpinsights, infection MSI) may be raised
 above the shipped defaults, and the deptrac/psalm violation ceilings stay
 at 0. Never lower them — \`validate-profile.sh\` rejects lowered values.
 
+### Review gate
+
+Before any finish step (marking a PR ready, reporting a task done, posting
+a close-out), the review-gate skill must pass on the head commit: six
+independent reviewers, verified by review_gate_check.py. A new push
+requires a rerun; a failing gate is BLOCKED.
+
 ### Container-only execution
 
 Run all build, test, and quality commands inside the project containers

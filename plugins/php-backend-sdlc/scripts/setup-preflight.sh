@@ -12,7 +12,8 @@
 # toolchain (jq or python3) that ai-review-loop.sh, fr-nfr-gate.sh,
 # get-pr-comments.sh and generate-profile.sh hard-depend on for parsing
 # claude/gh JSON — without it those scripts fail mid-loop with a
-# misleading diagnosis instead of at setup.
+# misleading diagnosis instead of at setup. Finally python3 >= 3.10, which
+# the review gate's review_gate_check.py requires even when jq and yq pass.
 #
 # Default mode aborts on the FIRST failing check, printing its named
 # remediation, so /sdlc-setup can halt early with one actionable error.
@@ -168,6 +169,20 @@ elif command -v python3 >/dev/null 2>&1; then
 else
   record FAIL "json-toolchain" "neither jq nor python3 is available" \
     "install jq (https://jqlang.github.io/jq/) or python3"
+fi
+
+# --- 9. python3 >= 3.10 (review gate checker) -----------------------------------
+# The shared review gate's review_gate_check.py needs python3 >= 3.10. The
+# toolchain checks above pass with yq + jq and no python3, which would leave
+# the blocking finish step unable to run, so verify it here.
+if ! command -v python3 >/dev/null 2>&1; then
+  record FAIL "python3-version" "python3 is not installed (review gate needs >= 3.10)" \
+    "install python3 >= 3.10 (https://www.python.org/downloads/)"
+elif python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+  record PASS "python3-version" "python3 >= 3.10 available" "-"
+else
+  record FAIL "python3-version" "python3 is older than 3.10 (review gate needs >= 3.10)" \
+    "install python3 >= 3.10 (https://www.python.org/downloads/)"
 fi
 
 # --- report table --------------------------------------------------------------

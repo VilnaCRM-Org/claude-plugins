@@ -168,10 +168,15 @@ def unknown_scripts(text: str, root: pathlib.Path) -> list[str]:
     known = {p.name for p in (root / "scripts").glob("*.py")}
     known |= {p.name for p in (root / "tests").glob("*.py")}
     known |= {p.name for p in (root / "tests/ledger_reference").glob("*.py")}
+    # The synced review-gate skill ships its checker beside its own SKILL.md.
+    own = list((root / "skills").glob("*/scripts/*.py"))
+    known |= {p.name for p in own}
     bad = []
     for token in sorted({a or b for a, b in SCRIPT_TOKEN.findall(text)}):
         if "/" in token:
-            if not (root / token).is_file():
+            if not (root / token).is_file() and not list(
+                (root / "skills").glob(f"*/{token}")
+            ):
                 bad.append(token)
         elif token not in known:
             bad.append(token)
@@ -242,7 +247,7 @@ class TokenTests(unittest.TestCase):
         self.assertEqual(missing, [])
 
     def test_every_named_command_exists(self) -> None:
-        self.assertEqual(len(list((PLUGIN / "commands").glob("*.md"))), 8)
+        self.assertEqual(len(list((PLUGIN / "commands").glob("*.md"))), 9)
         missing = [
             f"{path.relative_to(PLUGIN)}: {token}"
             for path in documents()
@@ -372,7 +377,7 @@ class IndexTests(unittest.TestCase):
         )
         names = [p.parent.name for p in (PLUGIN / "skills").glob("*/SKILL.md")]
         names += [p.stem for p in (PLUGIN / "agents").glob("*.md")]
-        self.assertEqual(len(names), 41)
+        self.assertEqual(len(names), 48)
         self.assertEqual([n for n in names if n not in guides], [])
 
 

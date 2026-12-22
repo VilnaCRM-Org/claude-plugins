@@ -20,7 +20,8 @@ The command runs the following in order, aborting on the first hard failure.
 1. **Preflight** — runs `scripts/setup-preflight.sh --report`. Checks the git
    work tree, the `claude` and `gh` CLIs (with version floors), `gh`
    authentication, the bmalph version/doctor state, the YAML toolchain
-   (`yq` or `python3` + PyYAML), and the JSON toolchain (`jq` or `python3`).
+   (`yq` or `python3` + PyYAML), the JSON toolchain (`jq` or `python3`), and
+   `python3` ≥ 3.10 for the review gate checker.
    On any FAIL the command aborts before
    touching the repository (see [failing preflight](#what-a-failing-preflight-looks-like)).
 2. **BMAD bootstrap (fresh repo only)** — if `_bmad/` is absent, runs
@@ -76,6 +77,12 @@ The allowlist written in step 6 is:
 it and nothing in this plugin defaults to it. See
 [Permissions](permissions.md) for the full policy.
 
+Step 6 also merges the review-gate checker into the git-ignored
+`.claude/settings.local.json`, two entries for the one script at its absolute
+plugin path (`Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)`
+and its quoted spelling) and never a blanket `python3` rule; see
+[Permissions](permissions.md). Re-run `/sdlc-setup` after a plugin update.
+
 ## `--refresh` semantics
 
 - **Without `--refresh`** (default): an existing `.claude/php-sdlc.yml` is
@@ -118,5 +125,6 @@ action.
 
 Setup is complete when `setup-preflight.sh` exits 0, `validate-profile.sh`
 exits 0, the governance block exists in `CLAUDE.md` and `AGENTS.md`, and
-`.claude/settings.json` carries the four allowlist entries. After that the
+`.claude/settings.json` carries the four allowlist entries (and
+`.claude/settings.local.json` the two review-gate checker entries). After that the
 repository is ready for `/sdlc` and the per-stage commands.

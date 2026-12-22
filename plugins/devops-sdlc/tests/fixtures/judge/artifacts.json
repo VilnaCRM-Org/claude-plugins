@@ -1,11 +1,12 @@
 {
-  "description": "Artifact paths the prompt and behavior judges evaluate once the retiring components are gone (Story 7.1): 8 commands, 10 agents, 31 skills, 2 guides.",
+  "description": "Artifact paths the prompt and behavior judges evaluate once the retiring components are gone (Story 7.1): 9 commands, 16 agents, 32 skills, 2 guides.",
   "commands": [
     "commands/do-sdlc-finish-pr.md",
     "commands/do-sdlc-implement.md",
     "commands/do-sdlc-issue.md",
     "commands/do-sdlc-plan.md",
     "commands/do-sdlc-qa.md",
+    "commands/do-sdlc-review-gate.md",
     "commands/do-sdlc-review.md",
     "commands/do-sdlc-setup.md",
     "commands/do-sdlc.md"
@@ -13,6 +14,12 @@
   "agents": [
     "agents/ci-fixer.md",
     "agents/fr-nfr-reviewer.md",
+    "agents/gate-architecture-reviewer.md",
+    "agents/gate-code-reviewer.md",
+    "agents/gate-fr-nfr-reviewer.md",
+    "agents/gate-performance-reviewer.md",
+    "agents/gate-qa-ops-reviewer.md",
+    "agents/gate-security-reviewer.md",
     "agents/k8s-qa-tester.md",
     "agents/k8s-quality-reviewer.md",
     "agents/platform-implementer.md",
@@ -51,6 +58,7 @@
     "skills/postgres-platform/SKILL.md",
     "skills/progressive-delivery/SKILL.md",
     "skills/python-pulumi/SKILL.md",
+    "skills/review-gate/SKILL.md",
     "skills/security-iam/SKILL.md",
     "skills/supply-chain/SKILL.md",
     "skills/zero-downtime-database/SKILL.md"

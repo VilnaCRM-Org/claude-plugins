@@ -628,8 +628,8 @@ def assess_artifact(
 def expected_artifacts(root: Path = PLUGIN) -> int:
     """The 0.1.0 artifact count minus the retired plus the additions on disk.
 
-    The retiring components leave together in Story 7.1: all present (51 plus the
-    retiring count) or all absent (51), never a mixture.
+    The retiring components leave together in Story 7.1: all present (59 plus the
+    retiring count) or all absent (59), never a mixture.
     """
     manifest = component_state.load_manifest()
     retiring = [(root / entry["path"]).is_file() for entry in manifest["retiring"]]

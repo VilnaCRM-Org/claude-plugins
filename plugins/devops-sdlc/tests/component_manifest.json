@@ -127,6 +127,54 @@
       "epic": 8
     },
     {
+      "path": "skills/review-gate/SKILL.md",
+      "kind": "skill",
+      "story": "9.1",
+      "epic": 9
+    },
+    {
+      "path": "agents/gate-fr-nfr-reviewer.md",
+      "kind": "agent",
+      "story": "9.1",
+      "epic": 9
+    },
+    {
+      "path": "agents/gate-code-reviewer.md",
+      "kind": "agent",
+      "story": "9.1",
+      "epic": 9
+    },
+    {
+      "path": "agents/gate-security-reviewer.md",
+      "kind": "agent",
+      "story": "9.1",
+      "epic": 9
+    },
+    {
+      "path": "agents/gate-performance-reviewer.md",
+      "kind": "agent",
+      "story": "9.1",
+      "epic": 9
+    },
+    {
+      "path": "agents/gate-architecture-reviewer.md",
+      "kind": "agent",
+      "story": "9.1",
+      "epic": 9
+    },
+    {
+      "path": "agents/gate-qa-ops-reviewer.md",
+      "kind": "agent",
+      "story": "9.1",
+      "epic": 9
+    },
+    {
+      "path": "commands/do-sdlc-review-gate.md",
+      "kind": "command",
+      "story": "9.1",
+      "epic": 9
+    },
+    {
       "path": "agents/k8s-quality-reviewer.md",
       "kind": "agent",
       "story": "5.7",

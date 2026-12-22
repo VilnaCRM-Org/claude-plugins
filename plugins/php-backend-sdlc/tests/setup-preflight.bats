@@ -44,7 +44,7 @@ SCRIPT_DEPS="bash git grep sort head dirname env"
 @test "all-pass: exit 0, every check reports PASS" {
   run "$PREFLIGHT"
   [ "$status" -eq 0 ]
-  for check in git-repo claude-cli gh-cli gh-auth bmalph bmalph-doctor yaml-toolchain json-toolchain; do
+  for check in git-repo claude-cli gh-cli gh-auth bmalph bmalph-doctor yaml-toolchain json-toolchain python3-version; do
     [[ "$output" == *"PASS: $check"* ]]
   done
   [[ "$output" == *"preflight OK"* ]]
@@ -193,6 +193,36 @@ SCRIPT_DEPS="bash git grep sort head dirname env"
   PATH="$sandbox" run "$PREFLIGHT" --report
   [[ "$output" =~ json-toolchain[[:space:]]+PASS ]]
   [[ "$output" == *"python3 available"* ]]
+}
+
+@test "python3 older than 3.10: FAIL python3-version with remediation" {
+  # stub python3 that reports an old interpreter for the version probe only
+  old="$BATS_TEST_TMPDIR/oldpy"
+  mkdir -p "$old"
+  real="$(command -v python3)"
+  printf '#!/usr/bin/env bash\ncase "$*" in *version_info*) exit 1 ;; esac\nexec "%s" "$@"\n' "$real" > "$old/python3"
+  chmod +x "$old/python3"
+  # shellcheck disable=SC2086
+  sandbox="$(sandbox_path $SCRIPT_DEPS claude gh bmalph jq python3)"
+  rm "$sandbox/python3"
+  ln -s "$old/python3" "$sandbox/python3"
+  PATH="$sandbox" run "$PREFLIGHT" --report
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ python3-version[[:space:]]+FAIL ]]
+  [[ "$output" == *"python3 >= 3.10"* ]]
+}
+
+@test "python3 missing with yq and jq present: FAIL python3-version" {
+  if ! command -v yq >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+    skip "yq and jq needed to isolate the python3-version failure"
+  fi
+  # shellcheck disable=SC2086
+  sandbox="$(sandbox_path $SCRIPT_DEPS claude gh bmalph yq jq)"
+  PATH="$sandbox" run "$PREFLIGHT" --report
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ yaml-toolchain[[:space:]]+PASS ]]
+  [[ "$output" =~ json-toolchain[[:space:]]+PASS ]]
+  [[ "$output" =~ python3-version[[:space:]]+FAIL ]]
 }
 
 @test "--report with multiple failures lists every FAIL row, exit 1" {
