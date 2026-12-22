@@ -35,6 +35,7 @@ target-version = "py310"
 # markdown/shell/JSON.
 include = [
     "tools/plugin-quality/**/*.py",
+    "tools/plugin-evals/**/*.py",
     "tools/security-audit-validation/**/*.py",
     "plugins/devops-sdlc/**/*.py",
 ]
@@ -54,8 +55,12 @@ max-complexity = 10
 
 [tool.coverage.run]
 branch = true
-source = ["tools/plugin-quality/lint", "tools/plugin-quality/judge"]
-omit = ["tools/plugin-quality/tests/*"]
+source = [
+    "tools/plugin-quality/lint",
+    "tools/plugin-quality/judge",
+    "tools/plugin-evals",
+]
+omit = ["tools/plugin-quality/tests/*", "tools/plugin-evals/tests/*"]
 
 [tool.coverage.report]
 show_missing = true
@@ -72,5 +77,10 @@ exclude_lines = [
 # (importing subprocess) is benign repo-wide; B603 (the subprocess call) is NOT
 # globally skipped — it is suppressed precisely at the single call site with an
 # inline `# nosec B603` so any future, unreviewed subprocess use is still flagged.
-targets = ["tools/plugin-quality/lint", "tools/plugin-quality/judge"]
+targets = [
+    "tools/plugin-quality/lint",
+    "tools/plugin-quality/judge",
+    "tools/plugin-evals",
+]
+exclude_dirs = ["tools/plugin-evals/tests"]
 skips = ["B404"]
