@@ -89,6 +89,7 @@ python3 tools/plugin-evals/run_suite.py --validate                  # free load 
 | `--model` | `sonnet` (or `PLUGIN_EVAL_MODEL`) | the model under test |
 | `--judge-model` | `haiku` (or `PLUGIN_EVAL_JUDGE_MODEL`) | the grader; another model family |
 | `--max-cost-usd` | 12 changed or core; 5 case; 1.5 x estimate, at least 5, full or layer | cap for this call, at list price |
+| `--yes` | off | answer the question `--full` asks, and `--layer` above an estimate of $12 |
 | `--rerun` | off | also run cases whose recorded result is current |
 | `--trust-branch` | off | you have read a branch with commits by others |
 | `--runs 1` or `2` | 3 | exploratory: nothing is read from or saved to progress or records |
@@ -181,7 +182,8 @@ start when it holds one of these tools. On macOS none of this has been verified.
   `trigger-rate gate: full pass needed`: the gate has not passed. That alone does
   not fail a pull request, but it fails a release:
   `check_record.py --release <name>`, run on tag builds, needs every trigger and
-  quiet case measured as it is now.
+  quiet case measured as it is now. Its `--layer trigger` run asks before it
+  starts when it is dear; adding `--yes` is the owner's decision.
 - A plugin without a record only gets a "not measured yet" warning. Once `main`
   has a record, deleting it, or dropping or demoting a promoted case that still
   exists, fails.
@@ -205,7 +207,8 @@ sides and keeps, per case, the result that is current. Then check the file and
 is refreshed: running all trigger layers costs about $120. It is its own pull
 request: change `claude-version`, check
 `run_suite.py --validate`, then run `--core` and `--layer trigger` for each
-plugin. A full pass is needed only when the owner decides to refresh the
+plugin (`--yes`, which skips the question before a dear run, only when the owner
+decides so). A full pass is needed only when the owner decides to refresh the
 baseline. Until then a CLI difference to a baseline is a warning; a different
 worker or judge model fails. After a model change, accept the new baseline in its
 own pull request with

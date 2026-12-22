@@ -48,6 +48,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 # 12 covers a run of every trigger case that a new description can move.
 BUDGETS = {"changed": 12.0, "core": 12.0, "case": 5.0}
 FULL_FLOOR = 5.0
+# A layer's cap follows its estimate, so above this it asks first.
+LAYER_ASKS_ABOVE = 12.0
 # Measured list-price averages per run (plan: Usage), judge included.
 COST_WITH = 0.12
 COST_WITHOUT = 0.05
@@ -643,17 +645,23 @@ def _cap(args: argparse.Namespace, total: float) -> float:
 
 
 def _confirm(args: argparse.Namespace, selected: list, total: float) -> float:
-    """The cap for this call; --full asks before it spends the estimate."""
+    """The cap for this call; --full and a dear --layer ask first."""
     cap = args.max_cost_usd if args.max_cost_usd is not None else _cap(args, total)
     print(f"estimate: ${total:.2f} at list price, cap ${cap:.2f}")
     if any(_is_unpriced(c) for _, cases in selected for c in cases):
         print("  agent, full command and end-to-end prices are not measured yet")
     if total > cap:
         print("WARNING: the estimate is above the cap; the run will stop early")
-    if args.full and not args.yes:
-        if input("Run the full suite? [y/N] ").strip().lower() != "y":
-            raise EvalError("not confirmed")
+    _ask(args, total)
     return cap
+
+
+def _ask(args: argparse.Namespace, total: float) -> None:
+    if args.yes or not (args.full or (args.layer and total > LAYER_ASKS_ABOVE)):
+        return
+    what = f"every {args.layer} case" if args.layer else "the full suite"
+    if input(f"Run {what}? [y/N] ").strip().lower() != "y":
+        raise EvalError("not confirmed")
 
 
 def _prepare(args: argparse.Namespace, selected: list) -> _runner.Settings:

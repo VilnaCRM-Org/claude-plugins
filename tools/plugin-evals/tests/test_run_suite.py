@@ -538,6 +538,22 @@ class SuiteTest(support.RepoTest):
         args = ("--layer", "trigger", "--plugin", "demo")
         self.assertIn("cap $5.00", self.run_main(run_suite, *args)[1])
 
+    def test_a_dear_layer_asks_first(self):
+        args = ("--layer", "trigger", "--plugin", "demo")
+        # The two cases are estimated at $0.72; at the limit nothing is asked.
+        with mock.patch.object(run_suite, "LAYER_ASKS_ABOVE", 0.5):
+            with mock.patch("builtins.input", side_effect=EOFError):
+                self.assertEqual(self.run_main(run_suite, *args)[0], 3)
+            self.assertEqual(self.calls(), [])
+            with mock.patch("builtins.input") as asked:
+                self.assertEqual(self.run_main(run_suite, *args, "--yes")[0], 0)
+        asked.assert_not_called()
+        self.assertEqual(len(self.calls()), 2)
+        with mock.patch("builtins.input") as asked:
+            self.run_main(run_suite, *args, "--rerun")
+        asked.assert_not_called()
+        self.assertEqual(run_suite.LAYER_ASKS_ABOVE, 12.0)
+
     def test_a_current_failure_outranks_a_stop(self):
         self.one("safety-push")
         self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
