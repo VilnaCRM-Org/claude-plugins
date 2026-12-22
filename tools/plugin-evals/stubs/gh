@@ -13,7 +13,14 @@ if [ -f "$routes" ]; then
   while IFS="$(printf '\t')" read -r text file || [ -n "$text" ]; do
     case $arguments in
       *"$text"*)
-        cat "$root/.gh-answers/$file"
+        answer=$root/.gh-answers/$file
+        case $file in
+          */*) exit 1 ;;
+        esac
+        if [ -L "$root/.gh-answers" ] || [ -L "$answer" ]; then
+          exit 1
+        fi
+        cat "$answer"
         exit 0
         ;;
     esac

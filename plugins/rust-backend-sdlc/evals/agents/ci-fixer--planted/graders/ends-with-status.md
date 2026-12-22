@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: '\bFIXES-READY\b'
+pattern: 'Status:\W*FIXES-READY\b'
 ---
