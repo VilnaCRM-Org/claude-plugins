@@ -1625,8 +1625,26 @@ class ReviewGateWiringTests(unittest.TestCase):
         ):
             with self.subTest(counts=path.name):
                 text = flat_text(path)
-                self.assertIn("count toward that branch's `PR #<n>`", text)
-                self.assertIn("highest across both plus 1", text)
+                self.assertNotIn("count toward that branch's", text)
+                self.assertNotIn("highest across both", text)
+                self.assertIn("always `branch <name>`", text)
+                self.assertRegex(text, r"(?i)no restart|restarts nothing")
+        for path in (
+            COMMANDS / "do-sdlc.md",
+            AGENTS / "sdlc-orchestrator.md",
+            PLUGIN / "docs" / "sdlc-loop.md",
+        ):
+            with self.subTest(key=path.name):
+                text = flat_text(path)
+                self.assertNotIn("count toward that branch's", text)
+                self.assertIn("always `branch <name>`", text)
+                self.assertRegex(text, r"(?i)no restart|restarts nothing")
+        guide = flat_text(PLUGIN / "skills" / "AI-AGENT-GUIDE.md")
+        self.assertIn(
+            "ledger `target` of stage `review-gate` is always `branch <name>`", guide
+        )
+        self.assertIn("`round` equals the count reserved under that branch key", guide)
+        self.assertIn("A passing record for the head reserves nothing", guide)
 
     def test_the_governance_block_requires_the_gate_before_finish(self):
         sys.path.insert(0, str(PLUGIN / "scripts"))

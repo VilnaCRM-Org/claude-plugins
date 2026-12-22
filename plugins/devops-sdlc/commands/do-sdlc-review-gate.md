@@ -57,9 +57,9 @@ this command never commits a change of its own, only the fix of the implementer.
    step 6 and render it; spend no round and make no new `attempts.json` reservation); the five-round cap applies only
    when no passing record exists for the head. Otherwise reserve the next round with the
    [atomic reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation)
-   of the agent guide, keyed by task, stage `review-gate`, agent, target (`PR #<n>` once a pull request exists, else
-   `branch <name>`; rounds recorded for `branch <name>` count toward that branch's `PR #<n>`, so the next round is the
-   highest across both plus 1) and environment, then follow the review-gate skill: run each reviewer that still needs a verdict on the head, in parallel, as its own isolated
+   of the agent guide, keyed by task, stage `review-gate`, agent, target and environment, where the ledger target is always
+   `branch <name>` (the head branch; it does not change when the pull request opens, so there is no restart and no
+   merged counts), then follow the review-gate skill: run each reviewer that still needs a verdict on the head, in parallel, as its own isolated
    session or through `Task` with the plugin-qualified role name `devops-sdlc:gate-fr-nfr-reviewer`,
    `devops-sdlc:gate-code-reviewer`, `devops-sdlc:gate-security-reviewer`, `devops-sdlc:gate-performance-reviewer`,
    `devops-sdlc:gate-architecture-reviewer` and `devops-sdlc:gate-qa-ops-reviewer`. Each prompt carries only the
@@ -67,7 +67,7 @@ this command never commits a change of its own, only the fix of the implementer.
    implementer or the verdict of another reviewer. Write the replies with `Write` into the record
    `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`, the only path this command writes: it stays
    inside the git directory and is never committed or pushed. The record carries `plugin` `devops-sdlc`, `target`
-   `PR #<n>` (once a pull request exists; before it, `branch <name>`), the full `head_sha`, `round` equal to the count
+   `PR #<n>` (once a pull request exists; before it, `branch <name>`; the ledger key stays `branch <name>`), the full `head_sha`, `round` equal to the count
    reserved in this step under the key `review-gate` (1 to 5; a new head never resets it, no sixth round is ever
    started), and per reviewer `agent`, `model`, `session`, `commit`, `mode` (`full` or `delta`), `verdict`, `summary`
    and `evidence`. The `security` summary is counts only (`<n> open[, <n> blocking][, <n> re-verified fixed]`) and

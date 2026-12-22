@@ -28,9 +28,9 @@ the current head: on exit 0 reuse it (render it, spend no round, make no new
 exists for the head.
 
 The record this plugin writes carries `plugin` `devops-sdlc`, a `target` (`PR #<n>`
-once a pull request exists, else `branch <name>`; rounds recorded for `branch <name>`
-count toward that branch's `PR #<n>`, so the next round is the highest across both
-plus 1, and the `attempts.json` key uses the same target), the `round` that equals the reservation of
+once a pull request exists, else `branch <name>`; the `attempts.json` key of stage
+`review-gate` is always `branch <name>`, the head branch, which does not change when the
+pull request opens, so there is no restart and no merged counts), the `round` that equals the reservation of
 the stage key `review-gate` in `attempts.json` (1 to 5, never reset by a new head,
 never a sixth), a `mode` per reviewer and a counts-only `security` summary. The
 record is written at `$(git rev-parse --git-dir)/review-gate/<head-sha>.json` by

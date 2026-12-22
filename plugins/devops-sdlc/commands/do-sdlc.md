@@ -157,7 +157,7 @@ seconds, so that no foreground call exceeds 600 seconds.
 
    When that check exits 0 the record is reused as it is: no round is spent and no `attempts.json` reservation is made
    (the five-round cap applies only when no passing record exists for the head). This command only reads that record: stage 6 (`do-sdlc-finish-pr.md` step 10, or `/do-sdlc-review-gate`) owns the
-   reviewers, the rounds and the record, with `plugin` `devops-sdlc`, `target` `PR #<n>` (before a pull request exists, `branch <name>`), `round` equal to the count
+   reviewers, the rounds and the record, with `plugin` `devops-sdlc`, `target` `PR #<n>` (before a pull request exists, `branch <name>`; the ledger key of `review-gate` is always `branch <name>`, so opening the pull request restarts nothing), `round` equal to the count
    reserved under the key `review-gate` (never reset by a new head, never a sixth) and a counts-only security summary.
    This command writes no record: it delegates stage 6, record included, to `do-sdlc-finish-pr` and `do-sdlc-review-gate`.
 

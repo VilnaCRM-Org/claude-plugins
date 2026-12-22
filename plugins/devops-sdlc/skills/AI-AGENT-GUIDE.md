@@ -547,6 +547,11 @@ Use the assigned agent name, or `caller` when undelegated. Budget belongs to
 at count zero. Reassignment cannot obtain another counter. Conflicting records,
 malformed/noncanonical keys or agent changes are BLOCKED without rewriting history.
 Never infer migration, merge counts or reset budgets.
+Review-gate rule (not a merge of counts): the ledger `target` of stage `review-gate` is always
+`branch <name>` (the head branch), an identity that does not change when the pull request is created,
+so rounds spent before the pull request carry on with no restart and the cap of five cannot be bypassed.
+The gate record's own `target` field is `PR #<n>` once the pull request exists, else `branch <name>`, and
+its `round` equals the count reserved under that branch key. A passing record for the head reserves nothing.
 
 This caller-executed Python 3 stdlib package is not a `devops.py` subcommand.
 Inspect every file in `$DEVOPS_PLUGIN_ROOT/tests/ledger_reference/` and its matching
