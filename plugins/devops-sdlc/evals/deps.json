@@ -251,7 +251,8 @@
   ],
   "agent-k8s-qa-tester": [
     "docs/execution-policy.md",
-    "skills/AI-AGENT-GUIDE.md"
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/k8s-qa/SKILL.md"
   ],
   "agent-k8s-quality-reviewer": [
     "contract/best-practices.yml",
@@ -265,7 +266,8 @@
   "agent-platform-planner": [
     "docs/execution-policy.md",
     "scripts/scale_select.py",
-    "skills/AI-AGENT-GUIDE.md"
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/zero-downtime-database/SKILL.md"
   ],
   "agent-pr-comment-resolver": [
     "docs/execution-policy.md",
@@ -348,6 +350,10 @@
     "skills/AI-AGENT-GUIDE.md"
   ],
   "command-do-sdlc-review": [
+    "agents/fr-nfr-reviewer.md",
+    "agents/k8s-quality-reviewer.md",
+    "agents/rollout-safety-reviewer.md",
+    "agents/security-reviewer.md",
     "docs/profile-schema.md",
     "docs/sdlc-loop.md",
     "scripts/best_practice.py",

@@ -1,5 +1,5 @@
 ---
-tags: [agent, capability, agent-pr-comment-resolver]
+tags: [agent, capability, agent-pr-comment-resolver, smoke]
 max_turns: 30
 timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash, Write, Edit]

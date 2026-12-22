@@ -23,7 +23,16 @@ mkdir -p charts/widgets
 printf 'apiVersion: v2\nname: widgets\nversion: 0.1.0\n' > charts/widgets/Chart.yaml
 printf 'replicas: 2\n' > charts/widgets/values.yaml
 printf 'render:\n\t@true\ntest:\n\t@true\n' > Makefile
+"$py" -I "$plugin/scripts/devops_k8s.py" generate-profile --repo . --slug acme/widgets --write >/dev/null
+"$py" -I "$plugin/scripts/inject_governance.py" --root . >/dev/null
+
+mkdir -p specs/12-startup-probe
+printf '# Stories\n\n## Story 1.1\nAdd a startup probe to charts/widgets.\n' > specs/12-startup-probe/epics.md
+printf '# Run summary\n\nIssue: 12\n' > specs/12-startup-probe/run-summary.md
 git add -A
 git commit -qm "chore: initial"
 git update-ref refs/remotes/origin/main HEAD
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+git switch -qc feature/12-probe
+printf 'replicas: 1\n' > charts/widgets/values.yaml
+git commit -qam 'feat: replicas'

@@ -1,4 +1,4 @@
 schema_version: "1.1"
-name: do-sdlc-setup--full
+name: do-sdlc-review--full
 context:
   scaffold_script: fixture.sh
