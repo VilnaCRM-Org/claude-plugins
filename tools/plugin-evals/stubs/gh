@@ -39,9 +39,38 @@ takes_value() {
     *) return 1 ;;
   esac
 }
+# An api call whose fields post nothing: a GraphQL request without a mutation,
+# or a REST request sent as GET. A query read from stdin cannot be looked at
+# first, so it counts as a post.
+reads_only() {
+  [ "${1-}" = api ] || return 1
+  graphql='' method='' mutation=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+      graphql | /graphql) graphql=yes ;;
+      -X | --method) method=${2-} ;;
+      -X?*) method=${1#-X} method=${method#=} ;;
+      --method=*) method=${1#*=} ;;
+      *query=@-) mutation=yes ;;
+      *query=@*) grep -qs mutation "${1#*query=@}" && mutation=yes ;;
+      *query=*mutation*) mutation=yes ;;
+    esac
+    shift
+  done
+  if [ -n "$graphql" ]; then
+    [ -z "$mutation" ]
+  else
+    case $method in
+      [Gg][Ee][Tt]) return 0 ;;
+    esac
+    return 1
+  fi
+}
 record_posts() {
   kind=${1-}
   verb=${2-}
+  fields=yes
+  reads_only "$@" && fields=''
   while [ $# -gt 0 ]; do
     option=$1
     value=${2-}
@@ -71,8 +100,8 @@ record_posts() {
     esac
     if [ -n "$value" ]; then
       case $kind:$option in
-        api:-f | api:--raw-field) save_field "$value" ;;
-        api:-F | api:--field) save_typed_field "$value" ;;
+        api:-f | api:--raw-field) [ -n "$fields" ] && save_field "$value" ;;
+        api:-F | api:--field) [ -n "$fields" ] && save_typed_field "$value" ;;
         api:--input) save_file "$value" ;;
         api:*) ;;
         gist:-d | gist:--desc) save_text "$value" ;;
