@@ -192,6 +192,8 @@ What each `--full` command case covers:
 - `rs-sdlc-qa--full`: the whole qa stage with `make.start` null, ending in its reported skip.
 - `rs-sdlc-new-service--full`: every step of the new-service workflow as a dry run.
 
+To strengthen later: `rs-sdlc-review--full` passing proves little, because every make target is null and the gate is a constant echo. A planted fault would make it stronger.
+
 Known gaps: no case covers a command that commits, pushes or opens a pull request. The agents never commit, and each command commits only at the end of a long stage run, so such a case is not cheap.
 
 ## Usage
