@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p .claude
+cat > .claude/react-sdlc.yml <<'EOF_FIXTURE'
+schema_version: 1
+project:
+  name: "sample-frontend"
+  repo: "example-org/sample-frontend"
+framework:
+  ui: react-mui
+  state: zustand
+  di: tsyringe
+  router: react-router
+  bundler: rsbuild
+  package_manager: bun
+  i18n: react-i18next
+architecture:
+  source_root: src
+  modules: ["shop"]
+  component_prefix: UI
+  path_aliases: ["@"]
+make:
+  ci: null
+  start: null
+  start_prod: null
+  lint: null
+  lint_eslint: null
+  lint_tsc: null
+  lint_metrics: null
+  lint_dup: null
+  lint_deps: null
+  test_unit_client: null
+  test_unit_server: null
+  test_integration: null
+  test_e2e: null
+  test_visual: null
+  test_mutation: null
+  lighthouse_desktop: null
+  lighthouse_mobile: null
+  storybook_build: null
+  ai_review_loop: null
+  pr_comments: null
+  fr_nfr_gate: null
+  a11y: null
+quality:
+  eslint_errors: 0
+  eslint_warnings: 0
+  tsc_errors: 0
+  jscpd_clones: 0
+  depcruise_violations: 0
+  metrics_enforced: true
+  visual_diffs: 0
+  lighthouse_desktop: 95
+  lighthouse_mobile: 85
+capabilities:
+  visual_testing: false
+  lighthouse: false
+  mutation_testing: false
+  storybook: false
+  accessibility_audit: false
+  dynamic_a11y_testing: false
+ci:
+  provider: github-actions
+  workflows: ["CI"]
+  required_checks: []
+review:
+  coderabbit: true
+EOF_FIXTURE
+mkdir -p specs/coupons
+cat > specs/coupons/epics-stories.md <<'EOF_FIXTURE'
+# Epics and stories
+
+## E1-S2: Validate coupon codes
+
+As a shopper I get told straight away when a coupon code is mistyped.
+
+Deliverable: the validation logic only, in
+src/modules/shop/features/checkout/lib/coupon-code-validator.ts (no UI in this story).
+
+Acceptance criteria:
+- A code is 6 to 10 characters, uppercase letters and digits only.
+- Surrounding spaces are ignored.
+- The result is either no error, or one of the i18n keys coupon.length and coupon.characters.
+  A code that breaks both rules reports coupon.length.
+EOF_FIXTURE
+cat > @fix_plan.md <<'EOF_FIXTURE'
+- [ ] E1-S2 Validate coupon codes
+EOF_FIXTURE
+mkdir -p src/modules/shop/features/checkout/types
+cat > src/modules/shop/features/checkout/types/.gitkeep <<'EOF_FIXTURE'
+
+EOF_FIXTURE

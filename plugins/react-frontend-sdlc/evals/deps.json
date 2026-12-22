@@ -1,0 +1,106 @@
+{
+  "agent-accessibility-auditor": [
+    "skills/accessibility-audit/reference/audit-playbooks.md",
+    "skills/accessibility-audit/reference/remediation-patterns.md",
+    "skills/accessibility-audit/reference/wcag-catalog.md"
+  ],
+  "agent-fr-nfr-reviewer": [
+    "scripts/fr-nfr-gate.sh",
+    "scripts/lib/common.sh",
+    "skills/bmad-fr-nfr-review-gate/SKILL.md"
+  ],
+  "agent-pr-comment-resolver": [
+    "scripts/get-pr-comments.sh",
+    "scripts/ai-review-loop.sh",
+    "scripts/lib/common.sh"
+  ],
+  "agent-react-implementer": [
+    "skills/frontend-component-development/SKILL.md"
+  ],
+  "skill-accessibility-audit": [
+    "agents/accessibility-auditor.md",
+    "skills/accessibility-audit/reference/audit-playbooks.md",
+    "skills/accessibility-audit/reference/remediation-patterns.md",
+    "skills/accessibility-audit/reference/wcag-catalog.md",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh"
+  ],
+  "skill-bmad-fr-nfr-review-gate": [
+    "scripts/fr-nfr-gate.sh",
+    "scripts/get-pr-comments.sh",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh"
+  ],
+  "skill-code-organization": [
+    "skills/code-organization/reference/DIRECTORY-STRUCTURE.md"
+  ],
+  "skill-code-review": [
+    "scripts/get-pr-comments.sh",
+    "scripts/ai-review-loop.sh",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-fe-sdlc": [
+    "scripts/setup-preflight.sh",
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-fe-sdlc-issue": [
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-fe-sdlc-plan": [
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh",
+    "skills/bmad-autonomous-planning/SKILL.md"
+  ],
+  "command-fe-sdlc-implement": [
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh",
+    "agents/react-implementer.md"
+  ],
+  "command-fe-sdlc-review": [
+    "scripts/validate-profile.sh",
+    "scripts/post-review-findings.sh",
+    "scripts/lib/common.sh",
+    "agents/accessibility-auditor.md",
+    "agents/code-quality-reviewer.md",
+    "agents/fr-nfr-reviewer.md",
+    "agents/react-implementer.md"
+  ],
+  "command-fe-sdlc-qa": [
+    "scripts/validate-profile.sh",
+    "scripts/lib/common.sh",
+    "agents/qa-visual-tester.md"
+  ],
+  "command-fe-sdlc-finish-pr": [
+    "scripts/validate-profile.sh",
+    "scripts/get-pr-comments.sh",
+    "scripts/pr-state.sh",
+    "scripts/request-ai-reviews.sh",
+    "scripts/lib/common.sh",
+    "agents/ci-fixer.md",
+    "agents/pr-comment-resolver.md"
+  ],
+  "command-fe-sdlc-request-reviews": [
+    "scripts/validate-profile.sh",
+    "scripts/get-pr-comments.sh",
+    "scripts/pr-state.sh",
+    "scripts/request-ai-reviews.sh",
+    "scripts/lib/common.sh"
+  ],
+  "command-fe-sdlc-setup": [
+    "scripts/setup-preflight.sh",
+    "scripts/validate-profile.sh",
+    "scripts/generate-profile.sh",
+    "scripts/inject-governance.sh",
+    "scripts/install-companion-skills.sh",
+    "scripts/lib/common.sh",
+    "docs/companion-skills.md",
+    "docs/permissions.md"
+  ],
+  "command-fe-sdlc-skill-compile": [
+    "docs/profile-schema.md",
+    "docs/skill-compile-contract.md"
+  ]
+}

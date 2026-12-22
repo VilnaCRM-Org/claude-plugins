@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "claudeVersion": "2.1.356",
+  "startedAt": "2026-12-22T19:44:00.765Z",
+  "durationSeconds": 0,
+  "costUsd": 0,
+  "partial": true,
+  "partialReason": "cost_ceiling",
+  "suite": {
+    "root": "/home/user/claude-plugins/plugins/react-frontend-sdlc",
+    "ablation": "with-without",
+    "threshold": 1,
+    "concurrency": 1,
+    "plugins": [
+      {
+        "name": "react-frontend-sdlc",
+        "version": "0.5.0",
+        "path": "/home/user/claude-plugins/plugins/react-frontend-sdlc"
+      }
+    ]
+  },
+  "cases": [],
+  "aggregates": {
+    "casesTotal": 0,
+    "casesPassed": 0,
+    "overallScore": 0,
+    "overallPassRate": 0
+  }
+}
