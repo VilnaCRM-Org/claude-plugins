@@ -32,6 +32,7 @@ _VERSIONS = ("worker_model", "judge_model", "cli_version")
 class Report:
     failures: list[str] = dataclasses.field(default_factory=list)
     warnings: list[str] = dataclasses.field(default_factory=list)
+    full_pass_needed: bool = False
 
 
 def outdated_triggers(plugin: Plugin, record: dict) -> list[str]:
@@ -43,6 +44,12 @@ def outdated_triggers(plugin: Plugin, record: dict) -> list[str]:
         for name, entry in record["cases"].items()
         if name in names and _record.latest(entry).get("descriptions_hash") != current
     )
+
+
+def unmeasured_triggers(plugin: Plugin, record: dict) -> list[str]:
+    """Trigger cases without any result."""
+    names = {c.name for c in plugin.cases() if c.group == "trigger"}
+    return sorted(names - set(record["cases"]))
 
 
 def trigger_rate(record: dict, cases: list[Case]) -> float | None:
@@ -88,7 +95,7 @@ def _check_missing(
 def _check_trigger_rate(
     plugin: Plugin, record: dict, baseline: dict, report: Report
 ) -> None:
-    if outdated_triggers(plugin, record):
+    if outdated_triggers(plugin, record) or unmeasured_triggers(plugin, record):
         return
     cases = plugin.cases()
     now, before = trigger_rate(record, cases), trigger_rate(baseline, cases)
@@ -142,15 +149,22 @@ def _check_extras(
 ) -> None:
     for name in sorted(set(record["cases"]) - {c.name for c in cases}):
         report.warnings.append(f"{plugin.name}: {name}: recorded, but no such case")
-    outdated = outdated_triggers(plugin, record)
-    if outdated:
-        report.warnings.append(
-            f"{plugin.name}: {len(outdated)} trigger result(s) measured under older "
-            "descriptions; the trigger rate is not checked"
-        )
     baseline = _record.load(root / BASELINES / f"{plugin.name}.json")
+    _check_full_pass(plugin, record, baseline is not None, report)
     if baseline:
         _check_baseline(plugin, record, baseline, report)
+
+
+def _check_full_pass(plugin: Plugin, record: dict, gated: bool, report: Report) -> None:
+    """Say when the trigger-rate gate cannot be computed; that is not a pass."""
+    outdated = len(outdated_triggers(plugin, record))
+    unmeasured = len(unmeasured_triggers(plugin, record)) if gated else 0
+    if outdated or unmeasured:
+        report.full_pass_needed = True
+        report.warnings.append(
+            f"{plugin.name}: trigger-rate gate: full pass needed ({outdated} trigger "
+            f"result(s) under older descriptions, {unmeasured} not measured)"
+        )
 
 
 def check(root: pathlib.Path, base: str) -> Report:
@@ -186,7 +200,8 @@ def main(argv: list[str] | None = None) -> int:
     for failure in report.failures:
         print(f"ERROR: {failure}", file=sys.stderr)
     if not report.failures:
-        print("eval record: OK")
+        note = " (trigger-rate gate: full pass needed)"
+        print(f"eval record: OK{note if report.full_pass_needed else ''}")
     return 1 if report.failures else 0
 
 

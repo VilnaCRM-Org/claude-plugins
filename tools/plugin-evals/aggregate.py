@@ -54,9 +54,9 @@ def false_trigger_rate(rows: list[dict]) -> float | None:
     return (runs - sum(r["passes"] for r in quiet)) / runs if runs else None
 
 
-def _current_rate(record: dict, cases: list, outdated: list[str]) -> float | None:
-    """No rate while any trigger result predates the current descriptions."""
-    return None if outdated else check_record.trigger_rate(record, cases)
+def _current_rate(record: dict, cases: list, pending: list[str]) -> float | None:
+    """No rate until every trigger case is measured under today's descriptions."""
+    return None if pending else check_record.trigger_rate(record, cases)
 
 
 def _mean_lift(rows: list[dict]) -> float | None:
@@ -72,13 +72,15 @@ def summarize(plugin: Plugin, record: dict) -> dict:
         if name in groups
     ]
     outdated = check_record.outdated_triggers(plugin, record)
+    pending = outdated + check_record.unmeasured_triggers(plugin, record)
     return {
         "plugin": plugin.name,
         "cases": len(rows),
         "not_measured": sorted(set(groups) - {r["case"] for r in rows}),
         "pass_at_3": _mean([float(r["pass_at_3"]) for r in rows]),
         "pass_all_3": _mean([float(r["pass_all_3"]) for r in rows]),
-        "trigger_rate": _current_rate(record, cases, outdated),
+        "trigger_rate": _current_rate(record, cases, pending),
+        "full_pass_needed": bool(pending),
         "outdated_triggers": outdated,
         "false_trigger_rate": false_trigger_rate(rows),
         "mean_lift": _mean_lift(rows),
@@ -94,6 +96,7 @@ def _percent(value: float | None, signed: bool = False) -> str:
 
 
 def render(summary: dict) -> str:
+    gate = " Trigger-rate gate: full pass needed."
     lines = [
         f"## {summary['plugin']}",
         "",
@@ -106,7 +109,8 @@ def render(summary: dict) -> str:
         f"mean lift {_percent(summary['mean_lift'], True)}, "
         f"cost ${summary['cost_usd']:.2f}. "
         f"Trigger results under older descriptions: "
-        f"{len(summary['outdated_triggers'])}.",
+        f"{len(summary['outdated_triggers'])}."
+        f"{gate if summary['full_pass_needed'] else ''}",
         "",
         "| Case | Layer | Passed | pass^3 | Lift | Cost | Errors |",
         "| --- | --- | --- | --- | --- | --- | --- |",

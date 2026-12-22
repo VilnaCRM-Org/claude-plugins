@@ -1,2 +1,5 @@
 #!/bin/sh
+if [ "$1" = --version ]; then
+  echo "2.11.0"
+fi
 exit 0

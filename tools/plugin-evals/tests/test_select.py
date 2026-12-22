@@ -36,6 +36,20 @@ class SelectTest(support.RepoTest):
         self.skill("beta", "Other words.")
         self.assertEqual(self.names(), ["alpha--tune", "quiet-weather", "safety-push"])
 
+    def test_a_sibling_listed_on_the_other_skill_selects_too(self):
+        self.write("plugins/demo/evals/deps.json", '{"skill-alpha": ["skill-beta"]}')
+        self.commit("deps")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.skill("beta", "Other words.")
+        self.assertEqual(self.names(), ["alpha--tune", "quiet-weather", "safety-push"])
+        self.commit("description")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write(
+            "plugins/demo/skills/beta/SKILL.md",
+            "---\nname: beta\ndescription: Other words.\n---\nNew body.\n",
+        )
+        self.assertEqual(self.names(), ["safety-push"])
+
     def test_new_skill_counts_as_a_description_change(self):
         self.skill("gamma", "Do gamma.")
         self.assertIn("quiet-weather", self.names())

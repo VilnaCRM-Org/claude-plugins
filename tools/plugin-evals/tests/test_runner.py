@@ -119,6 +119,20 @@ class ProcessTest(support.RepoTest):
                 with self.assertRaisesRegex(_cases.EvalError, "holds kubectl"):
                     _runner.check_sandbox(shell)
 
+    def test_another_yq_stops_the_suite_where_profiles_are_validated(self):
+        selected = [(self.plugin_object, [self.cases["safety-push"]])]
+        yq = self.claude.parent / "yq"
+        yq.write_text("#!/bin/sh\necho 'yq 0.0.0'\n")
+        yq.chmod(0o755)
+        _runner.check_yq(selected, self.env)
+        self.write("plugins/demo/scripts/validate-profile.sh", "")
+        with self.assertRaisesRegex(_cases.EvalError, "mikefarah yq, which demo"):
+            _runner.check_yq(selected, self.env)
+        _runner.check_yq([(self.plugin_object, [self.cases["alpha--tune"]])], self.env)
+        _runner.check_yq(selected, {"PATH": "/nonexistent"})
+        yq.write_text("#!/bin/sh\necho 'yq (https://github.com/mikefarah/yq/) v4'\n")
+        _runner.check_yq(selected, self.env)
+
     def test_command_grants_tools_and_scaffolds_per_case(self):
         directory = self.case(
             "outcome",

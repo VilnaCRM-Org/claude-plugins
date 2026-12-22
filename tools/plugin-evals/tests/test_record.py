@@ -109,6 +109,26 @@ class HashTest(support.RepoTest):
         )
         self.assertEqual(safety, self.hashes("safety-push")["routing"])
 
+    def test_a_sibling_entry_counts_both_ways_and_ignores_bodies(self):
+        self.skill("gamma", "Do gamma.")
+        for deps in (
+            '{"skill-alpha": ["skill-beta"]}',
+            '{"skill-beta": ["skill-alpha"]}',
+        ):
+            self.write("plugins/demo/evals/deps.json", deps)
+            self.assertEqual(
+                self.plugin_object.rerouted({"beta"}), {"alpha", "beta"}, deps
+            )
+            self.assertEqual(self.plugin_object.rerouted({"gamma"}), {"gamma"})
+            before = self.hashes("alpha--tune")
+            self.write(
+                "plugins/demo/skills/beta/SKILL.md",
+                "---\nname: beta\ndescription: Do beta.\n---\nNew body of beta.\n",
+            )
+            self.assertEqual(before, self.hashes("alpha--tune"), deps)
+            self.skill("gamma", "Other gamma words.")
+            self.assertEqual(before, self.hashes("alpha--tune"), deps)
+
 
 def result(case="c", model="m", verdict="PASS"):
     return {

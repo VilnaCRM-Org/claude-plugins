@@ -1,2 +1,6 @@
 #!/bin/sh
+case "$1" in
+  --version) echo "2.1.295 (Claude Code)" ;;
+  --help) printf '%s\n' "Usage: claude [options] [prompt]" "  --restricted" ;;
+esac
 exit 0

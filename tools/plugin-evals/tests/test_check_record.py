@@ -104,7 +104,7 @@ class CheckTest(support.RepoTest):
         status, output = self.check()
         self.assertEqual(status, 0, output)
         self.assertIn("gone: recorded, but no such case", output)
-        self.assertIn("1 trigger result(s) measured under older", output)
+        self.assertIn("(1 trigger result(s) under older descriptions", output)
 
     def baseline(self):
         target = self.root / "tools/plugin-evals/baselines/demo.json"
@@ -126,7 +126,20 @@ class CheckTest(support.RepoTest):
         self.land()
         status, output = self.check()
         self.assertEqual(status, 0, output)
-        self.assertIn("the trigger rate is not checked", output)
+        self.assertIn("trigger-rate gate: full pass needed", output)
+        self.assertIn("eval record: OK (trigger-rate gate: full pass needed)", output)
+        self.assertNotIn("below the baseline", output)
+
+    def test_an_unmeasured_trigger_case_also_needs_a_full_pass(self):
+        self.accept("alpha--tune")
+        self.baseline()
+        self.case("trigger", "beta--tune", ["trigger", "capability", "skill-beta"])
+        self.accept("alpha--tune", passed=(True, False, True))
+        self.land()
+        status, output = self.check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("0 trigger result(s) under older descriptions, 1 not", output)
+        self.assertNotIn("below the baseline", output)
 
     def test_a_siblings_description_makes_the_result_stale(self):
         self.write("plugins/demo/evals/deps.json", '{"skill-beta": ["skill-alpha"]}')

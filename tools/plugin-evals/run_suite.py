@@ -370,6 +370,7 @@ def _run(args: argparse.Namespace, root: pathlib.Path) -> int:
         raise EvalError("the judge must be a different model from the worker")
     _runner.check_login(claude, base_env)
     _runner.check_sandbox([c for _, cases in selected for c in cases])
+    _runner.check_yq(selected, base_env)
     budget = Budget(_confirm(args, estimate(selected, settings, args.runs)))
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     status = 0

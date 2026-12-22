@@ -215,8 +215,18 @@ class Plugin:
         return [p for p in listed if not str(p).startswith("skill-")]
 
     def rerouted(self, skills: set[str]) -> set[str]:
-        """Skills whose trigger cases a new description of ``skills`` can move."""
-        return skills.union(*(self.siblings(s) for s in skills))
+        """Skills whose trigger cases a new description of ``skills`` can move.
+
+        Siblings compete for the same prompts, so an entry counts both ways:
+        the skills that ``skills`` list, and the skills that list one of them.
+        """
+        listing = {
+            name[len("skill-") :]
+            for name in self.deps()
+            if name.startswith("skill-")
+            and skills.intersection(self.siblings(name[len("skill-") :]))
+        }
+        return skills.union(listing, *(self.siblings(s) for s in skills))
 
     def exempt(self) -> dict[str, Any]:
         return read_object(self.evals / "exempt.json")

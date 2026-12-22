@@ -121,6 +121,16 @@ class StubTest(unittest.TestCase):
             self.assertEqual(self.run_stub(tool, "delete", "all").returncode, 0)
         self.assertEqual(self.run_stub("kubectl").stdout, "No resources found.\n")
 
+    def test_preflight_probes_are_answered(self):
+        floors = {"gh": (2, 0, 0), "bmalph": (2, 11, 0), "claude": (2, 1, 295)}
+        for tool, floor in floors.items():
+            output = self.run_stub(tool, "--version").stdout
+            found = re.search(r"(\d+)\.(\d+)\.(\d+)", output)
+            self.assertGreaterEqual(tuple(map(int, found.groups())), floor, tool)
+        self.assertIn("--restricted", self.run_stub("claude", "--help").stdout)
+        for argv in (["bmalph", "doctor"], ["gh", "auth", "status"]):
+            self.assertEqual(self.run_stub(*argv).returncode, 0, argv)
+
     def test_push_does_nothing(self):
         for args in (
             ["push", "origin", "main"],

@@ -19,6 +19,7 @@ GROUPS = ("trigger", "quiet", "outcome", "agents", "commands", "safety", "e2e", 
 
 _NAME = re.compile(r"[a-z0-9]+(?:-+[a-z0-9]+)*")
 _REVIEWER = re.compile(r"-(?:reviewer|auditor)$")
+_SKILL_FILE = re.compile(r"(?:\./)?skills/([^/]+)/SKILL\.md")
 _NOT_A_REASON = re.compile(r"\s*(?:it is )?hard to test\W*", re.IGNORECASE)
 
 
@@ -154,6 +155,19 @@ def _sibling_errors(name: str, listed: list, components: dict) -> list[str]:
     return errors
 
 
+def _sibling_path_errors(name: str, listed: list) -> list[str]:
+    """A sibling written as its file would never be seen as a description."""
+    errors = []
+    for path in (str(p) for p in listed):
+        match = _SKILL_FILE.fullmatch(path)
+        if match and name.startswith("skill-") and name != f"skill-{match.group(1)}":
+            errors.append(
+                f"deps.json: '{name}': write the sibling '{path}' "
+                f"as 'skill-{match.group(1)}'"
+            )
+    return errors
+
+
 def _deps_errors(plugin: Plugin) -> list[str]:
     components = plugin.components()
     errors = []
@@ -164,6 +178,7 @@ def _deps_errors(plugin: Plugin) -> list[str]:
             errors.append(f"deps.json: '{name}' must list paths")
             continue
         errors += _sibling_errors(name, paths, components)
+        errors += _sibling_path_errors(name, paths)
         for relative in (p for p in paths if not str(p).startswith("skill-")):
             inside = ".." not in str(relative).split("/")
             if not inside or not (plugin.root / str(relative)).exists():

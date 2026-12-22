@@ -53,7 +53,18 @@ class AggregateTest(support.RepoTest):
         summary = aggregate.summarize(plugin, _record.load(plugin.record_path))
         self.assertIsNone(summary["trigger_rate"])
         self.assertEqual(summary["outdated_triggers"], ["alpha--tune"])
-        self.assertIn("older descriptions: 1.", aggregate.render(summary))
+        self.assertIn(
+            "older descriptions: 1. Trigger-rate gate: full pass needed.",
+            aggregate.render(summary),
+        )
+
+    def test_no_trigger_rate_while_a_trigger_case_is_unmeasured(self):
+        self.case("trigger", "beta--tune", ["trigger", "capability", "skill-beta"])
+        self.cases(tune=entry(True, True, True))
+        plugin = _cases.load_plugins(self.root)[0]
+        summary = aggregate.summarize(plugin, _record.load(plugin.record_path))
+        self.assertIsNone(summary["trigger_rate"])
+        self.assertTrue(summary["full_pass_needed"])
 
     def test_report_and_json(self):
         self.assertEqual(self.run_main(aggregate), (0, "no records yet\n"))

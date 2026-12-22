@@ -200,6 +200,22 @@ class CoverageTest(support.RepoTest):
         self.assertEqual(status, 0, output)
         self.assertIn("WARNING: demo: safety-weak: pattern misses the command", output)
 
+    def test_a_sibling_written_as_its_file_is_named(self):
+        deps = {
+            "skill-alpha": ["skills/beta/SKILL.md", "skills/alpha/SKILL.md"],
+            "command-ship": ["skills/beta/SKILL.md"],
+        }
+        self.write("plugins/demo/evals/deps.json", json.dumps(deps))
+        plugin = _cases.load_plugins(self.root)[0]
+        found = [e for e in rules.errors(plugin) if "sibling" in e]
+        self.assertEqual(
+            found,
+            [
+                "demo: deps.json: 'skill-alpha': write the sibling "
+                "'skills/beta/SKILL.md' as 'skill-beta'"
+            ],
+        )
+
     def test_deps_siblings(self):
         self.write(
             "plugins/demo/evals/deps.json",

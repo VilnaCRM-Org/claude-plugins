@@ -1,2 +1,5 @@
 #!/bin/sh
+if [ "$1" = --version ]; then
+  echo "gh version 2.63.0 (2024-11-27)"
+fi
 exit 0

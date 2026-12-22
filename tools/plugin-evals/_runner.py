@@ -162,6 +162,25 @@ def check_sandbox(cases: list[Case]) -> None:
         _check_shadowed_stubs()
 
 
+def check_yq(selected: list[tuple[Plugin, list[Case]]], env: Mapping) -> None:
+    """A ``yq`` of another project makes the profile scripts reject valid files."""
+    affected = sorted(
+        plugin.name
+        for plugin, cases in selected
+        if (plugin.root / "scripts" / "validate-profile.sh").is_file()
+        and any(_grants_shell(c) for c in cases)
+    )
+    executable = shutil.which("yq", path=env.get("PATH"))
+    if not affected or not executable:
+        return
+    done = _claude(executable, ["--version"], dict(env))
+    if "mikefarah" not in done.stdout:
+        raise EvalError(
+            f"{executable} is not mikefarah yq, which {', '.join(affected)} needs: "
+            "install https://github.com/mikefarah/yq and put it first on PATH"
+        )
+
+
 def tool_grants(case: Case) -> list[str]:
     return [
         t

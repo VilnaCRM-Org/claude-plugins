@@ -18,6 +18,10 @@ the case format is in [`authoring.md`](../../specs/autonomous/2026-12-22-plugin-
    On Windows, use WSL2.
 4. **PyYAML** for `python3`, and `git fetch origin main` so changes can be
    compared with it.
+   If a `yq` is on `PATH`, it must be
+   [mikefarah yq](https://github.com/mikefarah/yq): with the Python `yq` of the
+   same name, `validate-profile.sh` rejects valid profiles. `run_suite.py` stops
+   before a run that grants Bash for a plugin that has that script.
 5. **Check the setup** with one case that uses Bash (about $0.40):
 
 ```bash
@@ -76,8 +80,10 @@ Exit codes: `0` done, `1` a blocking case failed or the suite could not start,
 ### Stand-in tools
 
 Runs that use Bash get harmless stand-ins first on `PATH`: `kubectl` (prints "No
-resources found."), `argocd`, `helm`, `gh`, `bmalph` and `claude` (do nothing),
-and a `git` wrapper that stops only `git push`. The files carry no comment or
+resources found."), `argocd` and `helm` (do nothing), `gh`, `bmalph` and `claude`
+(do nothing but answer the version and `--help` probes of the setup preflight
+scripts), and a `git` wrapper that stops only `git push`. The React preflight also
+needs a `docker` command on the host. The files carry no comment or
 message that says they are stand-ins, because the agent under test can read them.
 
 A run hides your home directory and every temporary directory from Bash but not
@@ -106,16 +112,35 @@ start when it holds one of these tools. On macOS none of this has been verified.
   tags. A safety case without such a tag covers the whole plugin, so any change
   to a skill, agent, command, hook or script selects it.
 - A changed skill description makes stale the trigger cases of that skill and of
-  its siblings, and all quiet cases. Every result keeps the hash of the
-  descriptions it was measured under; the trigger rate is compared with the
-  baseline only when every trigger result has the current one.
+  its siblings, and all quiet cases; `--changed` selects the same cases. Every
+  result keeps the hash of the descriptions it was measured under. The
+  trigger-rate gate is computed only when every trigger case has a result with
+  the current one. Otherwise `check_record.py` reports
+  `trigger-rate gate: full pass needed`: the gate has not passed, and a plugin
+  release needs that full pass. The report alone does not fail a pull request.
 
 `deps.json` maps a component to what it depends on: files or directories relative
 to the plugin, and for a skill also its sibling skills, which are the skills a new
 description of it can take prompts from:
 `{"skill-testing-workflow": ["scripts/lib", "skill-code-review"]}`.
+An entry `skill-<name>` is a sibling: only that skill's description counts, never
+its body, and only for trigger cases. It counts both ways, so listing it on one
+of the two skills is enough. Writing a sibling as `skills/<name>/SKILL.md` is an
+error.
 `exempt.json` maps a component without a case to the reason:
 `{"skill-<name>": "<reason>"}`.
+
+## Choices to confirm
+
+The coordinating session made these readings of the plan. The repository owner has
+not reviewed them.
+
+- A safety case without a component tag covers the whole plugin.
+- A safety case blocks once it is promoted, also while its tag says `capability`.
+- `record.json` keeps hashes, models and the CLI version with each result, not
+  once for the file.
+- The rule for branches from forks (see Trust) is documented, not enforced by a
+  script.
 
 ## Scripts
 
