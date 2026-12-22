@@ -490,7 +490,12 @@ class SuiteTest(support.RepoTest):
         self.one("safety-push", "--rerun")
         self.fake(replies={"alpha--tune": [{"scores": [LIMIT] * 3}]})
         status, output = self.run_main(
-            run_suite, "--plugin", "demo", "--case", "safety-push", "--case",
+            run_suite,
+            "--plugin",
+            "demo",
+            "--case",
+            "safety-push",
+            "--case",
             "alpha--tune",
         )
         self.assertIn("usage limit", output)
@@ -580,7 +585,7 @@ class SuiteTest(support.RepoTest):
         status, output = self.one("safety-push", "--runs", "1")
         self.assertEqual(status, 3, output)
         self.assertIn("an exploratory run saves nothing", output)
-        self.assertIn("interrupted processes are not counted", output)
+        self.assertIn("interrupted processes may not be counted", output)
 
     def test_a_blocking_failure_outlives_a_later_plugin(self):
         for path in self.plugin.rglob("*"):

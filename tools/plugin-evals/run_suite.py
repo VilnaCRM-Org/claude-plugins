@@ -656,7 +656,7 @@ def _prepare(args: argparse.Namespace, selected: list) -> _runner.Settings:
 
 
 def _cost_line(spent: float, interrupted: bool) -> str:
-    note = "; interrupted processes are not counted" if interrupted else ""
+    note = "; interrupted processes may not be counted" if interrupted else ""
     return f"cost of this call: ${spent:.2f}{note}"
 
 
