@@ -27,13 +27,13 @@ def _mean(values: list[float]) -> float | None:
 
 
 def _score(entry: dict) -> float | None:
-    clean = _record.clean(_record.latest(entry)["attempts"])
+    clean = _record.judged(_record.latest(entry)["attempts"])
     return _mean([float(a.get("score", 0.0)) for a in clean])
 
 
 def case_row(name: str, group: str, entry: dict, accepted: dict | None) -> dict:
     result = _record.latest(entry)
-    clean = _record.clean(result["attempts"])
+    clean = _record.judged(result["attempts"])
     first = [bool(a.get("passed")) for a in clean[: _record.RUNS]]
     score = _score(entry)
     before = _score(accepted) if accepted else None
@@ -52,7 +52,7 @@ def case_row(name: str, group: str, entry: dict, accepted: dict | None) -> dict:
         "lift": lift,
         "change": change,
         "cost_usd": result.get("cost_usd") or 0.0,
-        "errors": len(result["attempts"]) - len(clean),
+        "errors": len(result["attempts"]) - len(_record.clean(result["attempts"])),
     }
 
 

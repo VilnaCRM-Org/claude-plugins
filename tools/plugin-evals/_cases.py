@@ -38,7 +38,7 @@ class EvalError(Exception):
 
 
 def read_text(path: pathlib.Path) -> str:
-    return path.read_text(encoding="utf-8")
+    return path.read_text(encoding="utf-8-sig")
 
 
 def read_json(path: pathlib.Path, default: Any = None) -> Any:

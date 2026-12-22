@@ -10,13 +10,11 @@ import os
 import pathlib
 import re
 import shutil
-import signal
-import subprocess
 import sys
 import tempfile
-import threading
 from collections.abc import Iterator, Mapping
 
+import _procs
 from _cases import STUB_DIR_PREFIX, Case, EvalError, Plugin
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -40,10 +38,13 @@ REMOVED_VARIABLES = (
     "CLAUDE_CODE_USE_FOUNDRY",
     "GH_TOKEN",
     "GITHUB_TOKEN",
-    "KUBECONFIG",
 )
 # Credentials of other services: nothing under test needs them.
 REMOVED_PREFIXES = ("AWS_", "CLOUDSDK_", "GOOGLE_", "AZURE_", "PULUMI_", "ARGOCD_")
+# A variable that names a file or directory stays: the CLI hides what it points
+# to from the sandboxed shell, and can only do so while it is set.
+PATH_VARIABLES = ("GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG")
+PATH_SUFFIXES = ("_FILE", "_DIR", "_HOME")
 SUBSCRIPTION_METHODS = ("claude.ai", "oauth_token")
 GATED_TOOLS = ("Bash", "Write", "Edit", "NotebookEdit", "WebFetch", "WebSearch")
 STUB_SOURCE = HERE / "stubs"
@@ -105,12 +106,14 @@ class Chunk:
     failed_graders: list[str] = dataclasses.field(default_factory=list)
 
 
+def _removed(name: str) -> bool:
+    if name in PATH_VARIABLES or name.endswith(PATH_SUFFIXES):
+        return False
+    return name in REMOVED_VARIABLES or name.startswith(REMOVED_PREFIXES)
+
+
 def child_env(base: Mapping[str, str], stub_dir: pathlib.Path | None = None) -> dict:
-    env = {
-        k: v
-        for k, v in base.items()
-        if k not in REMOVED_VARIABLES and not k.startswith(REMOVED_PREFIXES)
-    }
+    env = {k: v for k, v in base.items() if not _removed(k)}
     if stub_dir:
         env["PATH"] = f"{stub_dir}{os.pathsep}{env.get('PATH', os.defpath)}"
     return env
@@ -138,40 +141,8 @@ def find_claude(env: Mapping[str, str]) -> str:
     return os.path.abspath(executable)
 
 
-# Children that are still running, so an interrupt can end them.
-_RUNNING: set[subprocess.Popen] = set()
-_RUNNING_LOCK = threading.Lock()
-
-
-def stop_children() -> None:
-    """Kill every child with its own process group, and wait for each."""
-    with _RUNNING_LOCK:
-        running = list(_RUNNING)
-    for process in running:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
-
-
 def _claude(executable: str, args: list[str], env: dict):
-    # Fixed argv without a shell; every part comes from the repository or flags.
-    process = subprocess.Popen(  # nosec B603
-        [executable, *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        stdin=subprocess.DEVNULL,
-        text=True,
-        env=env,
-        start_new_session=True,
-    )
-    with _RUNNING_LOCK:
-        _RUNNING.add(process)
-    try:
-        out, err = process.communicate()
-    finally:
-        with _RUNNING_LOCK:
-            _RUNNING.discard(process)
-    return subprocess.CompletedProcess(process.args, process.returncode, out, err)
+    return _procs.run([executable, *args], env)
 
 
 def cli_version(claude: str, env: dict) -> str:
@@ -272,15 +243,32 @@ def plugin_lock(plugin: Plugin) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise EvalError(
-                f"another run_suite.py is working on {plugin.name}; wait for it"
+                f"another run_suite.py, or a process it left, is working on "
+                f"{plugin.name}; wait for it"
             ) from exc
-        yield
+        _procs.INHERITED.add(handle.fileno())
+        try:
+            yield
+        finally:
+            _procs.INHERITED.discard(handle.fileno())
 
 
 def remove_leftovers(plugin: Plugin) -> None:
     """Delete copies left by a killed suite. Call only while holding the lock."""
     for directory in plugin.root.glob(f"{STUB_DIR_PREFIX}*"):
         shutil.rmtree(directory, ignore_errors=True)
+
+
+def _remove_unless_used(directory: pathlib.Path) -> None:
+    """The stand-ins stay while a process that would look for them is alive."""
+    alive = sorted(_procs.survivors())
+    if alive:
+        print(
+            f"kept {directory}: these processes are still alive: "
+            f"{', '.join(str(p) for p in alive)}. End them, then delete it."
+        )
+        return
+    shutil.rmtree(directory, ignore_errors=True)
 
 
 @contextlib.contextmanager
@@ -301,7 +289,7 @@ def stubs(plugin: Plugin) -> Iterator[pathlib.Path]:
         target.chmod(0o755)
         yield target
     finally:
-        shutil.rmtree(target, ignore_errors=True)
+        _remove_unless_used(target)
 
 
 def command(

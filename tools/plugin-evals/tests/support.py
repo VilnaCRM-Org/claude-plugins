@@ -8,6 +8,7 @@ import io
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ if str(TOOLS) not in sys.path:
 
 
 import _cases  # isort: skip  # noqa: E402
+import _procs  # isort: skip  # noqa: E402
 import _runner  # isort: skip  # noqa: E402
 
 
@@ -105,10 +107,27 @@ def prompt(tags: list[str], tools: list[str] | None = None, extra: str = "") -> 
 SKILL_GRADER = "---\ntype: tool_used\ntool: Skill\n---\n"
 
 
+@contextlib.contextmanager
+def deadline(seconds: int = 20):
+    """Fail instead of hanging, also inside a blocking system call."""
+
+    def expired(*_):
+        raise AssertionError(f"still blocked after {seconds} s")
+
+    before = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
+
+
 class RepoTest(unittest.TestCase):
     """``self.root`` is a git repository with ``origin/main`` at its first commit."""
 
     def setUp(self) -> None:
+        _procs.allow_children()
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         base = pathlib.Path(temporary.name)

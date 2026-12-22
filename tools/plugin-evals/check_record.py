@@ -65,7 +65,7 @@ def trigger_rate(record: dict, cases: list[Case]) -> float | None:
     attempts = []
     for name, entry in record["cases"].items():
         if name in names:
-            attempts += _record.clean(_record.latest(entry)["attempts"])
+            attempts += _record.judged(_record.latest(entry)["attempts"])
     if not attempts:
         return None
     return sum(bool(a.get("passed")) for a in attempts) / len(attempts)
@@ -88,7 +88,10 @@ def _check_case(
     if result.get("ablation") == "with-without" and result.get("without_score") is None:
         verdict = _record.INCONCLUSIVE
     if verdict != _record.PASS and _record.is_blocking(case_kind):
-        report.failures.append(f"{label}: blocking {case_kind} case is {verdict}")
+        report.failures.append(
+            f"{label}: blocking {case_kind} case is {verdict}; fix the plugin, then "
+            f"{RUN_SUITE} --plugin {plugin.name} --case {case.name}"
+        )
     elif verdict == _record.INCONCLUSIVE:
         report.failures.append(f"{label}: recorded without a conclusive result")
 
@@ -132,7 +135,8 @@ def _check_baseline(
         if any(new.get(k) != old.get(k) for k in _MODELS):
             report.failures.append(
                 f"{label}: model differs from the baseline; accept a new baseline "
-                "in its own pull request"
+                "in its own pull request: python3 tools/plugin-evals/aggregate.py "
+                f"--accept-baseline --plugin {plugin.name} --ref HEAD"
             )
         elif new.get("cli_version") != old.get("cli_version"):
             report.warnings.append(f"{label}: CLI version differs from the baseline")
@@ -234,14 +238,33 @@ def check_release(plugin: Plugin, report: Report) -> None:
         )
 
 
+def _is_checked(root: pathlib.Path, plugin: Plugin, commit: str) -> bool:
+    """Cases, or a record now or at the base: deleting evals/ hides neither."""
+    if plugin.cases() or plugin.record_path.is_file():
+        return True
+    relative = plugin.record_path.relative_to(root).as_posix()
+    return select_cases.text_at(root, commit, relative) is not None
+
+
+def _check_all(root: pathlib.Path, base: str, report: Report) -> None:
+    plugins = load_plugins(root)
+    try:
+        commit = select_cases.merge_base(root, base)
+    except EvalError:
+        # Without the base, only a repository with nothing to check passes.
+        if any(p.cases() or p.record_path.is_file() for p in plugins):
+            raise
+        return
+    checked = [p for p in plugins if _is_checked(root, p, commit)]
+    if checked:
+        files = select_cases.changed_files(root, commit)
+        for plugin in checked:
+            check_plugin(root, plugin, commit, files, report)
+
+
 def check(root: pathlib.Path, base: str, release: str | None = None) -> Report:
     report = Report()
-    plugins = [p for p in load_plugins(root) if p.cases()]
-    if plugins:
-        commit = select_cases.merge_base(root, base)
-        files = select_cases.changed_files(root, commit)
-        for plugin in plugins:
-            check_plugin(root, plugin, commit, files, report)
+    _check_all(root, base, report)
     if release:
         check_release(load_plugins(root, [release])[0], report)
     return report

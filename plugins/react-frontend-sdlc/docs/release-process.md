@@ -121,6 +121,8 @@ a gate a prior release enforced.
 ## Release checklist
 
 1. All `ci.yml` jobs green on the release PR, `eval-record` included.
+   Before tagging, `python3 tools/plugin-evals/check_record.py --release
+   react-frontend-sdlc` passes on the commit to be tagged.
 2. `plugin.json` `version` bumped per the semver rules above.
 3. The marketplace.json react entry (`description`/`author`) still
    matches the manifest.

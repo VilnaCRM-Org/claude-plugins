@@ -100,10 +100,17 @@ def _is_rerouted(plugin: Plugin, case: Case, described: set, before: dict) -> bo
 
 
 def _deps_changed(plugin: Plugin, case: Case, changed: list, before: dict) -> bool:
+    """A changed entry reaches its component and, for siblings, both skills."""
     if "evals/deps.json" not in changed:
         return False
     now = plugin.deps()
-    return any(now.get(n) != before.get(n) for n in case.components)
+    moved: set[str] = set()
+    for name in {*now, *before}:
+        old, new = before.get(name) or [], now.get(name) or []
+        if old != new:
+            differing = {str(x) for x in old} ^ {str(x) for x in new}
+            moved |= {name, *(x for x in differing if x.startswith("skill-"))}
+    return bool(moved & set(case.components))
 
 
 def is_affected(
@@ -220,10 +227,27 @@ def select(
     return sorted(cases, key=_order)
 
 
+def _note_stale(plugin: Plugin, record: dict | None) -> None:
+    """Say what is out of date in a plugin that the branch did not touch."""
+    entries = (record or _record.empty_record())["cases"]
+    stale = sum(
+        _record.is_stale(plugin, c, entries[c.name])
+        for c in plugin.cases()
+        if c.name in entries
+    )
+    if stale:
+        print(
+            f"note: {plugin.name}: {stale} stale result(s), not run: no file of "
+            "the plugin changed since the base",
+            file=sys.stderr,
+        )
+
+
 def select_all(
     root: pathlib.Path, mode: str, base: str, names: list[str] | None
 ) -> list[tuple[Plugin, list[Case]]]:
-    """The selected cases of each plugin that has any."""
+    """The selected cases of each plugin that has any. ``changed`` leaves out
+    a plugin without a changed file, and says what is stale there."""
     plugins = load_plugins(root, names)
     commit = None if mode == "full" else merge_base(root, base)
     files = [] if commit is None else changed_files(root, commit)
@@ -231,9 +255,12 @@ def select_all(
     for plugin in plugins:
         found = None if commit is None else changes(root, plugin, commit, files)
         record = _record.load(plugin.record_path)
-        cases = select(plugin, mode, found, record)
-        if cases:
-            selected.append((plugin, cases))
+        if mode == "changed" and found and not found.files:
+            _note_stale(plugin, record)
+        else:
+            cases = select(plugin, mode, found, record)
+            if cases:
+                selected.append((plugin, cases))
     return selected
 
 

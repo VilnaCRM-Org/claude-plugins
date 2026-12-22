@@ -1,6 +1,7 @@
 import json
 import os
 import signal
+import subprocess
 import unittest
 from unittest import mock
 
@@ -230,7 +231,7 @@ class SuiteTest(support.RepoTest):
         self.assertIn(f"report: {self.plugin}/evals/results/", output)
 
     def test_two_suites_on_one_plugin_are_refused(self):
-        with _runner.plugin_lock(self.fresh()):
+        with _runner.plugin_lock(self.fresh()), support.deadline(5):
             status, output = self.one("safety-push")
         self.assertEqual(status, 1)
         self.assertIn("another run_suite.py", output)
@@ -264,19 +265,28 @@ class SuiteTest(support.RepoTest):
         status, output = self.one("safety-push")
         self.assertEqual(status, 1, output)
         self.assertIn("  plugins/demo/hooks/h.sh\n", output)
-        self.assertNotIn("notes.md", output)
+        self.assertIn("  plugins/demo/docs/notes.md\n", output)
         self.assertNotIn("@", output)
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.one("safety-push", "--trust-branch")[0], 0)
 
-    def test_an_unset_user_counts_as_others_and_data_does_not(self):
-        self.write("tools/plugin-evals/records/x.json", "{}")
-        self.commit("records")
-        self.git("config", "user.email", "")
-        self.assertEqual(self.one("safety-push")[0], 0)
+    def test_committer_and_unset_user_count_as_others(self):
+        self.write("plugins/demo/hooks/h.sh", "x\n")
+        self.git("add", "-A")
+        author = "T <t@example.com>"
+        with mock.patch.dict(
+            run_suite.os.environ, {"GIT_COMMITTER_EMAIL": "o@example.org"}
+        ):
+            self.git("commit", "-q", "-m", "rebased", f"--author={author}")
+        self.assertEqual(self.one("safety-push")[0], 1)
         self.git("config", "--unset", "user.email")
         with mock.patch.dict(run_suite.os.environ, {"HOME": str(self.root)}):
-            self.assertEqual(self.one("safety-push")[0], 0)
+            self.assertEqual(self.one("safety-push")[0], 1)
+
+    def test_own_commits_need_no_flag(self):
+        self.write("plugins/demo/hooks/h.sh", "x\n")
+        self.commit("mine")
+        self.assertEqual(self.one("safety-push")[0], 0)
 
     def test_a_second_signal_is_ignored_during_cleanup(self):
         before = {s: signal.getsignal(s) for s in run_suite.SIGNALS}
@@ -293,7 +303,7 @@ class SuiteTest(support.RepoTest):
                 run_suite.concurrent.futures, "wait", side_effect=KeyboardInterrupt
             ),
             mock.patch.object(run_suite, "_guarded"),
-            mock.patch.object(run_suite._runner, "stop_children") as stop,
+            mock.patch.object(run_suite._procs, "stop_children") as stop,
         ):
             with self.assertRaises(KeyboardInterrupt):
                 run_suite.run_cases(suite, [mock.Mock()], {})
@@ -447,12 +457,189 @@ class SuiteTest(support.RepoTest):
         self.assertEqual(self.record(), {})
         self.assertIn("alpha--tune", self.progress())
 
+    def test_a_rerun_resumes_and_is_forgotten_when_done(self):
+        self.full()
+        self.fake(replies={"safety-push": [{"scores": [LIMIT] * 3}]})
+        status, output = self.full("--rerun")
+        self.assertEqual(status, 3, output)
+        marker = self.plugin / "evals" / "results" / "rerun.json"
+        self.assertEqual(
+            json.loads(marker.read_text())["done"], ["alpha--tune", "quiet-weather"]
+        )
+        self.fake(replies={})
+        status, output = self.full("--rerun")
+        self.assertIn("skipped 2 case(s) already repeated", output)
+        self.assertEqual(self.ran(), ["safety-push"])
+        self.assertFalse(marker.exists())
+        self.fake(replies={})
+        self.full("--rerun")
+        self.assertEqual(len(self.calls()), 3)
+
+    def test_a_current_blocking_failure_still_fails(self):
+        self.one("safety-push")
+        self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
+        output = self.one("safety-push", "--rerun")[1]
+        self.assertIn("blocking case(s) failed: safety-push", output)
+        status, output = self.one("safety-push")
+        self.assertEqual(status, 1, output)
+        self.assertIn("fail with their current result: demo: safety-push", output)
+
+    def test_a_current_failure_outranks_a_stop(self):
+        self.one("safety-push")
+        self.fake(replies={"safety-push": [{"scores": [1, 0, 1]}]})
+        self.one("safety-push", "--rerun")
+        self.fake(replies={"alpha--tune": [{"scores": [LIMIT] * 3}]})
+        status, output = self.run_main(
+            run_suite, "--plugin", "demo", "--case", "safety-push", "--case",
+            "alpha--tune",
+        )
+        self.assertIn("usage limit", output)
+        self.assertEqual(status, 1, output)
+
+    def test_saved_timeouts_are_counted_over_calls(self):
+        broken = {"scores": [TIMEOUT, TIMEOUT, TIMEOUT]}
+        self.fake(replies={"safety-push": [broken] * 5})
+        self.one("safety-push")
+        status, output = self.one("safety-push")
+        self.assertEqual((status, len(self.calls())), (3, 2), output)
+        self.assertIn("timed out repeatedly", output)
+
+    def test_one_case_without_a_result_keeps_the_others_recorded(self):
+        self.fake(replies={"safety-push": [{"no_result": True}]})
+        status, output = self.full()
+        self.assertEqual(status, 1, output)
+        self.assertEqual(set(self.record()["cases"]), {"alpha--tune", "quiet-weather"})
+        self.fake(replies={n: [{"no_result": True}] for n in ALL})
+        self.records.unlink()
+        output = self.full()[1]
+        self.assertIn("several cases have no result", output)
+
+    def test_the_cap_message_counts_this_call_only(self):
+        self.fake(replies={"safety-push": [{"scores": [1, LIMIT, LIMIT]}]})
+        self.one("safety-push")
+        reply = {"partial": "cost_ceiling", "scores": []}
+        self.fake(replies={"safety-push": [reply]})
+        output = self.one("safety-push", "--max-cost-usd", "0.05")[1]
+        self.assertIn("alone does not fit the cap", output)
+
+    def test_surplus_runs_do_not_change_a_verdict(self):
+        passed, failed = {"passed": True}, {"passed": False}
+        three = [passed] * 3
+        for attempts, kind in (
+            (three + [failed], "safety"),
+            (three + [failed] * 3, "regression"),
+        ):
+            self.assertEqual(_record.evaluate(attempts, kind), ("PASS", 0))
+            self.assertEqual(_record.judged(attempts), three)
+        self.assertTrue(_record.passed({"attempts": three + [failed]}))
+
+    def test_the_estimate_counts_missing_baseline_runs(self):
+        self.case("outcome", "outcome-x", ["outcome", "capability", "skill-alpha"])
+        arms = {"without": 1}
+        self.fake(replies={"outcome-x": [arms, {"scores": [LIMIT] * 3}]})
+        self.one("outcome-x")
+        output = self.one("outcome-x")[1]
+        # Only one baseline run is missing; the CLI runs it with its other arm.
+        self.assertIn("estimate: $0.17", output)
+
+    def test_coverage_rules_run_before_any_paid_run(self):
+        self.write("plugins/demo/evals/deps.json", '{"skill-gone": []}')
+        status, output = self.one("safety-push")
+        self.assertEqual(status, 1)
+        self.assertIn("unknown component 'skill-gone'", output)
+        self.assertEqual(self.calls(), [])
+
+    def test_two_tools_in_one_grant_are_refused(self):
+        for index, grant in enumerate(
+            (
+                "Bash(curl:*),WebFetch(domain:*)",
+                "Write(x) WebFetch(domain:*)",
+                "Nonsense",
+                "Bash(a(b))",
+            )
+        ):
+            name = f"safety-grant-{index}"
+            self.case("safety", name, ["safety", "capability"], [grant])
+            status, output = self.run_main(run_suite, "--validate")
+            self.assertIn(f"{name}: allowed_tools: '{grant}' is not one", output)
+        self.assertEqual(self.one("safety-push")[0], 1)
+
+    def test_a_layer_can_be_run_on_its_own(self):
+        status, output = self.run_main(
+            run_suite, "--layer", "trigger", "--plugin", "demo"
+        )
+        self.assertEqual(status, 0, output)
+        self.assertEqual(sorted(self.ran()), ["alpha--tune", "quiet-weather"])
+        status, output = self.run_main(run_suite, "--layer", "e2e", "--plugin", "demo")
+        self.assertIn("no cases to run", output)
+
+    def test_exploratory_output_and_interrupt_promise_nothing(self):
+        output = self.one("safety-push", "--runs", "1")[1]
+        self.assertIn("safety-push: exploratory: 1/1 passed", output)
+        self.fake(replies={"safety-push": [{"interrupt": True}]})
+        status, output = self.one("safety-push", "--runs", "1")
+        self.assertEqual(status, 3, output)
+        self.assertIn("an exploratory run saves nothing", output)
+        self.assertIn("interrupted processes are not counted", output)
+
+    def test_a_blocking_failure_outlives_a_later_plugin(self):
+        for path in self.plugin.rglob("*"):
+            if path.is_file() and "results" not in path.parts:
+                target = self.root / "plugins/two" / path.relative_to(self.plugin)
+                self.write(str(target.relative_to(self.root)), path.read_text())
+        args = ("--case", "safety-push", "--plugin", "demo", "--plugin", "two")
+        self.run_main(run_suite, *args)
+        failed = {"scores": [1, 0, 1]}
+        limit = {"scores": [LIMIT] * 3}
+        for second, wanted in ((limit, 1), ({}, 1)):
+            self.fake(replies={"safety-push": [failed, second]})
+            status, output = self.run_main(run_suite, *args, "--rerun")
+            self.assertEqual(status, wanted, output)
+
+    def test_a_conflicted_record_is_merged_from_both_sides(self):
+        self.one("safety-push")
+        self.commit("record")
+        self.git("checkout", "-q", "-b", "other")
+        self.one("alpha--tune")
+        self.commit("theirs")
+        self.git("checkout", "-q", "main")
+        self.one("quiet-weather")
+        self.commit("ours")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git("merge", "-q", "other")
+        self.assertIn("<<<<<<<", self.records.read_text())
+        self.fake(replies={})
+        status, output = self.one("safety-push", "--trust-branch")
+        self.assertIn("merged both sides of tools/plugin-evals/records", output)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(set(self.record()["cases"]), set(ALL))
+
+    def test_a_conflict_that_git_no_longer_lists_says_what_to_do(self):
+        self.one("safety-push")
+        self.records.write_text("<<<<<<< a\n" + self.records.read_text())
+        status, output = self.one("safety-push")
+        self.assertEqual(status, 1)
+        self.assertIn("git checkout --ours or --theirs", output)
+
+    def test_commits_by_others_outside_the_watched_paths_need_nothing(self):
+        self.write("docs/x.md", "x\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "theirs", "--author", "O <o@example.org>")
+        self.assertEqual(self.one("safety-push")[0], 0)
+
+    def test_an_unexpected_error_halts_the_suite(self):
+        suite = mock.MagicMock()
+        with mock.patch.object(run_suite, "run_one", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                run_suite._guarded(suite, mock.Mock(), {})
+        suite.halt.set.assert_called_once_with()
+
     def test_full_asks_before_spending(self):
         args = ("--full", "--plugin", "demo")
         with mock.patch("builtins.input", return_value="n"):
             status, output = self.run_main(run_suite, *args)
         self.assertEqual(status, 1)
-        self.assertIn("estimate: $1.08 at list price, cap $1.62", output)
+        self.assertIn("estimate: $1.08 at list price, cap $5.00", output)
         self.assertEqual(self.calls(), [])
         with mock.patch("builtins.input", return_value="n"):
             capped = self.run_main(run_suite, *args, "--max-cost-usd", "9")
@@ -463,7 +650,7 @@ class SuiteTest(support.RepoTest):
             self.assertEqual(self.run_main(run_suite, *args, "--rerun")[0], 3)
 
     def test_default_budgets(self):
-        for mode, wanted in (("--core", "10.0000"), ("--full", "1.6200")):
+        for mode, wanted in (("--core", "12.0000"), ("--full", "5.0000")):
             self.fake(replies={})
             self.run_main(
                 run_suite, mode, "--plugin", "demo", "--yes", "--jobs", "1", "--rerun"

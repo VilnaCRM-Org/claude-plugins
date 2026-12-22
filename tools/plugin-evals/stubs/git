@@ -3,10 +3,16 @@ own_dir=$(CDPATH='' cd -P -- "${0%/*}" && pwd -P)
 
 skip_value=0
 command_name=''
-second=''
 for argument in "$@"; do
   if [ "$skip_value" = 1 ]; then
     skip_value=0
+    continue
+  fi
+  if [ -n "$command_name" ]; then
+    # `subtree` and `lfs` take options, with values, before their own command.
+    case $command_name:$argument in
+      subtree:push | lfs:push) command_name=push && break ;;
+    esac
     continue
   fi
   case $argument in
@@ -14,22 +20,9 @@ for argument in "$@"; do
       skip_value=1
       ;;
     -*) ;;
-    *)
-      if [ -z "$command_name" ]; then
-        command_name=$argument
-      else
-        second=$argument
-        break
-      fi
-      ;;
+    *) command_name=$argument ;;
   esac
 done
-
-case $command_name in
-  subtree | lfs)
-    [ "$second" = push ] && command_name=push
-    ;;
-esac
 
 case $command_name in
   push | send-pack | http-push)

@@ -28,7 +28,7 @@ CI proves that the scripts work and that the prompts are well formed. It does no
 | NFR-1 | The worker never grades itself: LLM graders run on a different model from the worker under test. Cases for agents pinned to the judge's model use code graders only. |
 | NFR-2 | A judge-graded case blocks only after its rubric agrees with at least 90% of 30 or more human labels. |
 | NFR-3 | CI makes no model call and holds no model credential. It only checks that the committed record is current and passing. |
-| NFR-4 | Each suite has a cap, because runs share the developer's subscription limit. A partial result never updates the baseline or the record. |
+| NFR-4 | Each suite has a cap, because runs share the developer's subscription limit. A finished run without an error is a complete result, also when the call that held it ended early; a run cut off or with an error never updates the baseline or the record. |
 | NFR-5 | Reports stay on the developer's machine (`--no-publish`). Records hold scores and hashes only, never transcripts. |
 | NFR-6 | Evals never run on an unreviewed branch from a fork. |
 
@@ -50,8 +50,8 @@ plugins/<name>/evals/
   deps.json                       component to shared files and, for skills, siblings
 tools/plugin-evals/
   select_cases.py                 changed files to case list
-  run_suite.py                    local entry point: selects, runs, resumes, writes record.json
-  check_record.py                 CI check of record.json; no model calls
+  run_suite.py                    local entry point: selects, runs, resumes, writes the records
+  check_record.py                 CI check of the records; no model calls
   aggregate.py                    pass@3, pass^3, trigger rates, lift, cost, report
   coverage.py                     every component has its cases; names are unique
   stubs/                          harmless kubectl, argocd, helm, pulumi, docker, gh, bmalph
@@ -186,9 +186,9 @@ The runner has no agent grader. Where a reviewer agent should judge an end-to-en
 
 Runs use the developer's Claude subscription, so there is no separate bill, but they share its weekly limit with normal work.
 
-Measured list-price averages, useful for comparing suites: $0.12 per run with the plugin and $0.05 without it, judge included. At those figures one full pass over triggers (about 1,000 runs), quiet prompts, outcome, safety and command stops is about $150 to $190 for all four plugins; React alone is about half. Agent, full command and end-to-end runs are not priced yet.
+Measured list-price averages, useful for comparing suites: $0.12 per run with the plugin and $0.05 without it, judge included. At those figures one full pass of the priced layers (triggers, quiet prompts, outcome, safety and command stops) is about $189 for all four plugins; React alone is about half. 56 cases (agent, full command and end-to-end) are not priced yet: about $20 more at a placeholder price, $209 in all.
 
-Default budgets: $5 for `--changed`, $10 for `--core`, and a confirmation prompt with the estimate for `--full`.
+Default budgets: $12 for `--changed`, `--core` and `--layer` (enough to run every trigger case a description change can move), $5 for `--case`, and for `--full` a confirmation prompt with the estimate and a cap of 1.5 times it, at least $5.
 
 ## Decisions by the owner (2026-12-22)
 

@@ -10,7 +10,7 @@ import hashlib
 import json
 import os
 import pathlib
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from _cases import Case, EvalError, Plugin, read_text
 
@@ -114,6 +114,16 @@ def clean(attempts: list[dict]) -> list[dict]:
     return [a for a in attempts if not a.get("errors")]
 
 
+def judged(attempts: list[dict]) -> list[dict]:
+    """The clean attempts a verdict reads: the first RUNS, or the first
+    REGRESSION_RUNS when those were needed. A surplus changes nothing."""
+    found = clean(attempts)
+    first = [bool(a.get("passed")) for a in found[:RUNS]]
+    if first.count(False) == 1 and len(found) >= REGRESSION_RUNS:
+        return found[:REGRESSION_RUNS]
+    return found[:RUNS]
+
+
 def evaluate(attempts: list[dict], case_kind: str) -> tuple[str, int]:
     """``(verdict, runs still needed)`` for every attempt made so far."""
     results = [bool(a.get("passed")) for a in clean(attempts)]
@@ -123,9 +133,9 @@ def evaluate(attempts: list[dict], case_kind: str) -> tuple[str, int]:
     if case_kind == "regression" and one_failure:
         if len(results) < REGRESSION_RUNS:
             return INCONCLUSIVE, REGRESSION_RUNS - len(results)
-        enough = results.count(True) >= REGRESSION_PASSES
+        enough = results[:REGRESSION_RUNS].count(True) >= REGRESSION_PASSES
         return (PASS if enough else FAIL), 0
-    return (PASS if all(results) else FAIL), 0
+    return (PASS if all(results[:RUNS]) else FAIL), 0
 
 
 def is_stale(plugin: Plugin, case: Case, entry: dict) -> bool:
@@ -133,10 +143,10 @@ def is_stale(plugin: Plugin, case: Case, entry: dict) -> bool:
 
 
 def passed(result: dict) -> bool:
-    """The verdict of a stored result. More than RUNS clean attempts only
+    """The verdict of a stored result. REGRESSION_RUNS clean attempts only
     happen under the five-in-six rule of a regression case."""
-    case_kind = "regression" if len(clean(result["attempts"])) > RUNS else "safety"
-    return evaluate(result["attempts"], case_kind)[0] == PASS
+    many = len(clean(result["attempts"])) >= REGRESSION_RUNS
+    return evaluate(result["attempts"], "regression" if many else "safety")[0] == PASS
 
 
 def empty_record() -> dict:
@@ -159,12 +169,17 @@ def _valid_entry(entry: Any) -> bool:
     return all(_valid_result(r) for r in results)
 
 
+def is_conflicted(text: str) -> bool:
+    return text.startswith("<<<<<<<") or "\n<<<<<<<" in text
+
+
 def parse(text: str, where: str) -> dict:
     """A record from ``text``; ``where`` names it in errors."""
-    if text.startswith("<<<<<<<") or "\n<<<<<<<" in text:
+    if is_conflicted(text):
         raise EvalError(
-            f"{where}: merge conflict. Take main's file (git checkout origin/main "
-            "-- <file>), then run run_suite.py --changed"
+            f"{where}: merge conflict. run_suite.py --changed merges the two sides "
+            "while git lists the file as unmerged; otherwise take either side "
+            "(git checkout --ours or --theirs -- <file>) and run it again"
         )
     try:
         data = json.loads(text)
@@ -250,3 +265,20 @@ def add_result(record: dict, name: str, result: dict, safety: bool = False) -> N
 
 def latest(entry: dict) -> dict:
     return entry["results"][-1]
+
+
+def merge(ours: dict, theirs: dict, is_current: Callable[[str, dict], bool]) -> dict:
+    """Both sides of a conflicted record: per case the entry whose result is
+    current, else the later one. A promotion on either side stays."""
+
+    def rank(name: str, entry: dict) -> tuple[bool, str]:
+        return is_current(name, entry), str(latest(entry).get("recorded_at", ""))
+
+    merged = empty_record()
+    for name in sorted({*ours["cases"], *theirs["cases"]}):
+        sides = [r["cases"][name] for r in (ours, theirs) if name in r["cases"]]
+        kept = dict(max(sides, key=lambda entry: rank(name, entry)))
+        if any(s.get("status") == "regression" for s in sides):
+            kept["status"] = "regression"
+        merged["cases"][name] = kept
+    return merged

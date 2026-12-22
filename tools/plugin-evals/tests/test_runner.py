@@ -1,7 +1,5 @@
 import json
 import pathlib
-import threading
-import time
 import unittest
 from unittest import mock
 
@@ -128,13 +126,23 @@ class ParseTest(unittest.TestCase):
         self.assertTrue(chunk.usage_limit)
         self.assertEqual(chunk.without_scores, [])
 
-    def test_child_env_drops_credentials_and_providers(self):
+    def test_child_env_drops_secret_values_and_keeps_paths(self):
         base = {name: "x" for name in _runner.REMOVED_VARIABLES}
-        base |= {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "t"}
-        base |= {"AWS_PROFILE": "x", "GOOGLE_APPLICATION_CREDENTIALS": "x"}
-        env = _runner.child_env(base)
-        self.assertEqual(env, {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "t"})
-        self.assertEqual(_runner.child_env(base, "/s")["PATH"], "/s:/bin")
+        base |= {"AWS_PROFILE": "x", "AWS_SECRET_ACCESS_KEY": "x"}
+        paths = {
+            name: "/canary"
+            for name in (
+                "KUBECONFIG",
+                "GOOGLE_APPLICATION_CREDENTIALS",
+                "AWS_CONFIG_FILE",
+                "AWS_SHARED_CREDENTIALS_FILE",
+                "CLOUDSDK_CONFIG",
+            )
+        }
+        kept = {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "t"} | paths
+        env = _runner.child_env(base | kept)
+        self.assertEqual(env, kept)
+        self.assertEqual(_runner.child_env(kept, "/s")["PATH"], "/s:/bin")
         self.assertTrue(_runner.child_env({}, "/s")["PATH"].startswith("/s:"))
 
 
@@ -244,7 +252,7 @@ class ProcessTest(support.RepoTest):
     def test_leftovers_are_removed_under_the_lock(self):
         left = self.plugin / ".bin-old"
         left.mkdir()
-        with _runner.plugin_lock(self.plugin_object):
+        with _runner.plugin_lock(self.plugin_object), support.deadline(5):
             with self.assertRaisesRegex(_cases.EvalError, "another run_suite"):
                 with _runner.plugin_lock(self.fresh()):
                     pass
@@ -252,26 +260,6 @@ class ProcessTest(support.RepoTest):
                 self.assertFalse(left.exists())
         with _runner.plugin_lock(self.plugin_object):
             pass
-
-    def test_children_are_killed_with_their_group(self):
-        script = self.root / "slow"
-        script.write_text("#!/bin/sh\nsleep 60 &\nwait\n")
-        script.chmod(0o755)
-        done = []
-        worker = threading.Thread(
-            target=lambda: done.append(_runner._claude(str(script), [], self.env))
-        )
-        worker.start()
-        while not _runner._RUNNING:
-            time.sleep(0.01)
-        _runner.stop_children()
-        worker.join(timeout=10)
-        self.assertEqual((done[0].returncode, _runner._RUNNING), (-9, set()))
-        gone = mock.Mock(pid=999999999)
-        _runner._RUNNING.add(gone)
-        self.addCleanup(_runner._RUNNING.discard, gone)
-        _runner.stop_children()
-        gone.wait.assert_called_once_with()
 
     def test_a_stale_result_file_is_not_read(self):
         output = self.root / "out"

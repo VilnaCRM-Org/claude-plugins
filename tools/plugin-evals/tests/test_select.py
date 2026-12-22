@@ -1,3 +1,4 @@
+import io
 import unittest
 from unittest import mock
 
@@ -128,8 +129,25 @@ class SelectTest(support.RepoTest):
         self.write("plugins/demo/skills/alpha/notes.md", "other\n")
         self.commit("later")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        # Nothing differs from the base, but the record is out of date.
+        # No file of the plugin differs from the base: reported, not run.
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as said:
+            self.assertEqual(self.names(), [])
+        self.assertIn("demo: 1 stale result(s), not run", said.getvalue())
+        self.write("plugins/demo/commands/ship.md", "Ship it.\n")
         self.assertEqual(self.names(), ["alpha--tune"])
+
+    def test_a_change_to_the_mocks_selects_every_case(self):
+        self.write("plugins/demo/evals/mocks/gh", "x\n")
+        # safety-push covers the whole plugin, so it waits for --core.
+        self.assertEqual(self.names(), ["alpha--tune", "quiet-weather"])
+
+    def test_a_reverse_sibling_entry_reaches_both_skills(self):
+        deps = "plugins/demo/evals/deps.json"
+        self.write(deps, '{"skill-alpha": ["x"]}')
+        self.commit("deps")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write(deps, '{"skill-alpha": ["x"], "skill-beta": ["skill-alpha"]}')
+        self.assertIn("alpha--tune", self.names())
 
     def test_the_base_is_where_the_branch_left_it(self):
         self.git("checkout", "-q", "-b", "work")

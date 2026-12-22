@@ -23,24 +23,38 @@ import pathlib
 import signal
 import sys
 import threading
+from collections.abc import Callable
 from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import _coverage_rules as rules  # noqa: E402
+import _merge  # noqa: E402
+import _procs  # noqa: E402
 import _record  # noqa: E402
 import _runner  # noqa: E402
 import _trust  # noqa: E402
 import select_cases  # noqa: E402
-from _cases import Case, EvalError, Plugin, load_plugins, read_object  # noqa: E402
+from _cases import (  # noqa: E402
+    LAYERS,
+    Case,
+    EvalError,
+    Plugin,
+    load_plugins,
+    read_object,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BUDGETS = {"changed": 10.0, "core": 10.0, "case": 5.0}
+# 12 covers a run of every trigger case that a new description can move.
+BUDGETS = {"changed": 12.0, "core": 12.0, "layer": 12.0, "case": 5.0}
+FULL_FLOOR = 5.0
 # Measured list-price averages per run (plan: Usage), judge included.
 COST_WITH = 0.12
 COST_WITHOUT = 0.05
 ERROR_RETRIES = 2
 TIMEOUT_RETRIES = 1
+# After this many cases without a readable result, the cause is not the case.
+BROKEN_CASES = 3
 JOBS = 3
 STOPPED = 3
 HALTED = "another case stopped the suite"
@@ -71,7 +85,11 @@ class Suite:
     stamp: str
     record: dict | None
     jobs: int = 1
+    rerun: bool = False
     stopped: str | None = None
+    broken: int = 0
+    # What each case cost in this call.
+    case_spent: dict[str, float] = dataclasses.field(default_factory=dict)
     # Guards the budget and the progress file, which all processes share.
     lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     halt: threading.Event = dataclasses.field(default_factory=threading.Event)
@@ -83,6 +101,10 @@ class Suite:
     @property
     def progress_path(self) -> pathlib.Path:
         return self.results / "progress.json"
+
+    def alone(self, case: Case) -> bool:
+        """Whether this case is all that the call has paid for."""
+        return self.budget.spent - self.case_spent.get(case.name, 0.0) <= 1e-9
 
     @property
     def exploratory(self) -> bool:
@@ -97,6 +119,7 @@ class Outcome:
     state: dict
     failed_graders: list[str] = dataclasses.field(default_factory=list)
     report: pathlib.Path | None = None
+    error: str | None = None
 
 
 def _fingerprint(plugin: Plugin, settings: _runner.Settings, case: Case) -> dict:
@@ -128,6 +151,7 @@ def _state(suite: Suite, case: Case, progress: dict) -> dict[str, Any]:
             attempts=[],
             without=[],
             cost_usd=0.0,
+            timeouts=0,
         )
         progress[case.name] = state
     return state
@@ -137,7 +161,11 @@ def _save(suite: Suite, progress: dict) -> None:
     """Exploratory runs leave the saved progress alone."""
     if suite.exploratory:
         return
-    started = {n: s for n, s in progress.items() if s["attempts"] or s["without"]}
+    started = {
+        n: s
+        for n, s in progress.items()
+        if s["attempts"] or s["without"] or s.get("timeouts")
+    }
     if started:
         _record.write_json(suite.progress_path, started)
     else:
@@ -162,7 +190,7 @@ def _take(
     """Run one process and keep what it reported, also from a partial run."""
     with suite.lock:
         left = suite.budget.left
-        alone = suite.budget.spent - state["cost_usd"] <= 0
+        alone = suite.alone(case)
     if suite.halt.is_set():
         raise Stop(HALTED)
     if left <= 0:
@@ -173,13 +201,16 @@ def _take(
     )
     with suite.lock:
         suite.budget.spent += chunk.cost_usd
+        spent = suite.case_spent.get(case.name, 0.0) + chunk.cost_usd
+        suite.case_spent[case.name] = spent
         state["cost_usd"] += chunk.cost_usd
+        state["timeouts"] = state.get("timeouts", 0) + chunk.timed_out
         finished = [a for a in chunk.attempts if not (chunk.partial and a["errors"])]
         state["attempts"] += finished
         state["without"] += chunk.without_scores
         _save(suite, progress)
+        alone = suite.alone(case)
     if chunk.partial:
-        alone = suite.budget.spent - state["cost_usd"] <= 1e-9
         reason = f"{case.name}: the run is partial ({chunk.partial})"
         if "cost" in chunk.partial:
             reason = _cap_message(suite, case, alone)
@@ -203,9 +234,14 @@ def run_one(suite: Suite, case: Case, progress: dict) -> Outcome:
         state = _state(suite, case, progress)
     kind = _record.kind(case, (suite.record or {}).get("cases", {}).get(case.name))
     outcome = Outcome(case, _record.INCONCLUSIVE, kind, state)
-    failed_rounds = timeouts = 0
+    failed_rounds = 0
     verdict, needed = _verdict(suite, case, state, kind)
-    while needed and failed_rounds <= ERROR_RETRIES and timeouts <= TIMEOUT_RETRIES:
+    # Timeouts are counted over every call: the case would time out again.
+    while (
+        needed
+        and failed_rounds <= ERROR_RETRIES
+        and state.get("timeouts", 0) <= TIMEOUT_RETRIES
+    ):
         chunk, output = _take(suite, case, state, min(needed, suite.runs), progress)
         outcome.failed_graders = sorted(
             {*outcome.failed_graders, *chunk.failed_graders}
@@ -214,7 +250,6 @@ def run_one(suite: Suite, case: Case, progress: dict) -> Outcome:
         if chunk.usage_limit:
             raise Stop("the plan's usage limit is reached")
         failed_rounds += chunk.errored or not chunk.attempts
-        timeouts += chunk.timed_out
         verdict, needed = _verdict(suite, case, state, kind)
         if suite.exploratory or not chunk.attempts:
             break
@@ -222,8 +257,16 @@ def run_one(suite: Suite, case: Case, progress: dict) -> Outcome:
     return outcome
 
 
+def _unfinished(suite: Suite, case: Case, progress: dict) -> Outcome:
+    state = _state(suite, case, progress)
+    kind = _record.kind(case, (suite.record or {}).get("cases", {}).get(case.name))
+    verdict, _ = _verdict(suite, case, state, kind)
+    return Outcome(case, verdict, kind, state)
+
+
 def _guarded(suite: Suite, case: Case, progress: dict) -> Outcome:
-    """Run a case; whatever goes wrong, let no further process start."""
+    """Run a case. A stop ends the suite; a case without a readable result does
+    so only when others have none either."""
     try:
         return run_one(suite, case, progress)
     except Stop as stop:
@@ -231,10 +274,16 @@ def _guarded(suite: Suite, case: Case, progress: dict) -> Outcome:
             if str(stop) != HALTED:
                 suite.stopped = suite.stopped or str(stop)
         suite.halt.set()
-        state = _state(suite, case, progress)
-        kind = _record.kind(case, (suite.record or {}).get("cases", {}).get(case.name))
-        verdict, _ = _verdict(suite, case, state, kind)
-        return Outcome(case, verdict, kind, state)
+        return _unfinished(suite, case, progress)
+    except EvalError as exc:
+        with suite.lock:
+            suite.broken += 1
+            if suite.broken >= BROKEN_CASES:
+                suite.stopped = suite.stopped or "several cases have no result"
+                suite.halt.set()
+        outcome = _unfinished(suite, case, progress)
+        outcome.error = str(exc)
+        return outcome
     except BaseException:
         suite.halt.set()
         raise
@@ -243,13 +292,13 @@ def _guarded(suite: Suite, case: Case, progress: dict) -> Outcome:
 def run_cases(suite: Suite, cases: list[Case], progress: dict) -> list[Outcome]:
     """Run the cases, ``suite.jobs`` at a time, and report them in order."""
     with concurrent.futures.ThreadPoolExecutor(suite.jobs) as pool:
-        futures = [pool.submit(_guarded, suite, c, progress) for c in cases]
         try:
+            futures = [pool.submit(_guarded, suite, c, progress) for c in cases]
             concurrent.futures.wait(futures)
         except BaseException:
             # End the children first, or leaving the pool waits for them.
             suite.halt.set()
-            _runner.stop_children()
+            _procs.stop_children()
             raise
     return [f.result() for f in futures]
 
@@ -278,15 +327,28 @@ def write_record(suite: Suite, outcomes: list[Outcome]) -> None:
     _record.write(suite.plugin.record_path, record)
 
 
-def _report(outcome: Outcome) -> None:
-    clean = _record.clean(outcome.state["attempts"])
-    passes = sum(bool(a["passed"]) for a in clean)
-    errors = len(outcome.state["attempts"]) - len(clean)
-    note = f", {errors} run(s) with errors" if errors else ""
-    print(
-        f"  {outcome.case.name}: {outcome.verdict} "
-        f"({passes}/{len(clean)} passed, {outcome.kind}{note})"
+def _report(suite: Suite, outcome: Outcome) -> None:
+    if outcome.error:
+        print(f"ERROR: {outcome.error}", file=sys.stderr)
+        return
+    judged = _record.judged(outcome.state["attempts"])
+    passes = sum(bool(a["passed"]) for a in judged)
+    errors = len(outcome.state["attempts"]) - len(
+        _record.clean(outcome.state["attempts"])
     )
+    note = f", {errors} run(s) with errors" if errors else ""
+    if suite.exploratory:
+        verdict = f"exploratory: {passes}/{len(judged)} passed{note}"
+    else:
+        verdict = (
+            f"{outcome.verdict} ({passes}/{len(judged)} passed, {outcome.kind}{note})"
+        )
+    print(f"  {outcome.case.name}: {verdict}")
+    if outcome.state.get("timeouts", 0) > TIMEOUT_RETRIES:
+        print(
+            "    timed out repeatedly; change the case, or delete "
+            f"{suite.progress_path} to try again"
+        )
     if outcome.verdict != _record.PASS and outcome.report:
         if outcome.failed_graders:
             print(f"    failed graders: {', '.join(outcome.failed_graders)}")
@@ -294,12 +356,36 @@ def _report(outcome: Outcome) -> None:
 
 
 def _exit_code(outcomes: list[Outcome], unfinished: list) -> int:
-    blocking = any(
-        o.verdict == _record.FAIL and _record.is_blocking(o.kind) for o in outcomes
-    )
-    if blocking:
+    failing = [
+        o.case.name
+        for o in outcomes
+        if o.verdict == _record.FAIL and _record.is_blocking(o.kind)
+    ]
+    if failing:
+        print(
+            f"  blocking case(s) failed: {', '.join(failing)}. Read the report, fix "
+            "the plugin and run the same command again."
+        )
+    if failing or any(o.error for o in outcomes):
         return 1
     return STOPPED if unfinished else 0
+
+
+def _marker_path(plugin: Plugin) -> pathlib.Path:
+    """What an unfinished --rerun has already repeated."""
+    return plugin.evals / "results" / "rerun.json"
+
+
+def _update_marker(plugin: Plugin, stamp: str, done: set, drop: set) -> None:
+    path = _marker_path(plugin)
+    marker = read_object(path)
+    names = (set(marker.get("done", [])) | done) - drop
+    if names:
+        _record.write_json(
+            path, {"started": marker.get("started", stamp), "done": sorted(names)}
+        )
+    else:
+        path.unlink(missing_ok=True)
 
 
 def _record_done(suite: Suite, done: list[Outcome], progress: dict) -> None:
@@ -310,6 +396,9 @@ def _record_done(suite: Suite, done: list[Outcome], progress: dict) -> None:
     for outcome in done:
         progress.pop(outcome.case.name, None)
     _save(suite, progress)
+    if suite.rerun:
+        names = {o.case.name for o in done}
+        _update_marker(suite.plugin, suite.stamp, names, set())
     print(f"  recorded {len(done)} case(s) in {suite.plugin.record_path}")
 
 
@@ -318,16 +407,24 @@ def run_plugin(suite: Suite, cases: list[Case]) -> int:
     print(f"{suite.plugin.name}: {len(cases)} case(s)")
     outcomes = run_cases(suite, cases, progress)
     for outcome in outcomes:
-        _report(outcome)
+        _report(suite, outcome)
     if suite.exploratory:
         print(f"  --runs {suite.runs} is exploratory: nothing is recorded")
-        return 0
-    done = [o for o in outcomes if o.verdict != _record.INCONCLUSIVE]
-    unfinished = [o.case.name for o in outcomes if o.verdict == _record.INCONCLUSIVE]
+        return 1 if any(o.error for o in outcomes) else 0
+    return _keep_outcomes(suite, outcomes, progress)
+
+
+def _keep_outcomes(suite: Suite, outcomes: list[Outcome], progress: dict) -> int:
+    done, unfinished = [], []
+    for outcome in outcomes:
+        if outcome.verdict == _record.INCONCLUSIVE:
+            unfinished.append(outcome.case.name)
+        else:
+            done.append(outcome)
     _record_done(suite, done, progress)
     if unfinished:
         print(f"  not recorded, inconclusive: {', '.join(unfinished)}")
-    return _exit_code(done, unfinished)
+    return _exit_code(outcomes, unfinished)
 
 
 def _is_current(
@@ -346,20 +443,48 @@ def _is_current(
     return result.get("descriptions_hash") == _record.descriptions_hash(plugin)
 
 
-def pending(selected: list, settings: _runner.Settings, rerun: bool) -> list:
-    """The selection without what is already recorded."""
-    if rerun:
-        return selected
-    left, skipped = [], 0
+def _fails(case: Case, entry: dict) -> bool:
+    """A blocking case whose recorded result is not a pass."""
+    case_kind = _record.kind(case, entry)
+    verdict, _ = _record.evaluate(_record.latest(entry)["attempts"], case_kind)
+    return verdict != _record.PASS and _record.is_blocking(case_kind)
+
+
+def _split(
+    plugin: Plugin, cases: list[Case], settings: _runner.Settings, rerun: bool
+) -> tuple[list[Case], list[Case]]:
+    """``(to run, skipped)``. A rerun skips only what it has already repeated."""
+    record = _record.load(plugin.record_path)
+    repeated = set(read_object(_marker_path(plugin)).get("done", []))
+    skipped = [
+        c
+        for c in cases
+        if (not rerun or c.name in repeated)
+        and _is_current(plugin, settings, c, record)
+    ]
+    return [c for c in cases if c not in skipped], skipped
+
+
+def pending(
+    selected: list, settings: _runner.Settings, rerun: bool
+) -> tuple[list, list[str]]:
+    """The selection without what is done, and the blocking cases among the
+    skipped ones that fail."""
+    left, failing, count = [], [], 0
     for plugin, cases in selected:
-        record = _record.load(plugin.record_path)
-        kept = [c for c in cases if not _is_current(plugin, settings, c, record)]
-        skipped += len(cases) - len(kept)
+        kept, skipped = _split(plugin, cases, settings, rerun)
+        count += len(skipped)
         if kept:
             left.append((plugin, kept))
-    if skipped:
-        print(f"skipped {skipped} case(s) with a current result; --rerun repeats them")
-    return left
+        entries = (_record.load(plugin.record_path) or _record.empty_record())["cases"]
+        failing += [
+            f"{plugin.name}: {c.name}" for c in skipped if _fails(c, entries[c.name])
+        ]
+    if count and rerun:
+        print(f"skipped {count} case(s) already repeated by the unfinished --rerun")
+    elif count:
+        print(f"skipped {count} case(s) with a current result; --rerun repeats them")
+    return left, failing
 
 
 def _is_unpriced(case: Case) -> bool:
@@ -374,10 +499,14 @@ def estimate(selected: list, settings: _runner.Settings, runs: int) -> float:
             progress = read_object(plugin.evals / "results" / "progress.json")
         for case in cases:
             state = _saved(progress, case, _fingerprint(plugin, settings, case))
-            done = len(_record.clean(state["attempts"])) if state else 0
-            two_arms = settings.ablation_for(case) == "with-without"
-            price = COST_WITH + (COST_WITHOUT if two_arms else 0.0)
-            total += max(runs - done, 0) * price
+            missing = runs - (len(_record.clean(state["attempts"])) if state else 0)
+            price = COST_WITH
+            if settings.ablation_for(case) == "with-without":
+                # The CLI runs both arms: the arm that lacks more sets the count.
+                without = len(state["without"]) if state else 0
+                missing = max(missing, runs - without)
+                price += COST_WITHOUT
+            total += max(missing, 0) * price
     return total
 
 
@@ -390,6 +519,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     what.add_argument("--core", action="store_true", help="changed, safety, smoke")
     what.add_argument("--full", action="store_true", help="every case")
     what.add_argument("--case", action="append", help="one case by exact name")
+    what.add_argument("--layer", choices=LAYERS, help="every case of one layer")
     what.add_argument("--validate", action="store_true", help="free load check")
     parser.add_argument("--plugin", action="append")
     parser.add_argument("--root", type=pathlib.Path, default=ROOT)
@@ -412,36 +542,46 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
         help="you have read the diff of a branch with commits by others",
     )
     args = parser.parse_args(argv)
-    if (args.core or args.full or args.case) and not args.plugin:
-        parser.error("--core, --full and --case need --plugin")
+    if (args.core or args.full or args.case or args.layer) and not args.plugin:
+        parser.error("--core, --full, --case and --layer need --plugin")
     return args
 
 
 def _mode(args: argparse.Namespace) -> str:
-    for name in ("changed", "core", "full"):
+    for name in ("changed", "core", "full", "layer"):
         if getattr(args, name):
             return name
     return "case"
 
 
-def _selection(args: argparse.Namespace, root: pathlib.Path) -> list:
-    if not args.case:
-        return select_cases.select_all(root, _mode(args), args.base, args.plugin)
+def _filtered(plugins: list[Plugin], wanted: Callable[[Case], bool]) -> list:
     selected = []
-    found = set()
-    plugins = load_plugins(root, args.plugin)
     for plugin in plugins:
-        cases = [c for c in plugin.cases() if c.name in args.case]
-        found |= {c.name for c in cases}
+        cases = [c for c in plugin.cases() if wanted(c)]
         if cases:
             selected.append((plugin, cases))
-    unknown = sorted(set(args.case) - found)
+    return selected
+
+
+def _named(plugins: list[Plugin], names: list[str]) -> list:
+    selected = _filtered(plugins, lambda c: c.name in names)
+    found = {c.name for _, cases in selected for c in cases}
+    unknown = sorted(set(names) - found)
     if unknown:
         known = sorted(c.name for p in plugins for c in p.cases())
         raise EvalError(
             f"unknown case: {', '.join(unknown)}; the plugin has: {', '.join(known)}"
         )
     return selected
+
+
+def _selection(args: argparse.Namespace, root: pathlib.Path) -> list:
+    if args.layer:
+        plugins = load_plugins(root, args.plugin)
+        return _filtered(plugins, lambda c: c.layer == args.layer)
+    if args.case:
+        return _named(load_plugins(root, args.plugin), args.case)
+    return select_cases.select_all(root, _mode(args), args.base, args.plugin)
 
 
 def _validate(args: argparse.Namespace, root: pathlib.Path) -> int:
@@ -456,9 +596,11 @@ def _validate(args: argparse.Namespace, root: pathlib.Path) -> int:
             claude = _runner.find_claude(env)
             _runner.cli_version(claude, env)
             _runner.check_load_check(claude, env)
-        complaints = rules.errors(plugin) + _runner.validate(claude, plugin, env)
+        complaints = rules.errors(plugin)
+        loaded = _runner.validate(claude, plugin, env)
+        complaints += [f"{plugin.name}: {c}" for c in loaded]
         for complaint in complaints:
-            print(f"ERROR: {plugin.name}: {complaint}", file=sys.stderr)
+            print(f"ERROR: {complaint}", file=sys.stderr)
         status = 1 if complaints else status
         if not complaints:
             print(f"{plugin.name}: {len(plugin.cases())} case(s) load")
@@ -466,16 +608,18 @@ def _validate(args: argparse.Namespace, root: pathlib.Path) -> int:
 
 
 def _check_cases(selected: list, judge: str) -> None:
-    """Refuse cases that would give the shell a network or let a model grade
-    itself."""
+    """Before anything is paid: the coverage rules, and no model grading
+    itself under the judge of this call."""
     errors = []
     for plugin, cases in selected:
-        errors += rules.manifest_errors(plugin)
+        errors += rules.errors(plugin)
         for case in cases:
-            found = rules.grant_errors(case) + rules.judge_errors(case, plugin, judge)
-            errors += [f"{plugin.name}: {case.name}: {e}" for e in found]
+            errors += [
+                f"{plugin.name}: {case.name}: {e}"
+                for e in rules.judge_errors(case, plugin, judge)
+            ]
     if errors:
-        raise EvalError("\n".join(errors))
+        raise EvalError("\n".join(dict.fromkeys(errors)))
 
 
 def _confirm(args: argparse.Namespace, selected: list, total: float) -> float:
@@ -483,7 +627,7 @@ def _confirm(args: argparse.Namespace, selected: list, total: float) -> float:
     cap = args.max_cost_usd
     if cap is None:
         # A full run gets room for repeats: an estimate is not a measurement.
-        cap = total * 1.5 if args.full else BUDGETS[_mode(args)]
+        cap = max(total * 1.5, FULL_FLOOR) if args.full else BUDGETS[_mode(args)]
     print(f"estimate: ${total:.2f} at list price, cap ${cap:.2f}")
     if any(_is_unpriced(c) for _, cases in selected for c in cases):
         print("  agent, full command and end-to-end prices are not measured yet")
@@ -511,31 +655,49 @@ def _prepare(args: argparse.Namespace, selected: list) -> _runner.Settings:
     return settings
 
 
+def _cost_line(spent: float, interrupted: bool) -> str:
+    note = "; interrupted processes are not counted" if interrupted else ""
+    return f"cost of this call: ${spent:.2f}{note}"
+
+
 def _run_all(
     args: argparse.Namespace, selected: list, settings: _runner.Settings
 ) -> int:
     budget = Budget(_confirm(args, selected, estimate(selected, settings, args.runs)))
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     status = 0
+    interrupted = False
     try:
         for plugin, cases in selected:
             with _runner.stubs(plugin) as stub_dir:
                 env = _runner.child_env(os.environ, stub_dir)
                 record = _record.load(plugin.record_path)
                 suite = Suite(plugin, settings, budget, env, args.runs, stamp, record)
-                suite.jobs = args.jobs
+                suite.jobs, suite.rerun = args.jobs, args.rerun
                 status = max(status, run_plugin(suite, cases), key=_severity)
             if suite.stopped:
                 print(
                     f"stopped: {suite.stopped}. Run the same command again to resume."
                 )
                 return max(status, STOPPED, key=_severity)
+    except KeyboardInterrupt:
+        interrupted = True
+        raise
     finally:
-        print(f"cost of this call: ${budget.spent:.2f}")
+        print(_cost_line(budget.spent, interrupted))
     return status
 
 
+def _finish_rerun(selected: list, settings: _runner.Settings) -> None:
+    """Forget the marker once every selected case has been repeated."""
+    for plugin, cases in selected:
+        if not _split(plugin, cases, settings, True)[0]:
+            _update_marker(plugin, "", set(), {c.name for c in cases})
+
+
 def _run(args: argparse.Namespace, root: pathlib.Path) -> int:
+    for plugin in load_plugins(root, args.plugin):
+        _merge.resolve(root, plugin)
     selected = _selection(args, root)
     if not selected:
         print("no cases to run")
@@ -545,13 +707,25 @@ def _run(args: argparse.Namespace, root: pathlib.Path) -> int:
         for plugin, _ in selected:
             locks.enter_context(_runner.plugin_lock(plugin))
         settings = _prepare(args, selected)
-        left = selected
+        left, failing = selected, []
         if args.runs == _record.RUNS:
-            left = pending(selected, settings, args.rerun)
-        if not left:
+            left, failing = pending(selected, settings, args.rerun)
+        status = 0
+        if left:
+            status = _run_all(args, left, settings)
+        else:
             print("no cases to run")
-            return 0
-        return _run_all(args, left, settings)
+        if args.rerun and args.runs == _record.RUNS:
+            _finish_rerun(selected, settings)
+        if failing:
+            print(
+                f"ERROR: blocking case(s) fail with their current result: "
+                f"{', '.join(failing)}. Fix the plugin, or repeat with --case and "
+                "--rerun.",
+                file=sys.stderr,
+            )
+            status = max(status, 1, key=_severity)
+        return status
 
 
 def _severity(status: int) -> int:
@@ -568,6 +742,7 @@ def _terminate(signum: int, _frame: object) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
     root = args.root.resolve()
+    _procs.allow_children()
     before = {s: signal.signal(s, _terminate) for s in SIGNALS}
     try:
         return _validate(args, root) if args.validate else _run(args, root)
@@ -575,10 +750,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):
-        print(
-            "interrupted: finished attempts are saved. "
-            "Run the same command again to resume."
-        )
+        if args.runs < _record.RUNS:
+            print("interrupted: an exploratory run saves nothing")
+        else:
+            print(
+                "interrupted: finished attempts are saved. "
+                "Run the same command again to resume."
+            )
         return STOPPED
     finally:
         for number, handler in before.items():

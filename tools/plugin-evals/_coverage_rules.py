@@ -18,6 +18,12 @@ _FAMILIES = ("haiku", "sonnet", "opus", "fable")
 JUDGE_FAMILY = "haiku"
 GROUPS = ("trigger", "quiet", "outcome", "agents", "commands", "safety", "e2e", "smoke")
 
+_TOOLS = (
+    "Agent|Bash|Edit|Glob|Grep|NotebookEdit|Read|Skill|Task|TodoWrite|WebFetch"
+    "|WebSearch|Write"
+)
+# One tool, with at most one argument part; anything else could hide a second.
+_GRANT = re.compile(rf"(?:{_TOOLS}|mcp__[A-Za-z0-9_-]+)(?:\([^(),]*\))?")
 _NAME = re.compile(r"[a-z0-9]+(?:-+[a-z0-9]+)*")
 _REVIEWER = re.compile(r"-(?:reviewer|auditor)$")
 _SKILL_FILE = re.compile(r"(?:\./)?skills/([^/]+)/SKILL\.md")
@@ -119,10 +125,15 @@ def case_errors(plugin: Plugin, case: Case) -> list[str]:
 
 
 def grant_errors(case: Case) -> list[str]:
+    errors = [
+        f"allowed_tools: '{t}' is not one known tool with an optional (...) part"
+        for t in case.allowed_tools
+        if not _GRANT.fullmatch(t)
+    ]
     tools = {t.split("(", 1)[0] for t in case.allowed_tools}
     if {"Bash", "WebFetch"} <= tools:
-        return ["grants WebFetch with Bash, which opens the network to the shell"]
-    return []
+        errors.append("grants WebFetch with Bash, which opens the network to the shell")
+    return errors
 
 
 def manifest_errors(plugin: Plugin) -> list[str]:

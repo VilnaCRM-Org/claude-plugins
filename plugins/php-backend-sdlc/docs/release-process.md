@@ -46,6 +46,8 @@ freely between tags.
 ## Release checklist
 
 1. All `ci.yml` jobs green on the release PR, `eval-record` included.
+   Before tagging, `python3 tools/plugin-evals/check_record.py --release
+   php-backend-sdlc` passes on the commit to be tagged.
 2. `plugin.json` version bumped per the semver rules above.
 3. Changelog entry appended below.
 4. Tag `php-backend-sdlc-vX.Y.Z` pushed (manifest-validate asserts the

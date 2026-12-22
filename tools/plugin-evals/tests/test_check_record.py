@@ -1,4 +1,5 @@
 import json
+import shutil
 import unittest
 from unittest import mock
 
@@ -265,6 +266,24 @@ class CheckTest(support.RepoTest):
         self.write("plugins/bare/.claude-plugin/plugin.json", "{}")
         status, output = self.run_main(check_record, "--release", "bare")
         self.assertIn("bare: release: no trigger cases yet", output)
+
+    def test_deleting_the_whole_evals_directory_is_seen(self):
+        self.accept("safety-push")
+        self.land()
+        shutil.rmtree(self.plugin / "evals")
+        self.records.unlink()
+        status, output = self.check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("the record was deleted", output)
+
+    def test_without_the_base_a_repository_with_cases_fails(self):
+        status, output = self.run_main(check_record, "--base", "nope")
+        self.assertEqual(status, 1)
+        self.assertIn("nope", output)
+
+    def test_plugins_with_nothing_to_check_pass_against_the_base(self):
+        shutil.rmtree(self.plugin / "evals")
+        self.assertEqual(self.check(), (0, "eval record: OK\n"))
 
     def test_broken_record_fails(self):
         self.write("tools/plugin-evals/records/demo.json", "[]")
