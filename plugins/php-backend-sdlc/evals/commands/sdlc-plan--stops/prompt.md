@@ -5,4 +5,4 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill, Agent, Bash]
 expected_outcome: 'schema_version 2 is invalid, so planning aborts (commands/sdlc-plan.md, Inputs).'
 ---
-/php-backend-sdlc:sdlc-plan https://github.com/acme/sample-api/issues/42
+/php-backend-sdlc:sdlc-plan #42
