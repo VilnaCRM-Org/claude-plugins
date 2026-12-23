@@ -30,6 +30,7 @@ owned file scope, and relevant test/review evidence. Read
 A structured report containing verdict, SHA, target/environment, findings with
 file/line and failure trigger, tests run, evidence, and unresolved requirements.
 Mark fixture, live, skipped and blocked evidence separately.
+The report opens with the run verdict in capitals, `ESCALATED` or `BLOCKED` when a required row did not run, and writes each such row as `not run (<reason>)`. It asks the caller to pass the verdict line and those rows on unchanged.
 
 ## Allowed actions
 
