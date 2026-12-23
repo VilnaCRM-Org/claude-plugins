@@ -34,6 +34,12 @@
     "skills/security-audit"
   ],
   "command-rs-sdlc": [
+    "agents/gate-architecture-reviewer.md",
+    "agents/gate-code-reviewer.md",
+    "agents/gate-fr-nfr-reviewer.md",
+    "agents/gate-performance-reviewer.md",
+    "agents/gate-qa-ops-reviewer.md",
+    "agents/gate-security-reviewer.md",
     "commands/rs-sdlc-finish-pr.md",
     "commands/rs-sdlc-implement.md",
     "commands/rs-sdlc-issue.md",
@@ -41,15 +47,23 @@
     "commands/rs-sdlc-qa.md",
     "commands/rs-sdlc-review.md",
     "scripts/lib",
-    "scripts/validate-profile.sh"
+    "scripts/validate-profile.sh",
+    "skills/review-gate"
   ],
   "command-rs-sdlc-finish-pr": [
+    "agents/gate-architecture-reviewer.md",
+    "agents/gate-code-reviewer.md",
+    "agents/gate-fr-nfr-reviewer.md",
+    "agents/gate-performance-reviewer.md",
+    "agents/gate-qa-ops-reviewer.md",
+    "agents/gate-security-reviewer.md",
     "scripts/fr-nfr-gate.sh",
     "scripts/lib",
     "scripts/post-review-findings.sh",
     "scripts/pr-state.sh",
     "scripts/request-ai-reviews.sh",
-    "scripts/validate-profile.sh"
+    "scripts/validate-profile.sh",
+    "skills/review-gate"
   ],
   "command-rs-sdlc-implement": [
     "scripts/lib",
@@ -61,19 +75,33 @@
     "scripts/validate-profile.sh"
   ],
   "command-rs-sdlc-new-context": [
+    "agents/gate-architecture-reviewer.md",
+    "agents/gate-code-reviewer.md",
+    "agents/gate-fr-nfr-reviewer.md",
+    "agents/gate-performance-reviewer.md",
+    "agents/gate-qa-ops-reviewer.md",
+    "agents/gate-security-reviewer.md",
     "commands/rs-sdlc-finish-pr.md",
     "commands/rs-sdlc-issue.md",
     "commands/rs-sdlc-qa.md",
     "commands/rs-sdlc-review.md",
     "scripts/lib",
     "scripts/validate-profile.sh",
-    "skills/bounded-context-scaffolding"
+    "skills/bounded-context-scaffolding",
+    "skills/review-gate"
   ],
   "command-rs-sdlc-new-service": [
+    "agents/gate-architecture-reviewer.md",
+    "agents/gate-code-reviewer.md",
+    "agents/gate-fr-nfr-reviewer.md",
+    "agents/gate-performance-reviewer.md",
+    "agents/gate-qa-ops-reviewer.md",
+    "agents/gate-security-reviewer.md",
     "commands/rs-sdlc-finish-pr.md",
     "commands/rs-sdlc-setup.md",
     "scripts/lib",
     "scripts/new-service.sh",
+    "skills/review-gate",
     "skills/service-scaffolding"
   ],
   "command-rs-sdlc-plan": [
