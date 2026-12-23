@@ -103,7 +103,8 @@ Test and fix in this order; a higher class preempts a lower one:
 
 ## Environments
 
-- **Static lane:** `semgrep` (pinned in CI via `uvx`) over the fixture corpus,
+- **Static lane:** `semgrep` (pinned in CI, installed with `uv tool install`)
+  over the fixture corpus,
   using `tools/security-audit-validation/rules/security-audit.yml`. Hermetic,
   offline, deterministic.
 - **Judge lane:** the `claude` CLI (`sonnet` default, the prompt-quality judge

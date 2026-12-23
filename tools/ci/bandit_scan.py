@@ -25,7 +25,10 @@ import tempfile
 # The only place the scanner's pins live. Bandit 1.8.6 cannot parse on 3.14.
 PYTHON = "3.12"
 BANDIT = "bandit[toml]@1.8.6"
-COMMAND = ("uvx", "--python", PYTHON, BANDIT, "-c", "pyproject.toml")
+# uv ignores packages uploaded later, so dependencies resolve the same each run.
+EXCLUDE_NEWER = "2026-12-20T00:00:00Z"
+UVX = ("uvx", "--exclude-newer", EXCLUDE_NEWER, "--python", PYTHON)
+COMMAND = (*UVX, BANDIT, "-c", "pyproject.toml")
 # Bandit's log line is "[module]\tLEVEL\tmessage". A ``log_format`` key in
 # [tool.bandit] would change that, so pyproject.toml must not set one.
 LOGGED = re.compile(r"^\[[^\]]*\]\t(?:ERROR|CRITICAL)\t")

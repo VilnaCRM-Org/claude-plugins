@@ -83,14 +83,14 @@ jobs:
   prompt-judge:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
       - name: Decide whether credentials are available
         id: creds
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -106,6 +106,8 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.177
       - name: LLM-as-judge (sonnet, blocks on critical score <= 2)
         if: steps.creds.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           python3 tools/plugin-quality/judge/run_judge.py \
             --gate --require --votes 3 --model sonnet --report judge-report.md

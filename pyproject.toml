@@ -23,7 +23,6 @@ dev = [
     "ty>=0.0.21,<0.1",
     "radon>=6,<7",
     "xenon>=0.9,<1",
-    "bandit[toml]>=1.8,<2",
     "coverage[toml]>=7.6,<8",
     "deptry>=0.23,<0.24",
 ]
@@ -83,7 +82,6 @@ exclude_lines = [
 # The judge engine shells out to the `claude` CLI via subprocess with a fixed
 # argv list (never shell=True, no untrusted interpolation into a shell). B404
 # (importing subprocess) is benign repo-wide; B603 (the subprocess call) is NOT
-# globally skipped — it is suppressed precisely at the single call site with an
+# globally skipped — it is suppressed per call site with an
 # inline `# nosec B603` so any future, unreviewed subprocess use is still flagged.
-exclude_dirs = ["tools/plugin-evals/tests"]
 skips = ["B404"]

@@ -7,7 +7,9 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +19,17 @@ SCRIPT = Path(__file__).resolve().parents[1] / "bandit_scan.py"
 SPEC = importlib.util.spec_from_file_location("ci_bandit_scan", SCRIPT)
 bandit_scan = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bandit_scan)
+WORKFLOWS = SCRIPT.parents[2] / ".github" / "workflows"
+
+
+def direct_bandit_calls(workflow: str) -> list[str]:
+    """Lines naming bandit, other than comments, titles and the guard."""
+    skipped = re.compile(r"\s*(#|(- )?name:)")
+    return [
+        line
+        for line in workflow.splitlines()
+        if not skipped.match(line) and re.search(r"\bbandit(?!\w)", line)
+    ]
 
 
 class Case(unittest.TestCase):
@@ -67,11 +80,22 @@ class TestScan(Case):
     def test_both_runs_use_the_pinned_interpreter_and_version(self):
         run = self.runner(self.report())
         bandit_scan.scan([str(self.src)], runner=run)
-        pinned = ["uvx", "--python", "3.12", "bandit[toml]@1.8.6"]
-        self.assertEqual([c[:4] for c in run.calls], [pinned, pinned])
+        pinned = ["uvx", "--exclude-newer", "2026-12-20T00:00:00Z"]
+        pinned += ["--python", "3.12", "bandit[toml]@1.8.6"]
+        self.assertEqual([c[:6] for c in run.calls], [pinned, pinned])
         self.assertNotIn("-f", run.calls[0])
         self.assertNotIn("-q", run.calls[1])
         self.assertIn("json", run.calls[1])
+
+    def test_undecodable_log_bytes_of_a_real_child_are_replaced(self):
+        child = "import sys; sys.stderr.buffer.write(b'[x]\\tERROR\\t\\xff\\n')"
+
+        def run(command, **kwargs):
+            code = child if kwargs.get("capture_output") else "pass"
+            return subprocess.run([sys.executable, "-c", code], **kwargs)
+
+        problems = bandit_scan.scan([str(self.src)], runner=run)
+        self.assertIn("bandit logged: [x]\tERROR\t\ufffd", problems)
 
     def test_skipped_files_are_named_although_bandit_exits_zero(self):
         errors = [
@@ -175,6 +199,32 @@ class TestScan(Case):
         os.chdir(self.root)
         problems = self.scan(self.report(names=["./src/a.py"]), targets=["src/a.py"])
         self.assertEqual(problems, [])
+
+
+class TestWorkflows(unittest.TestCase):
+    def workflows(self):
+        found = sorted(WORKFLOWS.glob("*.y*ml"))
+        self.assertTrue(found)
+        return {path.name: path.read_text(encoding="utf-8") for path in found}
+
+    def test_bandit_runs_only_through_the_guard(self):
+        for name, text in self.workflows().items():
+            with self.subTest(workflow=name):
+                self.assertEqual(direct_bandit_calls(text), [])
+
+    def test_a_direct_call_is_recognised(self):
+        for line in ("run: uvx bandit -r x", "  bandit[toml]@1.8.6 -r x"):
+            with self.subTest(line=line):
+                self.assertEqual(direct_bandit_calls(line), [line])
+
+    def test_the_cutoff_matches_the_guard(self):
+        texts = self.workflows()
+        for name in ("python-quality", "security-audit-validation", "devops-quality"):
+            with self.subTest(workflow=name):
+                self.assertIn(
+                    f"UV_EXCLUDE_NEWER: '{bandit_scan.EXCLUDE_NEWER}'\n",
+                    texts[f"{name}.yml"],
+                )
 
 
 class TestMain(Case):

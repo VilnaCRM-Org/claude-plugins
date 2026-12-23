@@ -12,6 +12,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Upload cutoff for tool dependencies (tools/ci/README.md).
+  UV_EXCLUDE_NEWER: '2026-12-20T00:00:00Z'
+
 jobs:
   runtime:
     name: DevOps runtime and coverage

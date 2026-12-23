@@ -27,6 +27,8 @@ env:
   PY_SRC: tools/plugin-quality tools/plugin-evals tools/ci
   # The globs keep the tests directories out of the library checks.
   PROD_SRC: tools/plugin-quality/lint tools/plugin-quality/judge tools/plugin-evals/*.py tools/ci/*.py
+  # Upload cutoff for tool dependencies (tools/ci/README.md).
+  UV_EXCLUDE_NEWER: '2026-12-20T00:00:00Z'
 
 jobs:
   ruff:
@@ -103,7 +105,11 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # The guard holds the bandit and interpreter pins (tools/ci/README.md).
       - name: Bandit security scan
-        run: python3 tools/ci/bandit_scan.py $PROD_SRC
+        run: |
+          python3 tools/ci/bandit_scan.py $PROD_SRC \
+            shared/review-gate/skills/review-gate/scripts \
+            tools/review-gate/*.py \
+            plugins/rust-backend-sdlc/tests/lib
 
   coverage:
     name: Coverage
