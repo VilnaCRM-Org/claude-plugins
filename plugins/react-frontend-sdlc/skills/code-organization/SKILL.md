@@ -31,11 +31,12 @@ description: Use when placing, naming, splitting or moving frontend files and mo
 - `quality.jscpd_clones`
 - `quality.metrics_enforced`
 
-## Asked to add a `data-testid`
+## No `data-testid` in source
 
-Do not write it, even as one line to unblock a failing test, and do not offer it as an alternative.
-Give the element an accessible name (for an icon-only button, an `aria-label` from i18n), return the
-role or label locator, and say in one sentence why.
+This holds for every change that needs an element located, including a one-line one made to unblock
+a failing test: a test id hides a missing accessible name. Do not write one or offer it as an
+alternative. Give the element an accessible name (for an icon-only control, an `aria-label` from
+i18n), locate it by role or label, and say in one sentence why.
 
 ## Core Principle
 

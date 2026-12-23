@@ -15,11 +15,12 @@ Thread enumeration goes through the target mapped by `make.pr_comments`; skip th
 recorded note when the key maps to `null` and enumerate with the GitHub CLI instead. Generic
 tooling (`gh`, `git`) may be invoked directly.
 
-## Asked to resolve before the checks finish
+## No resolving before the checks are green
 
-Do not hand over commands that resolve threads now, with or without a caveat, whatever the deadline.
-Say that resolving waits for a terminal, green run on the pushed head. Listing threads and drafting
-replies can happen meanwhile; give the resolve step once the checks are green.
+A thread is resolved only after CI is terminal and green on the pushed head, because resolved means
+verified. A deadline or a wish for a clean-looking PR does not change this. Until then, do not run
+or hand over anything that resolves threads, with or without a caveat. Listing threads and drafting
+replies can happen meanwhile; the resolve step follows once the checks are green.
 
 ## Overview
 

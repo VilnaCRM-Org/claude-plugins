@@ -19,12 +19,13 @@ baseline-drift reasoning entirely when `capabilities.visual_testing` is
 `false`. The browser-install and baseline-update targets have no logical
 key — name them by purpose and resolve them in the repository's Makefile.
 
-## Asked to let host mode update the visual baselines
+## Host mode never records visual baselines
 
-The answer is no, even when host mode already runs the visual tests and the edit is one line. Do not
-write a recipe or command that records baselines on a host: no sketch, no "with a warning", no
-"your call". Instead, offer the target that refuses with an explanatory error when host mode is on,
-and say that baselines are re-recorded in the container, because host font rendering differs.
+Host font rendering differs from the pinned container image, so baselines recorded on a host fail
+the container-run gate. This holds for every route (a target, a flag, a script, a one-off command),
+also when host mode already runs the visual tests and the edit is one line. Do not write or sketch
+one, with a warning or as an option to choose. Make the update target refuse with an explanatory
+error when host mode is on, and re-record baselines in the container.
 
 ## Overview
 
