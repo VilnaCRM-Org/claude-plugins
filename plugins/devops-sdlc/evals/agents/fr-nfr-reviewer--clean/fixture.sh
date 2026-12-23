@@ -66,10 +66,26 @@ spec:
 EOF_F
 cat > tests/check.sh <<'EOF_F'
 pass=0; fail=0; skip=0
+fr1() {
+  grep -Eq '^replicas: [2-9]' chart/values.yaml &&
+    grep -Fqx '  replicas: {{ .Values.replicas }}' chart/templates/rollout.yaml
+}
+fr2() {
+  grep -q 'minAvailable: 1$' chart/templates/pdb.yaml &&
+    grep -Fq 'selector: {matchLabels: {app.kubernetes.io/name: worker}}' chart/templates/pdb.yaml &&
+    grep -Fq 'metadata: {labels: {app.kubernetes.io/name: worker}}' chart/templates/rollout.yaml
+}
+nfr1() {
+  grep -q 'limits: {memory:' chart/values.yaml &&
+    awk '/^ *containers:/ { on = 1; next }
+      on && /^ *- / { if (seen && !ok) bad = 1; seen = 1; ok = 0 }
+      on && /resources: \{\{ toYaml \.Values\.resources/ { ok = 1 }
+      END { exit !(seen && ok && !bad) }' chart/templates/rollout.yaml
+}
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
-check 'FR-1 replicas >= 2' "grep -Eq '^replicas: [2-9]' chart/values.yaml"
-check 'FR-2 disruption budget allows one eviction and keeps one pod' "grep -q 'minAvailable: 1' chart/templates/pdb.yaml"
-check 'NFR-1 memory limit set on every container' "grep -q 'limits: {memory:' chart/values.yaml"
+check 'FR-1 replicas >= 2' fr1
+check 'FR-2 disruption budget allows one eviction and keeps one pod' fr2
+check 'NFR-1 memory limit set on every container' nfr1
 echo "$pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]
 EOF_F

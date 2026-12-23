@@ -113,6 +113,7 @@ EOF_FIXTURE
 cat > tsconfig.json <<'EOF_FIXTURE'
 {
   "compilerOptions": {
+    "target": "es2022",
     "strict": true,
     "jsx": "react-jsx",
     "experimentalDecorators": true,

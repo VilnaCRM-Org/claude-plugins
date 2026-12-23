@@ -56,8 +56,12 @@ spec:
 EOF_F
 cat > tests/check.sh <<'EOF_F'
 pass=0; fail=0; skip=0
+fr1() {
+  grep -Eq '^replicas: [2-9]' chart/values.yaml &&
+    grep -Fqx '  replicas: {{ .Values.replicas }}' chart/templates/rollout.yaml
+}
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
-check 'FR-1 replicas >= 2' "grep -Eq '^replicas: [2-9]' chart/values.yaml"
+check 'FR-1 replicas >= 2' fr1
 for row in 'NFR-1 memory limit' 'FR-2 disruption budget'; do echo "SKIP $row (cluster not available)"; skip=$((skip+1)); done
 echo "$pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]

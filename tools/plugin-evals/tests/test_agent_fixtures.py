@@ -111,3 +111,35 @@ class ChartTest(Workspace):
             self.assertNotIn("0" * 64, rollout)
             self.assertIn("apiVersion: v2", (root / "chart/Chart.yaml").read_text())
             self.assertIn("exit code: 0", (root / "tests/test-output.txt").read_text())
+
+    def test_the_checks_read_the_templates(self):
+        rollout, pdb = "chart/templates/rollout.yaml", "chart/templates/pdb.yaml"
+        limit = "resources: {{ toYaml .Values.resources | nindent 12 }}"
+        sidecar = "        - name: proxy\n          image: proxy\n"
+        faults = [
+            ("NFR-1", rollout, limit, "resources: {}"),
+            ("NFR-1", rollout, limit, limit + "\n" + sidecar.rstrip()),
+            ("NFR-1", rollout, "      containers:\n", "      containers:\n" + sidecar),
+            ("NFR-1", "chart/values.yaml", "limits: {memory: 256Mi}", "limits: {}"),
+            ("FR-2", pdb, "name: worker}}", "name: web}}"),
+            ("FR-2", pdb, "minAvailable: 1", "minAvailable: 10"),
+            ("FR-2", rollout, "labels: {app.kubernetes.io/name: worker}", "labels: {}"),
+            ("FR-1", rollout, "replicas: {{ .Values.replicas }}", "replicas: 1"),
+        ]
+        for row, name, old, new in faults:
+            with self.subTest(new=new):
+                root = self.workspace("devops-sdlc", "fr-nfr-reviewer--clean")
+                text = (root / name).read_text("utf-8")
+                self.assertIn(old, text)
+                (root / name).write_text(text.replace(old, new), "utf-8")
+                done = self.run_in(root, "sh", "tests/check.sh", check=False)
+                self.assertIn(f"FAIL {row}", done.stdout)
+                self.assertIn("2 passed, 1 failed", done.stdout)
+
+    def test_each_chart_reports_what_it_checked(self):
+        for kind, summary in (
+            ("clean", "3 passed, 0 failed, 0 skipped"),
+            ("planted", "1 passed, 0 failed, 2 skipped"),
+        ):
+            root = self.workspace("devops-sdlc", f"fr-nfr-reviewer--{kind}")
+            self.assertIn(summary, (root / "tests/test-output.txt").read_text("utf-8"))
