@@ -84,11 +84,11 @@ security reviewer's private evidence stays local. The public table rendered from
 it (`render`) shows each reviewer's escaped, capped `summary` only. The security
 summary is counts-only and must fullmatch
 `<n> open[, <n> blocking][, <n> re-verified fixed]` (for example
-`0 open, 3 re-verified fixed`); prose fails the check. A security `PASS` needs an
-open count of 0; with open above 0 the verdict is `PASS WITH CONDITIONS` or
-`FAIL`. Escalation and `BLOCKED` text and any iteration log carry only
-`REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding text;
-the implementer reads detail from the local record.
+`0 open, 3 re-verified fixed`); prose fails the check. A security `PASS` has an
+open count of 0 and no findings; open items need `PASS WITH CONDITIONS`, one
+condition each, or `FAIL`. Escalation and `BLOCKED` text and any iteration log
+carry only `REVIEW_GATE_FAIL` lines and finding ids and roles, never security
+finding text; the implementer reads detail from the local record.
 
 ```json
 {
@@ -120,8 +120,9 @@ the implementer reads detail from the local record.
 }
 ```
 
-A reviewer whose model differs from the routing table must carry a non-empty
-`model_override_reason` (for example the routed model was unavailable).
+A reviewer whose model differs from the routing table must carry a
+`model_override_reason` of at least 10 characters (for example the routed model
+was unavailable).
 
 ### Checker
 
@@ -139,31 +140,50 @@ Output contract (the implemented strings):
 | `render` | 1 | no table; `REVIEW_GATE_ERROR: render refused…` and the fail lines on stderr |
 | any | 2 | `REVIEW_GATE_ERROR: <reason>` on stderr: bad arguments, malformed `--head`, unreadable or invalid JSON record |
 
-The check fails closed. Record: `schema`, a 40-hex `head_sha` equal to `--head`,
-non-empty `plugin` and `target`, `round` an integer 1 to 5. Reviewer: exactly one
-per role, the expected agent, a 40-hex `commit` equal to `--head`, `mode` `full`
-or `delta` (delta needs a 40-hex `reviewed_commit`), a model of the routed family
-(the alias, or a full id such as `claude-opus-5-5`) or a
-`model_override_reason` of at least 10 characters, non-empty session, summary and
-evidence, a security summary in the counts-only grammar, `fr_nfr` only on the
-`fr-nfr` role, `conditions`, `findings` and `fr_nfr.partial_decisions` arrays when
-present, every finding `severity` exactly `blocking` or `non-blocking` and no
-`blocking` finding under `PASS` or `PASS WITH CONDITIONS`, a security `PASS` only
-with an open count of 0 and no passing verdict with a blocking count above 0, and
-every listed condition resolved with non-empty evidence (under `PASS` too).
-Condition ids, finding ids and unknown roles are echoed in `REVIEW_GATE_FAIL`
-lines only when they fullmatch `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`, else as `?`.
+The check fails closed, and the format is closed: the record, a reviewer entry, a
+condition, a finding, `fr_nfr` and a partial decision accept only their
+documented keys, and a duplicate key or too deep nesting is exit 2. The record
+format document
+(`shared/review-gate/skills/review-gate/references/record-format.md`) is the
+source of truth for the list:
+
+- Record: `schema`; a 40-hex `head_sha` equal to `--head`; a visible `plugin`;
+  `target` exactly `PR #<n>` or `branch <name>`; `round` an integer 1 to 5.
+- Reviewer: exactly one per role; the expected agent; a `model` of the routed
+  family in a documented form, or a `model_override_reason` of at least 10
+  characters; a `session` with a documented prefix; a 40-hex `commit` equal to
+  `--head`; `mode` `full` (no `reviewed_commit`) or `delta` (a 40-hex
+  `reviewed_commit` other than `commit`); visible `summary` and `evidence`; a
+  security summary in the counts-only grammar; `fr_nfr` only on `fr-nfr`.
+- `fr-nfr`: `ready` a non-negative integer, `gap` 0, `partial` equal to the
+  number of partial decisions, `ready` plus `partial` at least 1, and each
+  decision id well-formed and unique.
+- Under `PASS` and `PASS WITH CONDITIONS`: `conditions` and `findings` are arrays
+  when present; each has a well-formed unique id; a condition has `text`,
+  `resolved: true` and `evidence`; a finding has `severity` `non-blocking` (a
+  `blocking` one fails) and `location`, `failure` and `fix`.
+- Security: no blocking count under a passing verdict; `PASS` has 0 open and no
+  findings; `PASS WITH CONDITIONS` has 1 or more open, equal to the number of
+  conditions and at least the number of findings. The open count is the number
+  the reviewer reported, resolved items included.
+- An entry with verdict `FAIL` is reported as failed.
+
+Ids and unknown names are echoed in `REVIEW_GATE_FAIL` lines only when they
+fullmatch `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`, else as `?`. At most 20 failure
+lines are printed per role, then one `and <n> more` line.
 
 `render` prints only validated values: role, agent, verdict and model name come
 from fixed enums (the model shows as its family, or `other` for an overridden
 model outside the known families),
-the session and summary cells are capped at 200 characters and escaped
-(backslash, backtick, `*`, `_`, `[`, `]`, `<`, `>`, `&`, `!`, `@`, `#` and `|`
-are backslash-escaped, newlines collapsed; `@` and `#` also get a
+the session and summary cells have control, format and surrogate characters
+removed, are capped at 200 characters and escaped
+(backslash, backtick, `*`, `_`, `[`, `]`, `<`, `>`, `&`, `!`, `@`, `#`, `|`, `~`
+and `$` are backslash-escaped, newlines collapsed; `@` and `#` also get a
 zero-width space so mentions and issue references do not link; `://` and
 `www.` are defanged with a zero-width space so bare URLs do not autolink).
 Evidence,
-conditions and findings are never printed for any role.
+conditions and findings are never printed for any role. The whole table is built
+before any of it is printed.
 
 ### Shipping one definition in every plugin
 

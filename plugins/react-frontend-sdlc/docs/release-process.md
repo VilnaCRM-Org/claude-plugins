@@ -53,8 +53,8 @@ invariant on the tag build.
 
 ## marketplace.json and plugin.json agreement
 
-The root `.claude-plugin/marketplace.json` lists both plugins; the
-react entry must stay in lockstep with its manifest. For every
+The root `.claude-plugin/marketplace.json` lists every plugin of the
+repository; the react entry must stay in lockstep with its manifest. For every
 marketplace entry `manifest-validate` asserts that:
 
 - `plugins[].name` equals the plugin directory name and the manifest's

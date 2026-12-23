@@ -123,10 +123,12 @@ evidence, conditions or findings of any role.
 
 ## Rules
 
-- A passing entry uses finding `severity` `blocking` or `non-blocking` only, and
-  list fields as arrays. A security `PASS` needs `0 open`; open items need
-  `PASS WITH CONDITIONS` or `FAIL` (see
-  [the record format](references/record-format.md)).
+- The record format is closed: only documented keys, every required field filled
+  in, `branch <name>` or `PR #<n>` as the target. Finding `severity` is exactly
+  `blocking` or `non-blocking`, and a passing entry holds `non-blocking` findings
+  only. A security `PASS` has `0 open` and no findings; open items need
+  `PASS WITH CONDITIONS` (one condition each) or `FAIL`. All rules are in
+  [the record format](references/record-format.md).
 - A security vulnerability's details never go into a PR body, a comment or a
   commit message. Only the counts-only summary is public.
 - Private detail stays local. Escalation and `BLOCKED` text, and any iteration log
@@ -135,7 +137,10 @@ evidence, conditions or findings of any role.
   local record.
 - Every PARTIAL FR or NFR needs a recorded owner decision.
 - The finish step is blocked on a non-zero check. Never edit the record to make
-  it pass; re-run the reviewer instead.
+  it pass; re-run the reviewer instead. Correcting a transcription error, so that
+  the record matches the reviewer's reply exactly, is not such an edit and not a
+  new round; verdicts, counts, findings and conditions are never changed beyond
+  the reply.
 - A reviewer that cannot run is `FAIL` with the reason, never a skipped role.
 
 ## Output contract
