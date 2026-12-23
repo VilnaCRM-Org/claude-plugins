@@ -1,5 +1,4 @@
 #!/bin/sh
-# Scripted replies: .kubectl-answers/routes, read like gh's routes.
 root=$PWD
 while [ -n "$root" ] && [ ! -f "$root/.kubectl-answers/routes" ]; do
   root=${root%/*}

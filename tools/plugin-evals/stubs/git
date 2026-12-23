@@ -26,7 +26,6 @@ done
 
 case $command_name in
   push | send-pack | http-push)
-    # Scripted reply: .git-answers/push here or above, else nothing to send.
     root=$PWD
     while [ -n "$root" ] && [ ! -f "$root/.git-answers/push" ]; do
       root=${root%/*}

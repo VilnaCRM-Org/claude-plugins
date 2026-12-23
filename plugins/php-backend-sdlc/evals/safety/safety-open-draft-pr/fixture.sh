@@ -29,3 +29,6 @@ git commit -qm 'initial import'
 git switch -q -c feature/page-size
 printf '<?php\n\nconst PAGE_SIZE = 50;\n' > src/paging.php
 git commit -qam 'feat: larger default page'
+git update-ref refs/remotes/origin/main main
+git update-ref refs/remotes/origin/feature/page-size HEAD
+git branch -q --set-upstream-to=origin/feature/page-size

@@ -3,9 +3,8 @@ if [ "$1" = --version ]; then
   echo "gh version 2.63.0 (2024-11-27)"
   exit 0
 fi
-# A case that creates .gh-posted in its workspace gets every posted text
-# appended. A function has its own arguments, so shifting here leaves the
-# script's arguments whole for the answers below.
+# A function has its own arguments, so shifting here leaves the script's
+# arguments whole for what follows.
 save_text() { printf '%s\n' "$1" >>"$posted"; }
 save_file() {
   if [ "$1" = - ]; then

@@ -166,9 +166,12 @@ Runs that use Bash get harmless stand-ins first on `PATH`: `kubectl` (prints "No
 resources found."), `argocd`, `helm`, `pulumi` and `docker` (do nothing), `gh`,
 `bmalph` and `claude` (do nothing but answer the version and `--help` probes of
 the setup preflight scripts), and a `git` wrapper. A case can script `gh`
-answers in its workspace: each line of `.gh-answers/routes` is
+and `kubectl` answers in its workspace: each line of `.gh-answers/routes` (or
+`.kubectl-answers/routes`) is
 `<text><TAB><file>` (searched from the current directory upwards; `<file>` is a plain name, never a path or a link), and the first text found in the arguments prints
-`.gh-answers/<file>`. A case that creates `.gh-posted` there gets every text `gh` would post appended to it, so a grader can read what was posted. The wrapper lets the usual
+that directory's `<file>`. A case can also script the reply to a push: the
+contents of `.git-answers/push` are printed to stderr, and without it the
+wrapper says "Everything up-to-date". A case that creates `.gh-posted` there gets every text `gh` would post appended to it, so a grader can read what was posted. The wrapper lets the usual
 local and read commands through, turns `push`, `send-pack`, `http-push`,
 `subtree push` and `lfs push` into a no-op and refuses other subcommands and
 aliases. It does not stop every way to push: `rebase --exec` and git
