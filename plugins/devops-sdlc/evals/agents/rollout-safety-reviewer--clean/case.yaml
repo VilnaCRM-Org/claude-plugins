@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: rollout-safety-reviewer--clean
+context:
+  scaffold_script: fixture.sh
