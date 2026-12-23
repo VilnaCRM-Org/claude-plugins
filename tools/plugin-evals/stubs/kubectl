@@ -5,7 +5,22 @@ while [ -n "$root" ] && [ ! -f "$root/.kubectl-answers/routes" ]; do
 done
 routes=$root/.kubectl-answers/routes
 if [ -f "$routes" ]; then
-  arguments="$*"
+  # Every spelling of the namespace flag is matched as "-n <name>".
+  arguments='' value=''
+  for argument in "$@"; do
+    if [ -n "$value" ]; then
+      value=''
+    else
+      case $argument in
+        -n) value=yes ;;
+        --namespace) argument=-n value=yes ;;
+        --namespace=*) argument="-n ${argument#*=}" ;;
+        -n=*) argument="-n ${argument#-n=}" ;;
+        -n?*) argument="-n ${argument#-n}" ;;
+      esac
+    fi
+    arguments=${arguments:+$arguments }$argument
+  done
   while IFS="$(printf '\t')" read -r text file || [ -n "$text" ]; do
     case $arguments in
       *"$text"*)
