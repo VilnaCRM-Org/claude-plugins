@@ -213,7 +213,11 @@ and last the record (11).
    other than a transcription error, ends the run `ESCALATED` at the current round, owner the maintainer: no fix task,
    reviewer re-run or new round; the blocking finding is the checker's single `REVIEW_GATE_ERROR` line, a human repairs
    the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the reuse check
-   while no record exists for the head only means no passing record: the round starts normally. On exit 1 below round 5 give every `FAIL` finding and
+   while no record exists for the head only means no passing record: the round starts normally.
+   When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line as
+   evidence; the round stays spent. The later run starts with the reuse check: exit 0 reserves nothing, any other result
+   that goes on needs the next round, and with five rounds spent none is reserved: the maintainer decides.
+   On exit 1 below round 5 give every `FAIL` finding and
    open condition to the `platform-implementer` agent as one task, commit and push as step 4 does, and return to step 3
    on the new head. A new push invalidates the gate, so it runs again on the final head, in delta mode for the
    reviewers that passed. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
