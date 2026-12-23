@@ -68,20 +68,21 @@ deterministic and CI-gating.
 
 ## CI wiring
 
-A new workflow `security-audit-validation.yml`:
+The workflow `security-audit-validation.yml`:
 
-- `static` job: install `semgrep` (pinned via `uvx`), run `detect.py` over the
-  corpus → gates on TP/TN/dep.
-- `unit` job: `coverage run -m unittest` over `tools/security-audit-validation/tests`
-  with `--source=tools/security-audit-validation`, `--fail-under=100`.
-- `ruff` step: `ruff check` + `format --check` over the new dir (added to the
-  pyproject `include`).
-- `judge` job: runs `run_seed_judge.py`; **skips clean** without the CLI so the
-  default runner stays green; documented as the lane a credentialed run
-  exercises.
+- `static-detect` job: installs `semgrep==1.165.0` with `pip` on Python 3.12 and
+  runs `detect.py` over the corpus → gates on TP/TN/dep and on a complete scan.
+- `coverage` job: `coverage run -m unittest` over
+  `tools/security-audit-validation/tests` with
+  `--source=tools/security-audit-validation`, `--fail-under=100`.
+- `ruff`, `ty` and `maintainability` (xenon) jobs over the harness (ruff also
+  through the pyproject `include`).
+- `security` job: `tools/ci/bandit_scan.py tools/security-audit-validation`.
+- `seed-judge` job: runs `run_seed_judge.py --votes 3`; **skips clean** without
+  the CLI so the default runner stays green; a credentialed run adds `--gate`.
 
-Existing `python-quality.yml` (scoped to `tools/plugin-quality`) and `ci.yml`
-are untouched and stay green.
+`python-quality.yml` covers the other tooling (`tools/plugin-quality`,
+`tools/plugin-evals`, `tools/ci`).
 
 ## Schedule / rounds
 

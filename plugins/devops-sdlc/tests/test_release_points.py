@@ -491,11 +491,8 @@ class EpicEightPointTests(unittest.TestCase):
             "unittest discover -s plugins/devops-sdlc/tests",
         ):
             self.assertIn(pinned, text)
-        guard = (PLUGIN.parents[1] / "tools/ci/bandit_scan.py").read_text(
-            encoding="utf-8"
-        )
-        for pinned in ('BANDIT = "bandit[toml]@1.8.6"', 'PYTHON = "3.12"'):
-            self.assertIn(pinned, guard)
+        # Only the guard runs bandit: its pins are asserted in tools/ci/tests.
+        self.assertNotRegex(text, r"\bbandit(?!\w)")
 
     def test_the_agent_model_check_reads_only_the_frontmatter(self):
         text = (PLUGIN.parents[1] / ".github/workflows/devops-quality.yml").read_text(

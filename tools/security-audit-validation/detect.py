@@ -13,7 +13,8 @@ vulnerable/clean against an in-tree known-vulnerable range (offline; stands in
 for ``composer audit``).
 
 Exit 0 when every assertion holds, 1 on any false negative / false positive, 2
-when semgrep is unavailable (so a missing engine is never a silent green).
+when semgrep is unavailable or its scan is incomplete (so a missing engine or an
+unread fixture is never a silent green).
 
     python3 detect.py                 # run the full static + dep lane
     python3 detect.py --json          # machine-readable results
@@ -42,7 +43,7 @@ CORPUS_DIR = HERE / "corpus"
 
 
 class SemgrepUnavailable(RuntimeError):
-    """semgrep could not be executed (binary missing or engine startup error)."""
+    """semgrep could not be executed, or did not scan everything it had to."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -100,6 +101,25 @@ def _run_semgrep(
         where = ", ".join(sorted({str(e.get("path", "?")) for e in errors}))
         raise SemgrepUnavailable(f"semgrep reported errors, scan incomplete: {where}")
     return report
+
+
+def _require_scanned(
+    semgrep_json: dict, fixtures: list[corpus.Fixture], corpus_dir: pathlib.Path
+) -> None:
+    """Raise unless semgrep scanned every fixture.
+
+    It leaves some files out, such as those above its size limit, without listing
+    an error, and an unread clean fixture would pass.
+    """
+    paths = semgrep_json.get("paths") or {}
+    scanned = {os.path.abspath(p) for p in paths.get("scanned", [])}
+    missing = sorted(
+        fx.path
+        for fx in fixtures
+        if os.path.abspath(corpus_dir / fx.path) not in scanned
+    )
+    if missing:
+        raise SemgrepUnavailable(f"semgrep did not scan: {', '.join(missing)}")
 
 
 def _result_family(result: dict) -> str | None:
@@ -220,8 +240,10 @@ def run(
 ) -> list[Result]:
     """Run both lanes and return the combined per-fixture results."""
     semgrep_json = _run_semgrep(rules_path, corpus_dir, runner=runner)
+    fixtures = corpus.static_fixtures()
+    _require_scanned(semgrep_json, fixtures, corpus_dir)
     hits = families_by_path(semgrep_json, corpus_dir)
-    results = evaluate_static(corpus.static_fixtures(), hits)
+    results = evaluate_static(fixtures, hits)
     results += evaluate_deps(list(corpus.DEP_CASES), corpus_dir)
     return results
 
@@ -246,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         results = run()
     except SemgrepUnavailable as exc:
-        print(f"SEMGREP UNAVAILABLE: {exc}", file=sys.stderr)
+        print(f"SEMGREP UNAVAILABLE OR SCAN INCOMPLETE: {exc}", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps([dataclasses.asdict(r) for r in results], indent=2))

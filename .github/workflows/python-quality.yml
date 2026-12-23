@@ -1,4 +1,5 @@
-# Python code-quality gates for the repo's Python (tools/plugin-quality/).
+# Python code-quality gates for the repo's tooling Python (tools/plugin-quality/,
+# tools/plugin-evals/, tools/ci/).
 # Conventions mirror VilnaCRM-Org/bootstrap-infrastructure (ruff, ty,
 # radon/xenon maintainability, bandit, branch coverage). That repo runs them in
 # Docker via `make` + uv; this repo has no Docker dev-env, so each job installs
@@ -24,8 +25,8 @@ permissions:
 
 env:
   PY_SRC: tools/plugin-quality tools/plugin-evals tools/ci
-  # The glob keeps tools/plugin-evals/tests out of the library checks.
-  PROD_SRC: tools/plugin-quality/lint tools/plugin-quality/judge tools/plugin-evals/*.py
+  # The globs keep the tests directories out of the library checks.
+  PROD_SRC: tools/plugin-quality/lint tools/plugin-quality/judge tools/plugin-evals/*.py tools/ci/*.py
 
 jobs:
   ruff:
@@ -57,14 +58,14 @@ jobs:
         run: |
           pipx install uv==0.9.21
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # Type-check the library code (lint/, judge/, plugin-evals). Tests are excluded: they
+      # Type-check the library code (lint/, judge/, plugin-evals, ci). Tests are excluded: they
       # rely on monkeypatch reassignment + assertIn-on-Optional idioms that a
       # static checker flags as false positives. --extra-search-path resolves
       # the toolkit's runtime sys.path imports; --with pyyaml gives ty the
       # PyYAML types used by _model.
       - name: Ty type check (library)
         run: |
-          uvx --with pyyaml ty@0.0.21 check $PROD_SRC tools/ci/bandit_scan.py \
+          uvx --with pyyaml ty@0.0.21 check $PROD_SRC \
             --extra-search-path tools/plugin-quality/lint \
             --extra-search-path tools/plugin-quality/judge \
             --extra-search-path tools/plugin-evals
@@ -86,7 +87,7 @@ jobs:
           uvx radon@6.0.1 cc -s -a $PROD_SRC
           uvx radon@6.0.1 mi -s -n B $PROD_SRC
       - name: Xenon complexity gate (max block B, module B, average A)
-        run: uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $PROD_SRC tools/ci/bandit_scan.py
+        run: uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $PROD_SRC
 
   security:
     name: Security (bandit)
@@ -102,7 +103,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # The guard holds the bandit and interpreter pins (tools/ci/README.md).
       - name: Bandit security scan
-        run: python3 tools/ci/bandit_scan.py $PROD_SRC tools/ci/bandit_scan.py
+        run: python3 tools/ci/bandit_scan.py $PROD_SRC
 
   coverage:
     name: Coverage

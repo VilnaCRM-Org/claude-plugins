@@ -35,7 +35,7 @@ class Case(unittest.TestCase):
         names = [str(p) for p in self.files] if names is None else names
         return {"errors": list(errors), "metrics": dict.fromkeys([*names, "_totals"])}
 
-    def runner(self, body, codes=(0, 0)):
+    def runner(self, body, codes=(0, 0), log=""):
         """A fake ``subprocess.run`` that writes ``body`` where ``-o`` points."""
         calls = []
 
@@ -44,14 +44,20 @@ class Case(unittest.TestCase):
             if "-o" in command and body is not None:
                 text = body if isinstance(body, str) else json.dumps(body)
                 Path(command[command.index("-o") + 1]).write_text(text)
-            return subprocess.CompletedProcess(command, codes[len(calls) - 1])
+            stderr = log if kwargs.get("capture_output") else None
+            code = codes[len(calls) - 1]
+            return subprocess.CompletedProcess(command, code, stderr=stderr)
 
         run.calls = calls
         return run
 
-    def scan(self, body, codes=(0, 0), targets=None):
+    def scan(self, body, codes=(0, 0), targets=None, log=""):
         targets = [str(self.src)] if targets is None else targets
-        return bandit_scan.scan(targets, runner=self.runner(body, codes))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            problems = bandit_scan.scan(targets, runner=self.runner(body, codes, log))
+        self.shown = err.getvalue()
+        return problems
 
 
 class TestScan(Case):
@@ -64,6 +70,7 @@ class TestScan(Case):
         pinned = ["uvx", "--python", "3.12", "bandit[toml]@1.8.6"]
         self.assertEqual([c[:4] for c in run.calls], [pinned, pinned])
         self.assertNotIn("-f", run.calls[0])
+        self.assertNotIn("-q", run.calls[1])
         self.assertIn("json", run.calls[1])
 
     def test_skipped_files_are_named_although_bandit_exits_zero(self):
@@ -106,6 +113,51 @@ class TestScan(Case):
                     self.scan(self.report(), codes),
                     ["bandit exited 1 (findings or a failed run)"],
                 )
+
+    def test_check_that_crashed_although_bandit_exits_zero(self):
+        errors = [
+            "[tester]\tERROR\tBandit internal error running: tarfile_unsafe_members "
+            "on file a.py at line 4: boom",
+            "[manager]\tCRITICAL\tanother failure",
+        ]
+        log = "\n".join(["[main]\tINFO\tprofile", errors[0], "Traceback", errors[1]])
+        self.assertEqual(
+            self.scan(self.report(), log=log),
+            [f"bandit logged: {line}" for line in errors],
+        )
+        self.assertEqual(self.shown, "")
+
+    def test_other_log_lines_are_not_problems(self):
+        log = "[main]\tINFO\tno ERROR here\n[tester]\tWARNING\tnosec encountered\n"
+        self.assertEqual(self.scan(self.report(), log=log), [])
+
+    def test_stderr_is_shown_when_the_reason_would_be_lost(self):
+        for body, codes in ((None, (0, 0)), (None, (2, 2)), (self.report(), (0, 2))):
+            with self.subTest(body=body is not None, codes=codes):
+                self.scan(body, codes, log="why it failed\n")
+                self.assertEqual(self.shown, "why it failed\n")
+
+    def test_stderr_is_not_repeated_after_a_run_with_findings(self):
+        self.scan(self.report(), (1, 1), log="already shown\n")
+        self.assertEqual(self.shown, "")
+
+    def test_ini_file_at_any_depth_under_a_target(self):
+        deep = self.src / "sub" / ".hidden"
+        deep.mkdir()
+        inis = [self.src / ".bandit", deep / ".bandit"]
+        for path in inis:
+            path.write_text("[bandit]\nskips: B101\n")
+        self.assertEqual(
+            self.scan(self.report()),
+            [
+                f"remove {p}: bandit reads it, pyproject.toml is the only config"
+                for p in inis
+            ],
+        )
+
+    def test_the_log_format_that_is_parsed_is_not_overridden(self):
+        config = SCRIPT.parents[2] / "pyproject.toml"
+        self.assertNotIn("log_format", config.read_text(encoding="utf-8"))
 
     def test_target_without_python(self):
         empty = self.root / "empty"

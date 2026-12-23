@@ -211,7 +211,7 @@ python3 -m unittest discover -s plugins/devops-sdlc/tests -p test_automation_cov
 uvx ruff@0.15.6 check plugins/devops-sdlc/scripts/automation_coverage.py plugins/devops-sdlc/tests/test_automation_coverage.py
 uvx ruff@0.15.6 format --check plugins/devops-sdlc/scripts/automation_coverage.py plugins/devops-sdlc/tests/test_automation_coverage.py
 uvx ty@0.0.21 check plugins/devops-sdlc/scripts/automation_coverage.py plugins/devops-sdlc/tests/test_automation_coverage.py
-uvx --python 3.12 bandit@1.8.6 -q plugins/devops-sdlc/scripts/automation_coverage.py plugins/devops-sdlc/tests/test_automation_coverage.py
+python3 tools/ci/bandit_scan.py plugins/devops-sdlc/scripts/automation_coverage.py plugins/devops-sdlc/tests/test_automation_coverage.py
 uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A plugins/devops-sdlc/scripts/automation_coverage.py plugins/devops-sdlc/tests/test_automation_coverage.py
 COVERAGE_FILE=/tmp/devops-inventory-coverage uvx coverage@7.6.7 run --rcfile=/dev/null --branch --source=automation_coverage -m unittest discover -s plugins/devops-sdlc/tests -p test_automation_coverage.py
 COVERAGE_FILE=/tmp/devops-inventory-coverage uvx coverage@7.6.7 report --rcfile=/dev/null --fail-under=100 -m

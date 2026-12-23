@@ -1,5 +1,5 @@
-# Python tooling config for the repository's Python code (the prompt-quality
-# toolkit under tools/plugin-quality/). Conventions mirror
+# Python tooling config for the repository's Python code (the tooling under
+# tools/ and the plugins' and shared scripts). Conventions mirror
 # VilnaCRM-Org/bootstrap-infrastructure (ruff line-length 88, lint select
 # C90/E/F/I, mccabe max-complexity 10, ty/bandit/coverage), adapted to this
 # repo: the toolkit is pure stdlib + PyYAML and runs on the runner via uv/uvx
@@ -85,10 +85,5 @@ exclude_lines = [
 # (importing subprocess) is benign repo-wide; B603 (the subprocess call) is NOT
 # globally skipped — it is suppressed precisely at the single call site with an
 # inline `# nosec B603` so any future, unreviewed subprocess use is still flagged.
-targets = [
-    "tools/plugin-quality/lint",
-    "tools/plugin-quality/judge",
-    "tools/plugin-evals",
-]
 exclude_dirs = ["tools/plugin-evals/tests"]
 skips = ["B404"]

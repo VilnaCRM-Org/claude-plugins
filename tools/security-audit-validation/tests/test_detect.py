@@ -187,10 +187,15 @@ class TestEvaluateDeps(unittest.TestCase):
 
 
 class TestRunAndMain(unittest.TestCase):
-    def _fake_runner(self):
-        body = _semgrep_json(
-            _hit(str(HERE.parent / "corpus" / "sqli" / "vulnerable.php"), "sqli")
-        )
+    def _fake_runner(self, unscanned=()):
+        root = HERE.parent / "corpus"
+        scanned = [
+            str(root / fx.path)
+            for fx in corpus.static_fixtures()
+            if fx.path not in unscanned
+        ]
+        hit = _hit(str(root / "sqli" / "vulnerable.php"), "sqli")
+        body = json.dumps({"results": [hit], "paths": {"scanned": scanned}})
         return mock.Mock(return_value=_proc(stdout=body))
 
     def test_run_combines_lanes(self):
@@ -198,6 +203,22 @@ class TestRunAndMain(unittest.TestCase):
         cids = {r.cid for r in results}
         self.assertIn("SC-SQLI-P", cids)
         self.assertIn("SC-DEP-P", cids)
+
+    def test_run_raises_for_fixtures_semgrep_did_not_scan(self):
+        unscanned = ("sqli/clean.php", "xss/clean.php")
+        with self.assertRaisesRegex(
+            detect.SemgrepUnavailable, "did not scan: sqli/clean.php, xss/clean.php$"
+        ):
+            detect.run(runner=self._fake_runner(unscanned))
+
+    def test_scanned_paths_are_compared_normalised(self):
+        report = {"paths": {"scanned": ["./c/sqli/../sqli/x.php"]}}
+        fx = corpus.Fixture("C", "sqli", "sqli/x.php", "CWE-89", "clean", "CLEAN")
+        detect._require_scanned(report, [fx], pathlib.Path("c").resolve())
+
+    def test_report_without_scanned_paths_raises(self):
+        with self.assertRaisesRegex(detect.SemgrepUnavailable, "did not scan"):
+            detect._require_scanned({}, corpus.static_fixtures(), detect.CORPUS_DIR)
 
     def test_render_contains_summary(self):
         out = detect._render([detect.Result("C", "static", True, "ok")])
