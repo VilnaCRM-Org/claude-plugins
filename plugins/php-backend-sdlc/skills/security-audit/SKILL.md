@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: "Someone wants their own PHP API or backend attacked or checked for holes: a security audit or review, penetration test, red team, \"what could an outsider or another user get away with?\", for example before opening it to partners or the public. Load this before probing anything: it sets the authorized local-only boundary, one auditor per vulnerability family, reproduced findings and root-cause fixes. Defensive use only; skips live probing when the service cannot run locally."
+description: "Adversarial security testing of a PHP backend you own: security audit, penetration test, red team or vulnerability hunt over auth, access control between users, injection, secrets, dependencies and configuration. Load it before probing anything or listing risks: it limits probing to the local service, runs one auditor per vulnerability family, counts only reproduced findings and requires root-cause fixes with regression tests. Authorized defensive use only."
 ---
 
 # Security Audit Skill

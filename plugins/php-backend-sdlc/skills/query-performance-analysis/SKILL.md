@@ -1,6 +1,6 @@
 ---
 name: query-performance-analysis
-description: "A PHP endpoint or database query is slow, the profiler shows far too many queries (N+1), or it is unclear which index is needed. Load this before explaining the cause or suggesting a fix, for MySQL, MariaDB, PostgreSQL or MongoDB: it gives the measuring steps (EXPLAIN or explain()), the fix for this mapper and how to add an index safely. To cache results use cache-management."
+description: "A slow PHP endpoint or database query, too many queries per request (N+1), a missing or unused index, or a performance regression on MySQL, MariaDB, PostgreSQL or MongoDB. Load it before naming a cause or a fix: it measures first (EXPLAIN or explain()), applies the fix that matches the mapper and adds indexes in a way that is safe in production. Caching results belongs to cache-management."
 ---
 
 # Query Performance Analysis & Index Management

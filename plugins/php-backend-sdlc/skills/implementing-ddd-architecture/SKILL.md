@@ -1,6 +1,6 @@
 ---
 name: implementing-ddd-architecture
-description: "A new feature or business concept is coming into a PHP backend and it is open how to model it: which entities, value objects, aggregates, commands and handlers, which state changes, and which layer each goes in (\"how do I model this here?\"). Load this before proposing a design, even with no code yet. To fix existing Deptrac violations use deptrac-fixer."
+description: "Modelling a new feature or business concept in a PHP backend: entities, value objects, aggregates, commands, domain events, repository interfaces, state changes and which layer each belongs in. Load it before proposing a design, also when there is no code yet: this architecture keeps business rules in a framework-free domain and has fixed places for every class. Repairing existing Deptrac violations belongs to deptrac-fixer."
 ---
 
 # Implementing DDD Architecture

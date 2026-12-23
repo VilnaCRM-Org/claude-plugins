@@ -1,6 +1,6 @@
 ---
 name: complexity-management
-description: Maintain and improve code quality with PHPInsights by refactoring code instead of relaxing configuration, keeping every score at or above the profile's quality.phpinsights.* floors. Use when PHPInsights fails, cyclomatic complexity is too high, a quality/architecture/style score drops, or when refactoring for better maintainability.
+description: "PHPInsights is failing or a score dropped (complexity, quality, architecture or style), or a PHP method or class has grown too complex, long or tangled and needs refactoring. Load it before changing anything: the score floors are protected, so the code is refactored and the PHPInsights configuration is never relaxed."
 ---
 
 # Code Complexity Management

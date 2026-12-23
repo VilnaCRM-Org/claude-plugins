@@ -1,6 +1,6 @@
 ---
 name: load-testing
-description: Create and manage K6 load tests for the REST and GraphQL APIs of a PHP backend service. Use when creating load tests, writing K6 scripts, testing API performance, debugging load test failures, or setting up performance monitoring. Covers REST endpoints, GraphQL operations, data generation, IRI handling, configuration patterns, and performance troubleshooting. Skip with a note when capabilities.load_testing is false.
+description: "How a PHP backend behaves under traffic: K6 load, stress, spike or smoke tests for REST or GraphQL, many concurrent users, throughput and latency targets, or a load test that fails or times out. Load it before writing or running a script: it sets the script structure, test levels, thresholds and data clean-up used here. Skip with a note when `capabilities.load_testing` is false."
 ---
 
 # Load Testing Skill

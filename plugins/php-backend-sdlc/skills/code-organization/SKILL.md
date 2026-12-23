@@ -1,6 +1,6 @@
 ---
 name: code-organization
-description: Enforce code organization principles - the "Directory X contains ONLY class type X" law, DDD naming patterns, type safety, SOLID, factory usage, and hardcoded config extraction to .env. Use when placing new classes, reviewing code structure, refactoring (moving, renaming, splitting classes), fixing CI failures that stem from structural or naming issues, or extracting hardcoded configuration values.
+description: "Where a PHP class or value belongs and what to call it: choosing the directory or namespace for a new class, moving, renaming or splitting classes, helper or util classes, factories, arrays that should be typed objects, hardcoded values that belong in .env, or a structural review. Load it before deciding: each directory holds one kind of class and names follow fixed DDD patterns."
 ---
 
 # Code Organization Skill

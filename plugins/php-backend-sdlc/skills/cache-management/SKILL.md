@@ -1,6 +1,6 @@
 ---
 name: cache-management
-description: "Someone wants to cache something in a PHP backend: keep a hot read in Redis, take load off the database, set TTLs or Cache-Control headers, or stop users seeing stale data after an update. Load this before recommending a design, even for a \"what's the right way?\" question: it sets the required pattern (repository decorator, invalidation by domain events, best-effort failure)."
+description: "Adding or fixing caching in a PHP backend: a frequently read record or slow query to keep in Redis, less load on the database, TTLs, cache keys, Cache-Control and ETag headers, or users seeing stale data after an update. Load it before recommending a design: this backend caches through a repository decorator, invalidates from domain events and never lets a cache failure break a request."
 ---
 
 # Cache Management Skill

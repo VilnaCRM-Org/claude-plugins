@@ -1,6 +1,6 @@
 ---
 name: documentation-sync
-description: "Code changed and the existing docs have to follow: a new or changed endpoint, environment variable, setting, entity or behaviour, or the question \"which pages under docs/ need updating?\". Load this before answering: it maps each kind of change to the page that owns it. Not for writing a documentation set where none exists (use documentation-creation)."
+description: "Keeping a PHP project's existing documentation true after a change to REST or GraphQL endpoints, database fields, domain terms, environment variables and settings, authentication, tests, performance, operations, setup or releases. Load it whenever docs have to follow code: it maps each kind of change to the page that owns it and what that page must contain. A documentation set that does not exist yet belongs to documentation-creation."
 ---
 
 # Documentation Synchronization Skill

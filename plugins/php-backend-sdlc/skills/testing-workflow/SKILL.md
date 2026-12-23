@@ -1,6 +1,6 @@
 ---
 name: testing-workflow
-description: "A PHP test is red or flaky, coverage fell, or Infection reports surviving mutants and the MSI is down. Load this before answering, even a short \"what do I do?\": it holds how this backend runs its PHPUnit, Behat and mutation suites and which fixes are allowed (kill the mutant with a test, never lower the score or ignore it). Not for load or latency testing under many users (use load-testing)."
+description: "Writing, running or repairing the functional tests of a PHP backend: deciding between a unit, integration or end-to-end (Behat) test for new behaviour, red or flaky suites, missing line coverage, and Infection mutants that survive. Load it first: it sets where each kind of test lives, what to mock and what to run for real, and the required coverage and mutation score, which are met with tests and never by lowering them. Load and latency testing belongs to load-testing."
 ---
 
 # Testing Workflow Skill
