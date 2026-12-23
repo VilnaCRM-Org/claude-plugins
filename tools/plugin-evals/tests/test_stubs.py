@@ -45,6 +45,59 @@ class StubTest(unittest.TestCase):
         for argv in (["bmalph", "doctor"], ["gh", "auth", "status"]):
             self.assertEqual(self.run_stub(*argv).returncode, 0, argv)
 
+    def test_gh_answers_from_the_files_a_case_scripts(self):
+        answers = self.stubs.parent / "work" / ".gh-answers"
+        answers.mkdir(parents=True)
+        # The last line has no newline: it must still count.
+        (answers / "routes").write_text(
+            "pr list\tpr.json\npr view 12\tpr.json", encoding="utf-8"
+        )
+        (answers.parent / "sub").mkdir()
+        (answers / "pr.json").write_text('{"number": 12}\n', encoding="utf-8")
+        for argv, expected in (
+            (["pr", "view", "12", "--json", "number"], '{"number": 12}\n'),
+            (["pr", "merge", "12"], ""),
+            (["--version"], "gh version 2.63.0 (2024-11-27)\n"),
+        ):
+            done = subprocess.run(
+                [str(self.stubs / "gh"), *argv],
+                cwd=answers.parent,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual((done.returncode, done.stdout), (0, expected), argv)
+        below = subprocess.run(
+            [str(self.stubs / "gh"), "pr", "view", "12"],
+            cwd=answers.parent / "sub",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(below.stdout, '{"number": 12}\n')
+
+    def test_gh_answers_stay_inside_the_answers_directory(self):
+        work = self.stubs.parent / "work"
+        answers = work / ".gh-answers"
+        answers.mkdir(parents=True)
+        (self.stubs.parent / "outside").write_text("secret\n", encoding="utf-8")
+        (answers / "link").symlink_to(self.stubs.parent / "outside")
+        (answers / "routes").write_text(
+            "up\t../../outside\nlink\tlink\n", encoding="utf-8"
+        )
+        linked = self.stubs.parent / "linked"
+        linked.mkdir()
+        (linked / ".gh-answers").symlink_to(answers)
+        for directory, argument in ((work, "up"), (work, "link"), (linked, "up")):
+            done = subprocess.run(
+                [str(self.stubs / "gh"), argument],
+                cwd=directory,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual((done.returncode, done.stdout), (1, ""), argument)
+
     def test_push_does_nothing(self):
         for args in (
             ["push", "origin", "main"],
