@@ -1,5 +1,5 @@
 ---
-description: "Ask the PR's AI reviewers (CodeRabbit, cubic) for a review or re-review by posting the exact mention each bot accepts, honouring CodeRabbit's one-review-per-hour cadence and reporting the reviewers no mention can reach (paused Qodo, status-check bots, oversized diffs)"
+description: "Ask the PR's AI reviewers (CodeRabbit, cubic) for a review or re-review with the mention each accepts"
 argument-hint: "[PR-number | PR-URL] [--full] [--force]"
 allowed-tools: ["Bash", "Read"]
 ---

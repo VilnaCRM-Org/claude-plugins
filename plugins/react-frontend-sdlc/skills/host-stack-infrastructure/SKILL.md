@@ -1,6 +1,6 @@
 ---
 name: host-stack-infrastructure
-description: Use when running e2e or memory-leak tests without Docker, adding an executor mode, visual diffs appear with no change, or tests behave differently via the CI variable.
+description: "Use when changing how browser or memory-leak suites execute: without Docker, a new executor mode or Makefile switch, unexplained visual diffs, or behaviour keyed on the CI variable."
 ---
 
 # Host Stack Infrastructure

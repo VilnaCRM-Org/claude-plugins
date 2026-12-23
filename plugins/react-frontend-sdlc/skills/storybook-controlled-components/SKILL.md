@@ -1,6 +1,6 @@
 ---
 name: storybook-controlled-components
-description: "Use when a Storybook story is frozen: selecting, typing or toggling fires onChange but the component never updates."
+description: "Use when a controlled input, select, chip, checkbox or date picker is frozen in Storybook: onChange fires but nothing changes on screen."
 ---
 
 # Storybook stories for controlled components

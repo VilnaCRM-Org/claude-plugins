@@ -1,6 +1,6 @@
 ---
 name: make-target-maintenance
-description: Use when adding, renaming or removing a Makefile target, or CI fails because the Makefile and its bats coverage manifest or lint list disagree.
+description: Use when adding, renaming or removing Makefile targets or linters, or a check fails because the Makefile, its bats coverage manifest and the CI lint list disagree.
 ---
 
 # Make target coverage maintenance

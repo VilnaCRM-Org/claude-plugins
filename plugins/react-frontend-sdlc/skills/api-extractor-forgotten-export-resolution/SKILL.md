@@ -1,6 +1,6 @@
 ---
 name: api-extractor-forgotten-export-resolution
-description: Use when a library build warns ae-forgotten-export, or published types show component props as any or an opaque alias instead of reaching the package entry point.
+description: Use when a library build warns ae-forgotten-export, the published .d.ts shows props as any or an opaque alias, or a new prop type in types.ts must reach the package entry point.
 ---
 
 # API Extractor forgotten-export resolution

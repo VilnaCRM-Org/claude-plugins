@@ -1,6 +1,6 @@
 ---
 name: qlty-local-check-ts-sandbox-false-positive
-description: Use when local qlty check reports TS5012 parsing errors or flags untracked files that pass in CI.
+description: Use when a local qlty check reports TS5012 parsing errors on files that pass in CI, or flags untracked scratch files.
 ---
 
 # Local qlty check TS5012 sandbox false positive

@@ -1,6 +1,6 @@
 ---
 name: accessibility-audit
-description: "Use when asked for an accessibility, a11y or WCAG audit of your own running React app: keyboard-only, screen reader and contrast testing with reproduced findings and tested fixes."
+description: "Use when asked to audit your own React app for accessibility (a11y, WCAG 2.2): keyboard traversal, assistive-technology names, contrast and ARIA, with each barrier reproduced and fixed under test."
 ---
 
 # Accessibility Audit Skill

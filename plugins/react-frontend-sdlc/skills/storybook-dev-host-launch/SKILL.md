@@ -1,6 +1,6 @@
 ---
 name: storybook-dev-host-launch
-description: Use when Storybook seems to hang or port 6006 is unreachable from the browser.
+description: Use when you need Storybook in a real browser and it seems to hang, port 6006 is unreachable, or compose may not publish the port.
 ---
 
 # Reaching Storybook from the browser

@@ -1,6 +1,6 @@
 ---
 name: ci-infrastructure-failure-diagnosis
-description: "Use when CI fails for reasons unrelated to code: cloud auth or pipeline start errors, wrong trigger event, fork PR in a privileged job, Docker build failing only in CI."
+description: "Use when CI fails for infrastructure rather than code: cloud pipeline start or auth errors, PR number extraction, wrong trigger event, fork PR in a privileged job, Docker build failing only in CI."
 ---
 
 # CI Infrastructure Failure Diagnosis

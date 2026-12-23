@@ -1,6 +1,6 @@
 ---
 name: mui-autocomplete-freesolo-ghost-text
-description: Use when a MUI Autocomplete needs inline grey typeahead text, or completion appends to the typed text instead of replacing it.
+description: Use when a MUI Autocomplete or combobox needs grey inline typeahead after the caret, completion appends to the typed text, or several such fields should share the behaviour.
 ---
 
 # MUI Autocomplete freeSolo ghost text

@@ -1,6 +1,6 @@
 ---
 name: docker-dev-rebuild-after-migration
-description: "Use when the dev container acts stale after a Dockerfile, Node or package manager change: command not found, Cannot find module, HTTP 500, root-owned build folders."
+description: "Use when your development container acts stale after a Dockerfile, Node or package manager change: command not found, Cannot find module, HTTP 500, root-owned build folders."
 ---
 
 # Docker dev rebuild after migration

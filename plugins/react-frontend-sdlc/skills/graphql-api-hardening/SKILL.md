@@ -1,6 +1,6 @@
 ---
 name: graphql-api-hardening
-description: "Use when editing the Apollo mock server or GraphQL resolvers, errors or validation: stack traces leaking, depth and page-size limits, client-supplied ids, API version."
+description: "Use when editing the Apollo mock or GraphQL resolvers, error formatting, validation or response shape, or bumping the pinned API: leaked stack traces, query depth, page size, client-supplied ids."
 ---
 
 # GraphQL API hardening

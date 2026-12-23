@@ -1,6 +1,6 @@
 ---
 name: github-pr-workflow-approval-gate
-description: "Use when a PR stays pending with nothing failed: runs waiting for approval (action_required) or required checks that never report after a push."
+description: "Use when a PR will not merge though nothing failed: runs waiting for approval (action_required), required checks never reporting after a push, or approving pending runs in bulk."
 ---
 
 # GitHub PR workflow approval gate

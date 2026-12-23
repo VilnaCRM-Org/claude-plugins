@@ -1,6 +1,6 @@
 ---
 name: dependency-upgrade-troubleshooting
-description: "Use when a dependency bump turns CI red: missing Playwright browser, Stryker MODULE_NOT_FOUND, one-pixel snapshot diffs, or a container still on the old version."
+description: "Use when a dependency bump turns CI red: missing Playwright browser, Stryker MODULE_NOT_FOUND, one-pixel snapshot diffs, image-compression commits, or a test container still running the previous version."
 ---
 
 # Dependency Upgrade Troubleshooting

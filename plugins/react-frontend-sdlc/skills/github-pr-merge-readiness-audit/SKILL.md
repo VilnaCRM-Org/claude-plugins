@@ -1,6 +1,6 @@
 ---
 name: github-pr-merge-readiness-audit
-description: "Use when asked whether PRs can merge: green checks but blocked, dismissed or stale approvals, commitlint on the title, or what order to merge in."
+description: "Use when asked whether one or several PRs can merge: green but BLOCKED, dismissed or stale-head approvals, commitlint on the title, or ordering a batch by what blocks each."
 ---
 
 # GitHub PR merge readiness audit

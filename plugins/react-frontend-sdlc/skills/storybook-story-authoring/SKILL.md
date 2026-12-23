@@ -1,6 +1,6 @@
 ---
 name: storybook-story-authoring
-description: "Use when writing or updating Storybook stories for a component: variants, states, controls, titles, or the Storybook build fails."
+description: "Use when adding or changing a stories file: a new primitive, variants and states, titles, argTypes controls, wrong @storybook imports, or a failing Storybook build."
 ---
 
 # Storybook Story Authoring

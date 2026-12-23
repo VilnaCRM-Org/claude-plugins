@@ -1,6 +1,6 @@
 ---
 name: adding-ci-gates
-description: "Use when adding or planning new CI checks (linters, size limits, scans): one PR or several, block now or later, noisy gates, proving a gate can fail."
+description: "Use when adding or planning CI checks and gates: how to batch them into pull requests, ship or defer, stale tickets versus live main, proving a gate can fail, noisy results, bot comments on workflows."
 ---
 
 # Adding CI Gates

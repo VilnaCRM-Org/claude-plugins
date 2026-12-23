@@ -1,6 +1,6 @@
 ---
 name: batch-implementation-triage
-description: "Use when a backlog of open issues must be sorted before implementing them automatically or in bulk: already done, claimed by a PR, needs design, or needs human approval."
+description: "Use when open issues must be filtered before automated or batch implementation: already on main, claimed by a PR, needs a design gate, or destructive and needs a runbook plus human approval."
 ---
 
 # Batch Implementation Triage

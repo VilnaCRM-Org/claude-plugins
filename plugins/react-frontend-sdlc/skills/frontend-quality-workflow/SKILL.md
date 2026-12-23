@@ -1,6 +1,6 @@
 ---
 name: frontend-quality-workflow
-description: "Use when lint, format, TypeScript, markdownlint or duplication checks fail, or before committing: run and fix the static checks without suppressions."
+description: "Use when formatting, lint, TypeScript, markdownlint, duplication or metrics checks fail, or before committing: run and fix the static checks without suppressions."
 ---
 
 # Frontend Quality Workflow Skill

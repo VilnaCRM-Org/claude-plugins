@@ -1,6 +1,6 @@
 ---
 name: two-colour-focus-ring
-description: Use when the keyboard focus outline is invisible or clipped on some states, such as a selected or filled element or a dark background.
+description: Use when a focus indicator disappears or is clipped on some states or backgrounds (selected, filled, scrolling container), or when designing focus styles for them.
 ---
 
 # Two-colour focus ring

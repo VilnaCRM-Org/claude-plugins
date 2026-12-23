@@ -1,6 +1,6 @@
 ---
 name: bmad-fr-nfr-review-gate
-description: "Use when a PR or task is about to be called done: check it really meets every functional and non-functional requirement, from specs or the PR description, scored row by row."
+description: "Use when a PR, feature or fix is to be called done: score each FR and NFR, test case, budget and check against specs or the PR description until all pass."
 ---
 
 # BMAD FR/NFR Review Gate

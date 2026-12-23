@@ -1,6 +1,6 @@
 ---
 name: rca-component-structuring
-description: "Use when writing a new or growing React component, so it passes the rust-code-analysis limits first time: when and how to split it."
+description: "Use when writing a new or growing React component, so it passes rust-code-analysis limits first time (lloc, args, cyclomatic, halstead): when and how to split it."
 ---
 
 # RCA-compliant component structuring

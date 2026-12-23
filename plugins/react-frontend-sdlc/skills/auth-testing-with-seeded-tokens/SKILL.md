@@ -1,6 +1,6 @@
 ---
 name: auth-testing-with-seeded-tokens
-description: Use when browser tests for login redirects or protected routes never see a logged-out user because the test build seeds an auth token for every visitor.
+description: Use when testing sign-in redirects, protected routes or return-to-destination in the browser while the test image seeds auth tokens, so specs never start logged out.
 ---
 
 # Auth Testing With Seeded Tokens

@@ -1,6 +1,6 @@
 ---
 name: ci-single-check-validation
-description: "Use when exactly one PR check is red and looks flaky (timeout, plugin crash, upload error): prove locally it is not your change before asking for a re-run."
+description: "Use when a single PR check fails (code quality, scanning, one e2e shard, lint or mutation job) and looks transient: prove locally it is not the diff before re-running or escalating."
 ---
 
 # CI Single-Check Validation

@@ -1,6 +1,6 @@
 ---
 name: playwright-visual-baseline-grep-title
-description: Use when regenerating some visual baselines with --grep exits 0 but writes no PNG.
+description: "Use when regenerating a subset of visual baselines: a --grep run exits 0 but writes no PNG, or the filter must match titles with spaces."
 ---
 
 # Playwright visual baseline grep title

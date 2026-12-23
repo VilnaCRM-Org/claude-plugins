@@ -1,6 +1,6 @@
 ---
 name: storybook-file-pattern-sync
-description: Use when adding a new story file extension or changing the stories glob breaks coverage, depcruise, Stryker, build or lint.
+description: Use when story file extensions or the stories glob change and coverage, depcruise, Stryker, declaration build or lint start treating stories as source.
 ---
 
 # Storybook story file pattern sync

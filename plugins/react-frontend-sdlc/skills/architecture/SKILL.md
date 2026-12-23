@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: Use when deciding which layer or folder a feature, component, hook, store or repository belongs in, or fixing a dependency-cruiser import boundary violation.
+description: Use when deciding where a feature, component, hook, store or repository belongs, how layers may call each other, path aliases, or fixing a dependency-cruiser boundary violation.
 ---
 
 # Architecture

@@ -1,6 +1,6 @@
 ---
 name: frontend-testing-workflow
-description: "Use when writing or improving tests for React code: Jest, Testing Library, Playwright, visual tests, fixtures, or killing surviving mutants. To run suites: testing-workflow."
+description: "Use when writing, structuring or fixing Jest, Testing Library, Playwright or visual tests, test data builders, or assertions that kill surviving mutants. To run suites: testing-workflow."
 ---
 
 # Frontend Testing Workflow Skill

@@ -1,6 +1,6 @@
 ---
 name: storybook-figma-audit
-description: Use when comparing a whole component library or showcase against Figma to get a prioritized list of drift.
+description: Use when sweeping a whole component suite or showcase board against Figma, before a release or after a redesign, to produce a prioritized list of drift.
 ---
 
 # Storybook Figma parity audit

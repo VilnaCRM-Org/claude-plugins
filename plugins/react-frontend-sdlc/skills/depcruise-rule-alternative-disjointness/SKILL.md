@@ -1,6 +1,6 @@
 ---
 name: depcruise-rule-alternative-disjointness
-description: Use when a dependency-cruiser or no-restricted-syntax rule has several alternatives and a fixture still fails after its alternative is deleted, or two rules overlap.
+description: "Use when an architecture rule has several alternatives (dependency-cruiser, no-restricted-syntax) and each must be provable: a fixture survives deleting its alternative, or two rules overlap."
 ---
 
 # Dependency-cruiser rule alternative disjointness

@@ -1,6 +1,6 @@
 ---
 name: parser-library-preference
-description: Use when a CI or validation script reads YAML, JSON, TOML or XML with grep, sed or regex, or you keep patching that parsing.
+description: "Use when a gate or validation script reads YAML, JSON, TOML or XML with grep, sed or regex: it fails open on quoting or spacing, or keeps needing another regex patch."
 ---
 
 # Parser Library Preference

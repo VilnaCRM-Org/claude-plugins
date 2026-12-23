@@ -1,6 +1,6 @@
 ---
 name: codeql-cache-corruption
-description: Use when CodeQL fails with an invalid page checksum or corrupt database, the same way on every re-run of one branch, or a workflow caches CodeQL databases.
+description: Use when CodeQL fails with an invalid page checksum or corrupt database, identically on every re-run of one branch, or when reviewing an actions cache step for CodeQL databases.
 ---
 
 # CodeQL cache corruption

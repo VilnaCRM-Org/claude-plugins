@@ -1,6 +1,6 @@
 ---
 name: bats-test-workflow
-description: Use when writing or debugging Bats tests for Makefile targets, shell and CI scripts or git hooks, including a test that stays green on buggy code.
+description: "Use when writing, running or debugging Bats tests for Makefile targets, shell and CI scripts, jq filters or git hooks: a failing suite, a stub hiding an error, a test green on buggy code."
 ---
 
 # Bats Test Workflow

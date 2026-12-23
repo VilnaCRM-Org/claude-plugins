@@ -1,6 +1,6 @@
 ---
 name: complexity-management
-description: "Use when a component, hook or file is too complex or the metrics gate fails (cyclomatic, cognitive, size, maintainability): refactor, never raise the limit."
+description: "Use when a component, hook or file is too complex and rust-code-analysis rejects it (cyclomatic, cognitive, size, maintainability): refactor, never raise the limit."
 ---
 
 # Complexity Management

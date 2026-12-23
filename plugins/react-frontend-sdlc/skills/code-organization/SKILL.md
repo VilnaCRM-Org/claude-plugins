@@ -1,6 +1,6 @@
 ---
 name: code-organization
-description: Use when placing, naming, splitting or moving frontend files and modules, extracting hardcoded values to env or i18n, or CI fails on folder, naming or type-file rules.
+description: Use when placing, naming, splitting or moving frontend files and modules, folder and type-file rules, test selectors, extracting hardcoded values to env or i18n, or CI fails on structure.
 ---
 
 # Code Organization Skill

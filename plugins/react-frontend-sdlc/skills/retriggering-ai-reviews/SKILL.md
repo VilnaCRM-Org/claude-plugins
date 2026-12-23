@@ -1,6 +1,6 @@
 ---
 name: retriggering-ai-reviews
-description: "Use when CodeRabbit, cubic or Qodo has not reviewed, skipped, paused or rate limited a PR: the exact comment each bot accepts. Check before answering from memory."
+description: "Use when CodeRabbit, cubic or Qodo has not reviewed a PR (silent, skipped, paused, rate or file limit), or a bot approval is needed: the exact mention each accepts. Check before answering."
 ---
 
 # Retriggering AI reviews

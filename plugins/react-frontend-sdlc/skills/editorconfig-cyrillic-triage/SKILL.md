@@ -1,6 +1,6 @@
 ---
 name: editorconfig-cyrillic-triage
-description: Use when a line-length check flags a line that Prettier accepts and it contains Cyrillic or other non-ASCII text.
+description: "Use when a line-length complaint from a checker or reviewer contradicts Prettier on Cyrillic or other multi-byte text: decide whether to wrap, or reply that bytes were counted."
 ---
 
 # editorconfig Cyrillic triage

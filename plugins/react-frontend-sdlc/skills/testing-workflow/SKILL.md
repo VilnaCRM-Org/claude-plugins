@@ -1,6 +1,6 @@
 ---
 name: testing-workflow
-description: Use when asked to run tests or update snapshots, or a unit, e2e, visual or mutation run fails and you need to debug it.
+description: Use when asked to run unit, integration, e2e, visual or mutation tests, update snapshots, check coverage, or debug a failing run. For load tests use load-testing.
 ---
 
 # Testing Workflow Skill

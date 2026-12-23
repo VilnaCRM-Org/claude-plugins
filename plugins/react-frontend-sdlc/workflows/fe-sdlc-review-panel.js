@@ -1,9 +1,9 @@
 export const meta = {
   name: 'fe-sdlc-review-panel',
   description:
-    'Stage-4 review as a fan-out: independent code-quality, FR/NFR, accessibility and technique-skill lenses review the change set in parallel, every finding is adversarially verified by three refuters, confirmed findings are fixed by react-implementer, and the panel re-runs until an iteration reports zero new confirmed findings',
+    'Parallel multi-lens review with adversarially verified findings, fixed until none are new.',
   whenToUse:
-    'After implementation and before QA or finish-pr, when the change set deserves more than one reviewer perspective. Give it the specs slug (specs/<slug>/) and optionally the diff base.',
+    'Before QA, when one reviewer is not enough.',
   phases: [
     { title: 'Scope', detail: 'diff base, changed files, spec bundle, skill triage' },
     { title: 'Review', detail: 'parallel lenses' },

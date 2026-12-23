@@ -1,6 +1,6 @@
 ---
 name: ci-infrastructure-refactoring
-description: "Use when changing how CI runs checks, not what they check: host versus container, compose setup, make invocations; or failures that happen only on the runner."
+description: "Use when changing how CI executes rather than what it checks (host or container, compose, make invocation, CI overlay), or for runner-only faults: hidden mounts, NODE_ENV, health checks, root files."
 ---
 
 # CI Infrastructure Refactoring

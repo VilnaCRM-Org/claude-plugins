@@ -1,6 +1,6 @@
 ---
 name: bats-fixture-full-validation
-description: "Use when about to commit an edited Bats helper, stub or fixture: a filtered bats run passes but the full suite fails, or ShellCheck flags SC2329 on a duplicate function."
+description: "Use when a Bats helper, stub or fixture was edited and is due to be staged: a filtered run passes but the full suite fails, a helper is defined twice, or ShellCheck reports SC2329."
 ---
 
 # Bats Fixture Full Validation

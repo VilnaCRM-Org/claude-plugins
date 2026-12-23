@@ -1,6 +1,6 @@
 ---
 name: storybook-dev-server-visual-test-staleness
-description: Use when screenshot tests stay green although the baseline shows old UI, or updating snapshots does not rewrite them.
+description: Use when screenshot tests stay green although a baseline shows an old render, updating snapshots does not rewrite it, or reviewing diff tolerance and hot-reload servers.
 ---
 
 # Stale visual baselines from a dev server

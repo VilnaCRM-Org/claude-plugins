@@ -1,6 +1,6 @@
 ---
 name: architectural-reconciliation
-description: Use when merging a long-lived branch that solved the same concern differently from main (routing, env access, DI) and someone must decide which pattern wins.
+description: "Use when merging a long-lived branch whose approach clashes with the base (route manifest or registry, env access, DI): both compile and someone must decide which layer owns the concern."
 ---
 
 # Architectural Reconciliation

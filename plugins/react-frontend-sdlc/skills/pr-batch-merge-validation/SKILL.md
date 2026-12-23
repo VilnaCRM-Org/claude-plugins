@@ -1,6 +1,6 @@
 ---
 name: pr-batch-merge-validation
-description: Use when several open PRs should land together and you need to know if they conflict or break main once combined.
+description: "Use when several open PRs are queued to land: which can go in together, conflicts, stale branches, or a clean merge that still breaks the pipeline."
 ---
 
 # PR Batch Merge Validation

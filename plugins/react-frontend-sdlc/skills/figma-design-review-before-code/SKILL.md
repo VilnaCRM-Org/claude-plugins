@@ -1,6 +1,6 @@
 ---
 name: figma-design-review-before-code
-description: "Use when a Figma design or component spec must be reviewed before any code exists: semantics, accessible names, states and variants."
+description: "Use when a Figma node or component spec must be reviewed before any code exists: design handoff, fit with existing components, semantics, accessible names, alt text, states and variants."
 ---
 
 # Figma design review before code

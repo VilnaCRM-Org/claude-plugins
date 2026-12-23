@@ -1,6 +1,6 @@
 ---
 name: uri-path-validation-normalization
-description: "Use when code allows or blocks a URL or file path by extension or directory: percent-encoding and dot segments can bypass endsWith or includes checks."
+description: "Use when code decides if a request URI or file path is allowed (extension or directory lists, edge handlers, service workers, gates): encoding and dot segments can bypass it."
 ---
 
 # URI and Path Validation Normalization

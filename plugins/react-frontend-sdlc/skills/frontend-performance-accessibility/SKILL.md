@@ -1,6 +1,6 @@
 ---
 name: frontend-performance-accessibility
-description: "Use when pages are slow, Lighthouse scores or web-vitals drop, the bundle grows, or you need code splitting; also routine a11y fixes (full audit: accessibility-audit)."
+description: "Use when pages are slow, Lighthouse scores or web-vitals drop, the bundle grows, code splitting or deferred loading is needed, or for routine a11y fixes (full audit: accessibility-audit)."
 ---
 
 # Frontend Performance & Accessibility

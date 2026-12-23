@@ -1,5 +1,5 @@
 ---
-description: "Black-box frontend QA: boot the Mockoon-mocked production stack and verify every acceptance criterion through observed browser behavior — Playwright E2E, visual regression, Lighthouse budgets, and axe-core accessibility — emitting a PASS/FAIL report with reproduction steps"
+description: "Black-box QA of the Mockoon-mocked production stack against every acceptance criterion, with a PASS/FAIL report"
 argument-hint: "[slug | PR-URL]"
 allowed-tools: ["Bash", "Read", "Glob", "Grep", "Task"]
 ---

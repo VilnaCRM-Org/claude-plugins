@@ -1,6 +1,6 @@
 ---
 name: qlty-eslint-runtime-mismatch
-description: Use when Qlty shows Build errored with ESLint rule-loading errors such as getFilename is not a function, often after an eslint bump.
+description: Use when Qlty shows Build errored with linter stderr such as getFilename is not a function, after an eslint bump or a plugin pin copied from another repository.
 ---
 
 # Qlty ESLint runtime mismatch

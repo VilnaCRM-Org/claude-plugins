@@ -1,5 +1,5 @@
 ---
-description: "Create or update the PR, then drive the CI-fix, mandatory BMAD FR/NFR gate and comment-resolution loops until checks and the FR/NFR gate are green on the head and zero AI review comments remain unresolved, then pass the six-reviewer review gate before reporting the PR finished"
+description: "Create or update the PR and drive CI, the FR/NFR gate, review comments and the six-reviewer gate until all pass"
 argument-hint: "[slug | PR-URL]"
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: stryker-mutation-timeout-regression-alarm
-description: Use when a mutation job has no timeout, suddenly takes far longer, or reports Timeout instead of Killed or Survived.
+description: Use when a mutation job has no timeout, suddenly takes far longer, reports Timeout instead of Killed or Survived, or reviewing related-test and coverage settings.
 ---
 
 # Stryker mutation timeout regression alarm

@@ -1,6 +1,6 @@
 ---
 name: performance-budget-calibration
-description: Use when setting or changing a size or performance budget number, or a budget never fails although the bundle grew, or two size numbers disagree.
+description: Use when setting or reviewing a size budget (Lighthouse assertion, gzip chunk ceiling, bundler hint), a budget never fails despite growth, or two size figures disagree.
 ---
 
 # Performance budget calibration

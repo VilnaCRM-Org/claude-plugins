@@ -1,6 +1,6 @@
 ---
 name: review-thread-resolution-workflow
-description: "Use when a PR has many open review threads to answer and resolve: what to reply, when to resolve, and why some threads are missing from the list."
+description: "Use when a PR has many open review threads from bots and people: what to reply, what to decline, when to resolve, and why some threads are missing from the list."
 ---
 
 # Review thread resolution workflow

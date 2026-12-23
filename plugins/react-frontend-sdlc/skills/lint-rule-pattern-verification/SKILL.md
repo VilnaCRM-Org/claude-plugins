@@ -1,6 +1,6 @@
 ---
 name: lint-rule-pattern-verification
-description: "Use when writing or reviewing a custom lint rule or grep-based CI guard: could another spelling, or a commented-out line, slip through and pass it?"
+description: "Use when writing or reviewing a gate that matches source by regex or AST selector (custom rule, CI script, drift guard): another spelling or a commented-out line could pass it."
 ---
 
 # Lint rule pattern verification

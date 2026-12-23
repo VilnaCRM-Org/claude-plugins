@@ -1,6 +1,6 @@
 ---
 name: observability-instrumentation
-description: "Use when you want to know about production errors or slowness: Sentry, error boundaries, web-vitals, failed API calls, frontend logging and telemetry."
+description: "Use when adding frontend telemetry to learn about production errors or slowness: Sentry, error boundaries, captured exceptions, web-vitals, failed GraphQL or HTTP calls, logging."
 ---
 
 # Frontend Observability Instrumentation

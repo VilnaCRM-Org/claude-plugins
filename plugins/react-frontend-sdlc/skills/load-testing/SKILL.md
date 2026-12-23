@@ -1,6 +1,6 @@
 ---
 name: load-testing
-description: Use when writing, running or debugging K6 load tests for page loads and user journeys, or asked how the app holds up under traffic.
+description: Use when writing, running or debugging K6 load tests for page loads, sign-up and other user journeys, or setting up performance monitoring under traffic.
 ---
 
 # Load Testing Skill

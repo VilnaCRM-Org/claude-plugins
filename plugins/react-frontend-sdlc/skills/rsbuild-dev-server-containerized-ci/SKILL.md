@@ -1,6 +1,6 @@
 ---
 name: rsbuild-dev-server-containerized-ci
-description: Use when a dev server in Docker is unreachable on its published port, often after a Rsbuild, Vite or Next upgrade.
+description: "Use when a containerized dev server is unreachable on its published port: start step fails, wait loop times out, curl refused, often after a Rsbuild, Vite or Next upgrade."
 ---
 
 # Rsbuild dev server in containerized CI

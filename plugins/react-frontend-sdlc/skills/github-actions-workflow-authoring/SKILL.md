@@ -1,6 +1,6 @@
 ---
 name: github-actions-workflow-authoring
-description: Use when editing a GitHub Actions workflow with paths filters, or a required check is green though no job ran, or a change did not trigger the workflow it should.
+description: "Use when paths filters on a workflow misfire: a required check green with no job run, filters missing build inputs or naming a renamed file, or a Dockerfile or lockfile change that triggered nothing."
 ---
 
 # GitHub Actions paths-gate authoring

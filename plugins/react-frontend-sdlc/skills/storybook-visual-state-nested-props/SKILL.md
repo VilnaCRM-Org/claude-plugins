@@ -1,6 +1,6 @@
 ---
 name: storybook-visual-state-nested-props
-description: Use when a screenshot test sets story state with &args= in the URL and the story still renders defaults.
+description: Use when a screenshot test sets story state with &args= and it never applies (nested array or object props), so the story renders its defaults.
 ---
 
 # Storybook visual state via nested props

@@ -1,6 +1,6 @@
 ---
 name: configuration-management
-description: Use when adding, renaming or reading an environment variable or typed config, touching .env files, or a build fails on env schema validation.
+description: Use when adding, renaming or reading an environment variable or typed config value, editing .env files, or a build or boot fails env schema validation or a process.env lint rule.
 ---
 
 # Configuration management

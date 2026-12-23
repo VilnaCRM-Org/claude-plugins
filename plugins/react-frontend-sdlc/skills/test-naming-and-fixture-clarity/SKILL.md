@@ -1,6 +1,6 @@
 ---
 name: test-naming-and-fixture-clarity
-description: Use when a test's name does not match what it sets up, or someone wants to simplify a puzzling fixture.
+description: Use when naming or reviewing a Bats, Jest or Playwright test whose title disagrees with its fixture, or someone wants to simplify a puzzling setup.
 ---
 
 # Test Naming and Fixture Clarity

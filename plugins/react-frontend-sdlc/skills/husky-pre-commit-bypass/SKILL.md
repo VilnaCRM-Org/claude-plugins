@@ -1,6 +1,6 @@
 ---
 name: husky-pre-commit-bypass
-description: Use when a commit or push hook rejects code you did not change, or pulls unrelated files into your commit.
+description: Use when a commit or push hook fails on code you did not change, or drags unrelated files into your commit, leaving a diff far larger than the change.
 ---
 
 # Husky pre-commit hook and formatter drift

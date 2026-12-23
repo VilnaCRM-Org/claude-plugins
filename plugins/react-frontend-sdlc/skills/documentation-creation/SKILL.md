@@ -1,6 +1,6 @@
 ---
 name: documentation-creation
-description: Use when a project has no docs and you want them written from scratch from the code. To update existing docs use documentation-sync.
+description: Use when a project lacks documentation and you want a docs suite written from scratch, verified against the code. To update existing docs use documentation-sync.
 ---
 
 # Documentation Creation Skill

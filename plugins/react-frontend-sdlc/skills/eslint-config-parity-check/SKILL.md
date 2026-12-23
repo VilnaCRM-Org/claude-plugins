@@ -1,6 +1,6 @@
 ---
 name: eslint-config-parity-check
-description: "Use when changing ESLint config, not code: flat config migration, dropping a preset, major upgrades; verify no rule was silently lost."
+description: "Use when changing ESLint config, not code, before merging: flat config, dropping or replacing a preset, major upgrades, reordering blocks; verify no rule was silently lost."
 ---
 
 # ESLint config parity check

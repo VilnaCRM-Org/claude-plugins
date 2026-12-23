@@ -1,6 +1,6 @@
 ---
 name: access-control-safety-testing
-description: "Use when a lint or depcruise rule bans direct role or permission checks and you need to prove it fails: writing its must-fail fixture, or a role check slipped past a green gate."
+description: Use when writing or reviewing the must-fail fixture for a ban on direct role or permission checks (ESLint selector, depcruise rule, custom validator), or one slipped past a green gate or only warns.
 ---
 
 # Access Control Safety Testing

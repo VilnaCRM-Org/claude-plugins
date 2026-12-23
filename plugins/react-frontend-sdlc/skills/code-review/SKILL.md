@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Use when reviewers left comments on your PR and you want them addressed one by one, with a commit and evidence for each, until the pushed head is approved and green.
+description: Use when reviewers left comments on your PR and you want them addressed one by one, with a commit and evidence for each, through to verified checks and approval on the pushed head.
 ---
 
 # Code Review Workflow Skill

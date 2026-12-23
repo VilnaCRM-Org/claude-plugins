@@ -1,9 +1,9 @@
 export const meta = {
   name: 'fe-sdlc-pr-until-green',
   description:
-    'Finish a pull request with its AI reviewers and the mandatory BMAD FR/NFR gate: run the FR/NFR review gate on every PR head that lacks a green gate status, request CodeRabbit and cubic with the exact mentions, wait for their reviews, fix CI failures and review threads, push, and repeat until CI and the FR/NFR gate are green on the head and every reachable reviewer approves it, then pass the six-reviewer review gate on the final head before reporting SUCCESS',
+    'Loop a pushed PR until CI, the FR/NFR gate, AI reviewers and the six-reviewer gate pass.',
   whenToUse:
-    'After a feature is implemented and pushed to a PR branch. Give it the PR number or URL; it loops request → wait → fix → push with bounded counters and ends SUCCESS, SUCCESS-WITH-REPORT, or ESCALATED.',
+    'A feature is pushed to a PR branch.',
   phases: [
     { title: 'Snapshot', detail: 'pr-state.sh — one verdict per read' },
     { title: 'Request reviews', detail: 'request-ai-reviews.sh — cadence-aware mentions' },

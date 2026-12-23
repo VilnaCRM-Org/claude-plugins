@@ -1,6 +1,6 @@
 ---
 name: integration-singleton-isolation
-description: Use when tests pass or fail depending on order because module singletons or process.env leak between cases.
+description: Use when a test changes module state that outlives it (side-effect import, singleton bind or set, process.env) and results depend on test order.
 ---
 
 # Integration test isolation for module singletons

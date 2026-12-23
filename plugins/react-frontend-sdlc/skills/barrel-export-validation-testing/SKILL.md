@@ -1,6 +1,6 @@
 ---
 name: barrel-export-validation-testing
-description: Use when writing or fixing a test that guards what an index barrel exports, especially prop types, or a type leaked from or vanished from the public API unnoticed.
+description: Use when writing or repairing the guard test for an index barrel's exports and prop types (regex parsing, loose name filters, type-only exports), or a type leaked or vanished from the public API.
 ---
 
 # Barrel export validation testing
