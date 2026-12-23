@@ -130,8 +130,9 @@ A `SessionStart` hook adds short rules to every session where the plugin is
 enabled, also in repositories without the plugin's profile: what stays a
 person's decision, secrets, git hooks, protected files and test traffic. The rules are
 [the shared core](hooks/safety-core.md) and
-[this plugin's part](hooks/safety-plugin.md). They guide the agent and are not
-an enforcement boundary.
+[this plugin's part](hooks/safety-plugin.md). They reach the main session and are
+added again after compaction; they are not documented to reach subagents. They
+guide the agent and are not an enforcement boundary.
 
 ## Documentation
 

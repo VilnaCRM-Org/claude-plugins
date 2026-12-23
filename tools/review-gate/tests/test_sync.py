@@ -416,6 +416,24 @@ class SafetyRulesTests(FakeRepo):
             self.assertEqual(code, 1)
             self.assertIn("alpha/hooks/safety-plugin.md: symlinked path", out)
 
+    def test_another_hook_file_is_reported_and_kept(self):
+        self.run_sync("--write")
+        extra = put(self.plugin / "hooks/extra.sh")
+        for mode in ("--check", "--write"):
+            code, out = self.run_sync(mode)
+            self.assertEqual(code, 1)
+            self.assertIn("alpha/hooks/extra.sh: not part of the safety rules", out)
+        self.assertTrue(extra.exists())
+
+    def test_hooks_in_the_manifest_are_reported(self):
+        self.run_sync("--write")
+        manifest = self.plugin / sync.MANIFEST
+        for text in ('{"hooks": {}}', "[]", "not json"):
+            manifest.write_text(text)
+            code, out = self.run_sync("--check")
+            self.assertEqual(code, 1, text)
+            self.assertIn("declares hooks or is unreadable", out)
+
     def test_incomplete_source_is_refused(self):
         (self.source / "safety-core.md").unlink()
         with contextlib.redirect_stderr(io.StringIO()) as err:

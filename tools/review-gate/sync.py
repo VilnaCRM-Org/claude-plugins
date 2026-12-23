@@ -15,8 +15,9 @@ Safety rules: ``shared/safety-rules/hooks/{hooks.json,safety-core.md}`` ->
 ``plugins/<p>/hooks/``, only for a plugin that has its own
 ``hooks/safety-plugin.md``. That file is never written, compared or removed. A
 plugin without it is skipped, unless it still holds ``safety-core.md``, which is
-reported. A shared source that lacks one of the two files, or has a symlink for
-one, is refused like the review gate's.
+reported. In a plugin that takes part, any other file in ``hooks/`` and a
+``hooks`` key in the manifest are reported too. A shared source that lacks one
+of the two files, or has a symlink for one, is refused like the review gate's.
 
 Safety: the tool refuses (exit 2) a shared source without ``SKILL.md`` or
 without all six gate agents, with a symlink, or with a lens-map file. A
@@ -34,6 +35,7 @@ Standard library only (Python 3.10+).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import sys
@@ -55,6 +57,7 @@ GATE_AGENTS = tuple(
     )
 )
 IGNORED_PARTS = {"__pycache__"}
+MANIFEST = Path(".claude-plugin") / "plugin.json"
 SAFETY_CORE = Path("hooks") / "safety-core.md"
 SAFETY_PLUGIN = Path("hooks") / "safety-plugin.md"
 SAFETY_FILES = (Path("hooks") / "hooks.json", SAFETY_CORE)
@@ -118,12 +121,37 @@ def plugin_map(root: Path, plugin: Path, mapping: dict[Path, Path]) -> dict[Path
     return {**mapping, **safety}
 
 
+def manifest_has_hooks(plugin: Path) -> bool:
+    """True also for a manifest that cannot be read as a JSON object."""
+    try:
+        text = (plugin / MANIFEST).read_text(encoding="utf-8")
+        manifest = json.loads(text)
+    except (OSError, ValueError):
+        return True
+    return not isinstance(manifest, dict) or "hooks" in manifest
+
+
+def other_hooks(plugin: Path) -> list[str]:
+    """Hooks a participating plugin has beside the synced safety hook."""
+    expected = {*SAFETY_FILES, SAFETY_PLUGIN}
+    rels = (p.relative_to(plugin) for p in walk(plugin / "hooks"))
+    problems = [
+        f"{plugin.name}/{rel}: not part of the safety rules"
+        for rel in rels
+        if rel not in expected
+    ]
+    if manifest_has_hooks(plugin):
+        problems.append(f"{plugin.name}/{MANIFEST}: declares hooks or is unreadable")
+    return problems
+
+
 def safety_problems(plugin: Path) -> list[str]:
-    """What is wrong with the plugin's own part of the safety rules."""
+    """What is wrong around the plugin's own part of the safety rules."""
     name = f"{plugin.name}/{SAFETY_PLUGIN}"
     if present(plugin / SAFETY_PLUGIN):
         unsafe = unsafe_reason(plugin, SAFETY_PLUGIN)
-        return [f"{name}: {unsafe}"] if unsafe else []
+        own = [f"{name}: {unsafe}"] if unsafe else []
+        return own + other_hooks(plugin)
     if present(plugin / SAFETY_CORE):
         return [f"{name}: missing (plugin-owned)"]
     return []
