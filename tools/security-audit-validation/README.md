@@ -32,7 +32,8 @@ python3 tools/security-audit-validation/detect.py        # 0 = all TP/TN hold
 
 Runs the semgrep rule pack over the corpus and asserts each `finding` fixture is
 flagged by its own family's rule and each `clean` fixture is flagged by none.
-Exit 2 if semgrep is unavailable (never a silent green).
+Exit 2 if semgrep is unavailable or reports any error, such as a file it could
+only partly parse (never a silent green).
 
 > On hosts with a low `RLIMIT_MEMLOCK`, semgrep's default multi-worker core can
 > fail at startup with `io_uring_queue_init: Cannot allocate memory`. The

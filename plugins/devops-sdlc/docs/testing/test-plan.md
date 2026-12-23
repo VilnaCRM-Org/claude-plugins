@@ -13,7 +13,7 @@ uvx coverage@7.6.7 report --rcfile=/dev/null --fail-under=100
 uvx ruff@0.15.6 check plugins/devops-sdlc
 uvx ruff@0.15.6 format --check plugins/devops-sdlc
 uvx ty@0.0.21 check plugins/devops-sdlc/scripts
-uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r plugins/devops-sdlc/scripts
+python3 tools/ci/bandit_scan.py plugins/devops-sdlc/scripts
 uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A plugins/devops-sdlc/scripts
 uv run --with pyyaml==6.0.3 --no-project python tools/plugin-quality/lint/lint_all.py plugins/devops-sdlc
 npx --yes markdownlint-cli2 'plugins/devops-sdlc/**/*.md'

@@ -36,7 +36,7 @@ jobs:
       - name: Type checks
         run: uvx ty@0.0.21 check plugins/devops-sdlc/scripts
       - name: Security checks
-        run: uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r plugins/devops-sdlc/scripts
+        run: python3 tools/ci/bandit_scan.py plugins/devops-sdlc/scripts
       - name: Complexity checks
         run: |
           uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A \

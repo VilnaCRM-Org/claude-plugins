@@ -54,6 +54,14 @@ class TestRunSemgrep(unittest.TestCase):
             detect._run_semgrep(pathlib.Path("r.yml"), pathlib.Path("t"), runner)
 
 
+class TestIncompleteScan(unittest.TestCase):
+    def test_reported_errors_fail_the_run(self):
+        body = json.dumps({"results": [], "errors": [{"path": "clean.php"}]})
+        runner = mock.Mock(return_value=_proc(stdout=body))
+        with self.assertRaisesRegex(detect.SemgrepUnavailable, "clean.php"):
+            detect._run_semgrep(pathlib.Path("r.yml"), pathlib.Path("t"), runner)
+
+
 class TestResultFamily(unittest.TestCase):
     def test_family_present(self):
         self.assertEqual(detect._result_family(_hit("a", "sqli")), "sqli")

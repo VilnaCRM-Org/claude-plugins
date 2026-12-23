@@ -90,7 +90,7 @@ jobs:
           pipx install uv==0.9.21
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Bandit security scan
-        run: uvx 'bandit[toml]@1.8.6' -c pyproject.toml -r $ALL
+        run: python3 tools/ci/bandit_scan.py $ALL
 
   coverage:
     name: Coverage

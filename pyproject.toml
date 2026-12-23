@@ -36,6 +36,7 @@ target-version = "py310"
 include = [
     "tools/plugin-quality/**/*.py",
     "tools/plugin-evals/**/*.py",
+    "tools/ci/**/*.py",
     "tools/security-audit-validation/**/*.py",
     "plugins/devops-sdlc/**/*.py",
     "shared/review-gate/**/*.py",
@@ -61,8 +62,13 @@ source = [
     "tools/plugin-quality/lint",
     "tools/plugin-quality/judge",
     "tools/plugin-evals",
+    "tools/ci",
 ]
-omit = ["tools/plugin-quality/tests/*", "tools/plugin-evals/tests/*"]
+omit = [
+    "tools/plugin-quality/tests/*",
+    "tools/plugin-evals/tests/*",
+    "tools/ci/tests/*",
+]
 
 [tool.coverage.report]
 show_missing = true

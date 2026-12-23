@@ -90,9 +90,16 @@ def _run_semgrep(
             f"{proc.stderr.strip()[:300]}"
         )
     try:
-        return json.loads(proc.stdout)
+        report = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         raise SemgrepUnavailable(f"semgrep JSON parse error: {exc}") from exc
+    # A file semgrep could not fully parse has no hits, which would pass a clean
+    # fixture without it ever being checked.
+    errors = report.get("errors") or []
+    if errors:
+        where = ", ".join(sorted({str(e.get("path", "?")) for e in errors}))
+        raise SemgrepUnavailable(f"semgrep reported errors, scan incomplete: {where}")
+    return report
 
 
 def _result_family(result: dict) -> str | None:

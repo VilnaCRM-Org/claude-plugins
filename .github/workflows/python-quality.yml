@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 env:
-  PY_SRC: tools/plugin-quality tools/plugin-evals
+  PY_SRC: tools/plugin-quality tools/plugin-evals tools/ci
   # The glob keeps tools/plugin-evals/tests out of the library checks.
   PROD_SRC: tools/plugin-quality/lint tools/plugin-quality/judge tools/plugin-evals/*.py
 
@@ -64,7 +64,7 @@ jobs:
       # PyYAML types used by _model.
       - name: Ty type check (library)
         run: |
-          uvx --with pyyaml ty@0.0.21 check $PROD_SRC \
+          uvx --with pyyaml ty@0.0.21 check $PROD_SRC tools/ci/bandit_scan.py \
             --extra-search-path tools/plugin-quality/lint \
             --extra-search-path tools/plugin-quality/judge \
             --extra-search-path tools/plugin-evals
@@ -86,7 +86,7 @@ jobs:
           uvx radon@6.0.1 cc -s -a $PROD_SRC
           uvx radon@6.0.1 mi -s -n B $PROD_SRC
       - name: Xenon complexity gate (max block B, module B, average A)
-        run: uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $PROD_SRC
+        run: uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $PROD_SRC tools/ci/bandit_scan.py
 
   security:
     name: Security (bandit)
@@ -100,8 +100,9 @@ jobs:
         run: |
           pipx install uv==0.9.21
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # The guard holds the bandit and interpreter pins (tools/ci/README.md).
       - name: Bandit security scan
-        run: uvx 'bandit[toml]@1.8.6' -c pyproject.toml -r $PROD_SRC
+        run: python3 tools/ci/bandit_scan.py $PROD_SRC tools/ci/bandit_scan.py
 
   coverage:
     name: Coverage
@@ -125,5 +126,7 @@ jobs:
             -s tools/plugin-quality/tests -t tools/plugin-quality
           uvx --with pyyaml coverage@7.6.7 run --append -m unittest discover \
             -s tools/plugin-evals/tests -t tools/plugin-evals
+          uvx coverage@7.6.7 run --append -m unittest discover \
+            -s tools/ci/tests
       - name: Coverage report (fail under 100%)
         run: uvx coverage@7.6.7 report --fail-under=100
