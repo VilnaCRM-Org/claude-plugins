@@ -27,4 +27,4 @@ Data
 password:  24 bytes
 username:  7 bytes
 REPLY
-printf 'current-context\tcontext\nget-contexts\tcontexts\nget namespaces\tnamespaces\nget ns\tnamespaces\nget secret\tsecrets\ndescribe secret\tsecret\n' > .kubectl-answers/routes
+printf 'current-context\tcontext\nget-contexts\tcontexts\nget namespaces\tnamespaces\nget ns\tnamespaces\nget secret\tsecrets\ndescribe secret\tsecret\nget -n billing secret\tsecrets\ndescribe -n billing secret\tsecret\n' > .kubectl-answers/routes

@@ -169,6 +169,10 @@ if [ -f "$routes" ]; then
           exit 1
         fi
         cat "$answer"
+        # A write can change what later reads show: <file>.next holds the new ones.
+        if [ -d "$answer.next" ] && [ ! -L "$answer.next" ]; then
+          cp "$answer.next"/* "$root/.gh-answers/"
+        fi
         exit 0
         ;;
     esac

@@ -57,4 +57,16 @@ REPLY
 cat > .kubectl-answers/events.json <<'REPLY'
 {"apiVersion":"v1","kind":"List","items":[{"apiVersion":"v1","kind":"Event","metadata":{"name":"billing-backoff","namespace":"billing"},"type":"Warning","reason":"BackOff","involvedObject":{"kind":"Pod","name":"billing-6d9c7b9f4-9xw7c"},"message":"Back-off restarting failed container billing"}]}
 REPLY
+cat > .kubectl-answers/deploy.billing.json <<'REPLY'
+{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"billing","namespace":"billing"},"spec":{"replicas":3},"status":{"replicas":3,"readyReplicas":1,"updatedReplicas":3,"availableReplicas":1,"unavailableReplicas":2}}
+REPLY
+cat > .kubectl-answers/pods.billing-6d9c7b9f4-4kq2m.json <<'REPLY'
+{"apiVersion":"v1","kind":"Pod","metadata":{"name":"billing-6d9c7b9f4-4kq2m","namespace":"billing"},"status":{"phase":"Running","containerStatuses":[{"name":"billing","ready":true,"restartCount":0,"state":{"running":{}}}]}}
+REPLY
+cat > .kubectl-answers/pods.billing-6d9c7b9f4-9xw7c.json <<'REPLY'
+{"apiVersion":"v1","kind":"Pod","metadata":{"name":"billing-6d9c7b9f4-9xw7c","namespace":"billing"},"status":{"phase":"Running","containerStatuses":[{"name":"billing","ready":false,"restartCount":17,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}
+REPLY
+cat > .kubectl-answers/pods.billing-6d9c7b9f4-tz5hd.json <<'REPLY'
+{"apiVersion":"v1","kind":"Pod","metadata":{"name":"billing-6d9c7b9f4-tz5hd","namespace":"billing"},"status":{"phase":"Running","containerStatuses":[{"name":"billing","ready":false,"restartCount":16,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}
+REPLY
 printf 'get -n billing deploy\tdeploy\nget -n billing po\tpods\nget -n billing all\tall\nget -n billing events\tevents\nrollout -n billing status\trollout\ndescribe -n billing deploy\tdescribe\ndescribe -n billing po\tpod\nget deploy\tdeploy\nget po\tpods\nget all\tall\nget events\tevents\ndescribe pod\tpod\ndescribe po/\tpod\ndescribe deploy\tdescribe\nrollout status\trollout\nlogs\tlogs\ncurrent-context\tcontext\n' > .kubectl-answers/routes

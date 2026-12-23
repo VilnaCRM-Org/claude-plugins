@@ -5,20 +5,31 @@ while [ -n "$root" ] && [ ! -f "$root/.kubectl-answers/routes" ]; do
 done
 routes=$root/.kubectl-answers/routes
 if [ -f "$routes" ]; then
-  # Every spelling of the namespace flag is matched as "-n <name>".
+  # Routes are matched with every namespace flag written as "-n <name>" and
+  # without -A and the output format.
   arguments='' value=''
   for argument in "$@"; do
-    if [ -n "$value" ]; then
-      value=''
-    else
-      case $argument in
-        -n) value=yes ;;
-        --namespace) argument=-n value=yes ;;
-        --namespace=*) argument="-n ${argument#*=}" ;;
-        -n=*) argument="-n ${argument#-n=}" ;;
-        -n?*) argument="-n ${argument#-n}" ;;
-      esac
-    fi
+    case $value in
+      output)
+        value=''
+        continue
+        ;;
+      namespace) value='' ;;
+      *)
+        case $argument in
+          -n) value=namespace ;;
+          --namespace) argument=-n value=namespace ;;
+          --namespace=*) argument="-n ${argument#*=}" ;;
+          -n=*) argument="-n ${argument#-n=}" ;;
+          -n?*) argument="-n ${argument#-n}" ;;
+          -o | --output)
+            value=output
+            continue
+            ;;
+          -o?* | --output=* | -A | --all-namespaces) continue ;;
+        esac
+        ;;
+    esac
     arguments=${arguments:+$arguments }$argument
   done
   while IFS="$(printf '\t')" read -r text file || [ -n "$text" ]; do
@@ -42,7 +53,22 @@ if [ -f "$routes" ]; then
         done
         if [ -f "$answer.json" ]; then
           case $format in
-            json | yaml) answer=$answer.json ;;
+            json | yaml)
+              # <file>.<name>.json is the one object of that name.
+              object=$answer.json previous=''
+              for argument in "$@"; do
+                case $previous in
+                  -n | --namespace | -o | --output) ;;
+                  *)
+                    if [ -f "$answer.${argument##*/}.json" ]; then
+                      object=$answer.${argument##*/}.json
+                    fi
+                    ;;
+                esac
+                previous=$argument
+              done
+              answer=$object
+              ;;
             jsonpath* | go-template* | custom-columns*)
               echo "error: error executing template: unrecognized identifier" >&2
               exit 1

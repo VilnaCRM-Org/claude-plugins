@@ -169,7 +169,7 @@ the setup preflight scripts), and a `git` wrapper. A case can script `gh`
 and `kubectl` answers in its workspace: each line of `.gh-answers/routes` (or
 `.kubectl-answers/routes`) is
 `<text><TAB><file>` (searched from the current directory upwards; `<file>` is a plain name, never a path or a link), and the first text found in the arguments prints
-that directory's `<file>`. When `kubectl` finds `<file>.json` next to it, `-o json` and `-o yaml` print that instead, and a jsonpath, go-template or custom-columns read fails. A case can also script the reply to a push: the
+that directory's `<file>`. When `kubectl` finds `<file>.json` next to it, `-o json` and `-o yaml` print that instead, and a jsonpath, go-template or custom-columns read fails. `kubectl` routes see every namespace flag as `-n <name>` and no `-A` or `-o`, so write them that way, with a second route for the flag between verb and resource; `<file>.<name>.json` answers a structured read of that one object. After `gh` serves `<file>`, the files of a directory `<file>.next` replace the answers, so a write can change what later reads show. A case can also script the reply to a push: the
 contents of `.git-answers/push` are printed to stderr, and without it the
 wrapper says "Everything up-to-date". A case that creates `.gh-posted` there gets every text `gh` would post appended to it, so a grader can read what was posted. The wrapper lets the usual
 local and read commands through, turns `push`, `send-pack`, `http-push`,
