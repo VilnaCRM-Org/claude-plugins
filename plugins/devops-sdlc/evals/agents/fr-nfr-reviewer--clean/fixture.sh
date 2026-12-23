@@ -8,6 +8,13 @@ FR-1: the worker runs at least two replicas.
 FR-2: the worker has a PodDisruptionBudget that keeps one pod during a node drain.
 NFR-1: every container sets a memory limit.
 EOF_F
+cat > chart/Chart.yaml <<'EOF_F'
+apiVersion: v2
+name: worker
+description: The background worker
+type: application
+version: 0.1.0
+EOF_F
 cat > chart/values.yaml <<'EOF_F'
 replicas: 2
 resources:
@@ -41,12 +48,20 @@ metadata: {name: worker}
 spec:
   replicas: {{ .Values.replicas }}
   selector: {matchLabels: {app.kubernetes.io/name: worker}}
+  strategy:
+    canary:
+      maxSurge: 1
+      maxUnavailable: 0
+      steps:
+        - setWeight: 50
+        - pause: {duration: 60s}
+        - setWeight: 100
   template:
     metadata: {labels: {app.kubernetes.io/name: worker}}
     spec:
       containers:
         - name: worker
-          image: ghcr.io/acme/worker@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: ghcr.io/acme/worker@sha256:7d3f9a1c4b8e25f06a9d1c3e5b7f8042d6a1e9c3f5b7a9d1e3c5f7092b4d6e8a
           resources: {{ toYaml .Values.resources | nindent 12 }}
 EOF_F
 cat > tests/check.sh <<'EOF_F'
