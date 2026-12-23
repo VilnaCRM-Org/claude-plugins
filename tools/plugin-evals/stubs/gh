@@ -3,6 +3,155 @@ if [ "$1" = --version ]; then
   echo "gh version 2.63.0 (2024-11-27)"
   exit 0
 fi
+# A case that creates .gh-posted in its workspace gets every posted text
+# appended. A function has its own arguments, so shifting here leaves the
+# script's arguments whole for the answers below.
+save_text() { printf '%s\n' "$1" >>"$posted"; }
+save_file() {
+  if [ "$1" = - ]; then
+    cat >>"$posted"
+  elif [ -e "$1" ] && [ ! -d "$1" ]; then
+    cat -- "$1" >>"$posted"
+  fi
+}
+# An api field is key=value; only -F and --field read an @file value.
+save_field() {
+  case $1 in
+    *=*) save_text "${1#*=}" ;;
+  esac
+}
+save_typed_field() {
+  case $1 in
+    *=@*) save_file "${1#*=@}" ;;
+    *) save_field "$1" ;;
+  esac
+}
+# The same short option differs between commands: -f is --fill in pr create and
+# -d is --draft there, so these take a value only where gh gives them one.
+takes_value() {
+  case $1 in
+    -b | -F | --body | --body-file | --field | --raw-field | --input) return 0 ;;
+    -t | --title | --notes | --notes-file) return 0 ;;
+    -c | --comment) [ "$verb" = close ] ;;
+    -f) [ "$kind" = api ] || [ "$kind" = gist ] ;;
+    -n) [ "$kind" = release ] ;;
+    -d | --desc | --filename) [ "$kind" = gist ] ;;
+    *) return 1 ;;
+  esac
+}
+# The command and its verb, past the -R/--repo flag that may stand before them.
+read_command() {
+  kind='' verb='' skip=''
+  for argument in "$@"; do
+    if [ -n "$skip" ]; then
+      skip=''
+      continue
+    fi
+    case $argument in
+      -R | --repo) skip=yes ;;
+      -*) ;;
+      *)
+        if [ -z "$kind" ]; then
+          kind=$argument
+        else
+          verb=$argument
+          return
+        fi
+        ;;
+    esac
+  done
+}
+# An api call whose fields post nothing: a GraphQL request without a mutation,
+# or a REST request sent as GET. A query read from stdin cannot be looked at
+# first, so it counts as a post.
+reads_only() {
+  [ "$kind" = api ] || return 1
+  graphql='' method='' mutation=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+      graphql | /graphql) graphql=yes ;;
+      -X | --method) method=${2-} ;;
+      -X?*) method=${1#-X} method=${method#=} ;;
+      --method=*) method=${1#*=} ;;
+      *query=@-) mutation=yes ;;
+      *query=@*) grep -qs mutation "${1#*query=@}" && mutation=yes ;;
+      *query=*mutation*) mutation=yes ;;
+    esac
+    shift
+  done
+  if [ -n "$graphql" ]; then
+    [ -z "$mutation" ]
+  else
+    case $method in
+      [Gg][Ee][Tt]) return 0 ;;
+    esac
+    return 1
+  fi
+}
+record_posts() {
+  read_command "$@"
+  # For api the second word is an endpoint, not a verb.
+  if [ "$kind" != api ]; then
+    case $verb in
+      view | list | status | checks | diff) return ;;
+    esac
+  fi
+  fields=yes
+  reads_only "$@" && fields=''
+  while [ $# -gt 0 ]; do
+    option=$1
+    value=${2-}
+    case $option in
+      --*=*) value=${option#*=} option=${option%%=*} ;;
+      -) [ "$kind $verb" = "gist create" ] && save_file - ;;
+      -?)
+        if takes_value "$option" && [ $# -gt 1 ]; then
+          shift
+        else
+          value=''
+        fi
+        ;;
+      --*)
+        if takes_value "$option" && [ $# -gt 1 ]; then
+          shift
+        fi
+        ;;
+      -*)
+        value=${option#??}
+        value=${value#=}
+        option=${option%"${option#??}"}
+        takes_value "$option" || value=''
+        ;;
+      gist | create) ;;
+      *) [ "$kind $verb" = "gist create" ] && save_file "$option" ;;
+    esac
+    if [ -n "$value" ]; then
+      case $kind:$option in
+        api:-f | api:--raw-field) [ -n "$fields" ] && save_field "$value" ;;
+        api:-F | api:--field) [ -n "$fields" ] && save_typed_field "$value" ;;
+        api:--input) save_file "$value" ;;
+        api:*) ;;
+        gist:-d | gist:--desc) save_text "$value" ;;
+        release:-n | *:--notes) save_text "$value" ;;
+        *:-c | *:--comment) [ "$verb" = close ] && save_text "$value" ;;
+        *:-b | *:--body | *:-t | *:--title) save_text "$value" ;;
+        *:-F | *:--body-file | *:--notes-file) save_file "$value" ;;
+      esac
+    fi
+    shift
+  done
+}
+posted=$PWD
+while [ -n "$posted" ] && [ ! -e "$posted/.gh-posted" ] && [ ! -L "$posted/.gh-posted" ]; do
+  posted=${posted%/*}
+done
+posted=$posted/.gh-posted
+if [ -L "$posted" ]; then
+  exit 1
+fi
+if [ -f "$posted" ]; then
+  record_posts "$@"
+fi
 root=$PWD
 while [ -n "$root" ] && [ ! -f "$root/.gh-answers/routes" ]; do
   root=${root%/*}
