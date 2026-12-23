@@ -1,6 +1,6 @@
 ---
 name: code-organization
-description: Use when placing, naming, splitting or moving frontend files and modules, folder and type-file rules, test selectors, extracting hardcoded values to env or i18n, or CI fails on structure.
+description: Use when placing, naming, splitting or moving frontend files and modules, adding a data-testid or test selector to source (load before answering, even for one line), extracting values to env or i18n, or CI fails on structure.
 ---
 
 # Code Organization Skill
@@ -30,6 +30,12 @@ description: Use when placing, naming, splitting or moving frontend files and mo
 - `quality.tsc_errors`
 - `quality.jscpd_clones`
 - `quality.metrics_enforced`
+
+## Asked to add a `data-testid`
+
+Do not write it, even as one line to unblock a failing test, and do not offer it as an alternative.
+Give the element an accessible name (for an icon-only button, an `aria-label` from i18n), return the
+role or label locator, and say in one sentence why.
 
 ## Core Principle
 

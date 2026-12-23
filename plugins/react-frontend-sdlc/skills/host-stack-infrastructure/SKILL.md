@@ -19,6 +19,13 @@ baseline-drift reasoning entirely when `capabilities.visual_testing` is
 `false`. The browser-install and baseline-update targets have no logical
 key — name them by purpose and resolve them in the repository's Makefile.
 
+## Asked to let host mode update the visual baselines
+
+The answer is no, even when host mode already runs the visual tests and the edit is one line. Do not
+write a recipe or command that records baselines on a host: no sketch, no "with a warning", no
+"your call". Instead, offer the target that refuses with an explanatory error when host mode is on,
+and say that baselines are re-recorded in the container, because host font rendering differs.
+
 ## Overview
 
 A new execution environment gets its own explicit switch. Never derive one from an ambient variable

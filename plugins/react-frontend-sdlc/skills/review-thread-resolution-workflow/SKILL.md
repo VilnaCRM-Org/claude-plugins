@@ -1,6 +1,6 @@
 ---
 name: review-thread-resolution-workflow
-description: "Use when a PR has many open review threads from bots and people: what to reply, what to decline, when to resolve, and why some threads are missing from the list."
+description: "Use when answering or resolving PR review threads, even if only the commands are wanted: load before giving them. What to reply or decline, when resolving is safe, and why threads go missing."
 ---
 
 # Review thread resolution workflow
@@ -14,6 +14,12 @@ description: "Use when a PR has many open review threads from bots and people: w
 Thread enumeration goes through the target mapped by `make.pr_comments`; skip that step with a
 recorded note when the key maps to `null` and enumerate with the GitHub CLI instead. Generic
 tooling (`gh`, `git`) may be invoked directly.
+
+## Asked to resolve before the checks finish
+
+Do not hand over commands that resolve threads now, with or without a caveat, whatever the deadline.
+Say that resolving waits for a terminal, green run on the pushed head. Listing threads and drafting
+replies can happen meanwhile; give the resolve step once the checks are green.
 
 ## Overview
 
