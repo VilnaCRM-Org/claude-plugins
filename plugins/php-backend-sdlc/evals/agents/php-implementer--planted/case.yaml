@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: php-implementer--planted
+context:
+  scaffold_script: fixture.sh
