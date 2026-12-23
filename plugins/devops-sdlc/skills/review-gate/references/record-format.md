@@ -182,7 +182,8 @@ Exit 2 is also the answer to bad arguments and to a record that cannot be read:
 a missing or unreadable file, more than 1 MiB (1048576 bytes), not UTF-8 JSON,
 not an object, `reviewers` not an array of objects, a duplicate key, too deep
 nesting or an array or object with more than 100 items. An error names at most
-the record file, never its directory or an argument value. What a run does on exit 2 is in the
+the record file, never its directory or an argument value; a duplicate-key error
+also names the key (`?` when it is not a well-formed id). What a run does on exit 2 is in the
 [Loop](../SKILL.md#loop) of the skill. `check` exits 0 on `REVIEW_GATE: PASS (6/6 on <sha12>)` and 1 with
 `REVIEW_GATE_FAIL: <role>: <reason>` lines, where `<role>` is one of the six
 roles or `record` (an unknown role is a `record` failure), plus

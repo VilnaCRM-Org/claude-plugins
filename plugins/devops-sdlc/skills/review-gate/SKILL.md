@@ -80,6 +80,10 @@ repairs the cause it names and runs the gate again; the record is never edited t
 pass. The exit 2 of the step 0 check while no record exists only means there is no
 passing record, so the round starts normally.
 
+An exit code other than 0, 1 and 2 (the checker crashed, was killed or did not
+start) is handled like exit 2. Without a `REVIEW_GATE_ERROR` line, the blocking
+finding names the exit code.
+
 ## Rounds
 
 One rule for every plugin:

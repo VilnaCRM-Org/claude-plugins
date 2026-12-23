@@ -307,8 +307,13 @@ const SHA40 = /^[0-9a-f]{40}$/
 const validHead = (h) => typeof h === 'string' && SHA40.test(h)
 const sameHead = (full, sensor) => validHead(full) && typeof sensor === 'string' && sensor.length >= 7 && full.startsWith(sensor.toLowerCase())
 const reportedRounds = (rg) => (Number.isInteger(rg?.rounds) && rg.rounds >= 1 ? rg.rounds : 0)
-// The counter advances by at least one per invocation, whatever the agent reports.
-const advanceReviewRounds = (rg) => { counters.review = Math.max(counters.review + 1, reportedRounds(rg)) }
+// The counter advances by at least one per invocation, whatever the agent
+// reports, except on an exit 2 reply: it names the round it stopped at, also
+// when it ran none.
+const advanceReviewRounds = (rg) => {
+  const least = errorExit(rg) && reportedRounds(rg) ? counters.review : counters.review + 1
+  counters.review = Math.max(least, reportedRounds(rg))
+}
 const short = (h) => String(h).slice(0, 7)
 // The gate may push fixes, so the sensor's head can be old: name the head the
 // gate replied with when it is a full sha.

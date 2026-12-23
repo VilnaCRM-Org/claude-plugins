@@ -1093,6 +1093,13 @@ wf_same_as_child() {
     'r.journal.some((e) => has(e, "review gate round 1/5 fix, publish", "pushed c3d4e5f"))'
 }
 
+@test "workflows: pug-review-gate-error-no-round: an exit 2 reply that ran no new round is not counted as one" {
+  local same="$BATS_TEST_TMPDIR/pug-gate-no-round.json"
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); Object.assign(s.replies[0].reply[1], { status: "ERROR", round: 1, table: null, fail_lines: ["REVIEW_GATE_ERROR: x"] }); fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-fix.json" "$same"
+  wf_scenario rs-sdlc-pr-until-green "$same"
+  wf_expect 'r.result === "ESCALATED" && field("iteration") === "1/5 (review_gate)"'
+}
+
 @test "workflows: pug-review-gate-target-round: the round is counted over the records of this PR only, a stale higher-round record of another target never counts and a round above 5 is never started" {
   wf_scenario rs-sdlc-pr-until-green pug-review-gate-fix
   wf_expect 'seq("pr-state", "pr-state confirm", "review-gate 1/5", "review-gate fix 1/5", "publish 1", "pr-state", "pr-state confirm", "review-gate 2/5")' \

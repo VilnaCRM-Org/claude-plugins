@@ -426,6 +426,13 @@ run_wf() { # <workflow-file> <scenario-file>
   echo "$output" | jq -e --arg want "$want" '.result.review_gate.failing == [$want]'
 }
 
+@test "pr-until-green: an exit 2 reply that ran no new round is not counted as one" {
+  jq '(.replies[] | select(.match == "^review-gate") | .reply) |= [(. + {"head":"bbbb111000000000000000000000000000000000"}), (. + {"result":"BLOCKED","check_exit":2,"rounds":1,"failing":["REVIEW_GATE_ERROR: x"]})]' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/no-round.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/no-round.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED" and .result.counters.review == 1'
+}
+
 @test "pr-until-green: a checker exit 2 escalates with only the first REVIEW_GATE_ERROR line and names the record" {
   local br
   for br in '\n' '\r' '\u2028' '\u2029'; do

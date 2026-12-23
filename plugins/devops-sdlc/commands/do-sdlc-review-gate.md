@@ -87,6 +87,7 @@ this command never commits a change of its own, only the fix of the implementer.
    fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line; a
    human repairs the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the
    step 3 reuse check while no record exists for the head only means no passing record: the round starts normally.
+   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
    When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line as
    evidence; the round stays spent. The later run starts with the reuse check: exit 0 reserves nothing, any other result
    that goes on needs the next round, and with five rounds spent none is reserved: the maintainer decides.

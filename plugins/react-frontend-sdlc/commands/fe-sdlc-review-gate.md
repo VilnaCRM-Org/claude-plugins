@@ -73,6 +73,7 @@ ready until it passes on the current head commit.
    human repairs the cause it names and runs the gate again, and the record is
    never edited to pass. The exit 2 of the step 2 reuse check while no record
    exists for the head only means no passing record: the round starts normally.
+   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
 4. Print the verdict table (a failing check has none; after an exit 2 stop,
    print the `REVIEW_GATE_ERROR` line instead):

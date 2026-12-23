@@ -274,6 +274,7 @@ No counter; the run ends `ESCALATED` at once and names what a human must do: `.s
       Exit 0 → the gate passes on `<head>`: go on with item 4 of this list. A push after this check changes the head and invalidates the record, so the gate runs again on the new head before any conclusion.
 
       A check that fails, with exit 1 or exit 2, only because of a transcription error is first corrected, as the Corrections section of the record format says, and checked again in the same round: before a fix is routed, a round is spent or the run is blocked.
+      An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
    4. **Table.** `python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record <the record> --head "$(git rev-parse HEAD)"` prints the verdict table. Write the pull-request body as in step 4 item 2 with the `## Review gate` section holding that table (a raw file, `common.sh redact --in … --out …`, then `gh pr edit <n> --body-file target/rust-sdlc/tmp/pr-body.md`; a non-zero exit → `ESCALATED` (D10)). The edit changes no commit, so the head stays confirmed. A security reviewer's `summary` is counts-only, and no vulnerability detail is ever written to the body, a comment or a commit message.
    5. **Fix.** Exit 1 at a round below 5 → one Task call with `subagent_type: rust-backend-sdlc:rust-implementer`:
 

@@ -264,6 +264,7 @@ other missing external capability degrades with a report instead of failing
      is never edited to pass. The exit 2 of the reuse check above while no
      record exists for the head only means no passing record: the round starts
      normally.
+     An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
    - Exit 1 — BLOCKED for this head: below round 5, route the findings, push,
      and run the gate again; at round 5, escalate. A push after the gate
      (including the gate's own fixes)

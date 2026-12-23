@@ -1031,7 +1031,8 @@ async function reviewGate(rc) {
   }
   phase('Review gate')
   const g = await agent(reviewGatePrompt(head7), { label: `review-gate ${reviewRound + 1}/${GATE_CAP}`, phase: 'Review gate', schema: REVIEW_SCHEMA })
-  reviewRound = Math.max(reviewRound + 1, roundOf(g))
+  // An exit 2 reply names the round it stopped at, also when it ran none.
+  reviewRound = g?.status === 'ERROR' && roundOf(g) ? Math.max(reviewRound, roundOf(g)) : Math.max(reviewRound + 1, roundOf(g))
   const problem = replyProblem(g, head7)
   if (problem) return reviewStop(seen, problem.finding, problem.action)
   addNotes(g.degrade_notes)
