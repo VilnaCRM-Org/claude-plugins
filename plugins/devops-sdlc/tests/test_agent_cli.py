@@ -307,6 +307,83 @@ class AgentCliTests(unittest.TestCase):
             with self.assertRaises(adapter.AdapterError):
                 adapter.plugin_context(plugin, judge_snapshot=True)
 
+    def safety_hook(self, plugin):
+        hooks = plugin / "hooks"
+        hooks.mkdir()
+        (hooks / "hooks.json").write_text(adapter.SAFETY_HOOKS)
+        (hooks / "safety-core.md").write_text("core\n")
+        (hooks / "safety-plugin.md").write_text("plugin\n")
+        return hooks
+
+    def refused(self, plugin):
+        with self.assertRaisesRegex(adapter.AdapterError, "executable plugin"):
+            adapter.plugin_context(plugin, judge_snapshot=True)
+
+    def test_other_integration_files_are_refused_beside_the_safety_hook(self):
+        plugin = self.plugin()
+        self.safety_hook(plugin)
+        for name in (".mcp.json", ".lsp.json", "monitors"):
+            (plugin / name).write_text("{}")
+            self.refused(plugin)
+            (plugin / name).unlink()
+
+    def test_the_expected_safety_hook_is_accepted_and_not_read_as_context(self):
+        plugin = self.plugin()
+        self.safety_hook(plugin)
+        root, context, _ = adapter.plugin_context(plugin, judge_snapshot=True)
+        self.assertEqual(root, plugin)
+        self.assertNotIn("hooks/", context)
+
+    def test_the_expected_safety_hook_is_the_shared_source(self):
+        shared = Path(__file__).resolve().parents[3] / "shared/safety-rules/hooks"
+        self.assertEqual((shared / "hooks.json").read_text(), adapter.SAFETY_HOOKS)
+
+    def test_a_changed_or_extra_hook_is_refused(self):
+        plugin = self.plugin()
+        config = self.safety_hook(plugin) / "hooks.json"
+        document = json.loads(adapter.SAFETY_HOOKS)
+        entry = document["hooks"]["SessionStart"][0]["hooks"][0]
+        changed = adapter.SAFETY_HOOKS.replace("cat ", "touch x; cat ")
+        second = json.loads(adapter.SAFETY_HOOKS)
+        second["hooks"]["SessionStart"][0]["hooks"].append(entry)
+        event = json.loads(adapter.SAFETY_HOOKS)
+        event["hooks"]["Stop"] = document["hooks"]["SessionStart"]
+        for text in (changed, json.dumps(second), json.dumps(event)):
+            config.write_text(text)
+            self.refused(plugin)
+
+    def test_a_missing_or_extra_file_in_hooks_is_refused(self):
+        plugin = self.plugin()
+        hooks = self.safety_hook(plugin)
+        (hooks / "extra.sh").write_text("true\n")
+        self.refused(plugin)
+        (hooks / "extra.sh").unlink()
+        (hooks / "safety-plugin.md").unlink()
+        self.refused(plugin)
+        (hooks / "safety-plugin.md").mkdir()
+        self.refused(plugin)
+
+    def test_a_symlink_in_or_for_hooks_is_refused(self):
+        plugin = self.plugin()
+        hooks = self.safety_hook(plugin)
+        outside = self.root / "outside.md"
+        outside.write_text("plugin\n")
+        (hooks / "safety-plugin.md").unlink()
+        (hooks / "safety-plugin.md").symlink_to(outside)
+        self.refused(plugin)
+        (hooks / "safety-plugin.md").unlink()
+        (hooks / "safety-plugin.md").write_text("plugin\n")
+        moved = self.root / "moved-hooks"
+        hooks.rename(moved)
+        hooks.symlink_to(moved)
+        self.refused(plugin)
+        hooks.unlink()
+        hooks.symlink_to(self.root / "nowhere")
+        self.refused(plugin)
+        hooks.unlink()
+        hooks.write_text("not a directory\n")
+        self.refused(plugin)
+
     def test_component_collection_bounds_count_and_cumulative_context(self):
         plugin = self.plugin()
         self.put("plugin/commands/second.md", "second")

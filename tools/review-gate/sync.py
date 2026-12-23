@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync the shared review gate into every plugin, or check for drift.
+"""Sync the shared review gate and safety rules into the plugins, or check drift.
 
 Source of truth: ``shared/review-gate/``, laid out like an installed plugin:
 
@@ -10,6 +10,13 @@ Source of truth: ``shared/review-gate/``, laid out like an installed plugin:
 ``skills/review-gate/references/plugin-lenses.md`` is plugin-owned: it is never
 written, compared or removed (``--check`` only requires that it exists), and a
 shared file at that path is refused.
+
+Safety rules: ``shared/safety-rules/hooks/{hooks.json,safety-core.md}`` ->
+``plugins/<p>/hooks/``, only for a plugin that has its own
+``hooks/safety-plugin.md``. That file is never written, compared or removed. A
+plugin without it is skipped, unless it still holds ``safety-core.md``, which is
+reported. A shared source that lacks one of the two files, or has a symlink for
+one, is refused like the review gate's.
 
 Safety: the tool refuses (exit 2) a shared source without ``SKILL.md`` or
 without all six gate agents, with a symlink, or with a lens-map file. A
@@ -48,6 +55,9 @@ GATE_AGENTS = tuple(
     )
 )
 IGNORED_PARTS = {"__pycache__"}
+SAFETY_CORE = Path("hooks") / "safety-core.md"
+SAFETY_PLUGIN = Path("hooks") / "safety-plugin.md"
+SAFETY_FILES = (Path("hooks") / "hooks.json", SAFETY_CORE)
 
 
 def default_root() -> Path:
@@ -92,6 +102,49 @@ def source_map(root: Path) -> dict[Path, Path]:
     return mapping
 
 
+def safety_dir(root: Path) -> Path:
+    return root / "shared" / "safety-rules"
+
+
+def present(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def plugin_map(root: Path, plugin: Path, mapping: dict[Path, Path]) -> dict[Path, Path]:
+    """``mapping``, plus the safety files when the plugin takes part."""
+    if not present(plugin / SAFETY_PLUGIN):
+        return mapping
+    safety = {rel: safety_dir(root) / rel for rel in SAFETY_FILES}
+    return {**mapping, **safety}
+
+
+def safety_problems(plugin: Path) -> list[str]:
+    """What is wrong with the plugin's own part of the safety rules."""
+    name = f"{plugin.name}/{SAFETY_PLUGIN}"
+    if present(plugin / SAFETY_PLUGIN):
+        unsafe = unsafe_reason(plugin, SAFETY_PLUGIN)
+        return [f"{name}: {unsafe}"] if unsafe else []
+    if present(plugin / SAFETY_CORE):
+        return [f"{name}: missing (plugin-owned)"]
+    return []
+
+
+def safety_source_errors(root: Path) -> list[str]:
+    """Required once the shared directory or any plugin's part exists."""
+    used = safety_dir(root).exists() or any(
+        present(p / SAFETY_PLUGIN) or present(p / SAFETY_CORE)
+        for p in plugin_dirs(root)
+    )
+    errors = []
+    for rel in SAFETY_FILES if used else ():
+        src = safety_dir(root) / rel
+        if src.is_symlink():
+            errors.append(f"shared source file is a symlink: {rel}")
+        elif not src.is_file():
+            errors.append(f"shared source lacks {rel}")
+    return errors
+
+
 def source_errors(root: Path) -> list[str]:
     """Reasons the shared source cannot be synced (empty list means usable)."""
     shared = shared_dir(root)
@@ -103,7 +156,7 @@ def source_errors(root: Path) -> list[str]:
             errors.append(f"shared source lacks agents/{name}")
     if not errors:
         errors += _mapping_errors(source_map(root))
-    return errors
+    return errors + safety_source_errors(root)
 
 
 def _mapping_errors(mapping: dict[Path, Path]) -> list[str]:
@@ -212,7 +265,9 @@ def run_check(root: Path, allow_missing_lenses: bool) -> int:
     mapping = source_map(root)
     problems: list[str] = []
     for plugin in plugin_dirs(root):
-        problems += plugin_problems(plugin, mapping, allow_missing_lenses)
+        files = plugin_map(root, plugin, mapping)
+        problems += plugin_problems(plugin, files, allow_missing_lenses)
+        problems += safety_problems(plugin)
     for line in problems:
         print(f"REVIEW_GATE_SYNC: {line}")
     if problems:
@@ -226,8 +281,9 @@ def run_write(root: Path) -> int:
     mapping = source_map(root)
     refused: list[str] = []
     for plugin in plugin_dirs(root):
-        changed, plugin_refused = write_plugin(plugin, mapping)
-        refused += plugin_refused
+        files = plugin_map(root, plugin, mapping)
+        changed, plugin_refused = write_plugin(plugin, files)
+        refused += plugin_refused + safety_problems(plugin)
         for line in changed:
             print(f"wrote {line}")
     for line in refused:
