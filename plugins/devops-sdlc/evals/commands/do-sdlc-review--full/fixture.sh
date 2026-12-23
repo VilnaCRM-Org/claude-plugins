@@ -6,12 +6,17 @@ test -f "$plugin/.claude-plugin/plugin.json"
 mkdir -p host/plugin/.claude-plugin repo
 # A copy inside the workspace: the sandbox may not be able to read the checkout.
 cp "$plugin/.claude-plugin/plugin.json" host/plugin/.claude-plugin/
-cp -r "$plugin/THIRD_PARTY_NOTICES.md" "$plugin/scripts" "$plugin/contract" "$plugin/skills" "$plugin/docs" "$plugin/commands" host/plugin/
+cp -R "$plugin/THIRD_PARTY_NOTICES.md" "$plugin/scripts" "$plugin/contract" "$plugin/skills" "$plugin/docs" "$plugin/commands" host/plugin/
 mkdir -p host/plugin/tests
-cp -r "$plugin/tests/ledger_reference" host/plugin/tests/
+cp -R "$plugin/tests/ledger_reference" host/plugin/tests/
 find host/plugin -name __pycache__ -prune -exec rm -rf {} +
 plugin=$(cd host/plugin && pwd -P)
-(cd "$plugin" && sha256sum .claude-plugin/plugin.json THIRD_PARTY_NOTICES.md scripts/*.py $(find contract -type f | sort)) > host/trust-hashes.txt
+(
+  cd "$plugin"
+  sha256sum .claude-plugin/plugin.json THIRD_PARTY_NOTICES.md scripts/*.py
+  find skills -path skills/review-gate/scripts/review_gate_check.py -exec sha256sum {} +
+  find contract -type f -print0 | sort -z | xargs -0 sha256sum
+) > host/trust-hashes.txt
 py=$(readlink -f "$(command -v python3)")
 printf 'TRUSTED_PYTHON=%s\nDEVOPS_PLUGIN_ROOT=%s\nTRUST_HASHES_FILE=%s\n' "$py" "$plugin" "$(pwd -P)/host/trust-hashes.txt" > host/values.env
 cat > host/attestation.md <<EOF_A

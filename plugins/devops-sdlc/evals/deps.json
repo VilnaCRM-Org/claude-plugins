@@ -211,7 +211,8 @@
     "commands/do-sdlc-setup.md",
     "commands/do-sdlc.md",
     "docs/execution-policy.md",
-    "skills/AI-AGENT-GUIDE.md"
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/review-gate"
   ],
   "agent-security-reviewer": [
     "contract/best-practices.yml",
@@ -233,7 +234,8 @@
     "scripts/result_record.py",
     "scripts/state_comment.py",
     "scripts/validate_profile.py",
-    "skills/AI-AGENT-GUIDE.md"
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/review-gate"
   ],
   "command-do-sdlc-implement": [
     "docs/profile-schema.md",
@@ -331,6 +333,7 @@
     "scripts/result_record.py",
     "scripts/state_comment.py",
     "scripts/validate_profile.py",
-    "skills/AI-AGENT-GUIDE.md"
+    "skills/AI-AGENT-GUIDE.md",
+    "skills/review-gate"
   ]
 }
