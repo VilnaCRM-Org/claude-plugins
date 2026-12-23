@@ -1,6 +1,6 @@
 ---
 name: quality-standards
-description: Use when you need the 12 quality bars of the profile - each bar's protected source, the gate target that measures it, how its measured value is computed, the PASS, FAIL or NOT RUN verdict and the tighten-only rule. Skip a bar whose gate target the profile maps to null, recorded as not run (capability absent). Not for running the gates stage by stage (use verification-workflow), not for refactoring a complexity finding (use complexity-management) and not for the finding format of a review (use code-review).
+description: "Use when asked what bar a change must meet: coverage, mutants, complexity, lint or security limits, where each is set and how to check where the code stands. Load before answering: the limits are twelve measured rows from this repository's profile, not general Rust advice, and they only get stricter. Not for running all gates (use verification-workflow), fixing a complex function (use complexity-management) or writing a review (use code-review)."
 ---
 
 # Quality Standards

@@ -1,6 +1,6 @@
 ---
 name: service-scaffolding
-description: Use when creating a new Rust microservice from the service template with /rs-sdlc-new-service, re-running or resuming one of its steps S1–S14, or planning the guided story that removes the template's example bounded context from a freshly created service. Covers the `is_template` probe and the clone-and-push import, the OpenAPI title trap (`<description> API`, so the snapshot is regenerated before the first pull request), the checkout directory as the Compose project, the version set only through `scripts/set-version.sh`, the sync flavour, local mode with `base_ref=HEAD` until `origin/main` exists, and the bootstrap and doctor targets in host or container mode. Skip when the repository is an existing service whose bootstrap pull request has merged and no example-context removal is planned. Not for adding a bounded context (use bounded-context-scaffolding), not for preparing an existing template-derived repository for the plugin (that is /rs-sdlc-setup), not for the documentation of the new service (use documentation-creation).
+description: "Use when a new Rust microservice or repository is wanted from the service template, a creation run of /rs-sdlc-new-service must resume, or the template's example context must go. Load it first, ahead of /rs-sdlc-new-service: creation is fourteen ordered steps with traps in naming, versions and local mode. Not for a context inside an existing service (use bounded-context-scaffolding) or setting up an existing repository (that is /rs-sdlc-setup)."
 ---
 
 # Service Scaffolding

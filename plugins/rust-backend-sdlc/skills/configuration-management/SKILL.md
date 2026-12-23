@@ -1,6 +1,6 @@
 ---
 name: configuration-management
-description: "Use when something hard-coded in a Rust service should become configurable, or a setting, environment variable, port, make or compose variable is added, renamed or removed. Load before answering how to wire it: the service template allows one way in (clap and config in the composition root) and a docs drift check fails otherwise. Not for other doc upkeep (documentation-sync)."
+description: "Use when something hard-coded in a Rust service should become configurable, or a setting, environment variable, port, make or compose variable is added, renamed or removed. Load before answering how to wire it: the service template allows one way in (clap and config in the composition root) and the documentation check fails otherwise. Not for other doc upkeep (documentation-sync)."
 ---
 
 # Configuration Management

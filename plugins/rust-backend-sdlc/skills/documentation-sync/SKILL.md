@@ -1,6 +1,6 @@
 ---
 name: documentation-sync
-description: "Use when something in a Rust service was renamed, removed or added (make target, command, flag, endpoint, CI job, operating step) and you ask what else in the repository must change with it, or the docs drift check fails. Load before answering: the service template has set places and checks that cite them. Not for a brand-new page (documentation-creation) or a new setting (configuration-management)."
+description: "Use when something in a Rust service was renamed, removed or added (make target, command, flag, endpoint, CI job, operating step) and other places may still cite it, or the documentation check fails. Load before answering: the service template has set places and checks that cite them. Not for a brand-new page (documentation-creation) or a new setting (configuration-management)."
 ---
 
 # Documentation Sync

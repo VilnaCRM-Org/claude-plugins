@@ -1,6 +1,6 @@
 ---
 name: architecture-boundary-fixer
-description: Use when the layer and bounded-context boundary check (`make.architecture`), the crate-isolation check (`make.check_crate_isolation`) or the unused-dependency check (`make.unused_dependencies`) reports a finding, or when Rust code must move between layers or bounded contexts. Fixes the code by moving it, never by editing the allow-lists of `architecture.toml`; an allow-list change escalates. Skip when all three targets are null in the profile. Not for keeping `workspace.dsl` in step with the crates (use architecture-model-sync), not for adding, upgrading or auditing a third-party crate (use dependency-policy), not for the layer rules of new code (use clean-architecture-llm).
+description: "Use when a boundary, crate-isolation or unused-dependency check fails in a Rust workspace (a forbidden edge between layers, a crate that fails to build alone) or code must move between layers or contexts. Load before touching any manifest: the fix is moving code, never widening architecture.toml. Not for third-party crate policy (use dependency-policy), workspace.dsl (use architecture-model-sync) or where new code goes (use clean-architecture-llm)."
 ---
 
 # Architecture Boundary Fixer

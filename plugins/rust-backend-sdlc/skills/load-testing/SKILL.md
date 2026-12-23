@@ -1,6 +1,6 @@
 ---
 name: load-testing
-description: Use when adding or changing a K6 load-test scenario under tests/Load/scripts/ and its latency budget in tests/Load/config.json.dist, or when a smoke load-test run or its required PR check fails on a crossed budget or a failed check. Skip when capabilities.load_testing is false (print SKIPPED, write no scenario, never run K6 directly). Not for unit, integration, end-to-end or mutation tests (use testing-workflow), not for the catalogue of all quality bars (use quality-standards), and not for tuning the slow SQL a breach points at (use query-performance-analysis).
+description: "Use when a load test or latency budget is wanted or failing: a K6 scenario for an endpoint, a budget in the load-test config, or a smoke load check that fails on a pull request. Load before writing a script: the service template fixes where scenarios and budgets live and runs K6 only through make. Not for other tests (use testing-workflow) or speeding up the slow SQL behind a breach (use query-performance-analysis)."
 ---
 
 # Load Testing

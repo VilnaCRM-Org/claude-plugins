@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Use when reviewing a branch diff against the profile base ref - the review protocol, the finding format with its seven fields and the final fenced json block, the code-review ledger and its PR comment. Skip the publishing step when capabilities.publish_pr_comments is false. Not for the catalogue of quality bars and how each is measured (use quality-standards), not for refactoring a complexity finding (use complexity-management), and not for answering PR review threads.
+description: "Use when asked to review a branch, diff or pull request of a Rust service, or for findings a script can read. Load before reading the diff: there is a set protocol, a seven-field finding format, a closing JSON block and a ledger. Not for the list of quality limits (use quality-standards), refactoring a complexity finding (use complexity-management) or answering review threads."
 ---
 
 # Code Review

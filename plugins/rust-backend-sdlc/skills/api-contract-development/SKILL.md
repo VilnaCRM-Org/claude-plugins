@@ -1,6 +1,6 @@
 ---
 name: api-contract-development
-description: Use when the REST or GraphQL contract snapshots of a Rust service must be regenerated or validated, when the snapshot, Spectral or breaking-change check fails, or when a change may break API clients and needs the breaking-change policy. Skip the OpenAPI part when `framework.openapi` is false and the GraphQL part when `framework.graphql` is false. Not for writing handlers, commands, queries, subscribers or resolvers (use api-resource-development) and not for the full gate run (use verification-workflow).
+description: "Use when a REST or GraphQL change shows up in the contract: a committed OpenAPI or GraphQL snapshot is stale, Spectral complains, a diff check reports a breaking change, or you ask whether clients would break. Load before answering: the service template regenerates snapshots through make targets and has a breaking-change policy. Not for writing the handler or resolver (use api-resource-development) or for every gate (use verification-workflow)."
 ---
 
 # API Contract Development
