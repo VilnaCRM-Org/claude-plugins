@@ -1,6 +1,6 @@
 ---
 name: infrastructure-best-practices
-description: "Use when a reviewer judges a diff against the best-practice catalog, records rule verdicts, or must decide who owns a rule or how to record covered. NOT for gate runs or lint and test targets (use k8s-static-gates)."
+description: "Use when a diff, values file or manifest is to be reviewed against the platform rules or best practices, when rule verdicts are recorded, or to decide who owns a rule or how to record covered. Load it first for such a review: it fixes the verdicts and the closing status line. NOT for gate runs or lint and test targets (use k8s-static-gates)."
 ---
 
 # Infrastructure best practices
@@ -64,6 +64,8 @@ Each rule has exactly one owner, shown in its line.
 Run `best_practice.py check --verdicts FILE --selection FILE --qa LEDGER` and print its last line unchanged:
 
 `best-practices: N applicable, N pass, N not applicable, N blocking fail`
+
+Every review of a diff or manifest ends with that line. When the helper cannot run (no shell, or a diff pasted into the chat), read the catalog, judge the rules that apply, write the same line from your own rows and say beside it that the helper did not check it; such a hand count never turns a review into `PASSED`.
 
 Escalated and advisory rules are not counted in that line; each is listed on a line of its own before it. The review is `FAILED` when the count of blocking fails is above 0, `PASSED` when it is 0.
 
