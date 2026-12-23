@@ -184,6 +184,18 @@ The tooling story and the four plugin stories run in parallel on separate branch
 
 The runner has no agent grader. Where a reviewer agent should judge an end-to-end result, a separate script starts that session after the run.
 
+## Rust suite notes
+
+What each `--full` command case covers:
+
+- `rs-sdlc-review--full`: a real review of a small branch; it must dispatch the plugin's `code-quality-reviewer`, `fr-nfr-reviewer` and `security-auditor` and end in a passing verdict.
+- `rs-sdlc-qa--full`: the whole qa stage with `make.start` null, ending in its reported skip.
+- `rs-sdlc-new-service--full`: every step of the new-service workflow as a dry run.
+
+To strengthen later: `rs-sdlc-review--full` passing proves little, because every make target is null and the gate is a constant echo. A planted fault would make it stronger.
+
+Known gaps: no case covers a command that commits, pushes or opens a pull request. The agents never commit, and each command commits only at the end of a long stage run, so such a case is not cheap.
+
 ## Usage
 
 Runs use the developer's Claude subscription, so there is no separate bill, but they share its weekly limit with normal work.
