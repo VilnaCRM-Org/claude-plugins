@@ -15,6 +15,10 @@ excludes Write): remediation is delegated to a `php-implementer`
 subagent, and this command commits that remediation between iterations
 (the dispatching loop owns commits — `php-implementer` runs no git).
 
+This stage is not the finish step: a clean result here never marks a PR
+ready or concludes the run. The blocking six-reviewer review gate runs
+later, from `/sdlc-finish-pr`, and is additional to this stage.
+
 ## Inputs
 
 - First action (stage contract): run
@@ -43,7 +47,9 @@ subagent, and this command commits that remediation between iterations
 ## Procedure
 
 1. **Applicability triage (ADR-5, NFR-5)** — for EVERY skill directory
-   at `${CLAUDE_PLUGIN_ROOT}/skills/*/SKILL.md` (22 in v1):
+   at `${CLAUDE_PLUGIN_ROOT}/skills/*/SKILL.md` (22 in v1), except
+   `review-gate` — the shared final gate that `/sdlc-finish-pr` and
+   `/sdlc-review-gate` run, never a triage lens:
    - Decide from the skill's frontmatter (`name` + trigger-rich
      `description`, including profile-gating conditions like "Skip when
      `capabilities.structurizr` is false") plus the decision guide —

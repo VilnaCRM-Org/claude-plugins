@@ -282,7 +282,7 @@ The gate set runs after the commit, because the contract-snapshot and mutation g
    NEXT: /rs-sdlc-finish-pr
    ```
 
-3. **Hand-off** (without `--no-handoff`). A slash command cannot call another, so each stage is executed by reading its command file and following its procedure, in this order, each only after the previous one ended `SUCCESS` or `SUCCESS-WITH-REPORT`:
+3. **Hand-off** (without `--no-handoff`). A slash command cannot call another, so each stage is executed by reading its command file and following its procedure, in this order, each only after the previous one ended `SUCCESS` or `SUCCESS-WITH-REPORT`; the finish-pr procedure ends only after its blocking review gate passed on the head:
    1. `${CLAUDE_PLUGIN_ROOT}/commands/rs-sdlc-review.md` with the handle `ISSUE_NUMBER: <N>`, no `SPECS_DIR` argument (the procedure finds a bundle `specs/<N>-*/` when a reused branch has one, else runs with `SPECS_DIR: none`), the counter `review iteration <n>/5` and the plugin root;
    2. `${CLAUDE_PLUGIN_ROOT}/commands/rs-sdlc-qa.md` with `#<N>` and the counter `qa iteration <n>/5`;
    3. `${CLAUDE_PLUGIN_ROOT}/commands/rs-sdlc-finish-pr.md` with the hand-off `ISSUE_NUMBER: <N>`, `SPECS_DIR` (the bundle the review found, or none), the QA verdict with the head it was taken on, the targets-run lists of this command, the review and the QA stage, and the counter field `finish-pr=A0.B0.C0.W0.R0`.

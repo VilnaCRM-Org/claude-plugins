@@ -31,14 +31,15 @@ The loop most teams run by hand after a feature lands on a branch: ask the AI
 reviewers, wait, fix what they and CI found, push, ask again. The workflow
 turns it into a sensor-driven state machine.
 
-| Step            | Who                                    | What                                                                                                                           |
-| --------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Snapshot        | low-effort agent                       | runs `scripts/pr-state.sh --json` and returns its verdict verbatim                                                             |
-| Request reviews | low-effort agent                       | runs `scripts/request-ai-reviews.sh` with the reviewers the sensor named (`--full` when CodeRabbit must re-read the same head) |
-| Wait            | low-effort agent                       | runs `pr-state.sh --wait-seconds 540 --wait-verdicts WAIT` (or `WAIT,REQUEST` inside CodeRabbit's interval)                    |
-| Fix             | `ci-fixer`, then `pr-comment-resolver` | root-cause fixes for failing checks and unresolved threads, in the working tree, no git                                        |
-| FR/NFR gate     | nested `fe-sdlc-fr-nfr-review`         | runs the mandatory BMAD FR/NFR gate pinned to the PR head (`{ pr, head }`), fixes its findings, posts the commit status        |
-| Publish         | general agent                          | format target when mapped, conventional commit with the task number, hooks on, `git push origin HEAD`                          |
+| Step            | Who                                    | What                                                                                                                                                                                                                                               |
+| --------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Snapshot        | low-effort agent                       | runs `scripts/pr-state.sh --json` and returns its verdict verbatim                                                                                                                                                                                 |
+| Request reviews | low-effort agent                       | runs `scripts/request-ai-reviews.sh` with the reviewers the sensor named (`--full` when CodeRabbit must re-read the same head)                                                                                                                     |
+| Wait            | low-effort agent                       | runs `pr-state.sh --wait-seconds 540 --wait-verdicts WAIT` (or `WAIT,REQUEST` inside CodeRabbit's interval)                                                                                                                                        |
+| Fix             | `ci-fixer`, then `pr-comment-resolver` | root-cause fixes for failing checks and unresolved threads, in the working tree, no git                                                                                                                                                            |
+| FR/NFR gate     | nested `fe-sdlc-fr-nfr-review`         | runs the mandatory BMAD FR/NFR gate pinned to the PR head (`{ pr, head }`), fixes its findings, posts the commit status                                                                                                                            |
+| Publish         | general agent                          | format target when mapped, conventional commit with the task number, hooks on, `git push origin HEAD`                                                                                                                                              |
+| Review gate     | general agent                          | on a `READY` snapshot runs the `review-gate` skill on the head (six isolated reviewers, fixes via `react-implementer`) and `review_gate_check.py check`, then writes the rendered table into the PR body; 5 rounds per PR; blocking before SUCCESS |
 
 The sensor's verdicts and their priority are documented in
 [`scripts/pr-state.sh`](../scripts/pr-state.sh): `BLOCKED` > `FIX` >
@@ -72,6 +73,22 @@ Counters:
 - `fix` — one per ci-fixer/resolver/publish round, max 5 for the run.
 - `gate` — one per nested FR/NFR gate run, max 3 for the run; a gate that
   is still not green after three rounds escalates.
+- `review` — review-gate rounds used by this PR, max 5 in total (no option
+  changes it). It is the record's `round` for target `PR #<n>`, carried across
+  every outer run and never reset by a new head; round 6 is never started. A
+  `READY` snapshot is not SUCCESS: the workflow runs the review gate on that
+  head, which continues at the next round. Reviewers that passed the previous
+  head re-run in `delta` mode (`reviewed_commit..head`), failed or
+  open-condition ones in `full` mode. On PASS the gate step renders the table
+  with `--head` and writes it as a `## Review gate` section of the PR body
+  (`gh pr edit`); the workflow accepts PASS only with check exit 0, a
+  non-empty six-role table and the body updated. A gate that pushed fixes moved
+  the head, so the PR is re-read (CI, threads, FR/NFR gate, reviewers); a PASS
+  already recorded on the re-read head is reused, any other head runs the gate
+  again from the next round. A gate that is `BLOCKED`, whose check exits
+  non-zero, or that has used all 5 rounds, escalates with only the
+  `REVIEW_GATE_FAIL` lines and finding ids (never security finding text). The
+  result carries the rendered `review_gate` table.
 - `wait` — one per 9-minute poll, max 6 per head; resets when a push
   changes the head. A reviewer that acknowledged but never reviewed the
   head within the budget is dropped with a degrade note.
@@ -84,7 +101,7 @@ Counters:
   re-mentioning.
 
 Escalates on `BLOCKED` (merged, closed, or conflicting PR), a `ci-fixer`
-`BLOCKED` return, an escalated FR/NFR gate run, a failed push, or an
+`BLOCKED` return, an escalated FR/NFR gate run, a `BLOCKED` review gate, a failed push, or an
 exhausted counter.
 
 ## `fe-sdlc-review-panel` — stage 4 as a verified fan-out
@@ -181,15 +198,15 @@ non-converging so the ledger explains an eventual escalation.
 Composes the plugin's stages for one planned feature and nests the three
 workflows above:
 
-| Stage        | Mechanism                                                                                                       | Bound                                       |
-| ------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Setup check  | `validate-profile.sh` + `setup-preflight.sh`                                                                    | halt → `/fe-sdlc-setup`                     |
-| Resolve plan | adopt the managed issue and `specs/<slug>/`; follow `/fe-sdlc-issue` / `/fe-sdlc-plan` once if missing          | one attempt, then escalate                  |
-| Implement    | `react-implementer` per independent story in parallel, dependent stories one at a time                          | 5 rounds for the run; `BLOCKED` escalates   |
-| Review       | `workflow('react-frontend-sdlc:fe-sdlc-review-panel')`                                                          | the panel's own guard                       |
-| FR/NFR gate  | `workflow('react-frontend-sdlc:fe-sdlc-fr-nfr-review')` against the resolved `specs/<slug>/`                    | the gate's own counter; escalation halts    |
-| QA           | `qa-visual-tester` against the running production-parity stack                                                  | `FAIL` loops back to Implement, max 2       |
-| Finish PR    | PR create/update per `/fe-sdlc-finish-pr` step 1, then `workflow('react-frontend-sdlc:fe-sdlc-pr-until-green')` | the finisher's own counters                 |
+| Stage        | Mechanism                                                                                                       | Bound                                     |
+| ------------ | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Setup check  | `validate-profile.sh` + `setup-preflight.sh`                                                                    | halt → `/fe-sdlc-setup`                   |
+| Resolve plan | adopt the managed issue and `specs/<slug>/`; follow `/fe-sdlc-issue` / `/fe-sdlc-plan` once if missing          | one attempt, then escalate                |
+| Implement    | `react-implementer` per independent story in parallel, dependent stories one at a time                          | 5 rounds for the run; `BLOCKED` escalates |
+| Review       | `workflow('react-frontend-sdlc:fe-sdlc-review-panel')`                                                          | the panel's own guard                     |
+| FR/NFR gate  | `workflow('react-frontend-sdlc:fe-sdlc-fr-nfr-review')` against the resolved `specs/<slug>/`                    | the gate's own counter; escalation halts  |
+| QA           | `qa-visual-tester` against the running production-parity stack                                                  | `FAIL` loops back to Implement, max 2     |
+| Finish PR    | PR create/update per `/fe-sdlc-finish-pr` step 1, then `workflow('react-frontend-sdlc:fe-sdlc-pr-until-green')` | the finisher's own counters               |
 
 Arguments: the task text or issue URL; or `{ task, slug, issue, reviewers }`.
 Resumability comes from the artifacts: a story already checked off, an
@@ -200,7 +217,10 @@ The plan stage guarantees the spec bundle and the gate never skips, so any
 gate escalation halts the feature before QA. The gate runs again in Finish
 PR: `fe-sdlc-pr-until-green` requires a green `BMAD FR/NFR Review Gate`
 status on the final PR head, which the pre-QA run (on uncommitted code)
-cannot provide.
+cannot provide, and then the six-reviewer review gate on that head.
+`fe-sdlc-feature` reports SUCCESS only when the nested run returns a passing
+`review_gate`; otherwise it escalates at Finish PR. `fe-sdlc-review-panel` and
+`fe-sdlc-fr-nfr-review` are intermediate stages and do not run the review gate.
 
 ## How the workflows find the plugin
 

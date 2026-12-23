@@ -73,6 +73,15 @@ reason and never satisfies the `READY` verdict. The `fe-sdlc-pr-until-green`
 workflow ([workflows.md](workflows.md)) drops a reviewer only after three
 unanswered requests or an exhausted wait budget, and always with a degrade note.
 
+## Review gate
+
+The six-reviewer review gate has no degrade path. A reviewer that cannot run
+is a `FAIL` with its reason, never a skipped role, and a `null` `make.*` target
+inside a reviewer's lens is recorded as `not run (capability absent)` for that
+target only. The finish step is `BLOCKED` until `review_gate_check.py check`
+exits 0 on the head; see the lens map in
+`skills/review-gate/references/plugin-lenses.md`.
+
 ## Review-machinery substitution (bundled `scripts/*`)
 
 These five targets ship a **`null` default in every repo** and are the one

@@ -41,7 +41,7 @@ Path conventions: `repo/` = the marketplace root (`/home/user/claude-plugins`); 
 
 The stack of the plugin itself, not of the services it works on.
 
-- **Prompt components**: Technology and version floor: Markdown with YAML frontmatter in the Claude Code plugin format; Used for: 8 commands, 10 agents, 31 skills, 2 meta-guides
+- **Prompt components**: Technology and version floor: Markdown with YAML frontmatter in the Claude Code plugin format; Used for: 9 commands (with `do-sdlc-review-gate`), 16 agents, 32 skills, 2 meta-guides (0.3.0, AM-70)
 - **Manifests and data**: Technology and version floor: JSON and a restricted YAML subset; Used for: `.claude-plugin/plugin.json`, the marketplace entry, `contract/platform-contract.yml`, `contract/result-record.core.schema.json`, the profile `.claude/devops-sdlc.yml`, `policy/hosting-allowlist.json`
 - **Scripts**: Technology and version floor: python3 >= 3.10 standard library only (`argparse`, `json`, `re`, `subprocess` with an argument vector, `urllib.request`, `hashlib`, `tempfile`); Used for: 36 modules under `scripts/`
 - **Test framework**: Technology and version floor: the standard library `unittest`, discovered with `unittest discover -s plugins/devops-sdlc/tests`; fake command-line tools written as executable files into a temporary directory placed first on `PATH`; Used for: 77 test modules (exact pin, re-pinned at release) and fixture trees
@@ -102,11 +102,11 @@ schema and the three files of Epic 8), `THIRD_PARTY_NOTICES.md`, 1 policy data f
 
 ```text
 plugins/devops-sdlc/
-  .claude-plugin/plugin.json            version 0.2.0
+  .claude-plugin/plugin.json            version 0.3.0
   README.md
-  commands/                             8 files (below)
-  agents/                               10 files (Agent Roster)
-  skills/                               31 skill folders + AI-AGENT-GUIDE.md + SKILL-DECISION-GUIDE.md (35 folders while the four retiring skills exist, AM-43 of the delta)
+  commands/                             9 files (below, with do-sdlc-review-gate, AM-70)
+  agents/                               16 files (Agent Roster: 10 stage agents + 6 synced gate-*-reviewer agents, AM-69)
+  skills/                               32 skill folders (31 + the synced review-gate) + AI-AGENT-GUIDE.md + SKILL-DECISION-GUIDE.md (35 folders while the four retiring skills exist, AM-43 of the delta)
   scripts/                              36 python3 modules (Script Contracts; ten of them from Epic 8)
   contract/platform-contract.yml        contract_version 1 (Platform Contract)
   contract/result-record.core.schema.json  vendored copy of the marketplace-root schemas/sdlc-result-record.schema.json (ADR-29)
@@ -159,6 +159,19 @@ Rules: frontmatter `name`, H1 and file name agree in kebab-case; the description
 stable id and a blocking flag; the three removed names are absent from every file of the plugin; `Bash` in reviewer agents is limited by their text to `make.*` targets and `devops_k8s.py tool` read verbs.
 
 > Assumption: the sibling plugin's `Task` tool dispatches this plugin's agents; the team lead calls it with `subagent_type: devops-sdlc:<agent>`.
+
+**Review gate roster (ADR-61, AM-69).** The ten agents above stay the stage roster; with the six gate agents below the plugin uses sonnet and opus only. Six more agents ship from `shared/review-gate/agents/` through `tools/review-gate/sync.py` and are never edited in this plugin; they belong to the shared review gate of `docs/superpowers/specs/2026-12-20-review-gate-design.md`, so the plugin holds 16 agents:
+
+| Gate agent                   | Model | Tools                  | Role id        |
+| ---------------------------- | ----- | ---------------------- | -------------- |
+| `gate-fr-nfr-reviewer`       | opus  | Read, Glob, Grep, Bash | `fr-nfr`       |
+| `gate-code-reviewer`         | opus  | Read, Glob, Grep, Bash | `code`         |
+| `gate-security-reviewer`     | opus  | Read, Glob, Grep, Bash | `security`     |
+| `gate-performance-reviewer`  | opus  | Read, Glob, Grep, Bash | `performance`  |
+| `gate-architecture-reviewer` | opus  | Read, Glob, Grep, Bash | `architecture` |
+| `gate-qa-ops-reviewer`       | opus  | Read, Glob, Grep, Bash | `qa-ops`       |
+
+All six gate reviewers run on opus (the shared design routing; no agent uses fable) and any other gate model needs a recorded `model_override_reason`. The profile is untouched: `models.review` and `models.judge` keep `^claude-opus-` and `fr_nfr_gate.py --model` is unchanged, because the gate reviewers take their model from the agent file. The gate agents hold no `Write` or `Edit`. The gate record is written by `do-sdlc-finish-pr` and `do-sdlc-review-gate` (both hold `Write` for `$(git rev-parse --git-dir)/review-gate/<head-sha>.json` in their text); `sdlc-orchestrator` keeps no `Write` or `Edit`, delegates the gate loop to those stage files and, writes no record itself.
 
 ## Stage Flow and State Record
 
@@ -692,7 +705,7 @@ All modules: python3 standard library, `from __future__ import annotations`, `ma
 - **`flag_files.py`**: CLI: `check <flags.yaml> --env E`, `kill-shape <old> <new>`, `ladder --base B --head H --flag K --rules F --pr-body FILE`; Purpose and key behavior: offline checker of the GO Feature Flag files (no network, no token): the `flags-lint` rules (schema, key regex, code default off or, for an experiment, the control variant, the experiment block with a maximum duration, no flag
   removed while code references it), the kill shape of org FR-45, and the ladder rules (order, soak spacing, guardrail rules in the chart no looser than the profile `rollout.*` values and one rule for each `rollout.business_guardrails` entry) (Safety Model, ADR-33)
 
-## Skill Library (31 skills, 2 guides)
+## Skill Library (32 skills, 2 guides)
 
 Each skill description begins `Use when`; folder, frontmatter `name` and H1 agree; the decision guide lists every skill with its triage rule and states "every verdict recorded, no silent skips". The skills `terraform-terraspace` and `state-migration` exist in 0.1.0 and are planned for removal in Epic 7 (Story 7.1) together with `infrastructure-quality` and
 `delivery-and-rollback`; no new content is written for them.
@@ -872,7 +885,7 @@ Each ADR: decision, reason, alternatives rejected.
 - **34**: Decision: One owner per release-path artifact: the org GitHub App owns `release.yaml`, the kill PRs and the `deploy/prod` ref, the agent owns code, chart content, flag files and platform code and never a release file; `contract_check.py lint-deploy-diff` enforces the split; the agent never waits for the release PR, a hand-off with the merge pending ends `SUCCESS` with
   a degrade note, and counter W is 6 polls at 600 seconds; Reason: two writers on the release file would race on the only write path; a healthy run must not end `ESCALATED` because the App or a human has not merged yet; Alternatives rejected: the agent also writes release files (two writers); the agent waits for merges (healthy runs escalate); a Check Run instead of a status
 - **36**: Decision: Keep the 0.1.0 trust contract for every helper: each call runs as `"$TRUSTED_PYTHON" -I` with a host-approved absolute interpreter outside the checkout and no `PATH` fallback; the one hash-verified reader block of `skills/AI-AGENT-GUIDE.md` is extended from four files to every plugin Python module and contract file: it takes the plugin root and a host-held
-  hash list outside the checkout (`TRUST_HASHES_FILE`, lines `<sha256>  <relative path>`, fixed before any candidate file is read) covering `.claude-plugin/plugin.json`, every `scripts/*.py` and every file of `contract/`, requires the listed set to equal the files on disk (an unlisted module or contract file is BLOCKED), checks every hash before it returns any text and keeps
+  hash list outside the checkout (`TRUST_HASHES_FILE`, lines `<sha256>  <relative path>`, fixed before any candidate file is read) covering `.claude-plugin/plugin.json`, every `scripts/*.py` and every file of `contract/` (and, by AM-68, the review gate checker), requires the listed set to equal the files on disk (an unlisted module or contract file is BLOCKED), checks every hash before it returns any text and keeps
   the symlink, `O_NOFOLLOW` and size rules (limit raised to 8,000,000 bytes); commands and agents link to the block and never repeat it, and `test_source_reader.py` is rebased on it in Story 5.4; until then the four-file 0.1.0 reader stays in force and no file it verifies imports a new module, because the new routes live in `devops_k8s.py` (ADR-39); Reason: `devops-sdlc` holds
   kubeconfig contexts and the GitOps write paths, so its blast radius is larger than that of the sibling plugins; a bare `python3` from `PATH` or an unverified module would let a candidate checkout run code next to those credentials; 0.1.0 already implements and tests the contract, so keeping it costs one extension; Alternatives rejected: bare `python3` from `PATH`
   (candidate-controlled; the first draft of this bundle); keep the four-file reader (leaves 22 new modules and the contract unverified); verify by commit SHA alone (needs git and network trust, unavailable in Codex hosts); the sibling-plugin convention (a smaller blast radius there, not here); move the reader extension into Epic 1 (changes the reader interface that the 0.1.0
@@ -919,6 +932,7 @@ Each ADR: decision, reason, alternatives rejected.
 - **45**: Decision: The owner principles of 2026-12-08 become checks: GitHub CI first (QA reads the CI result of the head SHA before it repeats a gate); shadow e2e on canary pods (a shadow canary route with a shadow token and no write outside the shadow cohort, a lens row of the reviewers and exercised by gate R3); A/B testing (the experiment block and the kill shape checked by
   `flag_files.py`, and a canary-versus-stable analysis by `pod-template-hash`); QA agents (the QA hooks of the platform, with findings recorded as issues); fast static sites (the static-site chart profile on static-web-server with immutable hashed assets, a short HTML TTL and `no-store` for shadow responses); Reason: the owner decided them (org ADR-37 to ADR-40, ADR-15,
   ADR-43); a rule that lives only in skill text is not checked; Alternatives rejected: skill text only; a separate experiment plugin
+- **61**: Decision: The shared review gate (`docs/superpowers/specs/2026-12-20-review-gate-design.md`) is a finish prerequisite of this plugin: six synced `gate-*-reviewer` agents, the synced `skills/review-gate/SKILL.md`, `references/record-format.md` and `scripts/review_gate_check.py`, and one plugin-owned `references/plugin-lenses.md` whose `## Checker command` is `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py"`; the checker is inside the hash-verified set (AM-68); all six gate reviewers and the orchestrator run on opus and fixes on sonnet (AM-69); the record (`plugin` `devops-sdlc`, `target`, `round`, a `mode` per reviewer, a counts-only security summary) is written by `do-sdlc-finish-pr` and `do-sdlc-review-gate` and read by `do-sdlc` and `sdlc-orchestrator`; rounds are five per target, equal to the record `round` and to the `attempts.json` key `review-gate`, never reset by a new head and never a sixth; Reason: one pass bar for every plugin, and a checker that the trusted interpreter runs must be verified like every other script it runs (ADR-36); Alternatives rejected: a bare `python3` for the checker (candidate-controlled, breaks ADR-36); leaving the checker outside the hashed set (the verified reader would not cover code that runs next to the kubeconfig contexts); a `Write` tool for the orchestrator (the lead edits no file); a second round counter beside `attempts.json`
 
 ## Risks
 
@@ -977,6 +991,9 @@ Each ADR: decision, reason, alternatives rejected.
 - **AM-27**: Amends: FR-12, FR-31, FR-33; Change: Pulumi (Python) is the only IaC tool; `terraform-terraspace` and `state-migration` are removed in Epic 7; `hosting_scope.py` replaces the cloud scope guard (ADR-18, ADR-26, ADR-44)
 - **AM-28**: Amends: FR-22, NFR-9; Change: the QA tester agent runs on Opus: Sonnet does all implementation and worker work and Opus does only orchestration, QA, FR/NFR review and review (ADR-23)
 - **AM-29**: Amends: FR-40, NFR-21; Change: the owner principles and the idempotent hosting pipeline are checked by lens rows, gates and the second-run step (ADR-45, ADR-18)
+- **AM-68**: Amends: ADR-36, FR-35, NFR-5; Change: the hash-verified set and the `TRUST_HASHES_FILE` contract gain one file, `skills/review-gate/scripts/review_gate_check.py`, because the commands run it with `"$TRUSTED_PYTHON" -I` after the reader returned `VERIFIED`; the reader's `tree()` adds that fixed path, the contract text of `skills/AI-AGENT-GUIDE.md` lists it, `tests/test_source_reader.py` is rebased (fixture file, tamper and missing-file cases) and a contract test requires every `$DEVOPS_PLUGIN_ROOT/...py` that a prompt runs with `$TRUSTED_PYTHON` to be in the hashed set (ADR-61)
+- **AM-69**: Amends: Agent Roster and Model Routing, ADR-23, FR-22, NFR-9; Change: the roster records the six synced gate agents (16 agents in the plugin) all on opus, with no fable exception (shared design `docs/superpowers/specs/2026-12-20-review-gate-design.md`); the ten stage agents stay sonnet and opus, `models.review` keeps `^claude-opus-`, `do-sdlc-review-gate` gains `Write` scoped in its text to the gate record in the git directory, and `sdlc-orchestrator` stays without `Write` or `Edit` and delegates the record to the finish-pr and review-gate stage files (ADR-61)
+- **AM-70**: Amends: Plugin Layout, Tech Stack, Skill Library, Architecture Validation counts, ADR-61; Change: version 0.3.0 counts 9 commands (`do-sdlc-review-gate` joins the eight of 0.2.0), 16 agents (AM-69) and 32 skills (the synced `review-gate` joins the 31); the gate also reuses a record that passes: `review_gate_check.py check` on the record for the current head runs first, exit 0 reuses it (render, no round spent, no new `attempts.json` reservation) and the five-round cap applies only when no passing record exists for the head; the gate record `target` is `PR #<n>` once a pull request exists and `branch <name>` before it (never `issue #<N>`), but the `attempts.json` ledger target of stage `review-gate` is always `branch <name>` (the head branch), an identity that does not change when the pull request opens, so the budget never restarts and counts are never merged (`AI-AGENT-GUIDE` one budget per `[task_id, stage_key, target, environment]`); the record `round` equals the count reserved under that branch key
 
 ### Requirement coverage (component view)
 
@@ -984,7 +1001,7 @@ Every FR and NFR has at least one owning component in the table of Project Conte
 
 ### Cohesion check
 
-- Counts pinned: 8 commands, 10 agents, 31 skills, 2 guides, 36 script modules, 77 test modules (exact pin, re-pinned at release), 5 contract files (the platform contract, the vendored result-record core schema, `component-catalog.yml`, `best-practices.yml` and `mcp-servers.yml`) and `THIRD_PARTY_NOTICES.md`, 51 prompt-judge artifacts; a structural test (Story 6.2) pins them and Story 7.5 re-checks them (AM-43, AM-50,
+- Counts pinned: 9 commands (including `do-sdlc-review-gate`), 16 agents, 32 skills (including `review-gate`), 2 guides, 36 script modules, 77 test modules (exact pin, re-pinned at release), 5 contract files (the platform contract, the vendored result-record core schema, `component-catalog.yml`, `best-practices.yml` and `mcp-servers.yml`) and `THIRD_PARTY_NOTICES.md`, 51 prompt-judge artifacts; a structural test (Story 6.2) pins them and Story 7.5 re-checks them (AM-43, AM-50,
   AM-51 of the delta).
 - The three exit-string locations, the profile keys used by commands (every `make.*` key a command names exists in the Profile Schema), and the agent roster agree (checked by Story 6.2).
 - No story depends forward: the dependency graph of `epics.md` is acyclic and ordered by epic.
@@ -1007,7 +1024,7 @@ three guarded MCP servers. It continues the numbering of this document (ADR-46 t
 | ADR-40 and AM-24 (4,500,000 bytes and 600 files)                                                       | 6,500,000 bytes and 810 files (AM-46)                                                                                                                             |
 | ADR-42 (`check --epic n` ranks 1 to 7)                                                                 | the rank order is 1, 2, 3, 4, 8, 5, 6, 7; Epic 8 is on the 0.1.x additive line (A17 and A18 of the delta epics)                                                   |
 | ADR-8 and the write-path guard                                                                         | MCP tool classes, allowlist and guard entry written by setup (AM-57, AM-66, ADR-60)                                                                               |
-| ADR-36 (hash-verified reader)                                                                          | the verified set also holds the three new contract files and `THIRD_PARTY_NOTICES.md` (AM-58)                                                                     |
+| ADR-36 (hash-verified reader)                                                                          | the verified set also holds the three new contract files, `THIRD_PARTY_NOTICES.md` (AM-58) and the review gate checker (AM-68)                                    |
 | QA Gate Catalog, Profile Schema, Script Contracts, Test Architecture, Degrade Matrix, agent load lines | AM-47 to AM-49, AM-50 to AM-53 and AM-56 of the delta                                                                                                             |
 
 The Epic 8 stories land after the Epic 4 stories that they extend and before Story 5.4 and the Epic 5 cutover; `epics.md` of this bundle carries the edges, the merged Wave Plan of 41 waves and the changed counts. Gate 1 approval covers both bundles.
@@ -1027,3 +1044,4 @@ The Epic 8 stories land after the Epic 4 stories that they extend and before Sto
 - **7**: Date: 2026-11-29; Change: second-review fix: Epics 1 to 4 form one cumulative 0.1.x line, `check --epic n` tolerates additive components on disk with a ceiling of the highest additive epic present, and 0.1.x release points are checkpoints without tag or version bump (ADR-42, AM-26, Stories 1.14 and 1.15)
 - **8**: Date: 2026-12-12; Change: aligned with the org platform plan: Contabo hosting, Pulumi only, GO Feature Flag, release-file promotion through the org GitHub App, the QA tester on Opus, owner principles (ADR-43 to ADR-45, AM-27 to AM-29, FR-40, NFR-21); see `run-summary.md`
 - **9**: Date: 2026-12-13; Change: integration of the delta bundle `2026-12-12-devops-sdlc-infra-components` (readiness finding IR-82): counts, Skill Library, Plugin Layout and the scope sentence of the Kubernetes Target Architecture updated, and the section 'Infrastructure component delta (2026-12-12)' added; no ADR or amendment of this document is renumbered
+- **10**: Date: 2026-12-20; Change: shared review gate: the checker joins the hash-verified set (ADR-36, AM-68), the roster records the six gate agents, all on opus, the record writer is `do-sdlc-finish-pr` and `do-sdlc-review-gate` (ADR-61, AM-69); no existing ADR or amendment is renumbered

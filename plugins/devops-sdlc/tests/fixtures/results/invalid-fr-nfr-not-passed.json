@@ -89,6 +89,11 @@
       "name": "fr-nfr-gate",
       "outcome": "failed",
       "reason": "new findings"
+    },
+    {
+      "name": "review-gate",
+      "outcome": "passed",
+      "reason": ""
     }
   ],
   "evidence": [

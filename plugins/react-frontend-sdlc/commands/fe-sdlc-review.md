@@ -60,7 +60,9 @@ runs no git).
    at `${CLAUDE_PLUGIN_ROOT}/skills/*/SKILL.md` (86 in v0.2: the 19 process
    skills plus the 67-skill technique library listed in the decision guide;
    technique skills are triaged from their frontmatter exactly like process
-   skills — a matching symptom in the change set is an EXECUTE):
+   skills — a matching symptom in the change set is an EXECUTE), except
+   `review-gate` — the shared final gate that `/fe-sdlc-finish-pr` and
+   `/fe-sdlc-review-gate` run, never a triage lens:
    - Decide from the skill's frontmatter (`name` + trigger-rich
      `description`, including profile-gating conditions like "Skip when
      `capabilities.figma` is false") plus the decision guide — and

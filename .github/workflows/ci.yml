@@ -382,3 +382,29 @@ jobs:
                  -o -name '*.js' \) -print0)
           done
           exit "$fail"
+
+  review-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Shared review gate is in sync with every plugin
+        run: python3 tools/review-gate/sync.py --check
+      - name: Install uv (pinned)
+        run: |
+          pipx install uv==0.9.21
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Review gate lint, format and complexity
+        run: |
+          RG="shared/review-gate/skills/review-gate/scripts tools/review-gate"
+          uvx ruff@0.15.6 check $RG
+          uvx ruff@0.15.6 format --check $RG
+          uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $RG
+      - name: Review gate tests with 100% line and branch coverage
+        run: |
+          uvx coverage@7.6.7 run --rcfile=/dev/null --branch \
+            --source=shared/review-gate/skills/review-gate/scripts,tools/review-gate \
+            -m unittest discover -s tools/review-gate/tests -v
+          uvx coverage@7.6.7 report --rcfile=/dev/null --fail-under=100 --omit='*/tests/*'

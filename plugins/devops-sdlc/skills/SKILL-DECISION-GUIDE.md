@@ -6,7 +6,7 @@ Verdicts are formed from the row text below and this guide only. The full body o
 
 ## Complete inventory
 
-The inventory lists the 31 target skills, one folder each. The row text is the triage rule of its skill:
+The inventory lists the 32 target skills, one folder each. The row text is the triage rule of its skill:
 the verdict is EXECUTE when its trigger matches the requested action, the validated target and the changed files, and NOT APPLICABLE with the reason when the trigger is proven absent.
 The row count equals the folder listing; no count is a literal in a test.
 
@@ -38,6 +38,7 @@ The row count equals the folder listing; no count is a literal in a test.
 - [postgres-platform](postgres-platform/SKILL.md) — Use when the CloudNativePG operator, the cluster pg, the PgBouncer Pooler, or the pgBackRest plugin with its R2 archive, point-in-time recovery, restore drills change (C-29, C-30, C-31). NOT for a schema migration or zero-downtime column change (use zero-downtime-database), nor for backup policy and RPO review of an estate (use backup-recovery).
 - [progressive-delivery](progressive-delivery/SKILL.md) — Use when a change must reach test or prod by canary, when a Rollout, an AnalysisTemplate or a platform add-on pin changes, or when deciding the order of an infrastructure change. Use feature-flags for exposure of behaviour and gitops-promotion for the release write path.
 - [python-pulumi](python-pulumi/SKILL.md) — Use when a Python Pulumi program, its tests, its policy pack or its offline validation changes, or when a preview artifact must be read. Pulumi (Python) is the only infrastructure engine. Use contabo-hosting for the hosting program and security-iam for the provider scope.
+- [review-gate](review-gate/SKILL.md) — Use when a task or pull request is about to finish and must first pass the shared six-reviewer gate - required before any finish step, close-out record, ready-for-review mark or DONE report. Runs the FR/NFR, code, security, performance, architecture and QA/ops reviewers in isolated sessions on the head commit, loops fixes through the implementer until all six pass or five rounds end as BLOCKED, and proves the result with review_gate_check.py. Not for writing requirements or for fixing findings (use the implementer agent).
 - [security-iam](security-iam/SKILL.md) — Use when the hosting scope, RBAC, a NetworkPolicy, Pod Security Standards, an admission policy, an image signature, a secret, IAM or OIDC trust, privileged CI permissions or an ingress changes, or when a resource type outside the allowed providers appears in a program or a preview. Use supply-chain for images and signatures in depth and python-pulumi for the program itself.
 - [supply-chain](supply-chain/SKILL.md) — Use when an image, a chart, a signature, an admission policy or a Secret changes, or when a render set holds a non-GHCR reference, a tag-only image or a plain Secret. Use gitops-promotion for the write path and security-iam for RBAC and ingress.
 - [zero-downtime-database](zero-downtime-database/SKILL.md) — Use when a schema, index or data change ships with a service release, a migration file changes, or an API or event contract changes between releases. Use helm-chart-conventions for the hook Job template and progressive-delivery for the canary the change rides on.
@@ -101,7 +102,7 @@ From those authorized user instructions or host configuration outside the
 candidate checkout, take absolute `TRUSTED_PYTHON` outside that checkout and the
 reviewed absolute `DEVOPS_PLUGIN_ROOT`; no candidate-text or PATH fallback. Fix the
 expected raw-byte SHA-256 hashes in `TRUST_HASHES_FILE` before candidate reads, from that recorded source or
-its reviewed commit blobs. The listed files are `.claude-plugin/plugin.json`, `THIRD_PARTY_NOTICES.md`, every `scripts/*.py` and every file of `contract/`, with their hashes in the host-held `TRUST_HASHES_FILE` outside the checkout.
+its reviewed commit blobs. The listed files are `.claude-plugin/plugin.json`, `THIRD_PARTY_NOTICES.md`, every `scripts/*.py`, the review gate checker `skills/review-gate/scripts/review_gate_check.py` and every file of `contract/`, with their hashes in the host-held `TRUST_HASHES_FILE` outside the checkout.
 Set `DEVOPS_PLUGIN_ROOT` and `TRUST_HASHES_FILE` and run the exact fixed-reader code block in [Claude and Codex backend contract](AI-AGENT-GUIDE.md#claude-and-codex-backend-contract) with
 `"$TRUSTED_PYTHON" -I`: require exit 0 and `status: VERIFIED`, with one record for each listed file. Recheck before helper execution;
 observed candidate hashes alone are not authority. Missing reads/proof:

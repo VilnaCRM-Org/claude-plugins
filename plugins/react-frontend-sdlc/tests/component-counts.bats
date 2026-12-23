@@ -1,15 +1,15 @@
 #!/usr/bin/env bats
 # Component-count + load-integrity tests (NFR-1).
 #
-# Asserts the exact install-cache layout — 10 commands / 7 agents /
-# 86 skills + 2 loose meta-guides / 4 workflows — so the suite fails when any
+# Asserts the exact install-cache layout — 11 commands / 13 agents /
+# 87 skills + 2 loose meta-guides / 4 workflows — so the suite fails when any
 # component file is removed or added. Also checks the load-integrity
 # invariants the CI frontmatter-check and manifest-validate jobs
 # enforce, so a broken component is caught locally before push.
 #
 # `claude plugin` listing smoke (NFR-1): after
 # `claude plugin install react-frontend-sdlc@vilnacrm-plugins`, the
-# `/plugin` manager must list all 10 commands, 7 agents, 86 skills and
+# `/plugin` manager must list all 11 commands, 13 agents, 87 skills and
 # 4 workflows;
 # these counts are the canonical reference for that manual check.
 
@@ -50,22 +50,22 @@ assert_frontmatter_keys() {
 
 # --- exact component counts (NFR-1) ---------------------------------------
 
-@test "exactly 10 command markdown files" {
+@test "exactly 11 command markdown files" {
   run bash -c "ls '$PLUGIN_ROOT'/commands/*.md | wc -l"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 10 ]
+  [ "$output" -eq 11 ]
 }
 
-@test "exactly 7 agent markdown files" {
+@test "exactly 13 agent markdown files" {
   run bash -c "ls '$PLUGIN_ROOT'/agents/*.md | wc -l"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 7 ]
+  [ "$output" -eq 13 ]
 }
 
-@test "exactly 86 skills (skills/*/SKILL.md)" {
+@test "exactly 87 skills (skills/*/SKILL.md)" {
   run bash -c "ls '$PLUGIN_ROOT'/skills/*/SKILL.md | wc -l"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 86 ]
+  [ "$output" -eq 87 ]
 }
 
 @test "exactly 4 workflow scripts (workflows/*.js)" {
@@ -167,4 +167,129 @@ assert_frontmatter_keys() {
     "$marketplace"
   [ "$status" -eq 0 ]
   [ "$output" = "true" ]
+}
+
+# --- review gate (required, blocking before any finish) ----------------------
+
+@test "review-gate: skill, checker, record format, lens map, six gate agents and the command ship" {
+  [ -f "$PLUGIN_ROOT/skills/review-gate/SKILL.md" ]
+  [ -f "$PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" ]
+  [ -f "$PLUGIN_ROOT/skills/review-gate/references/record-format.md" ]
+  [ -f "$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md" ]
+  for r in fr-nfr code security performance architecture qa-ops; do
+    [ -f "$PLUGIN_ROOT/agents/gate-$r-reviewer.md" ] || { echo "missing gate-$r-reviewer"; return 1; }
+  done
+  [ -f "$PLUGIN_ROOT/commands/fe-sdlc-review-gate.md" ]
+}
+
+@test "review-gate: every relative link in the lens map resolves" {
+  f="$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md"
+  for l in $(grep -o '](\.\./[^)#]*' "$f" | sed 's/^](//'); do
+    [ -e "$(dirname "$f")/$l" ] || { echo "broken link: $l"; return 1; }
+  done
+}
+
+@test "review-gate: the lens map names all six roles, the implementer and the accessibility gate" {
+  f="$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md"
+  for r in fr-nfr code security performance architecture qa-ops; do
+    grep -q "^| \`$r\` |" "$f" || { echo "missing role row: $r"; return 1; }
+  done
+  grep -q 'react-implementer' "$f"
+  grep -q 'fr-nfr-gate' "$f"
+  grep -qi 'accessibility gate stays in force' "$f"
+}
+
+@test "review-gate: /fe-sdlc-finish-pr requires the gate and its checker before SUCCESS" {
+  f="$PLUGIN_ROOT/commands/fe-sdlc-finish-pr.md"
+  grep -q 'review-gate/SKILL.md' "$f"
+  grep -q 'review_gate_check.py\" check --record' "$f"
+  grep -q 'review_gate_check.py\" render --record\|(`render --record' "$f"
+  grep -q 'review_gate <d>/5' "$f"
+  tr '\n' ' ' <"$f" | tr -s ' ' | grep -q '5 rounds in total'
+  grep -q -- '--head "\$(git rev-parse HEAD)"' "$f"
+  grep -q '## Review gate' "$f"
+  grep -q 'review gate PASS on the head' "$f"
+  grep -q 'review gate BLOCKED' "$f"
+  # the gate step comes after the final-status sensor step
+  [ "$(grep -n '^5\. \*\*Final status' "$f" | cut -d: -f1)" -lt "$(grep -n '^6\. \*\*Review gate' "$f" | cut -d: -f1)" ]
+}
+
+@test "review-gate: /fe-sdlc cannot report SUCCESS without the gate" {
+  f="$PLUGIN_ROOT/commands/fe-sdlc.md"
+  grep -q 'review gate PASS on the head' "$f"
+  grep -q 'review_gate_check.py\" check --record' "$f"
+  grep -q 'review_gate:' "$f"
+  grep -q 'ESCALATED, never SUCCESS' "$f"
+}
+
+@test "review-gate: the standalone command runs the skill, the checker and render" {
+  f="$PLUGIN_ROOT/commands/fe-sdlc-review-gate.md"
+  grep -q '^description:' "$f"
+  grep -q '^argument-hint:' "$f"
+  grep -q 'review_gate_check.py\" check --record' "$f"
+  grep -q 'review_gate_check.py\" render --record' "$f"
+  grep -q 'react-implementer' "$f"
+}
+
+@test "review-gate: finishing workflows require the gate (pr-until-green runs it, feature checks it)" {
+  grep -q "review-gate/SKILL.md" "$PLUGIN_ROOT/workflows/fe-sdlc-pr-until-green.js"
+  grep -q "review_gate_check.py" "$PLUGIN_ROOT/workflows/fe-sdlc-pr-until-green.js"
+  grep -q "review_gate" "$PLUGIN_ROOT/workflows/fe-sdlc-feature.js"
+}
+
+@test "review-gate: the mandatory accessibility gate is still documented alongside it" {
+  grep -q 'accessibility' "$PLUGIN_ROOT/commands/fe-sdlc-review-gate.md"
+  grep -q 'Mandatory accessibility gate' "$PLUGIN_ROOT/scripts/inject-governance.sh"
+}
+
+# The setup command writes one narrow allow entry for the review-gate
+# checker, so a headless finish step is not BLOCKED on a permission prompt.
+@test "fe-sdlc-setup: allowlist carries a narrow review_gate_check.py entry, no blanket python3" {
+  local cmd="$PLUGIN_ROOT/commands/fe-sdlc-setup.md"
+  grep -qF 'Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)' "$cmd"
+  grep -qF 'Bash(python3 \"<root>/skills/review-gate/scripts/review_gate_check.py\":*)' "$cmd"
+  grep -qF '.claude/settings.local.json' "$cmd"
+  # every python3 allow entry (a JSON array line) names the checker, in the
+  # command and in the docs: never a blanket python3 rule
+  local f
+  for f in "$cmd" "$PLUGIN_ROOT/docs/permissions.md" "$PLUGIN_ROOT/docs/setup-walkthrough.md"; do
+    if grep -E '^ *"Bash\(python3' "$f" | grep -qv 'skills/review-gate/scripts/review_gate_check.py'; then
+      echo "blanket python3 allow entry in $f"
+      return 1
+    fi
+  done
+}
+
+@test "review-gate: ONE round rule — 5 rounds per PR by the record's round, never reset, no round 6 — in every place" {
+  for f in commands/fe-sdlc-finish-pr.md commands/fe-sdlc.md commands/fe-sdlc-review-gate.md docs/workflows.md docs/sdlc-loop.md; do
+    tr '\n' ' ' <"$PLUGIN_ROOT/$f" | tr -s ' ' | grep -qiE '5 rounds (per|for this) (PR|target)|5 rounds in total|rounds? 6|round 6' \
+      || { echo "no 5-round rule in $f"; return 1; }
+  done
+  ! grep -rn 'maxReviewGateRounds' "$PLUGIN_ROOT/workflows" "$PLUGIN_ROOT/docs" "$PLUGIN_ROOT/commands"
+  ! grep -rn 'review_gate iteration <d>' "$PLUGIN_ROOT/commands" "$PLUGIN_ROOT/docs"
+  grep -q 'REVIEW_GATE_MAX_ROUNDS = 5' "$PLUGIN_ROOT/workflows/fe-sdlc-pr-until-green.js"
+}
+
+@test "review-gate: the stage-4 record is the zero-findings review-stage record, never a review-gate record" {
+  grep -q 'zero-findings review-stage record' "$PLUGIN_ROOT/commands/fe-sdlc.md"
+  ! grep -rn 'zero-findings review-gate record\|zero-findings review/a11y-gate record' "$PLUGIN_ROOT" --include='*.md' --include='*.js' --exclude-dir=tests
+}
+
+@test "review-gate: plugin lens map carries the Checker command, exactly the allowlisted quoted form" {
+  f="$PLUGIN_ROOT/skills/review-gate/references/plugin-lenses.md"
+  grep -qx '## Checker command' "$f"
+  grep -qxF 'python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py"' "$f"
+}
+
+@test "review-gate: every render call site passes --head" {
+  for f in commands/fe-sdlc-review-gate.md commands/fe-sdlc-finish-pr.md workflows/fe-sdlc-pr-until-green.js; do
+    grep -h 'render --record' "$PLUGIN_ROOT/$f" | grep -qF -- '--head' || { echo "render without --head in $f"; return 1; }
+    ! grep -h 'render --record' "$PLUGIN_ROOT/$f" | grep -vF -- '--head' | grep -q 'review_gate_check.py'
+  done
+}
+
+@test "setup docs: python3 >= 3.10 is a prerequisite and a release changelog gap is declared" {
+  grep -q 'python3` ≥ 3.10' "$PLUGIN_ROOT/README.md"
+  grep -q 'gate-python' "$PLUGIN_ROOT/scripts/setup-preflight.sh"
+  grep -q 'Changelog entries for 0.2.0 to 0.5.0 were not recorded' "$PLUGIN_ROOT/docs/release-process.md"
 }

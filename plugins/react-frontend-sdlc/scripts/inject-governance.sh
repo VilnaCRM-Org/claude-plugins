@@ -77,6 +77,15 @@ plugin's bundled static axe-core / semantic / ARIA checks when that mapping is
 \`null\` — and must report a clean a11y verdict before a change can finish.
 Never weaken or skip it.
 
+### Mandatory review gate
+
+Every finish step — \`/fe-sdlc-finish-pr\`, the \`/fe-sdlc\` SUCCESS report and the
+PR-until-green workflow — requires the six-reviewer review gate (\`/fe-sdlc-review-gate\`)
+to pass on the head commit first: FR/NFR, code, security, performance,
+architecture, and QA/ops reviewers, each isolated, with fixes routed to
+\`react-implementer\`. A push after the gate invalidates it. It is additional
+to the accessibility gate and never skipped.
+
 ### Make-map execution
 
 Run all build, test, lint, and quality commands through the logical targets

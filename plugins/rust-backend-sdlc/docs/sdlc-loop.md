@@ -22,12 +22,13 @@ This page describes the loop as a whole: the stage table, the guards and counter
  └─ stage 5 qa (/rs-sdlc-qa): qa-manual-tester over REST, GraphQL and health probes ──► PASS          │
  │     └─[## Verdict: FAIL]── append "Fix QA findings <n>" to SPECS_DIR/epics.md, commit ─────────────┘
  └─ stage 6 finish-pr (/rs-sdlc-finish-pr): pr-state.sh sensor loop, counters A B C W R
+       └─ confirmed READY ──► review gate (six reviewers, review_gate_check.py check) ──[FAIL]── rust-implementer, push, sensor loop again
        └──► PR_URL:, ## Status: ALL-GREEN (or SKIPPED-NO-CI) ──► run report, result: SUCCESS
 ```
 
 ## Stage table
 
-The exit strings are byte-identical in every file that carries them (CC-12): the six loop stages `issue`, `plan`, `implement`, `review`, `qa` and `finish-pr` in their stage command and in `commands/rs-sdlc.md`; `setup-check` and `branch`, which have no stage command, in `commands/rs-sdlc.md`; `setup`, `new-service` and `new-context` in their own command. A stage's escalation block quotes its exit string verbatim in `exit_condition:`, and the run report quotes it in the `stages:` table.
+The exit strings are byte-identical in every file that carries them (CC-12): the six loop stages `issue`, `plan`, `implement`, `review`, `qa` and `finish-pr` in their stage command and in `commands/rs-sdlc.md`; `setup-check` and `branch`, which have no stage command, in `commands/rs-sdlc.md`; `setup`, `new-service`, `new-context` and `review-gate` in their own command. The `review-gate` row is not a loop stage: its exit string is the extra condition of the `finish-pr` stage, which the finish-pr procedure and `/rs-sdlc` check before they report a finish. A stage's escalation block quotes its exit string verbatim in `exit_condition:`, and the run report quotes it in the `stages:` table.
 
 | Stage id | Exit string | Guard |
 | --- | --- | --- |
@@ -42,6 +43,7 @@ The exit strings are byte-identical in every file that carries them (CC-12): the
 | `setup` | preflight without FAIL, profile valid, markers in both files, allowlist present or printed, docs-check passed or degraded with a note | 5 (regeneration attempts) |
 | `new-service` | S1–S14 executed or printed as NEXT, bootstrap PR handed to finish-pr (GitHub mode) | 5 (hook-failure remediation rounds) |
 | `new-context` | context gate set green, 0 protected files changed, committed | 5 (remediation rounds) |
+| `review-gate` | review gate PASS on the head SHA: six reviewers, each PASS or PASS WITH CONDITIONS with every condition resolved | 5 (gate rounds) |
 
 Where each stage runs and what it hands to the next one:
 
@@ -57,6 +59,7 @@ Where each stage runs and what it hands to the next one:
 | 6 | `finish-pr` | `/rs-sdlc-finish-pr` | `PR_URL:`, `## Status: ALL-GREEN` or `## Status: SKIPPED-NO-CI` (D8) |
 | outside the loop | `setup` | `/rs-sdlc-setup`, on the default branch | `DONE:`, `UNCHANGED:`, `DEGRADED:` and `NEXT:` lines |
 | outside the loop | `new-service` | `/rs-sdlc-new-service`, which hands its bootstrap pull request to the finish-pr procedure | `ISSUE_NUMBER:`, `BRANCH:`, `PR_URL:`, one `DONE:`/`NEXT:` summary |
+| outside the loop | `review-gate` | `/rs-sdlc-review-gate`, standalone; the same gate runs inside `/rs-sdlc-finish-pr` (after a confirmed `READY`) and is proven again by `/rs-sdlc` before `result: SUCCESS` | the rendered verdict table, `## Review Gate: PASS` or `## Review Gate: BLOCKED` |
 | outside the loop | `new-context` | `/rs-sdlc-new-context`, which hands over to the review, QA and finish-pr procedures (or prints three `NEXT:` lines with `--no-handoff`) | `ISSUE_NUMBER:`, `BRANCH:`, the checklist lines, the targets-run list |
 
 How the stages run:
@@ -78,6 +81,7 @@ Degrade paths never loop and never fake a pass: an absent capability ends a stag
 - `implement`: at most five resumable `bmalph run` attempts, plus Ralph's circuit breaker, which is never reset (see "Ralph rules" below). Only resumable exits consume an attempt.
 - `qa`: a QA `FAIL` routes to stage 3 through the QA loop-back, which consumes implement's budget, and the next QA pass consumes QA's; at most four loop-backs fit one run before QA's own guard escalates.
 - `setup-check` and `branch` run once per invocation and are never retried.
+- `review-gate`: five gate rounds per head lineage, stored in the `round` field of the gate record and restated as `review-gate round <r>/5`; the fifth failing round ends `BLOCKED` (`iteration: 5/5 (review_gate)`). Inside finish-pr the round is not part of the counter cell.
 - `setup`: five regeneration attempts of the profile. `new-service`: five hook-failure remediation rounds at S11 and S13, then the finish-pr counters after the hand-off. `new-context`: five remediation rounds of the gate stages.
 - There is no run-level cap beyond the stage guards: they bound the run, and Ralph's circuit breaker ends it independently (D22).
 
@@ -107,9 +111,20 @@ In one line: A `ci_fix` 5, B `comment_resolution` 5, C `fr_nfr_gate` 3, W `wait`
 | `REQUEST` | `request-ai-reviews.sh` with the arguments of the sensor's `NEXT:` hint | R `request` (3) |
 | `WAIT` | `pr-state.sh --wait-seconds 540` | W `wait` (6) |
 | `BLOCKED` | `ESCALATED` naming the label or the conflict | — |
-| `READY` | second snapshot; conclusion comment; `## Status: ALL-GREEN` | — |
+| `READY` | second snapshot; the review gate on the confirmed head (a failing gate goes to `rust-implementer`, is pushed and re-enters the sensor loop); conclusion comment; `## Status: ALL-GREEN` | review gate round (5), outside the cell |
 
 `READY` is confirmed by a second snapshot on the same head before the conclusion comment is posted. No CI (`ci.provider: null`, D8) never spends A and ends `## Status: SKIPPED-NO-CI`; no AI reviewer (D7) makes the isolated review loop the comment source and spends B.
+
+### Review gate
+
+Every finish is blocked on the shared review gate (the `review-gate` skill and its [lens map](../skills/review-gate/references/plugin-lenses.md)). It is additional to the FR/NFR gate, the review-stage lenses and the AI reviewers, and it is the last check before a result is reported.
+
+- **Where.** `/rs-sdlc-finish-pr` runs it on the head that a second snapshot confirmed `READY`, before the conclusion comment and before `## Status: ALL-GREEN` or `## Status: SKIPPED-NO-CI`. `/rs-sdlc` proves it again before it records finish-pr `PASS`, prints the run report or reports `result: SUCCESS`. The `rs-sdlc-pr-until-green` workflow runs it before it returns `SUCCESS`, and `rs-sdlc-feature` refuses a finish whose result lacks the gate evidence. `/rs-sdlc-review-gate` runs it by hand.
+- **What.** Six reviewers (`fr-nfr`, `code`, `security`, `performance`, `architecture`, `qa-ops`), each in its own session or isolated subagent, receive only the repository, the base and head commits, the requirement source and the lens map. The record is JSON in the git directory (`$(git rev-parse --git-dir)/review-gate/<head-sha>.json`), never committed or pushed.
+- **Proof.** `python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"`: exit 0 passes, a non-zero exit is `BLOCKED` for the finish step.
+- **Fixes.** A failing finding or an open condition goes to `rust-implementer`; the command commits `fix(#<N>): address review gate round <g> findings` and pushes. The push changes the head, so the record of the old head no longer counts: the sensor loop runs again and the gate re-runs on the new head (failed reviewers in full mode, passed ones in delta mode).
+- **Bound.** Five rounds. The round is stored in the record, restated as `review-gate round <g>/5` and escalated as `iteration: 5/5 (review_gate)`; it is not part of the finish-pr state cell `A<n>.B<n>.C<n>.W<n>.R<n>`.
+- **Output.** The `render` table goes into the pull-request body (`## Review gate`) and the run report's output. A security reviewer's summary is counts only; vulnerability details are never posted.
 
 ## Durable state
 
@@ -356,8 +371,8 @@ recommended_action: <the human action: a label, a protected change with ALLOW_PR
 === END ===
 ```
 
-- `stage:` one of the 11 stage ids: `setup`, `setup-check`, `new-service`, `new-context`, `issue`, `branch`, `plan`, `implement`, `review`, `qa`, `finish-pr`. `branch` covers a failed `git switch -c`, including one caused by a missing `origin/<default_branch>`; a failed `git fetch` alone is D24, a degrade note.
-- `iteration:` the stage guard as `<n>/5`, `1/1` for `setup-check` and `branch`, or the exhausted finish-pr counter with its label: `iteration: 5/5 (ci_fix)`, `iteration: 5/5 (comment_resolution)`, `iteration: 3/3 (fr_nfr_gate)`, `iteration: 6/6 (wait)` or `iteration: 3/3 (request)`.
+- `stage:` one of the 12 stage ids: `setup`, `setup-check`, `new-service`, `new-context`, `issue`, `branch`, `plan`, `implement`, `review`, `qa`, `finish-pr`, `review-gate`. `branch` covers a failed `git switch -c`, including one caused by a missing `origin/<default_branch>`; a failed `git fetch` alone is D24, a degrade note.
+- `iteration:` the stage guard as `<n>/5`, `1/1` for `setup-check` and `branch`, or the exhausted finish-pr counter with its label: `iteration: 5/5 (ci_fix)`, `iteration: 5/5 (comment_resolution)`, `iteration: 3/3 (fr_nfr_gate)`, `iteration: 6/6 (wait)` or `iteration: 3/3 (request)`; a failing review gate ends `iteration: 5/5 (review_gate)`.
 - `exit_condition:` the stage's exit string from the stage table, byte for byte.
 - `blocking_finding:` one concrete finding: a `file:line`, a check name with its URL, or a command with its exit code.
 - `recommended_action:` the human action. A label is applied by a maintainer, never by the plugin; a protected change needs a session restarted with `ALLOW_PROTECTED_CONFIG_EDIT=1`.
@@ -422,10 +437,10 @@ The same loop also runs as four Workflow scripts under `workflows/`, nested by t
 
 | Workflow | Runs | Counters | Returns |
 | --- | --- | --- | --- |
-| `rs-sdlc-feature` | stages 0–6 for one feature, top level only; phases Setup check, Resolve plan, Stage, Implement, Review, FR/NFR gate, QA, Finish PR | implement rounds 5 (whole run), QA loops 2, feature-owned gate 3 | `{result, task, branch, issue_url, specs_dir, pr_url, stages, degrade_notes, escalation?}` |
+| `rs-sdlc-feature` | stages 0–6 for one feature, top level only; phases Setup check, Resolve plan, Stage, Implement, Review, FR/NFR gate, QA, Finish PR | implement rounds 5 (whole run), QA loops 2, feature-owned gate 3 | `{result, task, branch, issue_url, specs_dir, pr_url, stages, degrade_notes, review_gate?, escalation?}` |
 | `rs-sdlc-review-panel` | stage 4: the lenses in parallel (`security-auditor` only when security-relevant paths changed), three refuters per finding, `rust-implementer` fix groups | iterations ≤ 5 | `{result, iterations, findings, fixed, carried, degrade_notes}` |
 | `rs-sdlc-fr-nfr-review` | the FR/NFR gate as its own bounded loop: `fr-nfr-reviewer` once per iteration, fixes by `rust-implementer` | gate iterations ≤ 5 | `{result, iterations, new_findings, fixed, changed_files, requirement_source, advisory, degrade_notes}` |
-| `rs-sdlc-pr-until-green` | stage 6 as a sensor-driven loop over `pr-state.sh` verdicts | fix 5, wait 6, request 3, gate 3 (carried) | `{result, pr, head, verdict, counters, journal, degrade_notes}` |
+| `rs-sdlc-pr-until-green` | stage 6 as a sensor-driven loop over `pr-state.sh` verdicts | fix 5, wait 6, request 3, gate 3 (carried), review gate round 5 | `{result, pr, head, verdict, counters, journal, degrade_notes, review_gate?}` |
 
 - **Nesting.** `rs-sdlc-feature` nests the other three workflows, and `rs-sdlc-pr-until-green` nests the FR/NFR review only inside a branch guarded by `OPTS.onGate === 'nested'`, its default, so a pr-until-green run at the top level nests it. The feature workflow calls pr-until-green with the literal `onGate: 'return'`, and the review panel and the FR/NFR review are leaves, so the call graph is never deeper than one level. A nested call that throws, such as an unresolved name, ends `ESCALATED` with the manual command line (D21).
 - **Hand-back with `carry`.** The feature workflow calls `workflow('rust-backend-sdlc:rs-sdlc-pr-until-green', {…, onGate: 'return', carry})` with the literal `onGate: 'return'`. On a `GATE` verdict pr-until-green hands control back instead of nesting; the feature workflow runs `workflow('rust-backend-sdlc:rs-sdlc-fr-nfr-review', {pr, head})`, publishes exactly its `changed_files` (fixes without one escalate) and re-enters pr-until-green with `carry` (`{counters, journal, degrade_notes}`): the counters resume and are never reset. After 3 gate rounds the run ends `ESCALATED`.

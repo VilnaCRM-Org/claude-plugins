@@ -380,6 +380,21 @@ class ValidateTests(unittest.TestCase):
             self.mutated(gates=gates("fr-nfr-gate", "not run")),
             "fr-nfr-gate",
         )
+        self.check(
+            self.mutated(gates=gates("review-gate", "not run")),
+            "review-gate",
+        )
+        self.check(
+            self.mutated(gates=gates("review-gate", "failed")),
+            "review-gate",
+        )
+
+    def test_a_success_record_needs_the_review_gate_passed(self) -> None:
+        record = copy.deepcopy(load("valid-success.json"))
+        record["gates"] = [g for g in record["gates"] if g["name"] != "review-gate"]
+        self.check(record, "review-gate")
+        escalated = load("valid-escalated.json")
+        self.assertEqual(rr.validate(escalated), [])
 
     def test_required_gates_come_from_the_profile(self) -> None:
         profile = {"quality": {"required_gates": ["G1", "Z9"]}}

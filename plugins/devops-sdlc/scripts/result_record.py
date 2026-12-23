@@ -110,6 +110,7 @@ R3_GATE = "R3"
 R3_REASON = "not applicable: bootstrap, stack not yet available"
 BOOTSTRAP_NOTE = "bootstrap-mode:"
 FR_NFR_GATE = "fr-nfr-gate"
+REVIEW_GATE = "review-gate"
 DEFAULT_CONTRACT = (
     Path(__file__).resolve().parents[1] / "contract" / "platform-contract.yml"
 )
@@ -690,6 +691,8 @@ def _check_success(record: dict[str, Any], ctx: Context, out: list[str]) -> None
         out.extend(f"required-gate-missing: gate {n!r} is absent" for n in absent)
     if not any(g["name"] == FR_NFR_GATE and g["outcome"] == "passed" for g in gates):
         out.append(f"fr-nfr-gate: {FR_NFR_GATE} must be passed in a SUCCESS record")
+    if not any(g["name"] == REVIEW_GATE and g["outcome"] == "passed" for g in gates):
+        out.append(f"review-gate: {REVIEW_GATE} must be passed in a SUCCESS record")
 
 
 def validate(record: Any, ctx: Context | None = None) -> list[str]:
