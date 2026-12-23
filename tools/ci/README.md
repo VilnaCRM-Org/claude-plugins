@@ -36,19 +36,46 @@ that run exits non-zero.
 Exit 2 means a usage error or that `uvx` could not be started. Bandit's
 `exclude_dirs` is not applied to the expected files.
 
+## Workflow rules
+
+`tests/test_workflows.py` parses every workflow with PyYAML and reads the
+commands of each step's `run` text; comments and step names are not commands.
+
+- A job that resolves packages with uv (`uvx`, `uv run`, `uv tool`, `uv pip`,
+  `uv sync`) has `UV_EXCLUDE_NEWER` equal to `EXCLUDE_NEWER` in its workflow or
+  job `env`. No workflow holds another value, or names the cutoff in a command.
+- Every package that `npx`, `npm install`, `npm exec`, `pipx`, `pip install` or
+  `uvx` names has an exact version, as has each `--with` of `uvx` and `uv run`. `pip install -r` needs
+  `--require-hashes`. `ALLOWED` lists the one package named through a variable.
+- A `bandit_scan.py` call must be able to fail its job: it is the whole command
+  (no `||`, `&&`, `;`, `&` or pipe after it, not inside `if` or a loop), and its
+  step and job have no `if` or `continue-on-error`. Variables in its targets
+  come from the workflow, job or step `env`.
+
 ## What is scanned
 
-Every Python file that git tracks (`*.py`, or no extension and a python
-shebang) is under a target that a workflow passes to `bandit_scan.py`, is a
+Every Python file that git tracks (`*.py`, `*.pyw`, or any file whose first
+line is a python shebang; links that leave the repository are skipped) is under a target that a workflow passes to `bandit_scan.py`, is a
 copy that `tools/review-gate/sync.py` makes from a scanned file, or matches a
 pattern in `EXCLUDED` (`tests/test_workflows.py`). `EXCLUDED` holds test code,
-fixtures and stubs only, each with a reason.
+fixtures and stubs only, each with a reason. A pattern is under `/tests/` or
+`/evals/`, matches a file and matches nothing that a scan covers. In a `tests`
+directory the only wildcard name is `test_*.py`; each support file is listed by
+name. A harness that a workflow runs is a target, not an exclusion. An eval suite
+may ship planted Python as case data: add the directory that holds it to
+`EXCLUDED`, for example `plugins/<name>/evals/<case>/*.py` (`*` does not cross
+`/`), with the reason. No such pattern exists now.
+
+The guard expects only `*.py` under a target, so a file that is Python by its
+shebang or `.pyw` suffix alone never counts as scanned: rename it or exclude it.
+
+A test compares this table with the targets of the workflows.
 
 | Workflow | Targets |
 | --- | --- |
 | `python-quality.yml` | `tools/plugin-quality/lint`, `tools/plugin-quality/judge`, `tools/plugin-evals/*.py`, `tools/ci/*.py`, `shared/review-gate/skills/review-gate/scripts`, `tools/review-gate/*.py`, `plugins/rust-backend-sdlc/tests/lib` |
 | `security-audit-validation.yml` | `tools/security-audit-validation` |
-| `devops-quality.yml` | `plugins/devops-sdlc/scripts`, `plugins/devops-sdlc/tests/ledger_reference` (the plugin's skills have the caller copy and import it) |
+| `devops-quality.yml` | `plugins/devops-sdlc/scripts`, `plugins/devops-sdlc/tests/ledger_reference` (the plugin's skills have the caller copy and import it), `plugins/devops-sdlc/tests/fixtures_runner.py` (the fixtures workflow runs it) |
 
 ## Moving a pin or the cutoff
 
@@ -62,15 +89,14 @@ value (a test compares them):
 - `UV_EXCLUDE_NEWER` in `devops-quality.yml`;
 - `UV_EXCLUDE_NEWER` of the `review-gate` job in `ci.yml`.
 
-A job that calls `uvx`, `uv run` or `uv tool` needs the variable. To pin a
-release uploaded after the date, move the date past its upload time in the same
-change. Workflows name an exact version for each `npx` and `pip install`
-package.
+To pin a release uploaded after the date, move the date past its upload time in
+the same change.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tools/ci/tests
+uv run --with pyyaml==6.0.3 --no-project python -m unittest discover \
+  -s tools/ci/tests
 ```
 
 CI requires 100% line and branch coverage (`python-quality.yml`, `Coverage`).

@@ -42,7 +42,8 @@ jobs:
       - name: Security checks
         run: |
           python3 tools/ci/bandit_scan.py plugins/devops-sdlc/scripts \
-            plugins/devops-sdlc/tests/ledger_reference
+            plugins/devops-sdlc/tests/ledger_reference \
+            plugins/devops-sdlc/tests/fixtures_runner.py
       - name: Complexity checks
         run: |
           uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A \

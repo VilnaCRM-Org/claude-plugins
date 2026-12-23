@@ -67,7 +67,7 @@ jobs:
       # PyYAML types used by _model.
       - name: Ty type check (library)
         run: |
-          uvx --with pyyaml ty@0.0.21 check $PROD_SRC \
+          uvx --with pyyaml==6.0.3 ty@0.0.21 check $PROD_SRC \
             --extra-search-path tools/plugin-quality/lint \
             --extra-search-path tools/plugin-quality/judge \
             --extra-search-path tools/plugin-evals
@@ -129,11 +129,11 @@ jobs:
       # `# pragma: no cover`), all of which are unreachable from the suite.
       - name: Coverage (unittest)
         run: |
-          uvx --with pyyaml coverage@7.6.7 run -m unittest discover \
+          uvx --with pyyaml==6.0.3 coverage@7.6.7 run -m unittest discover \
             -s tools/plugin-quality/tests -t tools/plugin-quality
-          uvx --with pyyaml coverage@7.6.7 run --append -m unittest discover \
+          uvx --with pyyaml==6.0.3 coverage@7.6.7 run --append -m unittest discover \
             -s tools/plugin-evals/tests -t tools/plugin-evals
-          uvx coverage@7.6.7 run --append -m unittest discover \
+          uvx --with pyyaml==6.0.3 coverage@7.6.7 run --append -m unittest discover \
             -s tools/ci/tests
       - name: Coverage report (fail under 100%)
         run: uvx coverage@7.6.7 report --fail-under=100

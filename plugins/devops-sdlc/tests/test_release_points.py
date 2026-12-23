@@ -485,6 +485,8 @@ class EpicEightPointTests(unittest.TestCase):
             "ruff@0.15.6",
             "ty@0.0.21",
             "tools/ci/bandit_scan.py plugins/devops-sdlc/scripts",
+            "plugins/devops-sdlc/tests/ledger_reference",
+            "plugins/devops-sdlc/tests/fixtures_runner.py",
             "Agent model check",
             "xenon@0.9.3",
             "lint_all.py",
