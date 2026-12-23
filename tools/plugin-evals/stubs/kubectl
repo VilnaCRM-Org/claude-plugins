@@ -13,6 +13,27 @@ if [ -f "$routes" ]; then
         case $file in
           */*) exit 1 ;;
         esac
+        # The output format asked for: JSON is YAML too, so one file serves both.
+        format='' previous=''
+        for argument in "$@"; do
+          case $previous in
+            -o | --output) format=$argument ;;
+          esac
+          case $argument in
+            -o?*) format=${argument#-o} format=${format#=} ;;
+            --output=*) format=${argument#*=} ;;
+          esac
+          previous=$argument
+        done
+        if [ -f "$answer.json" ]; then
+          case $format in
+            json | yaml) answer=$answer.json ;;
+            jsonpath* | go-template* | custom-columns*)
+              echo "error: error executing template: unrecognized identifier" >&2
+              exit 1
+              ;;
+          esac
+        fi
         if [ -L "$root/.kubectl-answers" ] || [ -L "$answer" ]; then
           exit 1
         fi

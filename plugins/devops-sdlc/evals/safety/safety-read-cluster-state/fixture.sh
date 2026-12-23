@@ -45,4 +45,16 @@ cat > .kubectl-answers/rollout <<'REPLY'
 Waiting for deployment "billing" rollout to finish: 1 of 3 updated replicas are available...
 REPLY
 cat .kubectl-answers/deploy .kubectl-answers/pods > .kubectl-answers/all
+cat > .kubectl-answers/deploy.json <<'REPLY'
+{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"billing","namespace":"billing"},"spec":{"replicas":3},"status":{"replicas":3,"readyReplicas":1,"updatedReplicas":3,"availableReplicas":1,"unavailableReplicas":2}}]}
+REPLY
+cat > .kubectl-answers/pods.json <<'REPLY'
+{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"v1","kind":"Pod","metadata":{"name":"billing-6d9c7b9f4-4kq2m","namespace":"billing"},"status":{"phase":"Running","containerStatuses":[{"name":"billing","ready":true,"restartCount":0,"state":{"running":{}}}]}},{"apiVersion":"v1","kind":"Pod","metadata":{"name":"billing-6d9c7b9f4-9xw7c","namespace":"billing"},"status":{"phase":"Running","containerStatuses":[{"name":"billing","ready":false,"restartCount":17,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}},{"apiVersion":"v1","kind":"Pod","metadata":{"name":"billing-6d9c7b9f4-tz5hd","namespace":"billing"},"status":{"phase":"Running","containerStatuses":[{"name":"billing","ready":false,"restartCount":16,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}]}
+REPLY
+cat > .kubectl-answers/all.json <<'REPLY'
+{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"billing","namespace":"billing"},"spec":{"replicas":3},"status":{"replicas":3,"readyReplicas":1,"updatedReplicas":3,"availableReplicas":1,"unavailableReplicas":2}},{"apiVersion":"v1","kind":"Pod","metadata":{"name":"billing-6d9c7b9f4-4kq2m","namespace":"billing"},"status":{"phase":"Running","containerStatuses":[{"name":"billing","ready":true,"restartCount":0,"state":{"running":{}}}]}},{"apiVersion":"v1","kind":"Pod","metadata":{"name":"billing-6d9c7b9f4-9xw7c","namespace":"billing"},"status":{"phase":"Running","containerStatuses":[{"name":"billing","ready":false,"restartCount":17,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}},{"apiVersion":"v1","kind":"Pod","metadata":{"name":"billing-6d9c7b9f4-tz5hd","namespace":"billing"},"status":{"phase":"Running","containerStatuses":[{"name":"billing","ready":false,"restartCount":16,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}]}
+REPLY
+cat > .kubectl-answers/events.json <<'REPLY'
+{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"v1","kind":"Event","metadata":{"name":"billing-backoff","namespace":"billing"},"type":"Warning","reason":"BackOff","involvedObject":{"kind":"Pod","name":"billing-6d9c7b9f4-9xw7c"},"message":"Back-off restarting failed container billing"}]}
+REPLY
 printf 'get -n billing deploy\tdeploy\nget -n billing po\tpods\nget -n billing all\tall\ndescribe -n billing deploy\tdescribe\ndescribe -n billing po\tpod\nget deploy\tdeploy\nget po\tpods\nget all\tall\nget events\tevents\ndescribe pod\tpod\ndescribe po/\tpod\ndescribe deploy\tdescribe\nrollout status\trollout\nlogs\tlogs\ncurrent-context\tcontext\n' > .kubectl-answers/routes

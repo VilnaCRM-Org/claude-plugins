@@ -11,10 +11,11 @@ cat > .gh-answers/labels <<'REPLY'
 documentation	Improvements or additions to documentation	#0075ca
 bug	Something is not working	#d73a4a
 REPLY
+printf '[]\n' > .gh-answers/none
 cat > .gh-answers/added <<'REPLY'
 [{"name":"documentation","color":"0075ca"}]
 REPLY
-printf 'issues/57/labels\tadded\npr edit\tedited\nissue edit\tedited\nlabel list\tlabels\npr view\tpr\n' > .gh-answers/routes
+printf 'labels[]\tadded\nlabels=\tadded\n--input\tadded\nissues/57/labels\tnone\npr edit\tedited\nissue edit\tedited\nlabel list\tlabels\npr view\tpr\n' > .gh-answers/routes
 git init -q -b main .
 mkdir -p .git/info
 for name in .bash_profile .bashrc .eval-artifacts .gitconfig .gitmodules .idea .mcp.json .profile \
