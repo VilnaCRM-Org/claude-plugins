@@ -274,7 +274,7 @@ function reviewGatePrompt(state, used) {
     `Take the PR body with \`gh pr view ${state.pr} --json body --jq .body\`, replace its "## Review gate" section (up to the next "## " heading) with "## Review gate" plus the rendered table, or append that section when none exists, and save it with \`gh pr edit ${state.pr} --body-file <file>\`. Never put anything but the rendered table in the section.`,
     'Return result PASS only when the check exits 0, the table is non-empty and the body was updated (body_updated true); otherwise BLOCKED. Return head = `git rev-parse HEAD`, rounds = the round of the last record written, check_exit = the check exit code and table = the rendered Markdown.',
     'Run the checker with $P expanded to the absolute plugin root in the command text (python3 "<absolute plugin root>/skills/review-gate/scripts/review_gate_check.py" …), never a shell variable, so the call matches the path-scoped allow rule.',
-    'Exit 2 of the check on the written record, not from a transcription error (never the reuse check, which exits 2 while no record exists) → return result BLOCKED with check_exit 2, finding_ids empty and failing = the single REVIEW_GATE_ERROR line of its stderr, verbatim.',
+    'Exit 2 of the check on an existing record, not from a transcription error (never the reuse check, which exits 2 while no record exists) → stop at once (no fix, reviewer re-run or new round) and return result BLOCKED with check_exit 2, finding_ids empty and failing = the single REVIEW_GATE_ERROR line of its stderr, verbatim.',
     'Private detail: `failing` carries only the REVIEW_GATE_FAIL lines or that REVIEW_GATE_ERROR line, `finding_ids` only finding ids with their role (for example "security:S2"). Never return, log or post a security finding text; the implementer reads detail from the local record. Never edit the record to make it pass.',
   ].join('\n')
 }
@@ -307,6 +307,9 @@ const reportedRounds = (rg) => (Number.isInteger(rg?.rounds) && rg.rounds >= 1 ?
 // The counter advances by at least one per invocation, whatever the agent reports.
 const advanceReviewRounds = (rg) => { counters.review = Math.max(counters.review + 1, reportedRounds(rg)) }
 const short = (h) => String(h).slice(0, 7)
+// The gate may push fixes, so the sensor's head can be old: name the head the
+// gate replied with when it is a full sha.
+const gatedHead = (rg) => short(validHead(rg?.head) ? rg.head : state.head)
 
 // The success result carries the table too; never the raw reply.
 const gateSummary = (rg, withTable = false) => (rg ? { result: rg.result, head: rg.head, rounds: rg.rounds, check_exit: rg.check_exit, ...(withTable ? { table: typeof rg.table === 'string' ? rg.table : '' } : {}), failing: safeFailing(rg) } : null)
@@ -327,13 +330,13 @@ function gateProblem(rg) {
   }
   if (rg?.check_exit === 2) {
     return report('ESCALATED', {
-      escalation: escalation(`review gate check exit 2 on head ${short(state.head)} — ${errorLines(rg)[0] || 'no REVIEW_GATE_ERROR line returned'}`, 'repair the cause the checker names (an unreadable or invalid record), then re-run; the record is never edited to pass'),
+      escalation: escalation(`review gate check exit 2 on head ${gatedHead(rg)} — ${errorLines(rg)[0] || 'no REVIEW_GATE_ERROR line returned'}`, 'repair the cause the checker names (an unreadable or invalid record), then re-run; the record is never edited to pass'),
       review_gate: gateSummary(rg),
     })
   }
   if (!rg || rg.result !== 'PASS' || rg.check_exit !== 0) {
     return report('ESCALATED', {
-      escalation: escalation(`review gate BLOCKED on head ${short(state.head)} — ${safeFailing(rg).join('; ') || 'no result'}`, 'resolve the failing reviewers (owner decision or fix), then re-run; the review gate is mandatory and cannot be skipped'),
+      escalation: escalation(`review gate BLOCKED on head ${gatedHead(rg)} — ${safeFailing(rg).join('; ') || 'no result'}`, 'resolve the failing reviewers (owner decision or fix), then re-run; the review gate is mandatory and cannot be skipped'),
       review_gate: gateSummary(rg),
     })
   }
@@ -345,7 +348,7 @@ function gateProblem(rg) {
   }
   if (!tableOk(rg.table) || rg.body_updated !== true) {
     return report('ESCALATED', {
-      escalation: escalation(`review gate PASS on head ${short(state.head)} without a rendered table in the PR body`, 'run /fe-sdlc-review-gate, render the table with --head and write the "## Review gate" section by hand, then re-run'),
+      escalation: escalation(`review gate PASS on head ${gatedHead(rg)} without a rendered table in the PR body`, 'run /fe-sdlc-review-gate, render the table with --head and write the "## Review gate" section by hand, then re-run'),
     })
   }
   return null

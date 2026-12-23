@@ -71,7 +71,9 @@ Before a PR is marked ready, `/sdlc-finish-pr` and `/sdlc` require the
 shared review gate to pass on the head commit: six independent reviewers
 (FR/NFR, code, security, performance, architecture, QA/ops) each return
 `PASS`, with fixes routed to `php-implementer` for up to five rounds per PR
-(counted by the record's `round`, never reset by a new head), else BLOCKED. The record lives in the git directory and is verified by
+(counted by the record's `round`, never reset by a new head), else BLOCKED; a
+checker exit 2 on an existing record (not a transcription error) is BLOCKED at
+the current round, with no further fix or re-run. The record lives in the git directory and is verified by
 `skills/review-gate/scripts/review_gate_check.py`; the verdict table goes
 into the PR description (`render --head "$(git rev-parse HEAD)"`). The gate is additional to the per-stage
 reviewers. Run it alone with `/sdlc-review-gate`; the per-role lens map is

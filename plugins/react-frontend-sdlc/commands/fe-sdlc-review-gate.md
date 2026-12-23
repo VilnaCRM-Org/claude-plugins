@@ -62,8 +62,13 @@ ready until it passes on the current head commit.
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   A non-zero exit is BLOCKED: re-run the roles named on the
-   `REVIEW_GATE_RERUN:` line.
+   Exit 1 is BLOCKED for this head: re-run the roles named on the
+   `REVIEW_GATE_RERUN:` line. Exit 2 on an existing record stops the run as
+   BLOCKED at the current round: no fix task, reviewer re-run or new round.
+   `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
+   human repairs the cause it names and runs the gate again, and the record is
+   never edited to pass. The exit 2 of the step 2 reuse check while no record
+   exists for the head only means no passing record: the round starts normally.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
 4. Print the verdict table:
 

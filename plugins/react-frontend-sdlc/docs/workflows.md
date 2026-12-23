@@ -87,8 +87,13 @@ Counters:
   already recorded on the re-read head is reused, any other head runs the gate
   again from the next round. A gate that is `BLOCKED`, whose check exits
   non-zero, or that has used all 5 rounds, escalates with only the
-  `REVIEW_GATE_FAIL` lines and finding ids (never security finding text). The
-  result carries the rendered `review_gate` table.
+  `REVIEW_GATE_FAIL` lines and finding ids (never security finding text). On
+  exit 2 of an existing record (not a transcription error) it escalates at the
+  current round with only the checker's single `REVIEW_GATE_ERROR` line: no
+  fix, reviewer re-run or new round; a human repairs the cause it names and runs
+  the gate again, and the record is never edited to pass. The exit 2 of the
+  reuse check while no record exists for the head only means the round starts.
+  The result carries the rendered `review_gate` table.
 - `wait` — one per 9-minute poll, max 6 per head; resets when a push
   changes the head. A reviewer that acknowledged but never reviewed the
   head within the budget is dropped with a degrade note.

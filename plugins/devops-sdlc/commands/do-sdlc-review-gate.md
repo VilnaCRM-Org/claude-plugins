@@ -78,10 +78,14 @@ this command never commits a change of its own, only the fix of the implementer.
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Exit 0 passes the gate. A non-zero exit is BLOCKED for every finish step: the lines `REVIEW_GATE_FAIL:` name the
-   failures and the line `REVIEW_GATE_RERUN:` names the reviewers to run again. Never edit the record to make it pass;
-   run the reviewer again. A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
-5. On a non-zero exit, give every `FAIL` finding and every open condition to the `platform-implementer` agent as
+   Exit 0 passes the gate. A non-zero exit is BLOCKED for every finish step. On exit 1 the lines `REVIEW_GATE_FAIL:`
+   name the failures and the line `REVIEW_GATE_RERUN:` names the reviewers to run again. Never edit the record to make
+   it pass; run the reviewer again. A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
+   Exit 2 on an existing record, other than a transcription error, stops the run `ESCALATED` at the current round: no
+   fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line; a
+   human repairs the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the
+   step 3 reuse check while no record exists for the head only means no passing record: the round starts normally.
+5. On exit 1, give every `FAIL` finding and every open condition to the `platform-implementer` agent as
    one task, with the failing roles named. This command commits the fix with a `type(#N): subject` message of at
    most 100 characters per line and pushes the task branch with no force flag and no hook bypass. The new head
    starts the next round: reserve it, run the failed reviewers and those with open conditions in full mode and the

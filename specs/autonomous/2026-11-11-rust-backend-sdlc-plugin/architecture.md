@@ -57,7 +57,7 @@ Binding rules for every story that implements this plugin (bmalph copies this se
 
 **Cross-cutting concerns** (each has one implementation, referenced everywhere else): the profile (single shared state between scripts, skills, agents and commands); make-only execution with the container route and the background-and-poll rule (FR-1); hook-valid git (FR-2); the 7-field escalation block; the closed status vocabulary `SUCCESS` / `SUCCESS-WITH-REPORT` / `ESCALATED`; redaction before publishing (NFR-10); the forbidden-pattern set P1–P7 (NFR-5).
 
-**Scale.** 331 files: 108 components (manifest, README, 1 config, 11 commands, 13 agents, 40 skill-tree files = 28 `SKILL.md` + 12 supporting files, 2 meta-guides, 14 scripts, 4 workflows, 9 docs, 16 bats suites, 3 test-library files) and 223 fixture files (103 of them workflow scenarios). Medium complexity: low regulatory load, high integration surface (GitHub, Claude CLI, bmalph, the template's make surface, docker compose).
+**Scale.** 331 files: 108 components (manifest, README, 1 config, 11 commands, 13 agents, 40 skill-tree files = 28 `SKILL.md` + 12 supporting files, 2 meta-guides, 14 scripts, 4 workflows, 9 docs, 16 bats suites, 3 test-library files) and 223 fixture files (103 of them workflow scenarios). Medium complexity: low regulatory load, high integration surface (GitHub, Claude CLI, bmalph, the template's make surface, docker compose). **Amendment (2026-12-23):** these totals, and the scenario count under "Directory layout", are the v0.1.0 numbers; `tests/component-counts.bats` and the plugin's `docs/testing/test-strategy.md` hold the current ones.
 
 **Starter.** The reference plugin (`php/`) is the starter: directory layout, frontmatter contracts, script skeleton, test helpers and governance algorithm are mirrored; react's `pr-state.sh`, `request-ai-reviews.sh`, hardened `fr-nfr-gate.sh`, mikefarah `have_yq` probe, `resolve_repo_slug`, `claude_run_isolated` and the Workflow layer are ported with the Rust changes recorded below.
 
@@ -624,7 +624,7 @@ plugins/rust-backend-sdlc/
             └── <prefix>-<scenario>.json
 ```
 
-The 103 scenario files are listed by name in "Workflow Epic"; no other file exists in the tree. No `.gitkeep` files are shipped. Cases that need a SUBST target (ADR-4) append `fr-nfr-gate: ## …` to the materialized `make/service.mk` at runtime, so the golden profile keeps `make.fr_nfr_gate: null`.
+The 103 scenario files (the v0.1.0 number, see the amendment under "Scale") are listed by name in "Workflow Epic"; no other file exists in the tree. No `.gitkeep` files are shipped. Cases that need a SUBST target (ADR-4) append `fr-nfr-gate: ## …` to the materialized `make/service.mk` at runtime, so the golden profile keeps `make.fr_nfr_gate: null`.
 
 ### Repository wiring files (outside the plugin)
 

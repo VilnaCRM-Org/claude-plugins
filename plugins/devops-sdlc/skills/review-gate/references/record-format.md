@@ -181,7 +181,9 @@ Run the checker with the exact command the plugin lens map gives under its
 Exit 2 is also the answer to bad arguments and to a record that cannot be read:
 a missing or unreadable file, more than 1 MiB (1048576 bytes), not UTF-8 JSON,
 not an object, `reviewers` not an array of objects, a duplicate key, too deep
-nesting or an array or object with more than 100 items. `check` exits 0 on `REVIEW_GATE: PASS (6/6 on <sha12>)` and 1 with
+nesting or an array or object with more than 100 items. An error about the
+record names the record file. What a run does on exit 2 is in the
+[Loop](../SKILL.md#loop) of the skill. `check` exits 0 on `REVIEW_GATE: PASS (6/6 on <sha12>)` and 1 with
 `REVIEW_GATE_FAIL: <role>: <reason>` lines, where `<role>` is one of the six
 roles or `record` (an unknown role is a `record` failure), plus
 `REVIEW_GATE_RERUN: <roles>` when a reviewer role fails. At most 20 failure lines
@@ -206,7 +208,8 @@ orchestrator adds itself (`agent`, `model`, `session`, `target`) are corrected
 only to what actually happened; `round` is never lowered. `resolved` and the
 resolution `evidence` of a condition record only what was verified or what the
 owner accepted (see Conditions). A reply that itself breaks a rule of this
-document is not repaired in the record: the reviewer runs again.
+document is not repaired in the record: the reviewer runs again (after an exit 2
+stop, when a human runs the gate again).
 
 ## Example
 

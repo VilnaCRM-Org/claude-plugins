@@ -164,10 +164,16 @@ report instead of failing (NFR-4).
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Non-zero exit is BLOCKED: escalate with
-   `blocking_finding: review-gate BLOCKED — <failing roles>` (only
-   `REVIEW_GATE_FAIL` lines, the checker's single `REVIEW_GATE_ERROR` line
-   on exit 2 and finding ids and roles, never security finding text).
+   Non-zero exit is BLOCKED. On exit 1, escalate with
+   `blocking_finding: review-gate BLOCKED — <failing roles>`. Exit 2 on an existing
+   record escalates at the current round of C, with no fix task,
+   reviewer re-run or new round: `blocking_finding` is the checker's single
+   `REVIEW_GATE_ERROR` line; a human repairs the cause it names and runs the
+   gate again, and the record is never edited to pass. The exit 2 of the reuse
+   check while no record exists for the head only means no passing record: the
+   round starts normally. Escalation text carries only `REVIEW_GATE_FAIL`
+   lines, that `REVIEW_GATE_ERROR` line and finding ids and roles, never
+   security finding text.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
    A push after
    the gate invalidates it (the head changed), so any later push reruns
@@ -212,9 +218,9 @@ for this PR, so a rerun resumes it.
 ## Failure escalation
 
 Escalate — emit the canonical report and stop — on ANY of: any
-counter breaching (A, B or C); a non-zero `review_gate_check.py check`
-at the end of counter C
-(after any transcription correction); a step-1 PR-state/create blocking finding (merged,
+counter breaching (A, B or C); an exit 1 of `review_gate_check.py check`
+at the end of counter C, or an exit 2 of it on an existing record at any
+round (both after any transcription correction); a step-1 PR-state/create blocking finding (merged,
 closed, or `gh pr create` failure); or a `ci-fixer` `BLOCKED` return in
 step 2. The escalation is identical in form for every case; the
 `blocking_finding` line names the cause, and the `iteration` line
@@ -226,7 +232,7 @@ pre-loop step-1/step-2 block):
 stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/5
 exit_condition: CI green + 0 unresolved AI review comments + review gate PASS
 status: NOT MET
-blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "review-gate BLOCKED — <failing roles>">
+blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "review-gate BLOCKED — <failing roles>", OR on review-gate exit 2 the single REVIEW_GATE_ERROR line>
 iteration_log: <one line per iteration, all counters>
 recommended_action: <human next step>
 === END ===

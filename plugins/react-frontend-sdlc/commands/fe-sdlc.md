@@ -108,7 +108,13 @@ own claim is not the gate):
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
 ```
 
-A non-zero exit is BLOCKED: the run ends ESCALATED, never SUCCESS. Any push
+A non-zero exit is BLOCKED: the run ends ESCALATED, never SUCCESS. On exit 2 of
+an existing record (not a transcription error, which is corrected and
+checked again in the same round) it stops at the current round, with no fix
+task, reviewer re-run or new round: `blocking_finding` is the checker's single
+`REVIEW_GATE_ERROR` line, a human repairs the cause it names and runs the gate
+again, and the record is never edited to pass. Exit 2 while no record exists for
+the head only means no passing record: the round starts normally. Any push
 after the check changes the head and invalidates it, so the gate is re-run on
 the new head before the report. The gate has 5 rounds per PR in total, counted
 by the record's `round` and never reset by a new head; round 6 is never
@@ -173,7 +179,7 @@ stages:
 | qa | <n>/5 (loop-backs: <k>) | QA verdict PASS — visual + E2E + Lighthouse + a11y | yes/no |
 | finish-pr | A <a>/5, B <b>/5, C <c>/3, D <d>/5 | CI green + FR/NFR gate green on the head + 0 unresolved AI review comments + review gate PASS on the head | yes/no |
 artifacts: <issue URL> | <SPECS_DIR> | <PR URL>
-review_gate: <the review_gate_check.py render table, or BLOCKED with the failing roles>
+review_gate: <the review_gate_check.py render table, or BLOCKED with the failing roles or, on exit 2, the REVIEW_GATE_ERROR line>
 degrade_notes: <every NFR-4 note collected across stages, or none>
 escalation: <the failing stage's === SDLC ESCALATION === block, when ESCALATED>
 === END ===

@@ -60,6 +60,12 @@ MODEL_RE = re.compile(
 )
 TARGET_RE = re.compile(r"PR #[1-9][0-9]*|branch (?P<branch>.+)")
 SESSION_PREFIXES = ("claude-p:", "remote:", "subagent:")
+# argparse messages that go on to quote an argument value: keep the fixed part.
+ECHOED_VALUE_RE = re.compile(
+    r"(unrecognized arguments|invalid choice|ambiguous option"
+    r"|ignored explicit argument).*",
+    re.DOTALL,
+)
 
 # The documented keys of each object; any other key fails.
 RECORD_KEYS = frozenset("schema plugin target head_sha round reviewers".split())
@@ -94,7 +100,8 @@ class GateError(Exception):
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str):
-        print(f"REVIEW_GATE_ERROR: {message}", file=sys.stderr)
+        reason = ECHOED_VALUE_RE.sub(r"\1", message)
+        print(f"REVIEW_GATE_ERROR: {reason}", file=sys.stderr)
         raise SystemExit(2)
 
 
@@ -138,19 +145,22 @@ def _check_container(data) -> None:
 
 
 def load_record(path: str) -> dict:
-    """Read the JSON record or raise GateError."""
+    """Read the JSON record or raise GateError naming only the record file."""
+    name = Path(path).name
     try:
         with Path(path).open("rb") as handle:
             raw = handle.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
-            raise GateError(f"record {path} is larger than {MAX_BYTES} bytes")
+            raise GateError(f"record {name} is larger than {MAX_BYTES} bytes")
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_keys)
     except RecursionError as exc:
-        raise GateError(f"record {path} is nested too deeply") from exc
+        raise GateError(f"record {name} is nested too deeply") from exc
     except OSError as exc:
-        raise GateError(f"cannot read record {path}: {exc.strerror or exc}") from exc
+        raise GateError(
+            f"cannot read record {name}: {exc.strerror or type(exc).__name__}"
+        ) from exc
     except ValueError as exc:
-        raise GateError(f"record {path} is not valid JSON: {exc}") from exc
+        raise GateError(f"record {name} is not valid JSON: {exc}") from exc
     _check_container(data)
     reviewers = data.get("reviewers")
     if not isinstance(reviewers, list) or not all(

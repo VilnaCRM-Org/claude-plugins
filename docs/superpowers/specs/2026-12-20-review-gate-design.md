@@ -59,8 +59,17 @@ for re-verification.
 4. On the new head: re-run every reviewer that failed or had open conditions
    in full mode, and every reviewer that passed in delta mode (it reviews
    `reviewed_commit..head` only). Each re-run writes a new verdict on the new head.
-5. Repeat until `review_gate_check.py check` exits 0, or the round cap (5) is
-   reached, which ends the run as `BLOCKED` with the last failing verdicts.
+5. Repeat while `review_gate_check.py check` exits 1, until it exits 0 or the
+   round cap (5) is reached, which ends the run as `BLOCKED` with the last failing
+   verdicts.
+
+Exit 2 on an existing record, other than a transcription error (which
+is corrected and checked again in the same round), stops the run as `BLOCKED` at
+the current round: no fix task, reviewer re-run or new round. The blocking finding
+is the checker's single `REVIEW_GATE_ERROR` line; a human repairs the cause it
+names and runs the gate again, and the record is never edited to pass. The exit 2
+of the reuse check while no record exists for the head only means there is no
+passing record: the round starts normally.
 
 ### Rounds
 
@@ -221,7 +230,8 @@ that plugin's own skills, agents, make targets, and finish step, plus a
 
 - Every finish or close-out command and orchestrator runs the gate as a
   blocking step before it marks a PR ready, reports DONE, or writes its result
-  record; a non-zero `check` is `BLOCKED`.
+  record; a non-zero `check` is `BLOCKED` (on exit 2 as the Loop section above
+  says).
 - The PR body or close-out record carries the `render` table.
 - Every plugin adds a `<prefix>-review-gate` command to run the gate on its own.
 - The managed CLAUDE.md governance block each plugin writes names the gate as a

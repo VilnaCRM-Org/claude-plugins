@@ -11,7 +11,7 @@
         "failing": [],
         "degrade_notes": [],
         "fail_lines": [
-          "REVIEW_GATE_ERROR: record .git/review-gate/a1b2c3d.json is not valid JSON: Expecting value: line 1 column 1 (char 0)"
+          "REVIEW_GATE_ERROR: record a1b2c3d.json is not valid JSON: Expecting value: line 1 column 1 (char 0)"
         ]
       }
     },

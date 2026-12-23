@@ -64,9 +64,20 @@ implementer agent, which runs on sonnet.
 4. On the new head, re-run each reviewer that failed or had open conditions in
    full mode, and each reviewer that passed in delta mode (`reviewed_commit..head`
    only). Every re-run writes a new verdict on the new head.
-5. Run the checker. Repeat from step 3 until it exits 0.
+5. Run the checker. Repeat from step 3 while it exits 1, until it exits 0.
 6. Rounds are capped at 5 (see [Rounds](#rounds)). A failing round 5 ends the
    run as `BLOCKED` with the last failing verdicts.
+
+Exit 2 is not a failing round. Unless it is a transcription error (corrected and
+checked again in the same round, see
+[Corrections](references/record-format.md#corrections)) or the step 0 check while
+no record exists for the head, the run stops as `BLOCKED` at the current round: no
+fix task, no reviewer re-run, no new round (exit 2 prints no `FAIL` or `RERUN`
+line). This also holds for an unreadable record that an earlier run left behind.
+The blocking finding is the checker's single `REVIEW_GATE_ERROR` line. A human
+repairs the cause it names and runs the gate again; the record is never edited to
+pass. The exit 2 of the step 0 check while no record exists only means there is no
+passing record, so the round starts normally.
 
 ## Rounds
 
@@ -142,10 +153,11 @@ evidence, conditions or findings of any role.
   security finding text. The implementer reads the detail from the local record.
 - Every PARTIAL FR or NFR needs a recorded owner decision.
 - The finish step is blocked on a non-zero check. Never edit the record to make
-  it pass; re-run the reviewer instead. Correcting a transcription error, so that
-  the record matches the reviewer's reply exactly, is not such an edit and not a
-  new round; verdicts, counts, findings and conditions are never changed beyond
-  the reply (see [Corrections](references/record-format.md#corrections)).
+  it pass; on exit 1 re-run the reviewer instead, and on exit 2 stop as the
+  [Loop](#loop) says. Correcting a transcription error, so that the record
+  matches the reviewer's reply exactly, is not such an edit and not a new round;
+  verdicts, counts, findings and conditions are never changed beyond the reply
+  (see [Corrections](references/record-format.md#corrections)).
 - `resolved` and its `evidence` record a verification or an owner acceptance and
   are not a change of the reply (see
   [Conditions](references/record-format.md#conditions)).
@@ -158,4 +170,5 @@ End with `## Review Gate: PASS` or `## Review Gate: BLOCKED`, followed by:
 - the rendered table;
 - the rounds used, as `rounds: <n>/5` (the record's `round`);
 - for `BLOCKED`, the failing roles with their reasons and the next action
-  (usually the owner decision or fix that is missing).
+  (usually the owner decision or fix that is missing); after an exit 2 stop, the
+  `REVIEW_GATE_ERROR` line instead of roles and table.

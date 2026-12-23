@@ -207,11 +207,15 @@ and last the record (11).
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Exit 0 passes the gate. A non-zero exit is BLOCKED and the pull request stays a draft: give every `FAIL` finding and
+   Exit 0 passes the gate. A non-zero exit is BLOCKED and the pull request stays a draft. Exit 2 on an existing record,
+   other than a transcription error, ends the run `ESCALATED` at the current round, owner the maintainer: no fix task,
+   reviewer re-run or new round; the blocking finding is the checker's single `REVIEW_GATE_ERROR` line, a human repairs
+   the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the reuse check
+   while no record exists for the head only means no passing record: the round starts normally. On exit 1 give every `FAIL` finding and
    open condition to the `platform-implementer` agent as one task, commit and push as step 4 does, and return to step 3
    on the new head. A new push invalidates the gate, so it runs again on the final head, in delta mode for the
    reviewers that passed. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
-   `REVIEW_GATE_FAIL` lines, or on exit 2 the single `REVIEW_GATE_ERROR` line, and the finding ids and roles as the blocking finding, never the text of a security
+   `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding, never the text of a security
    finding (the implementer reads that from the local record). Never edit the record to make it pass. A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round. After exit 0, render the table, append it under the heading `## Review gate` to `target/do-sdlc/pr-body.md`,
    update the body of the pull request from that file as in step 2 and fetch the published body again as in step 8, so that the soak note is still in it:
 

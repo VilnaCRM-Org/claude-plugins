@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "shared/review-gate/skills/review-gate/scripts/review_gate_check.py"
@@ -1279,6 +1280,52 @@ class ErrorTests(CliCase):
                 code, _, err = self.run_cli(*argv)
                 self.assertEqual(code, 2)
                 self.assertIn("REVIEW_GATE_ERROR:", err)
+
+    def test_record_errors_name_only_the_file(self):
+        large = " " * (gate.MAX_BYTES + 1)
+        cases = (
+            (str(self.dir / "gone.json"), "cannot read record gone.json: "),
+            (self.write(large, "big.json"), "record big.json is larger than "),
+            (self.write("[" * 200000, "deep.json"), "record deep.json is nested"),
+            (self.write("{nope", "bad.json"), "record bad.json is not valid JSON"),
+        )
+        for command in ("check", "render"):
+            for record, reason in cases:
+                with self.subTest(command=command, reason=reason):
+                    self.assertTrue(Path(record).is_absolute())
+                    code, out, err = self.run_cli(
+                        command, "--record", record, "--head", HEAD
+                    )
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertEqual(len(err.splitlines()), 1)
+                    self.assertIn(f"REVIEW_GATE_ERROR: {reason}", err)
+                    self.assertNotIn(str(self.dir), err)
+
+    def test_read_error_without_strerror_names_only_the_file(self):
+        record = str(self.dir / "odd.json")
+        with mock.patch.object(Path, "open", side_effect=OSError(record)):
+            code, _, err = self.run_cli("check", "--record", record, "--head", HEAD)
+        self.assertEqual(code, 2)
+        self.assertEqual(
+            err, "REVIEW_GATE_ERROR: cannot read record odd.json: OSError\n"
+        )
+
+    def test_argument_errors_quote_no_value(self):
+        value = str(self.dir / "rec.json")
+        full = ["check", "--record", value, "--head", HEAD]
+        cases = (
+            ([*full, value], "unrecognized arguments"),
+            ([value], "argument command: invalid choice"),
+            ([*full, f"--help={value}"], "ignored explicit argument"),
+            (["check", "--record", value, "--head", value], "--head must be"),
+        )
+        for argv, reason in cases:
+            with self.subTest(reason=reason):
+                code, _, err = self.run_cli(*argv)
+                self.assertEqual(code, 2)
+                self.assertEqual(len(err.splitlines()), 1)
+                self.assertIn(reason, err)
+                self.assertNotIn(str(self.dir), err)
 
 
 class RenderTests(CliCase):

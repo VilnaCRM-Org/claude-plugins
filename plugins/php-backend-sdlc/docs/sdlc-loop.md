@@ -27,7 +27,8 @@ user: /sdlc "task text"
         ├─ pr-comment-resolver loop <=5 (get-pr-comments.sh) ──► 0 unresolved
         │     └─[no reviewer app]── ai-review-loop.sh findings as source
         ├─ review gate (six isolated reviewers, php-implementer fixes) <=5 rounds per PR
-        │     └─ review_gate_check.py check --head HEAD ──[non-zero]──► BLOCKED
+        │     └─ review_gate_check.py check --head HEAD ──► BLOCKED on exit 1 (after its
+        │           rounds) or, at once at the current round, on exit 2 of an existing record
         └─ exit: SUCCESS run report (issue, specs, PR, gate table linked)
 ```
 

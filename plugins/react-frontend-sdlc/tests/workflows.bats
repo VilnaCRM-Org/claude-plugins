@@ -445,6 +445,26 @@ run_wf() { # <workflow-file> <scenario-file>
   echo "$output" | jq -e '[.calls[] | select(.label == "review-gate 1/5")][0].prompt | contains("check_exit 2") and contains("REVIEW_GATE_ERROR line") and contains("never the reuse check")'
 }
 
+@test "pr-until-green: exit 2, BLOCKED and a PASS without a table name the gate's head when the gate moved it" {
+  local moved=bbbb222000000000000000000000000000000000 edit
+  for edit in '{"result":"BLOCKED","check_exit":2,"failing":["REVIEW_GATE_ERROR: record x.json is not valid JSON"]}' '{"result":"BLOCKED","check_exit":1}' '{"table":""}'; do
+    jq --arg h "$moved" --argjson e "$edit" '(.replies[] | select(.match == "^review-gate") | .reply) |= (. + $e + {head: $h})' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/movedhead.json"
+    run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/movedhead.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.result == "ESCALATED" and (.result.escalation | contains("on head bbbb222") and (contains("on head aaaa111") | not))'
+  done
+}
+
+@test "pr-until-green: an escalation falls back to the sensor's head when the gate's head is not a full sha" {
+  local head
+  for head in '"bbbb222"' '"BBBB222000000000000000000000000000000000"' '""'; do
+    jq --argjson h "$head" '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":2,"failing":[],"head":$h}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/badhead.json"
+    run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/badhead.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.escalation | contains("review gate check exit 2 on head aaaa111")'
+  done
+}
+
 @test "pr-until-green and feature: a REVIEW_GATE_FAIL entry with a line break never carries its trailing text" {
   local br fails
   for br in '\n' '\r' '\u2028' '\u2029'; do

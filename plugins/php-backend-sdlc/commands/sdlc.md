@@ -110,15 +110,22 @@ The record names `plugin` `php-backend-sdlc`, the PR as `target`, the `round`
 counts-only `security` summary; see the
 [lens map](../skills/review-gate/references/plugin-lenses.md#checker-command).
 
-A non-zero exit is not SUCCESS: if stage 6 budget remains, re-enter stage 6
-(which reruns the gate); otherwise the run ends ESCALATED with
-`blocking_finding: review-gate BLOCKED — <failing roles>`. Gate rounds are
+A non-zero exit is not SUCCESS. On exit 1, or on exit 2 while no record
+exists for the head: if stage 6 budget remains, re-enter stage 6 (which
+reruns the gate); otherwise the run ends ESCALATED with
+`blocking_finding: review-gate BLOCKED — <failing roles>`. Exit 2 on an existing
+record, other than a transcription error (corrected and checked
+again in the same round), ends the run ESCALATED at the current round: no
+stage 6 re-entry, fix task, reviewer re-run or new round. `blocking_finding`
+is the checker's single `REVIEW_GATE_ERROR` line; a human repairs the cause it
+names and runs the gate again, and the record is never edited to pass. Gate rounds are
 counted per PR by the record's `round`, never reset by a new head or a new
 invocation, and a failing round 5 ends the run BLOCKED (never a round 6).
 Reuse first: before computing or reserving a round, run the `check` command
 above on the record for the current head; on exit 0 reuse it (render it,
 spend no round); the 5-round cap applies only when no passing record exists
-for the head. The `target` is `PR #<n>` once the PR exists, else
+for the head (exit 2 of that check while no record exists for the head only
+means no passing record: the round starts normally). The `target` is `PR #<n>` once the PR exists, else
 `branch <name>`; rounds recorded for `branch <name>` count toward that
 branch's `PR #<n>` (next round = highest across both, plus one).
 Escalation text carries only `REVIEW_GATE_FAIL` lines, the checker's single
@@ -181,7 +188,7 @@ stages:
 | review | <n>/5 | zero new findings in last gate iteration | yes/no |
 | qa | <n>/5 (loop-backs: <k>) | QA verdict PASS | yes/no |
 | finish-pr | A <a>/5, B <b>/5, C <c>/5 | CI green + 0 unresolved AI review comments + review gate PASS | yes/no |
-review_gate: <rendered review_gate_check.py table, or "BLOCKED: <failing roles>">
+review_gate: <rendered review_gate_check.py table, "BLOCKED: <failing roles>", or on exit 2 "BLOCKED: <the REVIEW_GATE_ERROR line>">
 artifacts: <issue URL> | <SPECS_DIR> | <PR URL>
 degrade_notes: <every NFR-4 note collected across stages, or none>
 escalation: <the failing stage's === SDLC ESCALATION === block, when ESCALATED>

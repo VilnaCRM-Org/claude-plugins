@@ -246,7 +246,14 @@ other missing external capability degrades with a report instead of failing
      script (`render --record ... --head "$(git rev-parse HEAD)"`) and write it
      as a `## Review gate` section of the PR description (`gh pr edit`). Only now
      is the PR finished.
-   - Non-zero — BLOCKED for this head: route the findings, push, and run the
+   - Exit 2 on an existing record, other than a transcription error — BLOCKED
+     at the current round: no fix task, reviewer re-run or new round.
+     `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
+     human repairs the cause it names and runs the gate again, and the record
+     is never edited to pass. The exit 2 of the reuse check below while no
+     record exists for the head only means no passing record: the round starts
+     normally.
+   - Exit 1 — BLOCKED for this head: route the findings, push, and run the
      gate again. A push after the gate (including the gate's own fixes)
      changes the head and invalidates the record, so re-run step 5 on the new
      head first (CI, the FR/NFR gate and comments can move), then step 6
@@ -312,7 +319,7 @@ reached (`A 0/5, B 0/5, C 0/3, D 0/5` for a pre-loop step-1/step-2 block):
 stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/3, D <d>/5
 exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved AI review comments + review gate PASS on the head
 status: NOT MET
-blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>", OR "review gate BLOCKED — <failing roles>">
+blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>", OR "review gate BLOCKED — <failing roles>", OR on review gate exit 2 the single REVIEW_GATE_ERROR line>
 iteration_log: <one line per iteration, all four counters>
 recommended_action: <human next step>
 === END ===

@@ -52,8 +52,13 @@ not ready until it passes on the current head commit.
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Non-zero is BLOCKED: rerun the roles named on the
-   `REVIEW_GATE_RERUN:` line.
+   Exit 1 is BLOCKED for this head: rerun the roles named on the
+   `REVIEW_GATE_RERUN:` line. Exit 2 on an existing record stops the run as
+   BLOCKED at the current round: no fix task, reviewer re-run or new round.
+   `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
+   human repairs the cause it names and runs the gate again, and the record is
+   never edited to pass. The exit 2 of the step 2 reuse check while no record
+   exists for the head only means no passing record: the round starts normally.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
 4. Print the result table:
 
@@ -81,15 +86,16 @@ turn. A failing round 5 ends the run as BLOCKED; never start round 6, edit
 
 ## Failure escalation
 
-On a failing round 5, a reviewer that cannot run, or a missing
-requirement source, emit the canonical report and stop:
+On a failing round 5, an exit 2 of the check on an existing record (step 3),
+a reviewer that cannot run, or a missing requirement source, emit the
+canonical report and stop:
 
 ```text
 === SDLC ESCALATION ===
 stage: review-gate       iteration: <n>/5
 exit_condition: review_gate_check.py exits 0 on the current head
 status: NOT MET
-blocking_finding: <first failing role and its REVIEW_GATE_FAIL reason>
+blocking_finding: <first failing role and its REVIEW_GATE_FAIL reason; on exit 2 the single REVIEW_GATE_ERROR line>
 iteration_log: <one line per round: failing roles + finding ids>
 recommended_action: <human next step, e.g. owner decision for a PARTIAL requirement>
 === END ===

@@ -33,9 +33,13 @@ and [its lens map](../skills/review-gate/references/plugin-lenses.md): six indep
 pull request is marked ready and again as the last check before the result record. Run
 `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"`:
 exit 0 reuses the record for that head (render it, spend no round, make no new `attempts.json` reservation; the five-round
-cap applies only when no passing record exists for the head); a non-zero exit is BLOCKED, never `SUCCESS`, the fixes go to `platform-implementer`, a new push invalidates the gate
+cap applies only when no passing record exists for the head); a non-zero exit is BLOCKED, never `SUCCESS`. On exit 1 the fixes go to `platform-implementer`, a new push invalidates the gate
 so it runs again on the new head, and the fifth failing round ends the run `ESCALATED` with the maintainer as owner,
-whose blocking finding is the `REVIEW_GATE_FAIL` lines, or on exit 2 the single `REVIEW_GATE_ERROR` line, and finding ids and roles, never security finding text. The
+whose blocking finding is the `REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding text.
+Exit 2 on an existing record, other than a transcription error (corrected and checked again in the same round),
+ends the run `ESCALATED` at the current round: no fix task, reviewer re-run or new round; the blocking finding is the
+checker's single `REVIEW_GATE_ERROR` line, a human repairs the cause it names and runs the gate again, and the record is
+never edited to pass. Exit 2 while no record exists for the head only means no passing record: the round starts normally. The
 gate record is owned by `do-sdlc-finish-pr` (step 10) and `do-sdlc-review-gate`, which hold `Write` for it; this
 agent (`sdlc-orchestrator`) holds no `Write` or `Edit`, so it delegates the gate loop and the writing of the record at
 `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json` to those stage files and writes none itself. The record carries `plugin` `devops-sdlc`, `target`
