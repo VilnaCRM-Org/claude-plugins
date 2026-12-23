@@ -1,5 +1,5 @@
-# Python code-quality gates for the repo's tooling Python (tools/plugin-quality/,
-# tools/plugin-evals/, tools/ci/).
+# Python code-quality gates for the repo's tooling Python. tools/ci/README.md
+# lists the files that each workflow scans with bandit.
 # Conventions mirror VilnaCRM-Org/bootstrap-infrastructure (ruff, ty,
 # radon/xenon maintainability, bandit, branch coverage). That repo runs them in
 # Docker via `make` + uv; this repo has no Docker dev-env, so each job installs

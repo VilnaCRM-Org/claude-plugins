@@ -36,14 +36,36 @@ that run exits non-zero.
 Exit 2 means a usage error or that `uvx` could not be started. Bandit's
 `exclude_dirs` is not applied to the expected files.
 
+## What is scanned
+
+Every Python file that git tracks (`*.py`, or no extension and a python
+shebang) is under a target that a workflow passes to `bandit_scan.py`, is a
+copy that `tools/review-gate/sync.py` makes from a scanned file, or matches a
+pattern in `EXCLUDED` (`tests/test_workflows.py`). `EXCLUDED` holds test code,
+fixtures and stubs only, each with a reason.
+
+| Workflow | Targets |
+| --- | --- |
+| `python-quality.yml` | `tools/plugin-quality/lint`, `tools/plugin-quality/judge`, `tools/plugin-evals/*.py`, `tools/ci/*.py`, `shared/review-gate/skills/review-gate/scripts`, `tools/review-gate/*.py`, `plugins/rust-backend-sdlc/tests/lib` |
+| `security-audit-validation.yml` | `tools/security-audit-validation` |
+| `devops-quality.yml` | `plugins/devops-sdlc/scripts`, `plugins/devops-sdlc/tests/ledger_reference` (the plugin's skills have the caller copy and import it) |
+
 ## Moving a pin or the cutoff
 
 uv ignores packages uploaded after the cutoff, so tool dependencies resolve to
-the same versions on each run. The date is `EXCLUDE_NEWER` in `bandit_scan.py`
-and `UV_EXCLUDE_NEWER` in `python-quality.yml`, `security-audit-validation.yml`
-and `devops-quality.yml`; keep all of them equal (a test checks this). To pin a
+the same versions on each run. To move the date, change all of these to the same
+value (a test compares them):
+
+- `EXCLUDE_NEWER` in `bandit_scan.py`;
+- `UV_EXCLUDE_NEWER` in `python-quality.yml`;
+- `UV_EXCLUDE_NEWER` in `security-audit-validation.yml`;
+- `UV_EXCLUDE_NEWER` in `devops-quality.yml`;
+- `UV_EXCLUDE_NEWER` of the `review-gate` job in `ci.yml`.
+
+A job that calls `uvx`, `uv run` or `uv tool` needs the variable. To pin a
 release uploaded after the date, move the date past its upload time in the same
-change.
+change. Workflows name an exact version for each `npx` and `pip install`
+package.
 
 ## Tests
 

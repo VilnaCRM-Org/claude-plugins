@@ -83,10 +83,8 @@ The workflow `security-audit-validation.yml`:
 - `seed-judge` job: runs `run_seed_judge.py --votes 3`; **skips clean** without
   the CLI so the default runner stays green; a credentialed run adds `--gate`.
 
-`python-quality.yml` covers the other tooling (`tools/plugin-quality`,
-`tools/plugin-evals`, `tools/ci`) and runs the guard over the review-gate
-scripts and `plugins/rust-backend-sdlc/tests/lib`. `ci.yml` checks
-`tools/review-gate` (lint, complexity, tests).
+`tools/ci/README.md` lists what each workflow scans with the guard. `ci.yml`
+checks `tools/review-gate` (lint, complexity, tests).
 
 ## Schedule / rounds
 

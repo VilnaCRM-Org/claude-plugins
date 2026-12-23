@@ -109,7 +109,7 @@ From the marketplace repository root:
 
 ```bash
 python3 tools/plugin-quality/lint/lint_all.py plugins/react-frontend-sdlc
-npx --yes markdownlint-cli2 "plugins/react-frontend-sdlc/skills/<name>/*.md"
+npx --yes markdownlint-cli2@0.24.0 "plugins/react-frontend-sdlc/skills/<name>/*.md"
 ```
 
 Both must be clean. Then update the two meta-guides (`skills/AI-AGENT-GUIDE.md`

@@ -29,7 +29,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Ensure PyYAML
-        run: python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet pyyaml || python3 -m pip install --quiet --break-system-packages pyyaml
+        run: python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet pyyaml==6.0.3 || python3 -m pip install --quiet --break-system-packages pyyaml==6.0.3
       - name: Tier-1 static prompt lint over plugins/*
         run: python3 tools/plugin-quality/lint/lint_all.py
 
@@ -40,7 +40,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Ensure PyYAML
-        run: python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet pyyaml || python3 -m pip install --quiet --break-system-packages pyyaml
+        run: python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet pyyaml==6.0.3 || python3 -m pip install --quiet --break-system-packages pyyaml==6.0.3
       - name: Validator + judge-engine unit tests (no network)
         run: |
           cd tools/plugin-quality
@@ -100,7 +100,7 @@ jobs:
           fi
       - name: Ensure PyYAML
         if: steps.creds.outputs.run == 'true'
-        run: python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet pyyaml || python3 -m pip install --quiet --break-system-packages pyyaml
+        run: python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet pyyaml==6.0.3 || python3 -m pip install --quiet --break-system-packages pyyaml==6.0.3
       - name: Install claude CLI
         if: steps.creds.outputs.run == 'true'
         run: npm install -g @anthropic-ai/claude-code@2.1.177

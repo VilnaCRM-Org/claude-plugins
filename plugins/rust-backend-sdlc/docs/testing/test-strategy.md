@@ -205,14 +205,14 @@ Expected: `control exit=0`, then the two `FAIL (NFR-2)` lines above and `seeded 
 From the repository root:
 
 ```bash
-npx --yes bats plugins/rust-backend-sdlc/tests/*.bats
-SDLC_FORCE_PYTHON_YAML=1 npx --yes bats plugins/rust-backend-sdlc/tests/*.bats
+npx --yes bats@1.13.0 plugins/rust-backend-sdlc/tests/*.bats
+SDLC_FORCE_PYTHON_YAML=1 npx --yes bats@1.13.0 plugins/rust-backend-sdlc/tests/*.bats
 for f in plugins/rust-backend-sdlc/tests/*.bats; do printf '%5d %s\n' "$(grep -c '^@test' "$f")" "$f"; done
 shellcheck -x plugins/rust-backend-sdlc/scripts/*.sh plugins/rust-backend-sdlc/scripts/lib/common.sh
-npx --yes markdownlint-cli2 "plugins/rust-backend-sdlc/**/*.md"
+npx --yes markdownlint-cli2@0.24.0 "plugins/rust-backend-sdlc/**/*.md"
 python3 tools/plugin-quality/lint/lint_all.py
 ```
 
-One suite runs with `npx --yes bats plugins/rust-backend-sdlc/tests/<suite>.bats`, and one group of cases with `--filter '<suite>: <words of the name>'`. To run the K7 cases locally, install the four pinned tools at the versions of the K7 table and put them on `PATH` first.
+One suite runs with `npx --yes bats@1.13.0 plugins/rust-backend-sdlc/tests/<suite>.bats`, and one group of cases with `--filter '<suite>: <words of the name>'`. To run the K7 cases locally, install the four pinned tools at the versions of the K7 table and put them on `PATH` first.
 
 In CI, the `bats` job installs the K7 tools, runs the suites of the other plugins in one step and runs this plugin's 16 suites in the step `Run rust-backend-sdlc bats suites (NFR-14 budget)`, with node available for `workflows.bats`. That step carries `timeout-minutes: 10`, the NFR-14 budget of the plugin's suites, and runs the suites one after another with the cases of each four at a time (`--jobs 4 --no-parallelize-across-files`); CC-24 fails when the step or its budget is missing. `shellcheck`, `markdown-lint`, `frontmatter-check`, `profile-keys-check`, `generalization-audit` and `manifest-validate` cover the rest of `ci.yml`, and `prompt-quality.yml` runs `lint_all.py` and `claude plugin validate plugins/rust-backend-sdlc --strict`.

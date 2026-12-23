@@ -93,7 +93,7 @@ jobs:
             echo "No markdown files under plugins/ yet — pass"
             exit 0
           fi
-          npx --yes markdownlint-cli2 "${files[@]}"
+          npx --yes markdownlint-cli2@0.24.0 "${files[@]}"
 
   # Plugin evals run locally under a subscription; CI only proves that the
   # committed record is current and passing. No model call and no credential.
@@ -176,9 +176,9 @@ jobs:
             echo "No bats tests yet — pass"
             exit 0
           fi
-          npx --yes bats "${files[@]}"
+          npx --yes bats@1.13.0 "${files[@]}"
       - name: Run the eval fixture suite
-        run: npx --yes bats tools/plugin-evals/tests/eval-fixtures.bats
+        run: npx --yes bats@1.13.0 tools/plugin-evals/tests/eval-fixtures.bats
       # NFR-14: the rust-backend-sdlc suites finish in 10 minutes or less in
       # this job (component-counts CC-24 pins the step and its timeout). The
       # suites run one after another; each runs its cases four at a time.
@@ -186,7 +186,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
-          npx --yes bats --jobs 4 --no-parallelize-across-files plugins/rust-backend-sdlc/tests/*.bats
+          npx --yes bats@1.13.0 --jobs 4 --no-parallelize-across-files plugins/rust-backend-sdlc/tests/*.bats
 
   frontmatter-check:
     runs-on: ubuntu-latest
@@ -386,6 +386,9 @@ jobs:
   review-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # Upload cutoff for tool dependencies (tools/ci/README.md).
+      UV_EXCLUDE_NEWER: '2026-12-20T00:00:00Z'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:

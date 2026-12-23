@@ -80,7 +80,7 @@ class TestScan(Case):
     def test_both_runs_use_the_pinned_interpreter_and_version(self):
         run = self.runner(self.report())
         bandit_scan.scan([str(self.src)], runner=run)
-        pinned = ["uvx", "--exclude-newer", "2026-12-20T00:00:00Z"]
+        pinned = ["uvx", "--exclude-newer", bandit_scan.EXCLUDE_NEWER]
         pinned += ["--python", "3.12", "bandit[toml]@1.8.6"]
         self.assertEqual([c[:6] for c in run.calls], [pinned, pinned])
         self.assertNotIn("-f", run.calls[0])
@@ -216,15 +216,6 @@ class TestWorkflows(unittest.TestCase):
         for line in ("run: uvx bandit -r x", "  bandit[toml]@1.8.6 -r x"):
             with self.subTest(line=line):
                 self.assertEqual(direct_bandit_calls(line), [line])
-
-    def test_the_cutoff_matches_the_guard(self):
-        texts = self.workflows()
-        for name in ("python-quality", "security-audit-validation", "devops-quality"):
-            with self.subTest(workflow=name):
-                self.assertIn(
-                    f"UV_EXCLUDE_NEWER: '{bandit_scan.EXCLUDE_NEWER}'\n",
-                    texts[f"{name}.yml"],
-                )
 
 
 class TestMain(Case):
