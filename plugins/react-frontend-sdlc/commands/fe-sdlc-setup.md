@@ -125,6 +125,36 @@ never overwritten unless the user passed `--refresh` (NFR-3).
    `bypassPermissions` is a Ralph-driver opt-in only — `/fe-sdlc-setup`
    never writes it and nothing in this plugin defaults to it.
 
+   The review gate's finish step also runs the bundled checker. Allow
+   exactly that script, and nothing broader than it, in the git-ignored
+   `.claude/settings.local.json` (never in the committed
+   `.claude/settings.json`, because the entry holds a machine-specific
+   absolute path). Resolve `${CLAUDE_PLUGIN_ROOT}` to its absolute path
+   `<root>` now (`cd "${CLAUDE_PLUGIN_ROOT}" && pwd`; refuse a root that
+   contains `*`, `"` or a control character) and merge these two entries
+   into `permissions.allow` of that file, the same merge rules (add only
+   what is missing, keep everything else): the unquoted and the quoted
+   spelling, because a rule matches the command text and the finish step
+   quotes the path:
+
+   ```json
+   {
+     "permissions": {
+       "allow": [
+         "Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)",
+         "Bash(python3 \"<root>/skills/review-gate/scripts/review_gate_check.py\":*)"
+       ]
+     }
+   }
+   ```
+
+   Never write a blanket `Bash(python3:*)`. If `.claude/settings.local.json`
+   is not git-ignored (`git check-ignore -q .claude/settings.local.json`),
+   first append `.claude/settings.local.json` to `.git/info/exclude`. The
+   path moves when the plugin is updated: re-run `/fe-sdlc-setup` afterwards
+   to refresh the entries. Without them a headless run ends `BLOCKED` at
+   the finish step.
+
 7. **Install companion skills (optional enhancement)** — run:
 
    ```bash
@@ -166,7 +196,8 @@ overwrite the invalid profile — without it the retry is a no-op) and
 re-validate. Exit condition (measurable):
 `setup-preflight.sh` exits 0 AND `validate-profile.sh` exits 0 AND the
 governance block exists in `CLAUDE.md`/`AGENTS.md` AND
-`.claude/settings.json` contains the six allowlist entries. The
+`.claude/settings.json` contains the six allowlist entries and
+`.claude/settings.local.json` the two review-gate checker entries. The
 companion-skills install is best-effort and is intentionally outside the
 exit condition — its failure degrades to a warning and never blocks
 setup.

@@ -1,0 +1,92 @@
+---
+description: "Run the six-reviewer review gate on a pull request or the checked-out branch head and print the verdict table: FR/NFR, code, security, performance, architecture and QA/ops must all pass before any finish step."
+argument-hint: "[--pr <n>] [--base <ref>]"
+---
+
+# rs-sdlc-review-gate — six-reviewer gate on the head commit
+
+The standalone form of the review gate that /rs-sdlc-finish-pr and /rs-sdlc require before they finish. The command runs the `review-gate` skill on the checked-out head: six reviewers (`fr-nfr`, `code`, `security`, `performance`, `architecture`, `qa-ops`), each in its own isolated session or subagent, each reading the code fresh and receiving only the repository, the base and head commits, the requirement source and the plugin's lens map. It then proves the result with `review_gate_check.py` and prints the verdict table. The command is report-only: it changes no tracked file, never commits, pushes, labels or comments, and never fixes a finding. The findings are fixed by `rust-implementer` under /rs-sdlc-finish-pr, which commits and pushes and then runs the gate again on the new head.
+
+## Inputs
+
+- **Argument:** `--pr <n>` (`^[1-9][0-9]*$`), the pull request to review; its head must be the checked-out commit. Without it: the checked-out branch, as `branch <name>`. `--base <ref>` (`^[A-Za-z0-9._/-]+$`) overrides `ci.base_ref` as the diff base.
+- **Profile** `.claude/rust-sdlc.yml`, read with the Read tool after it validates. Keys used by this command: `ci.base_ref`, `project.default_branch`, `project.repo` and `capabilities.run_in_container`. The reviewers read the other keys their lens rows name.
+- **Lens map** `${CLAUDE_PLUGIN_ROOT}/skills/review-gate/references/plugin-lenses.md`, read with the Read tool: the skills, agents, targets and evidence each reviewer uses.
+- **Requirement source:** the planning bundle `SPECS_DIR` (the single directory the Glob `specs/<N>-*/` matches), else the pull-request description and the issue it closes.
+- **Record:** `$(git rev-parse --git-dir)/review-gate/<head-sha>.json`, written with the Write tool; it stays inside the git directory and is never committed or pushed. Its `round` field is the gate round of the head.
+- **Plugin root:** the resolved, absolute `${CLAUDE_PLUGIN_ROOT}`, passed in every Task prompt.
+
+## Procedure
+
+Every `make` call except the foreground allowlist `make.ci_list`, `make help`, `make.check_commit_message`, `make.doctor`, `make.install_hooks`, and every `git commit` / `git push` and `bmalph run`, runs through the Bash tool with `run_in_background: true` (never a trailing `&`), logs to `target/rust-sdlc/logs/<stage>-<UTC>.log` and is polled with `common.sh wait_log` at most every 30 s.
+
+In container mode, before the first make target, raw container-route call or hooked git call, check `docker compose ps --status running --quiet app`; empty output starts `make.start` in the background (≤ 900 s, one restart attempt); `docker info` failing or the stack not starting is D25.
+
+### 1. Validate the profile
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/validate-profile.sh"
+```
+
+Exit 1 → stop with `run /rs-sdlc-setup on the default branch and commit the result` and the escalation block (`blocking_finding: validate-profile.sh exit 1`, the `VIOLATION:` lines in `iteration_log`). Nothing else runs.
+
+### 2. Resolve the head and the base
+
+1. `git rev-parse HEAD` gives `<head>`. With `--pr <n>`, `gh pr view <n> --json number,state,headRefOid` must show an `OPEN` pull request whose `headRefOid` equals `<head>`; a mismatch or a non-zero exit → `ESCALATED` (`blocking_finding: PR #<n> head <sha7> is not the checked-out commit <head7>`, `recommended_action: check out the pull-request head, then re-run /rs-sdlc-review-gate`).
+2. `git status --porcelain --untracked-files=no` prints nothing; tracked changes → `ESCALATED` (`blocking_finding: uncommitted tracked changes: <files>`, `recommended_action: commit them through the stage that owns them, then re-run /rs-sdlc-review-gate`). The reviewers judge the commit, never a working tree.
+3. Base: `git merge-base <ci.base_ref> HEAD` prints `<base>` (one `git fetch origin <project.default_branch>` when the ref is missing; still missing → `<base>` is `HEAD` with `DEGRADED: base ref <ci.base_ref> unavailable; the gate reviewed against HEAD (D24)`).
+4. **Reuse first:** run the check command of step 3 on the record of `<head>` before computing or reserving a round; exit 0 → a passing record exists for this head: reuse it, run no reviewer, spend no round, and go on with step 4 (print the result). Otherwise restate `review-gate round <r>/5`, `<r>` being the highest `round` among the records under `$(git rev-parse --git-dir)/review-gate/` whose `target` equals this one plus one (1 without such a record). The target is `PR #<n>` once a pull request exists, else `branch <name>`; rounds recorded for `branch <name>` count toward that branch's `PR #<n>` (next = highest across both + 1). Records of another target never count and a new head never resets `<r>`; when no passing record exists for the head and that highest round is already 5, stop `BLOCKED` with `iteration: 5/5 (review_gate)` and never start round 6. The 5-round cap applies only when no passing record exists for the head.
+
+### 3. Run the gate
+
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review-gate/SKILL.md` with the Read tool and follow its isolation and record rules for exactly one round on `<head>`: every reviewer without a verdict on `<head>` runs in parallel, in a dedicated session when the host can start one, else as the isolated subagent `rust-backend-sdlc:gate-<role>-reviewer`; the prompt of each carries only the repository, `<base>`, `<head>`, the requirement source, the lens map and its mode (`delta` with `reviewed_commit` for a reviewer that passed the previous head, `full` for one that failed or has an open condition). Write the record with `plugin` `rust-backend-sdlc`, `target`, `round`, each reviewer's `mode` (and `reviewed_commit` in delta mode) and a counts-only `security` summary, then run:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+```
+
+Exit 0 → the gate passes. Exit 1 → the `REVIEW_GATE_FAIL:` lines are the failing roles and `REVIEW_GATE_RERUN:` names the reviewers to run again. Exit 2 → an unreadable record, `ESCALATED`. A reviewer that cannot run is a `FAIL` of its role with the reason, never a skipped role, and the record is never edited to make the check pass.
+
+### 4. Print the result
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+```
+
+Print, in this order: the degrade notes (one `DEGRADED: <note>` line each, or `degrade_notes: none`); the rendered table; `review-gate round <r>/5`; then `## Review Gate: PASS` as the last line of a passing run, or `## Review Gate: BLOCKED` followed by the failing roles with their reasons and the escalation block. A security finding's details are never printed; only the counts-only summary is.
+
+## Loop & exit condition
+
+Exit condition (stage `review-gate`): review gate PASS on the head SHA: six reviewers, each PASS or PASS WITH CONDITIONS with every condition resolved
+
+One invocation is one round: it never loops. The fix loop belongs to /rs-sdlc-finish-pr, which routes every `FAIL` finding and every open condition to `rust-implementer`, commits and pushes the fix, and runs the gate again on the new head; reviewers that passed run again in delta mode (`reviewed_commit..head`), reviewers that failed in full mode. A new push always invalidates the record of the old head, so the check on the new head reads a new record. Degrade paths never fake a pass: a missing reviewer verdict, requirement source or lens row is a `FAIL`.
+
+## Iteration guard
+
+`MAX_ITERATIONS=5`: the gate's round cap. The round is restated as `review-gate round <r>/5`, is stored in the record's `round` field, and the next head's record continues from the highest round of the same target, so a push never resets it. A failing round at `review-gate round 5/5`, or an invocation that would start a sixth round, ends `BLOCKED` with `iteration: 5/5 (review_gate)` and the last failing verdicts.
+
+## Failure escalation
+
+Every escalation prints the canonical block, with any log tail printed above it:
+
+```text
+=== SDLC ESCALATION ===
+stage: review-gate
+iteration: <n>/5
+exit_condition: review gate PASS on the head SHA: six reviewers, each PASS or PASS WITH CONDITIONS with every condition resolved
+status: NOT MET
+blocking_finding: <REVIEW_GATE_FAIL line | command + exit code | file:line>
+iteration_log: <one line per reviewer: "<role>: <verdict> on <sha7> -> <summary>">
+recommended_action: <the human action or the command: /rs-sdlc-finish-pr to fix and re-run, an owner decision for a PARTIAL requirement>
+=== END ===
+```
+
+Triggers, each with its `blocking_finding` and `recommended_action`:
+
+- Profile invalid → `validate-profile.sh exit 1`; `run /rs-sdlc-setup on the default branch and commit the result`.
+- The head is not the pull request's head, or tracked changes → the mismatch or the files; check out the head or commit the changes, then re-run /rs-sdlc-review-gate.
+- A `REVIEW_GATE_FAIL:` line from the check (exit 1) → the first line verbatim; run /rs-sdlc-finish-pr so `rust-implementer` fixes the findings and the failing roles run again, or record the owner decision a PARTIAL requirement needs.
+- `review_gate_check.py` exit 2 (unreadable record, bad arguments) → the command and the error line; re-run the reviewers instead of editing the record.
+- No requirement source → `no requirement source for the fr-nfr reviewer`; run /rs-sdlc-plan for the issue.
+- A reviewer that cannot start in a session or as a subagent → its role and the reason; start the missing session type, then re-run.
+- `review-gate round 5/5` failing → `iteration: 5/5 (review_gate)` with the failing roles; review the findings by hand before another run.

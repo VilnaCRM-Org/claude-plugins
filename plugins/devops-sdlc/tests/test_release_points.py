@@ -419,11 +419,12 @@ class EpicEightPointTests(unittest.TestCase):
     def test_the_real_plugin_carries_the_release_version_and_the_marketplace_agrees(
         self,
     ):
-        # Story 7.3 owns the version change: manifest and marketplace entry say 0.2.0.
+        # The review gate release owns the version change: the manifest and the
+        # marketplace entry say 0.3.0.
         data = json.loads(
             (PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(data["version"], "0.2.0")
+        self.assertEqual(data["version"], "0.3.0")
         market = json.loads(
             (PLUGIN.parents[1] / ".claude-plugin" / "marketplace.json").read_text(
                 encoding="utf-8"
@@ -530,7 +531,7 @@ class EpicEightPointTests(unittest.TestCase):
     def test_the_root_readme_row_matches_the_manifest(self):
         readme = (PLUGIN.parents[1] / "README.md").read_text(encoding="utf-8")
         self.assertIn(
-            "devops-sdlc](plugins/devops-sdlc/README.md) version 0.2.0", readme
+            "devops-sdlc](plugins/devops-sdlc/README.md) version 0.3.0", readme
         )
         self.assertNotIn("Terraspace", readme)
         data = json.loads(

@@ -16,7 +16,12 @@ preflight produce ESCALATED/HALTED. Capability detection lives in the
 | Guard breach (any stage) | iteration counter = 5 | canonical escalation block, run halts | ESCALATED |
 | Preflight FAIL / profile invalid | setup-preflight / validate-profile | abort before stage 1 with named remediation | HALTED |
 | `claude -p` non-zero / malformed JSON | ai-review-loop.sh | retry once, then count as failed iteration (never infinite) | per-loop |
+| Review gate fails at round 5 (5 rounds per PR, never reset), or `review_gate_check.py check` exits non-zero | `skills/review-gate/scripts/review_gate_check.py` | no degrade: the PR is not marked ready and the run does not report SUCCESS | ESCALATED |
 | Permission denial mid-loop | non-interactive `claude` error output | surface verbatim in escalation report; point to [permissions](permissions.md) | ESCALATED |
+
+The review gate is not a degradable capability: a missing make target is
+recorded as capability-absent in the reviewer's evidence, but a reviewer
+that cannot run is `FAIL`, never a skipped role.
 
 ## Reading the status column
 

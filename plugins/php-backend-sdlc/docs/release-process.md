@@ -57,6 +57,15 @@ freely between tags.
 
 ## Changelog
 
+### 0.2.0
+
+- Review gate: a required, blocking prerequisite of `/sdlc-finish-pr`
+  and `/sdlc`. Six isolated reviewers (FR/NFR, code, security,
+  performance, architecture, QA/ops) must pass on the head commit before
+  a PR is marked ready or a run reports SUCCESS. Adds the `review-gate`
+  skill, six `gate-*-reviewer` agents and the `/sdlc-review-gate`
+  command; the managed governance block now names the gate.
+
 ### 0.1.0
 
 - Initial plugin: 8 SDLC commands, setup/review/PR scripts with bats

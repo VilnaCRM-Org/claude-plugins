@@ -12,7 +12,7 @@ export const meta = {
     { title: 'Review', detail: 'rs-sdlc-review-panel (nested); its fixes are committed by the publish step' },
     { title: 'FR/NFR gate', detail: 'rs-sdlc-fr-nfr-review (nested) before QA, and on every GATE hand-back of rs-sdlc-pr-until-green (feature-owned gate counter, cap 3)' },
     { title: 'QA', detail: 'make start and make migrate, then qa-manual-tester over HTTP; a FAIL hands its FAIL rows to one rust-implementer round directly, no restage (QA loops, cap 2)' },
-    { title: 'Finish PR', detail: 'publish push, pull request create or update, then rs-sdlc-pr-until-green with onGate return and carry' },
+    { title: 'Finish PR', detail: 'publish push, pull request create or update, then rs-sdlc-pr-until-green with onGate return and carry; the run is finished only with the review gate evidence (six reviewers PASS on the head) that pr-until-green returns' },
   ],
 }
 
@@ -153,6 +153,9 @@ function record(what, result) {
   log(entry)
 }
 
+// The review gate evidence rs-sdlc-pr-until-green returned with a finished run.
+let reviewGate = null
+
 function row(stage, ph, iterations, met, detail) {
   stages.push({ stage, phase: ph, iterations, exit_condition: EXIT[stage], met, detail: clip(detail, 600) })
 }
@@ -181,6 +184,7 @@ function report(result) {
     pr_url: run.prUrl,
     stages: stages.map((r) => ({ ...r })),
     degrade_notes: [...degradeNotes],
+    ...(reviewGate ? { review_gate: reviewGate } : {}),
   }
 }
 
@@ -1055,8 +1059,15 @@ async function finishEntry(entry, carry) {
   addNotes(finish.degrade_notes)
   const halt = nestedVerdict(nest, finish, call.it, `ESCALATED (${counterText})`)
   if (halt) return { done: halt }
-  record(called, `${finish.result} on ${sha7(finish.head)} (${counterText})`)
-  row('finish-pr', 'Finish PR', `${counterText}; feature gate ${counters.gate}/${CAP.gate}`, finish.result === 'SUCCESS' ? 'yes' : 'yes (degraded)', `PR_URL: ${run.prUrl || `#${run.pr}`}; READY confirmed on ${sha7(finish.head)}`)
+  const gate = finish.review_gate
+  const gated = gate && typeof gate === 'object' && typeof gate.table === 'string' && gate.table.trim() && typeof gate.head === 'string' && typeof finish.head === 'string' && sha7(gate.head) === sha7(finish.head)
+  if (!gated) {
+    record(called, `${finish.result} on ${sha7(finish.head)} without a passing review gate`)
+    return { done: escalate('finish-pr', 'Finish PR', '0/5 (review_gate)', `rs-sdlc-pr-until-green returned ${finish.result} on head ${sha7(finish.head)} without a passing review gate on that head (the review gate is required before any finish step)`, `run /rs-sdlc-review-gate --pr ${run.pr} by hand, then ${finishByHand()}`) }
+  }
+  reviewGate = { round: Number.isInteger(gate.round) ? gate.round : null, head: clip(gate.head, 40), table: String(gate.table).slice(0, 4000) }
+  record(called, `${finish.result} on ${sha7(finish.head)} (${counterText}); review gate round ${reviewGate.round ?? '?'}/5 PASS`)
+  row('finish-pr', 'Finish PR', `${counterText}; feature gate ${counters.gate}/${CAP.gate}`, finish.result === 'SUCCESS' ? 'yes' : 'yes (degraded)', `PR_URL: ${run.prUrl || `#${run.pr}`}; READY confirmed on ${sha7(finish.head)}; review gate PASS`)
   return { done: report(degradeNotes.length ? 'SUCCESS-WITH-REPORT' : 'SUCCESS') }
 }
 

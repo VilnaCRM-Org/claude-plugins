@@ -18,3 +18,4 @@ postgresql.cnpg.io/v1 -- the API group version of the database cluster kinds, no
 cert-manager.io/v1 -- the API group version of the certificate kinds, not a component version
 upgrade.cattle.io/v1 -- the API group version of the upgrade plan kind, not a component version
 operator.victoriametrics.com/v1beta1 -- the API group version of the metrics operator kinds, not a component version
+review-gate/v1 -- the schema identifier of the review gate record format, not a component version

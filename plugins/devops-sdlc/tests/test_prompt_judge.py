@@ -190,26 +190,26 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaisesRegex(subject.AssessmentError, "all present"):
                 subject.expected_artifacts(root)
 
-    def test_the_real_tree_count_is_51_plus_the_retiring_components_while_present(
+    def test_the_real_tree_count_is_59_plus_the_retiring_components_while_present(
         self,
     ):
         manifest = subject.component_state.load_manifest()
         present = [(subject.PLUGIN / e["path"]).is_file() for e in manifest["retiring"]]
         self.assertIn(sum(present), (0, len(present)))
         self.assertEqual(len(present), 7)
-        self.assertEqual(subject.expected_artifacts(subject.PLUGIN), 51 + sum(present))
+        self.assertEqual(subject.expected_artifacts(subject.PLUGIN), 59 + sum(present))
 
-    def test_the_count_is_51_before_and_after_the_retirement_of_story_7_1(self):
+    def test_the_count_is_59_before_and_after_the_retirement_of_story_7_1(self):
         manifest = subject.component_state.load_manifest()
         root = Path(self.temp.name) / "tree"
         for entry in manifest["additions"]:
             (root / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
             (root / entry["path"]).write_text("x")
-        self.assertEqual(subject.expected_artifacts(root), 51)
+        self.assertEqual(subject.expected_artifacts(root), 59)
         for entry in manifest["retiring"]:
             (root / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
             (root / entry["path"]).write_text("x")
-        self.assertEqual(subject.expected_artifacts(root), 51 + 7)
+        self.assertEqual(subject.expected_artifacts(root), 59 + 7)
 
     def test_the_judge_artifact_list_names_the_new_components_and_no_removed_one(self):
         listed = json.loads(
@@ -221,7 +221,7 @@ class InventoryTests(unittest.TestCase):
         }
         self.assertEqual(
             {kind: len(paths) for kind, paths in final.items()},
-            {"commands": 8, "agents": 10, "skills": 31, "guides": 2},
+            {"commands": 9, "agents": 16, "skills": 32, "guides": 2},
         )
         retiring = {
             entry["path"]
@@ -299,9 +299,9 @@ class InventoryTests(unittest.TestCase):
             )
         } - retiring
         self.assertEqual(found, expected)
-        self.assertEqual(len(expected), 8 + 10 + 31 + 2)
+        self.assertEqual(len(expected), 9 + 16 + 32 + 2)
 
-    def test_expected_artifacts_reach_51_once_the_eleven_epic_8_skills_are_on_disk(
+    def test_expected_artifacts_reach_59_once_epic_8_and_the_gate_are_on_disk(
         self,
     ):
         manifest = subject.component_state.load_manifest()
@@ -309,11 +309,11 @@ class InventoryTests(unittest.TestCase):
         for entry in manifest["additions"]:
             (root / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
             (root / entry["path"]).write_text("x")
-        self.assertEqual(subject.expected_artifacts(root), 51)
+        self.assertEqual(subject.expected_artifacts(root), 59)
         eleven = [e for e in manifest["additions"] if e["epic"] == 8]
         self.assertEqual(len(eleven), 11)
         (root / eleven[0]["path"]).unlink()
-        self.assertEqual(subject.expected_artifacts(root), 50)
+        self.assertEqual(subject.expected_artifacts(root), 58)
 
     def test_snapshot_bounds_hold_the_derived_budget_with_headroom(self):
         self.assertEqual(subject.MAX_SNAPSHOT_BYTES, 6_500_000)

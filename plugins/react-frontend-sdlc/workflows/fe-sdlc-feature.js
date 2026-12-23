@@ -1,9 +1,9 @@
 export const meta = {
   name: 'fe-sdlc-feature',
   description:
-    'The full frontend SDLC for one planned feature: validate the profile, resolve the issue and specs bundle, implement the stories with parallel react-implementer agents, run the review panel, run the BMAD FR/NFR review gate against the specs bundle, QA the running app, open or update the PR, then drive it to green with the AI reviewers — bounded at every stage, resumable from the artifacts that already exist',
+    'The full frontend SDLC for one planned feature: validate the profile, resolve the issue and specs bundle, implement the stories with parallel react-implementer agents, run the review panel, run the BMAD FR/NFR review gate against the specs bundle, QA the running app, open or update the PR, then drive it to green with the AI reviewers and the six-reviewer review gate — bounded at every stage, resumable from the artifacts that already exist',
   whenToUse:
-    'When a task already has a GitHub issue and a specs/<slug>/ planning chain (or you accept the plugin generating them) and you want the whole loop run unattended, ending in a PR that CI, the mandatory BMAD FR/NFR gate (green on the final head) and the AI reviewers have approved.',
+    'When a task already has a GitHub issue and a specs/<slug>/ planning chain (or you accept the plugin generating them) and you want the whole loop run unattended, ending in a PR that CI, the mandatory BMAD FR/NFR gate (green on the final head), the AI reviewers and the six-reviewer review gate have approved.',
   phases: [
     { title: 'Setup check', detail: 'validate-profile.sh + setup-preflight.sh' },
     { title: 'Resolve plan', detail: 'issue, specs/<slug>/, stories' },
@@ -238,13 +238,27 @@ try {
   return escalate('finish-pr', '-', `nested workflow unavailable: ${e?.message || e}`, `run /react-frontend-sdlc:fe-sdlc-pr-until-green ${pr.pr} by hand`)
 }
 if (!finish || finish.result === 'ESCALATED') return escalate('finish-pr', '-', 'pr-until-green escalated', 'read its escalation block above', { finish })
+if (finish.review_gate?.result !== 'PASS' || finish.review_gate?.check_exit !== 0) return escalate('finish-pr', '-', 'review gate PASS missing from pr-until-green — the review gate is mandatory before SUCCESS', 'run the review-gate skill (/fe-sdlc-review-gate) on the PR head, then re-run', { finish })
 degradeNotes.push(...(finish.degrade_notes || []))
+
+// Only validated shapes reach the result: never the raw gate reply, never a
+// security finding's text.
+const GATE_ROLES = ['fr-nfr', 'code', 'security', 'performance', 'architecture', 'qa-ops']
+function safeFailing(rg) {
+  const lines = (rg?.failing || [])
+    .filter((l) => typeof l === 'string' && new RegExp(`^REVIEW_GATE_FAIL: (${GATE_ROLES.join('|')}|record): [^\\n]{1,200}$`).test(l))
+    .map((l) => (l.startsWith('REVIEW_GATE_FAIL: security:') ? 'REVIEW_GATE_FAIL: security: see the local record' : l))
+  const ids = (rg?.finding_ids || []).filter((i) => typeof i === 'string' && /^(?:[a-z-]+:)?[A-Za-z0-9._-]{1,32}$/.test(i))
+  return [...lines, ...(ids.length ? [`finding ids: ${ids.join(',')}`] : [])]
+}
+const gateSummary = (rg) => ({ result: rg.result, head: rg.head, rounds: rg.rounds, check_exit: rg.check_exit, table: typeof rg.table === 'string' ? rg.table : '', failing: safeFailing(rg) })
 
 return {
   result: degradeNotes.length ? 'SUCCESS-WITH-REPORT' : 'SUCCESS',
   issue: OPTS.issue,
   specs: `specs/${OPTS.slug}/`,
   pr: pr.url || pr.pr,
+  review_gate: gateSummary(finish.review_gate),
   counters,
   degrade_notes: degradeNotes,
   journal,

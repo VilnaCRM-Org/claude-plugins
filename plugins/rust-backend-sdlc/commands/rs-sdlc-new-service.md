@@ -340,7 +340,7 @@ GitHub mode: the title check, `HOOKS: active`, `git push -u origin HEAD`, then `
 
    `gh` prints the URL; `<n>` is its last path segment. A non-zero exit → `ESCALATED` (D10), never retried in a loop. The call carries no label, reviewer or draft flag.
 6. Print `PR_URL: <url>` (the URL `gh pr create` printed, or the reused pull request's `url`) and the summary below.
-7. **Hand-off.** Read `${CLAUDE_PLUGIN_ROOT}/commands/rs-sdlc-finish-pr.md` with the Read tool and follow its procedure with `--pr <n>` and this hand-off: `ISSUE_NUMBER: <N>`, `SPECS_DIR: none` (the bootstrap has no planning bundle), QA verdict not recorded, this run's targets-run list, and the counters `finish-pr=A0.B0.C0.W0.R0`. From here the finish-pr counters and its exit rules apply; its report and its `## Status:` line end the run.
+7. **Hand-off.** Read `${CLAUDE_PLUGIN_ROOT}/commands/rs-sdlc-finish-pr.md` with the Read tool and follow its procedure with `--pr <n>` and this hand-off: `ISSUE_NUMBER: <N>`, `SPECS_DIR: none` (the bootstrap has no planning bundle), QA verdict not recorded, this run's targets-run list, and the counters `finish-pr=A0.B0.C0.W0.R0`. From here the finish-pr counters and its exit rules apply; its report and its `## Status:` line end the run. The bootstrap pull request is therefore finished only when the review gate of that procedure passes on its head (`## Status: ALL-GREEN` or `SKIPPED-NO-CI` is never printed before it).
 
 ### Summary and handles
 

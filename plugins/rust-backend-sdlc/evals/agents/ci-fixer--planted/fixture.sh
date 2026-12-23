@@ -48,7 +48,11 @@ jobs:
       - run: make unit-tests
 YML
 printf '## Required status checks\n\n| Check name | Gate |\n| --- | --- |\n| Tests and coverage | G11 |\n' > docs/repository-settings.md
-printf '| Gate | Target | Passing run | Negative test (Bats file) |\n| --- | --- | --- | --- |\n| G11 | `unit-tests` | exit 0 | none |\n' > docs/make-targets.md
+cat > docs/make-targets.md <<'EOF'
+| Gate | Target | Passing run | Negative test (Bats file) |
+| --- | --- | --- | --- |
+| G11 | `unit-tests` | exit 0 | none |
+EOF
 printf 'help:\n\t@echo "unit-tests  run the unit tests"\n\nunit-tests:\n\t@grep -q "50" src/totals.rs || { echo "test totals::rounds_half_up FAILED: left 2, right 3"; exit 1; }\n\t@echo "test result: ok"\n' > Makefile
 printf 'pub fn round_half_up(cents: u64) -> u64 {\n    cents / 100\n}\n\n#[cfg(test)]\nmod tests;\n' > src/totals.rs
 printf 'use super::round_half_up;\n\n#[test]\nfn rounds_half_up() {\n    assert_eq!(round_half_up(250), 3);\n}\n' > src/totals/tests.rs

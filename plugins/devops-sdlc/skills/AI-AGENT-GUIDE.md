@@ -5,7 +5,7 @@ reviewers and QA remain independent. Preserve other agents' edits.
 
 ## Complete inventory
 
-The inventory lists the 31 target skills, one folder each. The [decision guide](SKILL-DECISION-GUIDE.md) holds the triage verdict of each row.
+The inventory lists the 32 target skills, one folder each. The [decision guide](SKILL-DECISION-GUIDE.md) holds the triage verdict of each row.
 
 - [alert-path](alert-path/SKILL.md) — Use when the alert-bridge, the flag-kill.yml workflow, the k6 probe Jobs, the Better Stack and Slack routes or the out-of-cluster watchdog change (C-24, C-28). NOT for the metrics, logs and rule stack that the alerts read (use observability-stack), nor for flag files and the ladder (use feature-flags).
 - [backup-recovery](backup-recovery/SKILL.md) — Use when assessing database backups, restore drills, RPO and RTO or disaster recovery of the cluster data. NOT for the etcd snapshots and cluster-reset restore (use cluster-operations), the CloudNativePG chart itself (use postgres-platform) or a schema change (use zero-downtime-database).
@@ -36,6 +36,7 @@ The inventory lists the 31 target skills, one folder each. The [decision guide](
 - [postgres-platform](postgres-platform/SKILL.md) — Use when the CloudNativePG operator, the cluster pg, the PgBouncer Pooler, or the pgBackRest plugin with its R2 archive, point-in-time recovery, restore drills change (C-29, C-30, C-31). NOT for a schema migration or zero-downtime column change (use zero-downtime-database), nor for backup policy and RPO review of an estate (use backup-recovery).
 - [progressive-delivery](progressive-delivery/SKILL.md) — Use when a change must reach test or prod by canary, when a Rollout, an AnalysisTemplate or a platform add-on pin changes, or when deciding the order of an infrastructure change. Use feature-flags for exposure of behaviour and gitops-promotion for the release write path.
 - [python-pulumi](python-pulumi/SKILL.md) — Use when a Python Pulumi program, its tests, its policy pack or its offline validation changes, or when a preview artifact must be read. Pulumi (Python) is the only infrastructure engine. Use contabo-hosting for the hosting program and security-iam for the provider scope.
+- [review-gate](review-gate/SKILL.md) — Use when a task or pull request is about to finish and must first pass the shared six-reviewer gate - required before any finish step, close-out record, ready-for-review mark or DONE report. Runs the FR/NFR, code, security, performance, architecture and QA/ops reviewers in isolated sessions on the head commit, loops fixes through the implementer until all six pass or five rounds end as BLOCKED, and proves the result with review_gate_check.py. Not for writing requirements or for fixing findings (use the implementer agent).
 - [security-iam](security-iam/SKILL.md) — Use when the hosting scope, RBAC, a NetworkPolicy, Pod Security Standards, an admission policy, an image signature, a secret, IAM or OIDC trust, privileged CI permissions or an ingress changes, or when a resource type outside the allowed providers appears in a program or a preview.
   Use supply-chain for images and signatures in depth and python-pulumi for the program itself.
 - [supply-chain](supply-chain/SKILL.md) — Use when an image, a chart, a signature, an admission policy or a Secret changes, or when a render set holds a non-GHCR reference, a tag-only image or a plain Secret. Use gitops-promotion for the write path and security-iam for RBAC and ingress.
@@ -53,25 +54,27 @@ The inventory lists the 31 target skills, one folder each. The [decision guide](
 - `ci-fixer`: minimal current-head CI repairs with regression tests.
 - `pr-comment-resolver`: paginated current-code review reconciliation.
 - `sdlc-orchestrator`: the stage machine of one issue, ending in one posted result record.
+- `gate-fr-nfr-reviewer`, `gate-code-reviewer`, `gate-security-reviewer`, `gate-performance-reviewer`, `gate-architecture-reviewer` and `gate-qa-ops-reviewer`: the six read-only reviewers of the review-gate skill, each run on its own on the head commit. Their findings go to `platform-implementer`.
 
 ## Cycle and flows
 
-One cycle serves every change: plan, implement, static gates, runtime QA, independent review, delivery, finish. `do-sdlc` runs the whole cycle; `do-sdlc-setup`, `do-sdlc-issue`, `do-sdlc-plan`, `do-sdlc-implement`, `do-sdlc-qa`, `do-sdlc-review` and `do-sdlc-finish-pr` run one step each.
+One cycle serves every change: plan, implement, static gates, runtime QA, independent review, delivery, finish. `do-sdlc` runs the whole cycle; `do-sdlc-setup`, `do-sdlc-issue`, `do-sdlc-plan`, `do-sdlc-implement`, `do-sdlc-qa`, `do-sdlc-review`, `do-sdlc-review-gate` and `do-sdlc-finish-pr` run one step each.
 
 1. Plan: pick the delivery scale with `scale_select.py`, read the components with `component_catalog.py`, and write the stories with bmad-autonomous-planning. Each story names its rollout, flag, migration and contract artifacts.
 2. Implement: `platform-implementer` changes the chart, the values and the tests of the selected target; `ci-fixer` repairs failing checks of the current head; `pr-comment-resolver` reconciles review threads.
 3. Static gates: k8s-static-gates runs G1 to G8 through `qa_gates.py`; `contract_check.py`, `migration_lint.py` and `flag_files.py` check the contract, the database files and the flag files.
 4. Runtime QA: k8s-qa runs the rows R1 to R4 and RS on the local cluster of local-stack (`k8s-qa-tester`); `addon_proof.py`, `datatier_proof.py` and `pipeline_proof.py` prove the add-ons, the data tier and the observability pipeline.
 5. Review: `k8s-quality-reviewer`, `rollout-safety-reviewer`, `security-reviewer` and `fr-nfr-reviewer` review independently; `fr_nfr_gate.py` sets the status of a service or platform-repository pull request.
-6. Delivery: progressive-delivery, feature-flags and gitops-promotion carry the change to test and prod by canary; `analysis_dryrun.py` replays the rollout analysis offline.
+6. Review gate: before any finish step, the review-gate skill puts the head commit through the six independent gate reviewers and `review_gate_check.py` proves the result; a failing check blocks the pull request and the result record, and a new push invalidates it.
+7. Delivery: progressive-delivery, feature-flags and gitops-promotion carry the change to test and prod by canary; `analysis_dryrun.py` replays the rollout analysis offline.
 
 ### Code change
 
-A change to a service chart, a flag file or a database file: steps 1 to 5, then step 6 through the pull request, never a direct cluster write. The skills are helm-chart-conventions, feature-flags, zero-downtime-database and supply-chain.
+A change to a service chart, a flag file or a database file: steps 1 to 6, then step 7 through the pull request, never a direct cluster write. The skills are helm-chart-conventions, feature-flags, zero-downtime-database and supply-chain.
 
 ### API change
 
-A change to a route, a metric name, a label or a port, which the platform contract names: run `contract_check.py` first, take the rule from platform-contract, expand the consumers before the provider changes (zero-downtime-database for stored data), then follow steps 3 to 6.
+A change to a route, a metric name, a label or a port, which the platform contract names: run `contract_check.py` first, take the rule from platform-contract, expand the consumers before the provider changes (zero-downtime-database for stored data), then follow steps 3 to 7.
 
 ### Architecture change
 
@@ -121,7 +124,8 @@ configuration outside the candidate checkout, and record their authority:
 - `TRUST_HASHES_FILE`: the absolute path of a host-held file outside the plugin
   directory. Each line is a lowercase SHA-256 of a file, two spaces and the path
   of that file relative to the plugin directory. It lists `.claude-plugin/plugin.json`,
-  `THIRD_PARTY_NOTICES.md`, every `scripts/*.py` and every file of `contract/`,
+  `THIRD_PARTY_NOTICES.md`, every `scripts/*.py`, the review gate checker
+  `skills/review-gate/scripts/review_gate_check.py` and every file of `contract/`,
   and nothing else. Fix it from that trusted source or reviewed commit blobs
   before reading candidate files; an observed candidate hash alone is not authority.
 
@@ -209,7 +213,11 @@ def walk(directory, name):
 
 
 def tree(root):
-    found = [".claude-plugin/plugin.json", "THIRD_PARTY_NOTICES.md"]
+    found = [
+        ".claude-plugin/plugin.json",
+        "THIRD_PARTY_NOTICES.md",
+        "skills/review-gate/scripts/review_gate_check.py",
+    ]
     for folder, only_python in (("scripts", True), ("contract", False)):
         child = open_directory([folder], root)
         try:
@@ -539,6 +547,11 @@ Use the assigned agent name, or `caller` when undelegated. Budget belongs to
 at count zero. Reassignment cannot obtain another counter. Conflicting records,
 malformed/noncanonical keys or agent changes are BLOCKED without rewriting history.
 Never infer migration, merge counts or reset budgets.
+Review-gate rule (not a merge of counts): the ledger `target` of stage `review-gate` is always
+`branch <name>` (the head branch), an identity that does not change when the pull request is created,
+so rounds spent before the pull request carry on with no restart and the cap of five cannot be bypassed.
+The gate record's own `target` field is `PR #<n>` once the pull request exists, else `branch <name>`, and
+its `round` equals the count reserved under that branch key. A passing record for the head reserves nothing.
 
 This caller-executed Python 3 stdlib package is not a `devops.py` subcommand.
 Inspect every file in `$DEVOPS_PLUGIN_ROOT/tests/ledger_reference/` and its matching

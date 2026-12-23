@@ -518,3 +518,57 @@ class Hygiene(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewGateWiring(unittest.TestCase):
+    """The team lead and the orchestrator agent require the gate before SUCCESS."""
+
+    CHECK = (
+        'review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/'
+        '$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"'
+    )
+
+    def test_the_result_step_runs_the_check_before_it_writes_the_facts(self) -> None:
+        text = _read(COMMAND)
+        step = re.split(r"(?m)^5\. ", text)[1].split("\n6. ")[0]
+        self.assertIn(
+            '"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/'
+            + self.CHECK,
+            step,
+        )
+        flat = re.sub(r"\s+", " ", step)
+        self.assertLess(
+            flat.index("review_gate_check.py"), flat.index("Write the facts")
+        )
+        self.assertIn("Never write `SUCCESS` for such a run", flat)
+        self.assertIn("the gate `review-gate` with outcome `passed`", flat)
+        self.assertIn("return to stage 6", flat)
+
+    def test_success_needs_the_gate_in_the_command_and_the_loop_doc(self) -> None:
+        flat = _flat(COMMAND)
+        self.assertIn(
+            "exit strings of stages 1 to 6 all held for that head and the review gate "
+            "check exited 0 on it",
+            flat,
+        )
+        self.assertIn("blocking prerequisite of a `SUCCESS` record", flat)
+        self.assertIn("review-gate", _flat(LOOP))
+        self.assertIn("`review-gate`", _flat(LOOP))
+        self.assertIn("never reset", _flat(LOOP))
+
+    def test_the_orchestrator_agent_requires_the_gate(self) -> None:
+        flat = _flat(AGENT)
+        self.assertIn("The review gate is required before the run may finish", flat)
+        self.assertIn('review_gate_check.py" check --record', _read(AGENT))
+        self.assertIn("a non-zero exit is BLOCKED, never `SUCCESS`", flat)
+        self.assertIn("the fifth failing round ends the run `ESCALATED`", flat)
+        self.assertIn("lists the gate `review-gate` as `passed`", flat)
+        for role in (
+            "gate-fr-nfr-reviewer",
+            "gate-code-reviewer",
+            "gate-security-reviewer",
+            "gate-performance-reviewer",
+            "gate-architecture-reviewer",
+            "gate-qa-ops-reviewer",
+        ):
+            self.assertIn(role, flat)

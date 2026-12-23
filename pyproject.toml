@@ -38,6 +38,8 @@ include = [
     "tools/plugin-evals/**/*.py",
     "tools/security-audit-validation/**/*.py",
     "plugins/devops-sdlc/**/*.py",
+    "shared/review-gate/**/*.py",
+    "tools/review-gate/**/*.py",
 ]
 
 [tool.ruff.lint]

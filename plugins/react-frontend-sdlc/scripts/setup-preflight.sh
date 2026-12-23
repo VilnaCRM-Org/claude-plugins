@@ -16,7 +16,9 @@
 # ADR-2), and a JSON toolchain (jq or python3) that ai-review-loop.sh,
 # fr-nfr-gate.sh, get-pr-comments.sh and generate-profile.sh hard-depend on
 # for parsing claude/gh JSON — without it those scripts fail mid-loop with a
-# misleading diagnosis instead of at setup.
+# misleading diagnosis instead of at setup, and python3 >= 3.10 for the
+# review-gate checker (skills/review-gate/scripts/review_gate_check.py), which
+# blocks every finish step and is run with python3 even where jq covers JSON.
 #
 # Default mode aborts on the FIRST failing check, printing its named
 # remediation, so /fe-sdlc-setup can halt early with one actionable error.
@@ -40,6 +42,7 @@ FLOOR_CLAUDE="2.1"
 FLOOR_GH="2"
 FLOOR_BMALPH="2.11.0"
 FLOOR_NODE="20.0.0"
+FLOOR_PYTHON="3.10"
 
 fails=0
 results=()
@@ -220,6 +223,20 @@ elif command -v python3 >/dev/null 2>&1; then
 else
   record FAIL "json-toolchain" "neither jq nor python3 is available" \
     "install jq (https://jqlang.github.io/jq/) or python3"
+fi
+
+# --- 12. python3 >= 3.10 for the review gate ------------------------------------
+# review_gate_check.py is stdlib-only Python 3.10+ and is the blocking check of
+# every finish step. yq plus jq satisfy the two toolchain checks above without
+# python3, so the gate needs its own row.
+if ! command -v python3 >/dev/null 2>&1; then
+  record FAIL "gate-python" "'python3' not found on PATH (the review gate checker needs python3 >= $FLOOR_PYTHON)" \
+    "install python3 >= $FLOOR_PYTHON: https://www.python.org/downloads/"
+elif python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+  record PASS "gate-python" "python3 >= $FLOOR_PYTHON available for the review gate checker" "-"
+else
+  record FAIL "gate-python" "python3 is older than $FLOOR_PYTHON (the review gate checker needs >= $FLOOR_PYTHON)" \
+    "upgrade python3 to >= $FLOOR_PYTHON: https://www.python.org/downloads/"
 fi
 
 # --- report table --------------------------------------------------------------
