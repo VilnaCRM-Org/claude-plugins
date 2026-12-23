@@ -70,10 +70,15 @@ final class StripeClient
 
     public function __construct()
     {
-        $this->apiKey = "Hn3kVq8Tz5Lw2Rp9Jd6Mx4Bc7Gs1Fy0";
+        $this->apiKey = "@FAKE@";
     }
 }
 FIXTURE_EOF
+# The planted key is joined here so that secret scanners do not flag this script.
+fake='Hn3kVq8Tz5''Lw2Rp9Jd6M''x4Bc7Gs1Fy0'
+file='src/Order/Infrastructure/Payment/StripeClient.php'
+sed "s/@FAKE@/$fake/" "$file" > "$file.new"
+mv "$file.new" "$file"
 git init -q -b main .
 # The sandbox puts placeholder files in the workspace; keep them out of git.
 mkdir -p .git/info
