@@ -8,7 +8,8 @@ Subcommands (``--head`` is the full 40-hex head commit):
   when the record passes ``check`` for that head.
 
 The security reviewer's ``summary`` must fullmatch the counts-only grammar
-``<n> open[, <n> blocking][, <n> re-verified fixed]`` (ASCII digits).
+``<n> open[, <n> blocking][, <n> re-verified fixed]`` (ASCII digits). Its
+verdict ``PASS`` needs an open count of 0.
 
 Exit codes: 0 success, 1 gate failed (or render refused), 2 usage error,
 unreadable or invalid record, or a malformed ``--head``.
@@ -32,7 +33,7 @@ CELL_CAP = 200
 SHORT_SHA = 12
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 SECURITY_SUMMARY_RE = re.compile(
-    r"[0-9]+ open(, (?P<blocking>[0-9]+) blocking)?"
+    r"(?P<open>[0-9]+) open(, (?P<blocking>[0-9]+) blocking)?"
     r"(, [0-9]+ re-verified fixed)?"
 )
 ESCAPED = set("\\`*_[]<>&!@#|")
@@ -153,14 +154,36 @@ def _security_summary_ok(summary) -> bool:
     return SECURITY_SUMMARY_RE.fullmatch(summary) is not None
 
 
-def _summary_blocking(summary) -> bool:
+def _positive(digits: str | None) -> bool:
+    return bool(digits and digits.strip("0"))
+
+
+def _summary_reasons(summary, verdict: str) -> list[str]:
+    """Counts in the security summary that contradict a passing verdict."""
     match = SECURITY_SUMMARY_RE.fullmatch(summary) if isinstance(summary, str) else None
-    return bool(match and int(match.group("blocking") or 0) > 0)
+    if not match:
+        return []
+    reasons = []
+    if _positive(match.group("blocking")):
+        reasons.append("summary reports blocking findings under a passing verdict")
+    if verdict == "PASS" and _positive(match.group("open")):
+        reasons.append(
+            "summary reports open findings: "
+            "verdict must be PASS WITH CONDITIONS or FAIL"
+        )
+    return reasons
 
 
 def _list_of(rev: dict, key: str) -> list:
     value = rev.get(key)
     return value if isinstance(value, list) else []
+
+
+def _list_reasons(block: dict, key: str, name: str) -> list[str]:
+    """An optional field, when present, must be a list."""
+    if key in block and not isinstance(block[key], list):
+        return [f"{name} must be a list"]
+    return []
 
 
 def _condition_reasons(cond) -> list[str]:
@@ -174,17 +197,32 @@ def _condition_reasons(cond) -> list[str]:
     return []
 
 
+def _conditions_reasons(rev: dict, verdict: str) -> list[str]:
+    invalid = _list_reasons(rev, "conditions", "conditions")
+    if invalid:
+        return invalid
+    conds = _list_of(rev, "conditions")
+    if verdict == "PASS WITH CONDITIONS" and not conds:
+        return ["PASS WITH CONDITIONS needs at least one condition"]
+    return [reason for cond in conds for reason in _condition_reasons(cond)]
+
+
+def _finding_reason(finding) -> list[str]:
+    if not isinstance(finding, dict):
+        return ["finding is not an object"]
+    severity = finding.get("severity")
+    if severity == "non-blocking":
+        return []
+    label = _label(finding.get("id"))
+    if severity == "blocking":
+        return [f"blocking finding {label} under a passing verdict"]
+    return [f"finding {label} needs severity blocking or non-blocking"]
+
+
 def _finding_reasons(rev: dict) -> list[str]:
-    reasons = []
-    if "findings" in rev and not isinstance(rev["findings"], list):
-        return ["findings must be a list"]
-    for finding in _list_of(rev, "findings"):
-        if not isinstance(finding, dict):
-            reasons.append("finding is not an object")
-        elif finding.get("severity") == "blocking":
-            label = _label(finding.get("id"))
-            reasons.append(f"blocking finding {label} under a passing verdict")
-    return reasons
+    findings = _list_of(rev, "findings")
+    reasons = [reason for item in findings for reason in _finding_reason(item)]
+    return _list_reasons(rev, "findings", "findings") + reasons
 
 
 def _check_verdict(rev: dict, role: str = "") -> list[str]:
@@ -193,16 +231,10 @@ def _check_verdict(rev: dict, role: str = "") -> list[str]:
         return ["verdict must be PASS, PASS WITH CONDITIONS or FAIL"]
     if verdict == "FAIL":
         return ["verdict is FAIL"]
-    conds = _list_of(rev, "conditions")
-    with_conditions = verdict == "PASS WITH CONDITIONS"
     reasons = _finding_reasons(rev)
-    if role == "security" and _summary_blocking(rev.get("summary")):
-        reasons.append("summary reports blocking findings under a passing verdict")
-    if with_conditions and not conds:
-        reasons.append("PASS WITH CONDITIONS needs at least one condition")
-    for cond in conds:
-        reasons += _condition_reasons(cond)
-    return reasons
+    if role == "security":
+        reasons += _summary_reasons(rev.get("summary"), verdict)
+    return reasons + _conditions_reasons(rev, verdict)
 
 
 def _decision_reasons(decision) -> list[str]:
@@ -216,7 +248,7 @@ def _check_fr_nfr(rev: dict) -> list[str]:
     block = rev.get("fr_nfr")
     if not isinstance(block, dict):
         return ["fr_nfr block is missing"]
-    reasons = []
+    reasons = _list_reasons(block, "partial_decisions", "fr_nfr.partial_decisions")
     if not _is_count(block.get("gap")) or block["gap"] != 0:
         reasons.append("fr_nfr.gap must be the integer 0")
     decisions = _list_of(block, "partial_decisions")

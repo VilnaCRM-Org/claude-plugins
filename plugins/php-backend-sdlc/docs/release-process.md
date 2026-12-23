@@ -51,8 +51,8 @@ freely between tags.
    php-backend-sdlc` passes on the commit to be tagged.
 2. `plugin.json` version bumped per the semver rules above.
 3. Changelog entry appended below.
-4. Tag `php-backend-sdlc-vX.Y.Z` pushed (manifest-validate asserts the
-   version match).
+4. Tag `php-backend-sdlc-vX.Y.Z` pushed; the tag build's
+   `manifest-validate` (version match) and `eval-record` jobs must pass.
 5. Past the pin trigger: marketplace `ref`/`sha` updated to the new
    tag.
 

@@ -23,9 +23,10 @@ rejects any `plugin.json` whose `version` fails
 ## Tags
 
 Tag format: `react-frontend-sdlc-vX.Y.Z`. Each plugin owns its own tag
-namespace in this shared marketplace repo — `php-backend-sdlc-v*` and
-`react-frontend-sdlc-v*` are the two push-tag globs the CI workflow
-listens on — so a tag maps to exactly one plugin. On tag builds the
+namespace in this shared marketplace repo — the CI workflow listens on
+four push-tag globs, `php-backend-sdlc-v*`, `react-frontend-sdlc-v*`,
+`devops-sdlc-v*` and `rust-backend-sdlc-v*` — so a tag maps to exactly
+one plugin. On tag builds the
 `manifest-validate` job derives the plugin from the tag prefix
 (`${TAG%-v*}`) and the version from the `-vX.Y.Z` suffix
 (`${TAG##*-v}`), then asserts the tag version equals that plugin's
@@ -130,8 +131,8 @@ a gate a prior release enforced.
 4. `quality.*` defaults unchanged or tightened only — never relaxed.
 5. Changelog entry appended below.
 6. Tag `react-frontend-sdlc-vX.Y.Z` created with
-   `claude plugin tag react-frontend-sdlc` and pushed (the
-   `manifest-validate` release gate asserts the version match).
+   `claude plugin tag react-frontend-sdlc` and pushed; the tag build's
+   `manifest-validate` (version match) and `eval-record` jobs must pass.
 7. Past the pin trigger: marketplace `ref`/`sha` updated to the new
    tag.
 

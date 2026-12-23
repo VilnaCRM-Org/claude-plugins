@@ -30,8 +30,8 @@ directory, so it is never committed or pushed.
 | `verdict` | string | yes | Exactly `PASS`, `PASS WITH CONDITIONS` or `FAIL` |
 | `summary` | string | yes | One line for the public table (escaped and capped at 200 characters when rendered). For `security`: counts only, see Security summary |
 | `evidence` | string | yes | Private evidence: where and how the reviewer verified. Never rendered |
-| `conditions` | array | when verdict is `PASS WITH CONDITIONS` | At least one condition (below) |
-| `findings` | array | no | Findings behind a `FAIL` or a condition; kept for the fix loop. A finding with `severity` `blocking` fails the gate under `PASS` and `PASS WITH CONDITIONS` |
+| `conditions` | array | when verdict is `PASS WITH CONDITIONS` | At least one condition (below). When present under a passing verdict it must be an array |
+| `findings` | array | no | Findings behind a `FAIL` or a condition; kept for the fix loop. When present under a passing verdict it must be an array, and every finding's `severity` must be exactly `blocking` or `non-blocking`; `blocking` fails the gate under `PASS` and `PASS WITH CONDITIONS` |
 | `reviewed_commit` | string | in delta mode | Full 40-hex commit the earlier verdict covered; the delta is `reviewed_commit..commit` |
 | `fr_nfr` | object | for `fr-nfr` only | Requirement counts (below) |
 
@@ -43,8 +43,8 @@ unknown role) appear only if they fullmatch `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`,
 else as `?`.
 
 `fr_nfr` is `{"ready": 18, "partial": 1, "gap": 0, "partial_decisions": [...]}`.
-`gap` must be the integer `0`, `partial` must equal the number of
-`partial_decisions`, and each decision is `{"id": "NFR-4", "owner": "@maintainer",
+`gap` must be the integer `0`, `partial_decisions`, when present, must be an
+array, `partial` must equal the number of `partial_decisions`, and each decision is `{"id": "NFR-4", "owner": "@maintainer",
 "decision": "..."}` with all three fields non-empty.
 
 ## Routing table
@@ -72,7 +72,9 @@ The `security` reviewer's `summary` must fullmatch this counts-only grammar
 ```
 
 Examples: `0 open`, `2 open, 1 blocking`, `0 open, 3 re-verified fixed`. Prose,
-reordered clauses or any extra text fail the check. A summary with `blocking` above 0 fails the check under `PASS` or
+reordered clauses or any extra text fail the check. `PASS` needs an open count of
+0; with open above 0 the verdict must be `PASS WITH CONDITIONS` or `FAIL`. A
+summary with `blocking` above 0 fails the check under `PASS` or
 `PASS WITH CONDITIONS`, so `2 open, 1 blocking` is valid only with `FAIL`.
 
 ## Rounds

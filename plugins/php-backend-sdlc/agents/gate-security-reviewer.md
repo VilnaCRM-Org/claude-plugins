@@ -27,8 +27,8 @@ Use the plugin's own skills: open [references/plugin-lenses.md](../skills/review
 Verdict rules:
 
 - `PASS`: no open finding, and every earlier finding re-verified fixed.
-- `PASS WITH CONDITIONS`: only low-risk items, each a checkable condition.
-- `FAIL`: any open vulnerability or any earlier finding not re-verified fixed.
+- `PASS WITH CONDITIONS`: only low-risk items are open; each is counted as open in `summary` and listed as a checkable condition.
+- `FAIL`: any other open vulnerability, or any earlier finding that is neither re-verified fixed nor covered by such a condition.
 
 ## Inputs
 

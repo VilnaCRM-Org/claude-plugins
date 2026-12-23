@@ -24,13 +24,15 @@ plugin-owned `gate-*.md`, are not managed.
 
 1. Edit the file here under `shared/review-gate/`.
 2. Run `python3 tools/review-gate/sync.py --write`.
-3. Run `python3 tools/plugin-evals/run_suite.py --changed` and commit the
-   updated records of every affected plugin: one shared edit changes the synced
-   copies in all four plugins. While no eval cases exist, nothing is selected.
-4. Run `python3 tools/review-gate/sync.py --check` and the tests
-   (`python3 -m unittest discover -s tools/review-gate/tests`).
-5. Commit the shared change and every synced copy together. CI runs the same
-   check and the tests and fails on any drift.
+3. Run `python3 tools/review-gate/sync.py --check` and the unit tests
+   (`python3 -m unittest discover -s tools/review-gate/tests`). Both are free.
+4. Run the evals: `python3 tools/plugin-evals/run_suite.py --changed` while
+   editing, and once before the pull request is marked ready
+   `python3 tools/plugin-evals/run_suite.py --plugin <name> --core` for each
+   affected plugin (all four for a shared edit). Nothing is selected while no
+   eval cases exist.
+5. Make ONE commit of the shared change, every synced copy and the updated
+   records. CI runs the same check and the tests and fails on any drift.
 
 ## The one plugin-owned file
 

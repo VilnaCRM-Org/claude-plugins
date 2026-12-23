@@ -7,6 +7,7 @@ Claude Code plugin marketplace for VilnaCRM engineering automation.
 ```bash
 claude plugin marketplace add VilnaCRM-Org/claude-plugins
 claude plugin install php-backend-sdlc@vilnacrm-plugins
+claude plugin install react-frontend-sdlc@vilnacrm-plugins
 claude plugin install rust-backend-sdlc@vilnacrm-plugins
 claude plugin install devops-sdlc@vilnacrm-plugins
 ```
@@ -28,6 +29,7 @@ plugins/<name>/                   # one directory per plugin
 shared/review-gate/               # single source of the shared reviewer gate
 tools/                            # repository tooling (review-gate sync, plugin quality, plugin evals, security-audit validation)
 docs/superpowers/specs/           # design documents
+specs/autonomous/                 # planning artifacts and specifications, one directory per effort
 ```
 
 ## Contributing

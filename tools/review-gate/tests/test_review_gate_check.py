@@ -181,8 +181,16 @@ class CheckFailTests(CliCase):
         self.assert_fails(rec, "code", "needs at least one condition")
 
     def test_conditions_not_a_list(self):
-        rec = self.mutate("code", verdict="PASS WITH CONDITIONS", conditions="x")
-        self.assert_fails(rec, "code", "needs at least one condition")
+        for verdict in ("PASS", "PASS WITH CONDITIONS"):
+            for value in ("x", "", 0, None, {}, {"id": "C1"}):
+                with self.subTest(verdict=verdict, value=value):
+                    rec = self.mutate("code", verdict=verdict, conditions=value)
+                    self.assert_fails(rec, "code", "conditions must be a list")
+
+    def test_absent_conditions_pass(self):
+        rec = record()
+        del rec["reviewers"][1]["conditions"]
+        self.assertEqual(self.check(rec)[0], 0)
 
     def test_condition_unresolved(self):
         rec = self.mutate(
@@ -320,8 +328,21 @@ class CheckFailTests(CliCase):
 
     def test_fr_nfr_decisions_not_list(self):
         rec = record()
-        rec["reviewers"][0]["fr_nfr"]["partial_decisions"] = None
-        self.assert_fails(rec, "fr-nfr", "fr_nfr.partial must equal")
+        for partial in (0, 1):
+            for value in (None, "", "x", 0, {}):
+                with self.subTest(partial=partial, value=value):
+                    rec = record()
+                    rec["reviewers"][0]["fr_nfr"].update(
+                        partial=partial, partial_decisions=value
+                    )
+                    self.assert_fails(
+                        rec, "fr-nfr", "fr_nfr.partial_decisions must be a list"
+                    )
+
+    def test_absent_decisions_with_partial_zero_pass(self):
+        rec = record()
+        rec["reviewers"][0]["fr_nfr"] = {"ready": 3, "partial": 0, "gap": 0}
+        self.assertEqual(self.check(rec)[0], 0)
 
     def test_fr_nfr_decision_fields(self):
         rec = record()
@@ -457,6 +478,35 @@ class ProbeRuleTests(CliCase):
         self.rev(rec, "code")["findings"] = ["x"]
         self.assert_fails(rec, "code", "finding is not an object")
 
+    def test_finding_severity_must_be_an_allowed_value(self):
+        values = ("Blocking", "non_blocking", "low", "", " blocking", None, 1, [])
+        findings = [{"id": "F1", "severity": value} for value in values]
+        findings.append({"id": "F1"})
+        for verdict in ("PASS", "PASS WITH CONDITIONS"):
+            for finding in findings:
+                with self.subTest(verdict=verdict, finding=finding):
+                    rec = record()
+                    rev = self.rev(rec, "code")
+                    rev.update(verdict=verdict, findings=[finding])
+                    if verdict != "PASS":
+                        rev["conditions"] = [condition()]
+                    code, out, _ = self.check(rec)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn(
+                        "REVIEW_GATE_FAIL: code: "
+                        "finding F1 needs severity blocking or non-blocking",
+                        out.splitlines(),
+                    )
+
+    def test_severity_value_and_prose_id_never_echoed(self):
+        rec = record()
+        self.rev(rec, "code")["findings"] = [{"id": "a b", "severity": "urgent"}]
+        code, out, _ = self.check(rec)
+        self.assertEqual(code, 1, out)
+        self.assertIn("finding ? needs severity", out)
+        self.assertNotIn("urgent", out)
+        self.assertNotIn("a b", out)
+
     def test_override_reason_needs_ten_characters(self):
         for reason in ("short", "         x", None):
             with self.subTest(reason=reason):
@@ -474,9 +524,9 @@ class ProbeRuleTests(CliCase):
     def test_security_summary_grammar(self):
         good = (
             "0 open",
-            "2 open, 0 blocking",
+            "0 open, 0 blocking",
             "0 open, 3 re-verified fixed",
-            "1 open, 0 blocking, 4 re-verified fixed",
+            "00 open, 0 blocking, 4 re-verified fixed",
         )
         bad = (
             "SQLi in handler.py",
@@ -519,10 +569,29 @@ class ProbeRuleTests(CliCase):
                     out.splitlines(),
                 )
 
-    def test_security_summary_zero_blocking_passes(self):
+    def open_record(self, summary, verdict):
         rec = record()
-        self.rev(rec, "security")["summary"] = "1 open, 0 blocking"
-        self.assertEqual(self.check(rec)[0], 0)
+        rev = self.rev(rec, "security")
+        rev.update(summary=summary, verdict=verdict)
+        if verdict == "PASS WITH CONDITIONS":
+            rev["conditions"] = [condition()]
+        return rec
+
+    def test_open_findings_with_conditions_pass(self):
+        for text in ("1 open", "2 open, 0 blocking"):
+            with self.subTest(text=text):
+                rec = self.open_record(text, "PASS WITH CONDITIONS")
+                self.assertEqual(self.check(rec)[0], 0)
+
+    def test_open_findings_under_pass_fail(self):
+        for text in ("1 open", "1 open, 0 blocking", "10 open", "9" * 5000 + " open"):
+            with self.subTest(text=text[:20]):
+                self.assert_fails(
+                    self.open_record(text, "PASS"),
+                    "security",
+                    "summary reports open findings: "
+                    "verdict must be PASS WITH CONDITIONS or FAIL",
+                )
 
     def test_security_summary_non_string(self):
         rec = record()
@@ -718,7 +787,9 @@ class RenderTests(CliCase):
         sec["conditions"] = [
             {"id": "C1", "text": "rotate leaked key", "resolved": True, "evidence": "x"}
         ]
-        sec["findings"] = [{"id": "F1", "failure": "secret in log"}]
+        sec["findings"] = [
+            {"id": "F1", "severity": "non-blocking", "failure": "secret in log"}
+        ]
         text = "\n".join(self.render(rec))
         for leaked in ("SQLi", "handler.py", "OR 1=1", "rotate", "secret in log"):
             self.assertNotIn(leaked, text)

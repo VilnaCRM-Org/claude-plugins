@@ -84,10 +84,11 @@ security reviewer's private evidence stays local. The public table rendered from
 it (`render`) shows each reviewer's escaped, capped `summary` only. The security
 summary is counts-only and must fullmatch
 `<n> open[, <n> blocking][, <n> re-verified fixed]` (for example
-`0 open, 3 re-verified fixed`); prose fails the check. Escalation and `BLOCKED`
-text and any iteration log carry only `REVIEW_GATE_FAIL` lines and finding ids and
-roles, never security finding text; the implementer reads detail from the local
-record.
+`0 open, 3 re-verified fixed`); prose fails the check. A security `PASS` needs an
+open count of 0; with open above 0 the verdict is `PASS WITH CONDITIONS` or
+`FAIL`. Escalation and `BLOCKED` text and any iteration log carry only
+`REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding text;
+the implementer reads detail from the local record.
 
 ```json
 {
@@ -145,7 +146,10 @@ or `delta` (delta needs a 40-hex `reviewed_commit`), a model of the routed famil
 (the alias, or a full id such as `claude-opus-5-5`) or a
 `model_override_reason` of at least 10 characters, non-empty session, summary and
 evidence, a security summary in the counts-only grammar, `fr_nfr` only on the
-`fr-nfr` role, no `blocking` finding under `PASS` or `PASS WITH CONDITIONS`, and
+`fr-nfr` role, `conditions`, `findings` and `fr_nfr.partial_decisions` arrays when
+present, every finding `severity` exactly `blocking` or `non-blocking` and no
+`blocking` finding under `PASS` or `PASS WITH CONDITIONS`, a security `PASS` only
+with an open count of 0 and no passing verdict with a blocking count above 0, and
 every listed condition resolved with non-empty evidence (under `PASS` too).
 Condition ids, finding ids and unknown roles are echoed in `REVIEW_GATE_FAIL`
 lines only when they fullmatch `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`, else as `?`.

@@ -123,6 +123,10 @@ evidence, conditions or findings of any role.
 
 ## Rules
 
+- A passing entry uses finding `severity` `blocking` or `non-blocking` only, and
+  list fields as arrays. A security `PASS` needs `0 open`; open items need
+  `PASS WITH CONDITIONS` or `FAIL` (see
+  [the record format](references/record-format.md)).
 - A security vulnerability's details never go into a PR body, a comment or a
   commit message. Only the counts-only summary is public.
 - Private detail stays local. Escalation and `BLOCKED` text, and any iteration log

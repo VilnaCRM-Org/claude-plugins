@@ -402,8 +402,8 @@ jobs:
           uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $RG
       - name: Review gate type check and security scan
         run: |
-          SRC="shared/review-gate/skills/review-gate/scripts tools/review-gate/sync.py"
-          uvx ty@0.0.21 check $SRC
+          SRC="shared/review-gate/skills/review-gate/scripts $(ls tools/review-gate/*.py)"
+          uvx ty@0.0.21 check --error-on-warning $SRC
           uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r $SRC
       - name: Review gate tests with 100% line and branch coverage
         run: |
