@@ -22,7 +22,11 @@
     "scripts/setup-preflight.sh",
     "scripts/validate-profile.sh",
     "scripts/lib/common.sh",
-    "commands/fe-sdlc-setup.md"
+    "commands/fe-sdlc-setup.md",
+    "skills/review-gate/SKILL.md",
+    "skills/review-gate/references/plugin-lenses.md",
+    "skills/review-gate/references/record-format.md",
+    "skills/review-gate/scripts/review_gate_check.py"
   ],
   "command-fe-sdlc-finish-pr": [
     "scripts/validate-profile.sh",
@@ -30,7 +34,11 @@
     "scripts/pr-state.sh",
     "scripts/request-ai-reviews.sh",
     "scripts/lib/common.sh",
-    "commands/fe-sdlc-setup.md"
+    "commands/fe-sdlc-setup.md",
+    "skills/review-gate/SKILL.md",
+    "skills/review-gate/references/plugin-lenses.md",
+    "skills/review-gate/references/record-format.md",
+    "skills/review-gate/scripts/review_gate_check.py"
   ],
   "command-fe-sdlc-implement": [
     "scripts/validate-profile.sh",
