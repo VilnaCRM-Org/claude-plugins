@@ -144,10 +144,14 @@ def _check_container(data) -> None:
         raise GateError(f"record has a list or object with more than {MAX_ITEMS} items")
 
 
+def _file_name(path: str) -> str:
+    """The file's name, printable only: a line break cannot split an error line."""
+    return "".join(c if c.isprintable() else "?" for c in Path(path).name)
+
+
 def load_record(path: str) -> dict:
     """Read the JSON record or raise GateError naming only the record file."""
-    # Printable only, so a line break in a file name cannot split the error line.
-    name = "".join(c if c.isprintable() else "?" for c in Path(path).name)
+    name = _file_name(path)
     try:
         with Path(path).open("rb") as handle:
             raw = handle.read(MAX_BYTES + 1)
