@@ -1,6 +1,6 @@
 ---
 name: clean-architecture-llm
-description: "Building or restructuring any part of a PHP backend that calls a language model: a new model or provider integration, prompts and prompt templates, parsing model answers, tool or agent orchestration, AI review automation, switching providers, or testing such code without live calls. Load it before designing: the model sits behind a provider-neutral port with prompts, adapters and failure handling kept apart."
+description: "Use when building or restructuring any part of a PHP backend that calls a language model: a new model or provider integration, prompts and prompt templates, parsing model answers, tool or agent orchestration, AI review automation, switching providers, or testing such code without live calls. Load it before designing: the model sits behind a provider-neutral port with prompts, adapters and failure handling kept apart."
 ---
 
 # Clean Architecture for LLM Modules

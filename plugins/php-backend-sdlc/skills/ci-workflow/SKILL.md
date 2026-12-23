@@ -1,6 +1,6 @@
 ---
 name: ci-workflow
-description: "Running this PHP project's whole local CI and getting it green: before a commit, push or PR, after any code change, or when asked whether the work passes all the checks or is ready. Load it first: it uses the project's make target map and fixes causes instead of skipping checks. A single failing tool has its own skill (deptrac-fixer, complexity-management, testing-workflow)."
+description: "Use when running this PHP project's whole local CI and getting it green: before a commit, push or PR, after any code change, or when asked whether the work passes all the checks or is ready. Load it first: it uses the project's make target map and fixes causes instead of skipping checks. A single failing tool has its own skill (deptrac-fixer, complexity-management, testing-workflow)."
 ---
 
 # CI Workflow Skill

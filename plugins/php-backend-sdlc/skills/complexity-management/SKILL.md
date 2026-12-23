@@ -1,6 +1,6 @@
 ---
 name: complexity-management
-description: "PHPInsights is failing or a score dropped (complexity, quality, architecture or style), or a PHP method or class has grown too complex, long or tangled and needs refactoring. Load it before changing anything: the score floors are protected, so the code is refactored and the PHPInsights configuration is never relaxed."
+description: "Use when PHPInsights is failing or a score dropped (complexity, quality, architecture or style), or a PHP method or class has grown too complex, long or tangled and needs refactoring. Load it before changing anything: the score floors are protected, so the code is refactored and the PHPInsights configuration is never relaxed."
 ---
 
 # Code Complexity Management

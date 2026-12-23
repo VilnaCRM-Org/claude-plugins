@@ -1,6 +1,6 @@
 ---
 name: api-platform-crud
-description: "Exposing a resource through the REST API of a PHP backend built on API Platform: a new resource or CRUD endpoints, an extra operation on an existing one, input DTOs and validation, serialization groups, filters, pagination or state processors. Load it before writing any of these: resources are configured in YAML, writes go through commands and the command bus. Changing how the OpenAPI document is generated belongs to openapi-development. Skip when `framework.api_platform` is false."
+description: "Use when exposing a resource through the REST API of a PHP backend built on API Platform: a new resource or CRUD endpoints, an extra operation on an existing one, input DTOs and validation, serialization groups, filters, pagination or state processors. Load it before writing any of these: resources are configured in YAML, writes go through commands and the command bus. Changing how the OpenAPI document is generated belongs to openapi-development. Skip when `framework.api_platform` is false."
 ---
 
 # API Platform CRUD Skill

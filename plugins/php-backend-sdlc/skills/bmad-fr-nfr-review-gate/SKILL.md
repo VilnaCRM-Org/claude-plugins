@@ -1,6 +1,6 @@
 ---
 name: bmad-fr-nfr-review-gate
-description: "Verifying finished work against its BMAD spec bundle under specs/: whether a feature, bugfix or PR really delivers each FR and NFR, with a scored row and evidence per requirement, quality attributes, test and CI coverage, flaky-test risk and open review state, before anyone calls it done. Load it before reading the specs: it defines the rows, the 5/5 bar and the gate run that blocks completion. Ordinary review comments belong to code-review."
+description: "Use when verifying finished work against its BMAD spec bundle under specs/: whether a feature, bugfix or PR really delivers each FR and NFR, with a scored row and evidence per requirement, quality attributes, test and CI coverage, flaky-test risk and open review state, before anyone calls it done. Load it before reading the specs: it defines the rows, the 5/5 bar and the gate run that blocks completion. Ordinary review comments belong to code-review."
 ---
 
 # BMAD FR/NFR Review Gate

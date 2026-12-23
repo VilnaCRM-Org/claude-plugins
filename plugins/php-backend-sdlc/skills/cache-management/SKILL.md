@@ -1,6 +1,6 @@
 ---
 name: cache-management
-description: "Adding or fixing caching in a PHP backend: a frequently read record or slow query to keep in Redis, less load on the database, TTLs, cache keys, Cache-Control and ETag headers, or users seeing stale data after an update. Load it before recommending a design: this backend caches through a repository decorator, invalidates from domain events and never lets a cache failure break a request."
+description: "Use when adding or fixing caching in a PHP backend: a frequently read record or slow query to keep in Redis, less load on the database, TTLs, cache keys, Cache-Control and ETag headers, or users seeing stale data after an update. Load it before recommending a design: this backend caches through a repository decorator, invalidates from domain events and never lets a cache failure break a request."
 ---
 
 # Cache Management Skill

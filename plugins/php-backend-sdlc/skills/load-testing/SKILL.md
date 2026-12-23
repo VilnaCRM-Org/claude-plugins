@@ -1,6 +1,6 @@
 ---
 name: load-testing
-description: "How a PHP backend behaves under traffic: K6 load, stress, spike or smoke tests for REST or GraphQL, many concurrent users, throughput and latency targets, or a load test that fails or times out. Load it before writing or running a script: it sets the script structure, test levels, thresholds and data clean-up used here. Skip with a note when `capabilities.load_testing` is false."
+description: "Use when checking how a PHP backend behaves under traffic: K6 load, stress, spike or smoke tests for REST or GraphQL, many concurrent users, throughput and latency targets, or a load test that fails or times out. Load it before writing or running a script: it sets the script structure, test levels, thresholds and data clean-up used here. Skip with a note when `capabilities.load_testing` is false."
 ---
 
 # Load Testing Skill

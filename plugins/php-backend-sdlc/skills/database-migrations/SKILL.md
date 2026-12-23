@@ -1,6 +1,6 @@
 ---
 name: database-migrations
-description: "Something in a PHP model has to reach the database: a new or renamed property on an entity or document, a new field or collection, a mapping or schema error, \"why is this not saved?\". Load this before answering: Doctrine ORM needs a versioned migration, Doctrine ODM needs XML mapping and schema sync instead, and generic advice picks the wrong one. Doctrine in PHP only, not the migration tools of other languages. Not for slow queries (use query-performance-analysis)."
+description: "Use when something in a PHP model has to reach the database: a new or renamed property on an entity or document, a new field or collection, a mapping or schema error, \"why is this not saved?\". Load this before answering: Doctrine ORM needs a versioned migration, Doctrine ODM needs XML mapping and schema sync instead, and generic advice picks the wrong one. Doctrine in PHP only, not the migration tools of other languages. Not for slow queries (use query-performance-analysis)."
 ---
 
 # Database Migrations & Schema Management

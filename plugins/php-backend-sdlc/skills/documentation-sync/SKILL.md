@@ -1,6 +1,6 @@
 ---
 name: documentation-sync
-description: "Keeping a PHP project's existing documentation true after a change to REST or GraphQL endpoints, database fields, domain terms, environment variables and settings, authentication, tests, performance, operations, setup or releases. Load it whenever docs have to follow code: it maps each kind of change to the page that owns it and what that page must contain. A documentation set that does not exist yet belongs to documentation-creation."
+description: "Use when keeping a PHP project's existing documentation true after a change to REST or GraphQL endpoints, database fields, domain terms, environment variables and settings, authentication, tests, performance, operations, setup or releases. Load it whenever docs have to follow code: it maps each kind of change to the page that owns it and what that page must contain. A documentation set that does not exist yet belongs to documentation-creation."
 ---
 
 # Documentation Synchronization Skill

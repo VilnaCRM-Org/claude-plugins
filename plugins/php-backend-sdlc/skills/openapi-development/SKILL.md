@@ -1,6 +1,6 @@
 ---
 name: openapi-development
-description: "The generated OpenAPI document of an API Platform backend is wrong, incomplete or failing checks: a missing or wrong description, parameter, request body, response or example, a Spectral, OpenAPI diff or Schemathesis failure, or a new endpoint factory or transformer. Load it before editing: the spec is corrected in its factory and transformer layer and regenerated, not edited by hand. Skip with a note when `framework.api_platform` is false."
+description: "Use when the generated OpenAPI document of an API Platform backend is wrong, incomplete or failing checks: a missing or wrong description, parameter, request body, response or example, a Spectral, OpenAPI diff or Schemathesis failure, or a new endpoint factory or transformer. Load it before editing: the spec is corrected in its factory and transformer layer and regenerated, not edited by hand. Skip with a note when `framework.api_platform` is false."
 ---
 
 # OpenAPI Development Skill

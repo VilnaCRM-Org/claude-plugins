@@ -1,6 +1,6 @@
 ---
 name: observability-instrumentation
-description: "Someone needs a number out of a PHP backend: a business metric, KPI or dashboard count such as how often something happens, broken down by type, or an event that product wants to track. Load this before saying what to add: metrics are typed classes emitted by domain event subscribers, never calls inside command handlers, in EMF or the project's own metrics backend."
+description: "Use when someone needs a number out of a PHP backend: a business metric, KPI or dashboard count such as how often something happens, broken down by type, or an event that product wants to track. Load this before saying what to add: metrics are typed classes emitted by domain event subscribers, never calls inside command handlers, in EMF or the project's own metrics backend."
 ---
 
 # Business Metrics Instrumentation
