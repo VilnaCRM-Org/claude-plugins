@@ -1,6 +1,6 @@
 ---
 name: cloudflare-edge
-description: "Use when the Cloudflare zones, DNS records and cache rules, the Tunnel and cloudflared, the Access policies with the host-level admin tunnel, or the R2 buckets, tokens and bucket locks change (C-10, C-11, C-12, C-13). NOT for the Pulumi hosting pipeline (use contabo-hosting), nor for the edge gateway and certificates (use edge-gateway)."
+description: "Use when a hostname, DNS record, cache rule, Cloudflare Tunnel or cloudflared, an Access policy or SSO in front of an admin page or dashboard, or an R2 bucket, token or lock is exposed or changes (C-10, C-11, C-12, C-13). NOT for the Pulumi hosting pipeline (use contabo-hosting), nor for the edge gateway and certificates (use edge-gateway)."
 ---
 
 # Cloudflare edge

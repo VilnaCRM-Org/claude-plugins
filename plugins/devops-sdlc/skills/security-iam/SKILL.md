@@ -1,6 +1,6 @@
 ---
 name: security-iam
-description: "Use when the hosting scope, RBAC, a NetworkPolicy, Pod Security Standards, an admission policy, an image signature, a secret, IAM or OIDC trust, privileged CI permissions or an ingress changes, or when a resource type outside the allowed providers appears in a program or a preview. Use supply-chain for images and signatures in depth and python-pulumi for the program itself."
+description: "Use when a permission, secret or exposure is written, asked about or reviewed, even as a few lines of YAML: an RBAC Role or binding, ServiceAccount, NetworkPolicy, Pod Security, admission policy, secret, IAM or OIDC trust, CI permissions, ingress, or a provider outside the hosting scope. Use supply-chain for images and signatures in depth and python-pulumi for the program itself."
 ---
 
 # Security and IAM

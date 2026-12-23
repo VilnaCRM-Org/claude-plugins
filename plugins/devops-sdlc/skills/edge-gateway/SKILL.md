@@ -1,6 +1,6 @@
 ---
 name: edge-gateway
-description: "Use when the edge gateway with Gateway API routes and Coraza, or cert-manager with the DNS-01 solver and its issuers, change (C-14, C-15). NOT for the Cloudflare zones, Tunnel and Access (use cloudflare-edge), nor for the Argo CD applications that deliver these add-ons (use gitops-platform)."
+description: "Use when an HTTPS certificate is expiring or fails to renew, a DNS-01 challenge or cert-manager issuer fails, or the edge gateway, its Gateway API routes or Coraza WAF rules change (C-14, C-15). NOT for the Cloudflare zones, Tunnel and Access (use cloudflare-edge), nor for the Argo CD applications that deliver these add-ons (use gitops-platform)."
 ---
 
 # Edge gateway and certificates

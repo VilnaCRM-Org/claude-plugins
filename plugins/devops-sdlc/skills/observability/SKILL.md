@@ -1,6 +1,6 @@
 ---
 name: observability
-description: "Use when a service must expose the standard metrics and JSON log fields, a recording or alert rule, a dashboard or an SLO changes, or the telemetry of a task must be checked. NOT for the stack charts themselves (use observability-stack), an active alert (use incident-response) or the alert routes (use alert-path)."
+description: "Use when an alert is too noisy or stays silent, an alert or recording rule, its threshold or its test changes, a dashboard or SLO changes, a service must expose the standard metrics and JSON log fields, or the telemetry of a task must be checked. NOT for the stack charts themselves (use observability-stack), an active alert (use incident-response) or the alert routes (use alert-path)."
 ---
 
 # Observability

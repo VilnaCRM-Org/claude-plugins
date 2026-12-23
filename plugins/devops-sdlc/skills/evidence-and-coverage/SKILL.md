@@ -1,6 +1,6 @@
 ---
 name: evidence-and-coverage
-description: "Use when validating result provenance or measuring automation coverage over the Kubernetes task families against a frozen baseline. Use k8s-static-gates and k8s-qa to run checks and bmad-autonomous-planning to define requirements."
+description: "Use when someone asks how much of the DevOps work is really automated, wants an automation rate or coverage figure, or asks whether a claimed result is proven: whether a run, check, mock, log or old report is enough to count as done. Use k8s-static-gates and k8s-qa to run checks and bmad-autonomous-planning to define requirements."
 ---
 
 # Evidence And Coverage

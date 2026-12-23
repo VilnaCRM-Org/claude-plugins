@@ -1,6 +1,6 @@
 ---
 name: python-pulumi
-description: "Use when a Python Pulumi program, its tests, its policy pack or its offline validation changes, or when a preview artifact must be read. Pulumi (Python) is the only infrastructure engine. Use contabo-hosting for the hosting program and security-iam for the provider scope."
+description: "Use when Python Pulumi code is written, fixed, tested or reviewed, even one resource: components, stack config, mock tests, the policy pack, offline validation, or a preview that shows an unexpected replace or delete. Pulumi (Python) is the only infrastructure engine. Use contabo-hosting for the hosting program and security-iam for the provider scope."
 ---
 
 # Python Pulumi

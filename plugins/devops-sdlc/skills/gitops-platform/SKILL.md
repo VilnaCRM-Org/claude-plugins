@@ -1,6 +1,6 @@
 ---
 name: gitops-platform
-description: "Use when Argo CD core, its AppProjects, the app-of-apps root and the ApplicationSets, or the umbrella chart and the pin file `platform/versions.yaml`, change (C-16, C-17). NOT for the release, flag and deploy-ref write path of the services (use gitops-promotion), nor for the library chart of the services (use helm-chart-conventions)."
+description: "Use when an Argo CD app is missing or not generated, or Argo CD core, its AppProjects, the app-of-apps root, the ApplicationSets, the umbrella chart or the pin file `platform/versions.yaml` changes (C-16, C-17). NOT for the release, flag and deploy-ref write path of the services (use gitops-promotion), nor for the library chart of the services (use helm-chart-conventions)."
 ---
 
 # GitOps platform

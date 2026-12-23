@@ -1,6 +1,6 @@
 ---
 name: environment-lifecycle
-description: "Use when the local k3d and Tilt environment, an ephemeral namespace or cluster, the onboarding of a service to the platform repository, or an environment retirement is in scope. Use local-stack for the stack targets, k8s-qa for runtime gates and gitops-platform for platform changes."
+description: "Use when an environment is created, seeded, cleaned up or removed: the local k3d and Tilt setup, a temporary namespace or cluster, leftovers of old test runs, a new service onboarded to the platform repository, or an environment retired. Use local-stack for the stack targets, k8s-qa for runtime gates and gitops-platform for platform changes."
 ---
 
 # Environment Lifecycle
