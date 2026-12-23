@@ -167,7 +167,9 @@ report instead of failing (NFR-4).
    Non-zero exit is BLOCKED: escalate with
    `blocking_finding: review-gate BLOCKED — <failing roles>` (only
    `REVIEW_GATE_FAIL` lines and finding ids and roles, never security
-   finding text). A push after
+   finding text).
+   A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
+   A push after
    the gate invalidates it (the head changed), so any later push reruns
    the gate. On exit 0, refresh the PR description with `gh pr edit`,
    appending the output of `review_gate_check.py render --record
@@ -211,7 +213,8 @@ for this PR, so a rerun resumes it.
 
 Escalate — emit the canonical report and stop — on ANY of: any
 counter breaching (A, B or C); a non-zero `review_gate_check.py check`
-at the end of counter C; a step-1 PR-state/create blocking finding (merged,
+at the end of counter C
+(after any transcription correction); a step-1 PR-state/create blocking finding (merged,
 closed, or `gh pr create` failure); or a `ci-fixer` `BLOCKED` return in
 step 2. The escalation is identical in form for every case; the
 `blocking_finding` line names the cause, and the `iteration` line

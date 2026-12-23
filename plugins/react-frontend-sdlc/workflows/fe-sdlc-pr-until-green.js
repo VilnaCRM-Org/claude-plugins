@@ -267,6 +267,7 @@ function reviewGatePrompt(state, used) {
     'Route every FAIL finding and open condition to the react-implementer agent, commit with hooks enabled and push (never force-push, never --no-verify), then re-run the reviewers per the skill loop on the new head.',
     'When the loop ends, verify the record on the CURRENT head:',
     `  ${CHECKER} check --record ${RECORD} --head "$(git rev-parse HEAD)"`,
+    'A record that fails only through a transcription error is first corrected, as the Corrections section of the record format says, and checked again in the same round.',
     'On exit 0 render the table and write it to the PR body:',
     `  ${CHECKER} render --record ${RECORD} --head "$(git rev-parse HEAD)"`,
     `Take the PR body with \`gh pr view ${state.pr} --json body --jq .body\`, replace its "## Review gate" section (up to the next "## " heading) with "## Review gate" plus the rendered table, or append that section when none exists, and save it with \`gh pr edit ${state.pr} --body-file <file>\`. Never put anything but the rendered table in the section.`,

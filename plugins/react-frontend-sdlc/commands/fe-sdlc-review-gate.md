@@ -64,6 +64,7 @@ ready until it passes on the current head commit.
 
    A non-zero exit is BLOCKED: re-run the roles named on the
    `REVIEW_GATE_RERUN:` line.
+   A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
 4. Print the verdict table:
 
    ```bash

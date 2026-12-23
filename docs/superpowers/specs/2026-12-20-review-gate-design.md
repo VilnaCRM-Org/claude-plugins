@@ -109,11 +109,11 @@ finding text; the implementer reads detail from the local record.
       "summary": "18 READY, 1 PARTIAL (owner decision recorded), 0 GAP",
       "evidence": "spec bundle path, requirement-to-test table",
       "conditions": [
-        {"id": "C1", "text": "…", "resolved": true, "evidence": "commit abc123, test x"}
+        {"id": "C1", "text": "Record a load baseline", "resolved": true, "evidence": "commit abc123, test x"}
       ],
       "fr_nfr": {
         "ready": 18, "partial": 1, "gap": 0,
-        "partial_decisions": [{"id": "NFR-4", "owner": "@maintainer", "decision": "…"}]
+        "partial_decisions": [{"id": "NFR-4", "owner": "@maintainer", "decision": "Accepted for now"}]
       }
     }
   ]
@@ -135,10 +135,10 @@ Output contract (the implemented strings):
 | Command | Exit | Output |
 | --- | --- | --- |
 | `check --record FILE --head SHA` | 0 | `REVIEW_GATE: PASS (6/6 on <sha12>)` |
-| `check` | 1 | one `REVIEW_GATE_FAIL: <role>: <reason>` line per failure (`<role>` is a reviewer role or `record`), then `REVIEW_GATE_RERUN: <role,…>` when reviewers need a re-run |
+| `check` | 1 | `REVIEW_GATE_FAIL: <role>: <reason>` lines (`<role>` is a reviewer role or `record`; at most 20 per role, then `and <n> more`), then `REVIEW_GATE_RERUN: <role,…>` when reviewers need a re-run |
 | `render --record FILE --head SHA` | 0 | the Markdown table, only when the record passes `check` for that head |
 | `render` | 1 | no table; `REVIEW_GATE_ERROR: render refused…` and the fail lines on stderr |
-| any | 2 | `REVIEW_GATE_ERROR: <reason>` on stderr: bad arguments, malformed `--head`, unreadable or invalid JSON record |
+| any | 2 | `REVIEW_GATE_ERROR: <reason>` on stderr: bad arguments, malformed `--head`, unreadable, over 1 MiB or invalid record |
 
 The check fails closed, and the format is closed: the record, a reviewer entry, a
 condition, a finding, `fr_nfr` and a partial decision accept only their
@@ -147,11 +147,16 @@ format document
 (`shared/review-gate/skills/review-gate/references/record-format.md`) is the
 source of truth for the list:
 
-- Record: `schema`; a 40-hex `head_sha` equal to `--head`; a visible `plugin`;
-  `target` exactly `PR #<n>` or `branch <name>`; `round` an integer 1 to 5.
-- Reviewer: exactly one per role; the expected agent; a `model` of the routed
-  family in a documented form, or a `model_override_reason` of at least 10
-  characters; a `session` with a documented prefix; a 40-hex `commit` equal to
+- Visible text has at least one letter or digit that is not a blank letter.
+  Fixed values are compared as written, without stripping.
+- Record: at most 1 MiB; `schema`; a 40-hex `head_sha` equal to `--head`; a
+  visible `plugin`; `target` exactly `PR #<n>` or `branch <name>` (no whitespace
+  or category `C*` character in the name); `round` an integer 1 to 5; no unknown
+  reviewer role (a `record` failure).
+- Reviewer: exactly one per role; the expected agent; a visible `model` of the
+  routed family in a documented form, or a `model_override_reason`, which
+  whenever present has at least 10 letters or digits; a `session` with a
+  documented prefix; a one-line `summary`; a 40-hex `commit` equal to
   `--head`; `mode` `full` (no `reviewed_commit`) or `delta` (a 40-hex
   `reviewed_commit` other than `commit`); visible `summary` and `evidence`; a
   security summary in the counts-only grammar; `fr_nfr` only on `fr-nfr`.
@@ -162,11 +167,18 @@ source of truth for the list:
   when present; each has a well-formed unique id; a condition has `text`,
   `resolved: true` and `evidence`; a finding has `severity` `non-blocking` (a
   `blocking` one fails) and `location`, `failure` and `fix`.
-- Security: no blocking count under a passing verdict; `PASS` has 0 open and no
-  findings; `PASS WITH CONDITIONS` has 1 or more open, equal to the number of
-  conditions and at least the number of findings. The open count is the number
-  the reviewer reported, resolved items included.
+- Security: no blocking count under a passing verdict; `PASS` has 0 open, no
+  findings and no conditions (an accepted item stays open);
+  `PASS WITH CONDITIONS` has 1 or more open, equal to the number of conditions
+  and at least the number of findings. The open count is the number the reviewer
+  reported, resolved items included.
 - An entry with verdict `FAIL` is reported as failed.
+- A condition is resolved when it was verified or when the owner accepted it. The
+  orchestrator writes `resolved` and its `evidence`, which is not a change of the
+  reply.
+- A record that fails only through a transcription error is corrected to match
+  the reply and checked again, without a new round; nothing is changed beyond the
+  reply. Both rules are stated in full in the record format.
 
 Ids and unknown names are echoed in `REVIEW_GATE_FAIL` lines only when they
 fullmatch `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`, else as `?`. At most 20 failure
@@ -179,8 +191,9 @@ the session and summary cells have control, format and surrogate characters
 removed, are capped at 200 characters and escaped
 (backslash, backtick, `*`, `_`, `[`, `]`, `<`, `>`, `&`, `!`, `@`, `#`, `|`, `~`
 and `$` are backslash-escaped, newlines collapsed; `@` and `#` also get a
-zero-width space so mentions and issue references do not link; `://` and
-`www.` are defanged with a zero-width space so bare URLs do not autolink).
+zero-width space so mentions and issue references do not link; `://`, `www.` and
+`GH-` before a digit are defanged with a zero-width space so bare URLs and issue
+shorthands do not autolink). The table is written as UTF-8.
 Evidence,
 conditions and findings are never printed for any role. The whole table is built
 before any of it is printed.

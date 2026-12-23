@@ -1118,11 +1118,12 @@ wf_same_as_child() {
 
 @test "workflows: pug-review-gate-private: finding text of a gate reply never reaches the fix prompt, the escalation block, the iteration log or the result; only roles, finding ids and REVIEW_GATE_FAIL lines do" {
   local leaky="$BATS_TEST_TMPDIR/pug-gate-leaky.json" leaky_stop="$BATS_TEST_TMPDIR/pug-gate-leaky-stop.json"
-  local mut='const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = [].concat(s.replies[0].reply)[0]; g.findings = ["SECRETDETAIL sql injection in handler.rs:12"]; g.blocking_finding = "SECRETDETAIL"; g.failing[1].reason = "SECRETDETAIL"; g.failing[1].finding_ids.push("SECRETDETAIL with spaces"); g.fail_lines.push("security: SECRETDETAIL prose line without the prefix"); g.fail_lines.push("REVIEW_GATE_FAIL: security: SECRETDETAIL free text of a finding"); g.fail_lines.push("REVIEW_GATE_FAIL: unknown-role: SECRETDETAIL"); g.fail_lines.unshift("REVIEW_GATE_FAIL: security: SECRETDETAIL first line"); fs.writeFileSync(process.argv[2], JSON.stringify(s))'
+  local mut='const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = [].concat(s.replies[0].reply)[0]; g.findings = ["SECRETDETAIL sql injection in handler.rs:12"]; g.blocking_finding = "SECRETDETAIL"; g.failing[1].reason = "SECRETDETAIL"; g.failing[1].finding_ids.push("SECRETDETAIL with spaces", "A".repeat(32), "B".repeat(33)); g.fail_lines.push("security: SECRETDETAIL prose line without the prefix"); g.fail_lines.push("REVIEW_GATE_FAIL: security: SECRETDETAIL free text of a finding"); g.fail_lines.push("REVIEW_GATE_FAIL: unknown-role: SECRETDETAIL"); g.fail_lines.unshift("REVIEW_GATE_FAIL: security: SECRETDETAIL first line"); fs.writeFileSync(process.argv[2], JSON.stringify(s))'
   node -e "$mut" "$FX/pug-review-gate-fix.json" "$leaky"
   wf_scenario rs-sdlc-pr-until-green "$leaky"
   wf_expect 'r.result === "SUCCESS" && !has(JSON.stringify(r), "SECRETDETAIL") && !has(call("review-gate fix 1/5").prompt, "SECRETDETAIL")' \
-    'has(call("review-gate fix 1/5").prompt, "failing security: finding ids F2", "REVIEW_GATE_FAIL: security: see the local record") && !has(call("review-gate fix 1/5").prompt, "prose line", "unknown-role")'
+    'has(call("review-gate fix 1/5").prompt, "failing security: finding ids F2", "REVIEW_GATE_FAIL: security: see the local record") && !has(call("review-gate fix 1/5").prompt, "prose line", "unknown-role")' \
+    'has(call("review-gate fix 1/5").prompt, "A".repeat(32)) && !has(call("review-gate fix 1/5").prompt, "B".repeat(33))'
   node -e "$mut" "$FX/pug-review-gate-no-fix.json" "$leaky_stop"
   wf_scenario rs-sdlc-pr-until-green "$leaky_stop"
   wf_expect 'r.result === "ESCALATED" && !has(JSON.stringify(r), "SECRETDETAIL")' \

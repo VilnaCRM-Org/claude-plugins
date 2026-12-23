@@ -29,8 +29,8 @@ plugin-owned `gate-*.md`, are not managed.
 4. Run the evals: `python3 tools/plugin-evals/run_suite.py --changed` while
    editing, and once before the pull request is marked ready
    `python3 tools/plugin-evals/run_suite.py --plugin <name> --core` for each
-   affected plugin (all four for a shared edit). Nothing is selected while no
-   eval cases exist.
+   affected plugin (all four for a shared edit). A plugin without eval cases
+   selects nothing.
 5. Make ONE commit of the shared change, every synced copy and the updated
    records. CI runs the same check and the tests and fails on any drift.
 

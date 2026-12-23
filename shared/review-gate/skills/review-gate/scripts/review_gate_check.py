@@ -26,6 +26,7 @@ import sys
 import unicodedata
 from collections import Counter
 from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 
 SCHEMA = "review-gate/v1"
@@ -36,6 +37,7 @@ MIN_REASON = 10
 CELL_CAP = 200
 SHORT_SHA = 12
 MAX_LINES = 20
+MAX_BYTES = 1024 * 1024
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 SECURITY_SUMMARY_RE = re.compile(
     r"(?P<open>[0-9]+) open(, (?P<blocking>[0-9]+) blocking)?"
@@ -43,6 +45,7 @@ SECURITY_SUMMARY_RE = re.compile(
 )
 ESCAPED = set("\\`*_[]<>&!@#|~$")
 DROPPED = ("Cc", "Cf", "Cs")
+BLANK_LETTERS = frozenset("\u115f\u1160\u3164\uffa0")
 ZERO_WIDTH = "\u200b"
 ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
 FAMILY = "(fable|opus|sonnet|haiku)"
@@ -93,16 +96,14 @@ class _Parser(argparse.ArgumentParser):
         raise SystemExit(2)
 
 
-def _text(value) -> str:
-    """Stripped string for str values, otherwise the empty string."""
-    return value.strip() if isinstance(value, str) else ""
+def _is_mark(char: str) -> bool:
+    """A letter or digit that shows: category L* or N*, not a blank letter."""
+    return unicodedata.category(char)[0] in "LN" and char not in BLANK_LETTERS
 
 
-def _visible(value) -> str:
-    """A str without control, format and other category C characters, stripped."""
-    if not isinstance(value, str):
-        return ""
-    return "".join(c for c in value if unicodedata.category(c)[0] != "C").strip()
+def _visible(value) -> bool:
+    """A str with at least one letter or digit."""
+    return isinstance(value, str) and any(map(_is_mark, value))
 
 
 def _unique_keys(pairs: list) -> dict:
@@ -117,8 +118,11 @@ def _unique_keys(pairs: list) -> dict:
 def load_record(path: str) -> dict:
     """Read the JSON record or raise GateError."""
     try:
-        text = Path(path).read_text(encoding="utf-8")
-        data = json.loads(text, object_pairs_hook=_unique_keys)
+        with Path(path).open("rb") as handle:
+            raw = handle.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise GateError(f"record {path} is larger than {MAX_BYTES} bytes")
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_keys)
     except RecursionError as exc:
         raise GateError(f"record {path} is nested too deeply") from exc
     except OSError as exc:
@@ -136,14 +140,13 @@ def load_record(path: str) -> dict:
 
 
 def _label(value) -> str:
-    """An id safe to echo: a short identifier, otherwise ``?``."""
-    text = _text(value)
-    return text if ID_RE.fullmatch(text) else "?"
+    """An id safe to echo: well-formed exactly as written, otherwise ``?``."""
+    return value if _well_formed(value) else "?"
 
 
 def _family(value) -> str | None:
     """Model family (``opus``...) of an alias or full model id, else None."""
-    match = MODEL_RE.fullmatch(_text(value))
+    match = MODEL_RE.fullmatch(value) if isinstance(value, str) else None
     return next(filter(None, match.groups()), None) if match else None
 
 
@@ -155,19 +158,29 @@ def _is_sha(value) -> bool:
     return isinstance(value, str) and SHA_RE.fullmatch(value) is not None
 
 
-def _check_agent_model(rev: dict, role: str) -> list[str]:
+def _override_ok(value) -> bool:
+    return isinstance(value, str) and sum(map(_is_mark, value)) >= MIN_REASON
+
+
+def _model_reasons(rev: dict, model: str) -> list[str]:
     reasons = []
-    agent, model = ROUTING[role]
-    if _text(rev.get("agent")) != agent:
-        reasons.append(f"agent must be {agent}")
-    if _family(rev.get("model")) == model:
-        return reasons
-    if len(_visible(rev.get("model_override_reason"))) < MIN_REASON:
+    explained = _override_ok(rev.get("model_override_reason"))
+    if "model_override_reason" in rev and not explained:
+        reasons.append(f"model_override_reason needs {MIN_REASON} letters or digits")
+    if not _visible(rev.get("model")):
+        reasons.append("model is empty")
+    elif _family(rev["model"]) != model and not explained:
         reasons.append(
             f"model must be {model} (or give model_override_reason of "
-            f"{MIN_REASON}+ characters)"
+            f"{MIN_REASON}+ letters or digits)"
         )
     return reasons
+
+
+def _check_agent_model(rev: dict, role: str) -> list[str]:
+    agent, model = ROUTING[role]
+    reasons = [] if rev.get("agent") == agent else [f"agent must be {agent}"]
+    return reasons + _model_reasons(rev, model)
 
 
 def _mode_reasons(rev: dict) -> list[str]:
@@ -201,11 +214,18 @@ def _session_reasons(session) -> list[str]:
     return ["session must be claude-p:, remote: or subagent: followed by a name"]
 
 
+def _line_reasons(summary) -> list[str]:
+    if isinstance(summary, str) and summary.splitlines() not in ([], [summary]):
+        return ["summary must be one line"]
+    return []
+
+
 def _check_identity(rev: dict, role: str, head: str) -> list[str]:
     reasons = _check_agent_model(rev, role) + _check_commits(rev, head)
     for key in ("session", "summary", "evidence"):
         if not _visible(rev.get(key)):
             reasons.append(f"{key} is empty")
+    reasons += _line_reasons(rev.get("summary"))
     reasons += _session_reasons(rev.get("session"))
     if role == "security" and not _security_match(rev.get("summary")):
         reasons.append("security summary must be counts only")
@@ -230,8 +250,9 @@ def _pass_reasons(opened: str, rev: dict) -> list[str]:
             "summary reports open findings: "
             "verdict must be PASS WITH CONDITIONS or FAIL"
         )
-    if _list_of(rev, "findings"):
-        reasons.append("security PASS lists no findings")
+    for key in ("findings", "conditions"):
+        if _list_of(rev, key):
+            reasons.append(f"security PASS lists no {key}")
     return reasons
 
 
@@ -374,8 +395,7 @@ def _decision_reasons(decision) -> list[str]:
         return ["partial decision is not an object"]
     reasons = _unknown_keys(decision, DECISION_KEYS, "partial decision")
     if _visible(decision.get("id")) and not _well_formed(decision["id"]):
-        label = _label(decision["id"])
-        reasons.append(f"partial decision {label} needs a well-formed id")
+        reasons.append("partial decision ? needs a well-formed id")
     return reasons + [
         f"partial decision lacks {key}"
         for key in DECISION_TEXTS
@@ -421,11 +441,17 @@ def review_reasons(rev: dict, role: str, head: str) -> list[str]:
     return reasons
 
 
-def _group_by_role(reviewers: list[dict]) -> dict[str, list[dict]]:
-    grouped: dict[str, list[dict]] = {}
+def _group_by_role(reviewers: list[dict]) -> tuple[dict[str, list[dict]], list]:
+    """Entries per known role, and the role values that name no known role."""
+    grouped: dict[str, list[dict]] = {role: [] for role in ROUTING}
+    unknown = []
     for rev in reviewers:
-        grouped.setdefault(_text(rev.get("role")), []).append(rev)
-    return grouped
+        role = rev.get("role")
+        if isinstance(role, str) and role in ROUTING:
+            grouped[role].append(rev)
+        else:
+            unknown.append(role)
+    return grouped, unknown
 
 
 def _round_reasons(value) -> list[str]:
@@ -465,14 +491,15 @@ def _role_reasons(entries: list[dict], role: str, head: str) -> list[str]:
 
 def evaluate(record: dict, head: str) -> tuple[list[tuple[str, str]], list[str]]:
     """Return ``(failures, roles_to_rerun)`` for a loaded record."""
-    failures = [(RECORD_ROLE, r) for r in _record_reasons(record, head)]
+    grouped, unknown = _group_by_role(record["reviewers"])
+    reasons = _record_reasons(record, head)
+    reasons += [
+        f"unknown reviewer role {name}" for name in dict.fromkeys(map(_label, unknown))
+    ]
+    failures = [(RECORD_ROLE, reason) for reason in reasons]
     rerun: list[str] = []
-    grouped = _group_by_role(record["reviewers"])
-    for role in grouped:
-        if role not in ROUTING:
-            failures.append((_label(role), "unknown reviewer role"))
     for role in ROUTING:
-        reasons = _role_reasons(grouped.get(role, []), role, head)
+        reasons = _role_reasons(grouped[role], role, head)
         failures += [(role, reason) for reason in reasons]
         if reasons:
             rerun.append(role)
@@ -485,15 +512,9 @@ def _head_arg(value: str) -> str:
     return value
 
 
-def _line_group(failure: tuple[str, str]) -> str:
-    """Roles outside the routing table share one group, ``?``."""
-    role = failure[0]
-    return role if role == RECORD_ROLE or role in ROUTING else "?"
-
-
 def _capped(failures: list[tuple[str, str]]):
     """At most MAX_LINES lines per role, then one line that counts the rest."""
-    for role, group in groupby(failures, key=_line_group):
+    for role, group in groupby(failures, key=itemgetter(0)):
         lines = list(group)
         yield from lines[:MAX_LINES]
         if len(lines) > MAX_LINES:
@@ -526,6 +547,7 @@ def _cell(value) -> str:
     text = "".join(c for c in joined if unicodedata.category(c) not in DROPPED)
     text = text[:CELL_CAP]
     text = text.replace("://", ":" + ZERO_WIDTH + "//")
+    text = re.sub(r"(?i)gh-(?=\d)", lambda m: m.group(0) + ZERO_WIDTH, text)
     text = re.sub(r"(?i)www\.", lambda m: m.group(0)[:3] + ZERO_WIDTH + ".", text)
     out = []
     for ch in text:
@@ -537,17 +559,23 @@ def _cell(value) -> str:
 
 
 def _row(role: str, rev: dict) -> str:
-    model = _text(rev["model"])
     cells = (
         role,
         ROUTING[role][0],
-        _family(model) or "other",
+        _family(rev["model"]) or "other",
         _cell(rev["session"]),
         rev["commit"][:SHORT_SHA],
         rev["verdict"],
         _cell(rev["summary"]),
     )
     return "| " + " | ".join(cells) + " |"
+
+
+def _utf8_stdout() -> None:
+    """The table is UTF-8 whatever the locale says; StringIO has no encoding."""
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure:
+        reconfigure(encoding="utf-8")
 
 
 def cmd_render(args: argparse.Namespace) -> int:
@@ -557,12 +585,13 @@ def cmd_render(args: argparse.Namespace) -> int:
         print("REVIEW_GATE_ERROR: render refused, record fails check", file=sys.stderr)
         _print_failures(failures, rerun, sys.stderr)
         return 1
-    by_role = {_text(rev["role"]): rev for rev in record["reviewers"]}
+    by_role = {rev["role"]: rev for rev in record["reviewers"]}
     table = [
         "| " + " | ".join(COLUMNS) + " |",
         "| " + " | ".join("---" for _ in COLUMNS) + " |",
         *(_row(role, by_role[role]) for role in ROUTING),
     ]
+    _utf8_stdout()
     print("\n".join(table))
     return 0
 

@@ -57,7 +57,10 @@ implementer agent, which runs on sonnet.
 1. Run every reviewer that still needs a verdict on the head commit, in parallel.
 2. Collect each reply into the record.
 3. Route every `FAIL` finding and every open condition to the plugin's
-   implementer agent (sonnet) and push the fix.
+   implementer agent (sonnet) and push the fix. A condition is resolved when it
+   was verified or when the owner accepted it; the orchestrator writes
+   `resolved` and its `evidence` (see
+   [Conditions](references/record-format.md#conditions)).
 4. On the new head, re-run each reviewer that failed or had open conditions in
    full mode, and each reviewer that passed in delta mode (`reviewed_commit..head`
    only). Every re-run writes a new verdict on the new head.
@@ -110,7 +113,8 @@ the full 40-hex head sha:
 ```
 
 `check` exit 0 prints `REVIEW_GATE: PASS (6/6 on <sha12>)`. Exit 1 prints one
-`REVIEW_GATE_FAIL: <role>: <reason>` line per failure and a
+`REVIEW_GATE_FAIL: <role>: <reason>` line per failure, at most 20 per role and
+then `REVIEW_GATE_FAIL: <role>: and <n> more`, and, when a reviewer fails, a
 `REVIEW_GATE_RERUN: <roles>` line naming the reviewers to run again. Exit 2 prints
 `REVIEW_GATE_ERROR: <reason>` on stderr: an unreadable record, bad arguments or a
 `--head` that is not 40 lowercase hex characters.
@@ -126,9 +130,9 @@ evidence, conditions or findings of any role.
 - The record format is closed: only documented keys, every required field filled
   in, `branch <name>` or `PR #<n>` as the target. Finding `severity` is exactly
   `blocking` or `non-blocking`, and a passing entry holds `non-blocking` findings
-  only. A security `PASS` has `0 open` and no findings; open items need
-  `PASS WITH CONDITIONS` (one condition each) or `FAIL`. All rules are in
-  [the record format](references/record-format.md).
+  only. A security `PASS` has `0 open`, no findings and no conditions; open
+  items need `PASS WITH CONDITIONS` (one condition each) or `FAIL`. All rules
+  are in [the record format](references/record-format.md).
 - A security vulnerability's details never go into a PR body, a comment or a
   commit message. Only the counts-only summary is public.
 - Private detail stays local. Escalation and `BLOCKED` text, and any iteration log
@@ -140,7 +144,10 @@ evidence, conditions or findings of any role.
   it pass; re-run the reviewer instead. Correcting a transcription error, so that
   the record matches the reviewer's reply exactly, is not such an edit and not a
   new round; verdicts, counts, findings and conditions are never changed beyond
-  the reply.
+  the reply (see [Corrections](references/record-format.md#corrections)).
+- `resolved` and its `evidence` record a verification or an owner acceptance and
+  are not a change of the reply (see
+  [Conditions](references/record-format.md#conditions)).
 - A reviewer that cannot run is `FAIL` with the reason, never a skipped role.
 
 ## Output contract

@@ -168,13 +168,13 @@ class CheckFailTests(CliCase):
     def test_unknown_role_not_in_rerun(self):
         rec = record()
         rec["reviewers"].append({"role": "ux"})
-        out = self.assert_fails(rec, "ux", "unknown reviewer role")
+        out = self.assert_fails(rec, "record", "unknown reviewer role ux")
         self.assertNotIn("REVIEW_GATE_RERUN", out)
 
     def test_unknown_role_without_name(self):
         rec = record()
         rec["reviewers"].append({})
-        self.assert_fails(rec, "?", "unknown reviewer role")
+        self.assert_fails(rec, "record", "unknown reviewer role ?")
 
     def test_bad_verdict(self):
         self.assert_fails(
@@ -254,7 +254,7 @@ class CheckFailTests(CliCase):
         self.assertNotIn("ignore", out)
         rec = record()
         rec["reviewers"].append({"role": prose})
-        out = self.assert_fails(rec, "?", "unknown reviewer role")
+        out = self.assert_fails(rec, "record", "unknown reviewer role ?")
         self.assertNotIn("ignore", out)
 
     def test_id_label_boundaries(self):
@@ -741,6 +741,22 @@ class ClosedFormatTests(CliCase):
                     rec, "record: target must be 'PR #<n>' or 'branch <name>'"
                 )
 
+    def test_branch_name_with_a_joiner_is_refused(self):
+        for target in (
+            "branch a\u200db",
+            "branch a\u200cb",
+            "branch \U0001f469\u200d\U0001f4bb",
+        ):
+            with self.subTest(target=ascii(target)):
+                rec = record()
+                rec["target"] = target
+                self.fails_with(
+                    rec, "record: target must be 'PR #<n>' or 'branch <name>'"
+                )
+        rec = record()
+        rec["target"] = "branch \U0001f4bb-caf\u00e9"
+        self.passes(rec)
+
     def test_ready_count(self):
         rec = record()
         rec["reviewers"][0]["fr_nfr"].update(ready=0)
@@ -803,13 +819,11 @@ class ClosedFormatTests(CliCase):
             "fr-nfr: partial decision id NFR-4 is used more than once",
         )
         self.fails_with(self.decisions(4), "fr-nfr: partial decision lacks id")
-        for value in ("a b", " NFR-4", "x" * 33):
+        for value in ("a b", " NFR-4", "NFR-4\n", "x" * 33):
             with self.subTest(value=value):
                 self.fails_with(
                     self.decisions(value),
-                    "fr-nfr: partial decision ? needs a well-formed id"
-                    if value != " NFR-4"
-                    else "fr-nfr: partial decision NFR-4 needs a well-formed id",
+                    "fr-nfr: partial decision ? needs a well-formed id",
                 )
 
     def test_session_needs_a_documented_prefix(self):
@@ -939,20 +953,189 @@ class ClosedFormatTests(CliCase):
         code, out, _ = self.check(rec)
         self.assertEqual(code, 1)
         lines = out.splitlines()
-        for role, total in (("code", 50), ("?", 30), ("record", 30)):
+        for role, total in (("code", 50), ("record", 60)):
             prefix = f"REVIEW_GATE_FAIL: {role}: "
-            if role == "?":
-                mine = [x for x in lines if x.startswith("REVIEW_GATE_FAIL: other")]
-                self.assertEqual(len(mine), 20)
-            else:
-                mine = [x for x in lines if x.startswith(prefix)]
-                self.assertEqual(len(mine), 21)
+            self.assertEqual(len([x for x in lines if x.startswith(prefix)]), 21)
             self.assertIn(f"{prefix}and {total - 20} more", lines)
+        roles = {x.split(": ")[1] for x in lines if x.startswith("REVIEW_GATE_FAIL")}
+        self.assertLessEqual(roles, {"record", *gate.ROUTING})
         code, out, err = self.run_cli(
             "render", "--record", self.write(rec), "--head", HEAD
         )
         self.assertEqual((code, out), (1, ""))
         self.assertIn("REVIEW_GATE_FAIL: code: and 30 more", err)
+
+
+class StrictValueTests(CliCase):
+    def rev(self, rec, role):
+        return next(r for r in rec["reviewers"] if r["role"] == role)
+
+    def entry(self, role="code", **changes):
+        rec = record()
+        self.rev(rec, role).update(changes)
+        return rec
+
+    def refused(self, rec, fragment):
+        code, out, _ = self.check(rec)
+        self.assertEqual(code, 1, out)
+        self.assertIn(fragment, out)
+        code, out, _ = self.run_cli(
+            "render", "--record", self.write(rec), "--head", HEAD
+        )
+        self.assertEqual((code, out), (1, ""))
+
+    def test_model_is_required_even_with_an_override_reason(self):
+        for value in (None, "", " ", 0, 5, [], ["opus"], {}, "\u200b", "\u3164", "-"):
+            with self.subTest(value=value):
+                reason = "routed one is down"
+                rec = self.entry(model=value, model_override_reason=reason)
+                self.refused(rec, "code: model is empty")
+        rec = self.entry(model_override_reason="routed one is down")
+        del self.rev(rec, "code")["model"]
+        self.refused(rec, "code: model is empty")
+
+    def test_role_agent_and_model_are_compared_raw(self):
+        for key, value, fragment in (
+            ("agent", "gate-code-reviewer\n", "agent must be gate-code-reviewer"),
+            ("agent", " gate-code-reviewer", "agent must be gate-code-reviewer"),
+            ("model", " opus", "model must be opus"),
+            ("model", "opus\n", "model must be opus"),
+            ("model", "claude-opus-5 ", "model must be opus"),
+        ):
+            with self.subTest(key=key, value=value):
+                self.refused(self.entry(**{key: value}), fragment)
+        for value in ("code ", " code", "code\n", None, 3, ["code"], {}):
+            with self.subTest(role=value):
+                rec = record()
+                rec["reviewers"][1]["role"] = value
+                self.refused(rec, "record: unknown reviewer role ")
+                self.assertIn("code: reviewer is missing", self.check(rec)[1])
+
+    def test_override_reason_whenever_present(self):
+        bad = (
+            None,
+            "",
+            5,
+            ["x" * 20],
+            "x" * 9,
+            "." * 20,
+            "a b c d e f g h i !!",
+            "\u3164" * 20,
+        )
+        for value in bad:
+            with self.subTest(value=value):
+                rec = self.entry(model_override_reason=value)
+                self.refused(
+                    rec, "code: model_override_reason needs 10 letters or digits"
+                )
+        rec = self.entry(model_override_reason="a b c d e f g h i j")
+        self.assertEqual(self.check(rec)[0], 0)
+
+    def test_visible_text_needs_a_letter_or_digit(self):
+        hidden = (
+            "...",
+            "-",
+            "\u2026",
+            "\u115f",
+            "\u1160",
+            "\u3164",
+            "\uffa0",
+            "\u2800",
+            "\U0001f600",
+            "\u0301",
+            "\ufe0f",
+        )
+        for value in hidden:
+            with self.subTest(value=value):
+                for key in ("summary", "evidence"):
+                    self.refused(self.entry(**{key: value}), f"code: {key} is empty")
+                self.refused(
+                    self.entry(session=f"subagent:{value}"),
+                    "code: session must be",
+                )
+                rec = record()
+                rec["plugin"] = value
+                self.refused(rec, "record: plugin must be a non-empty string")
+                rec = record()
+                rec["reviewers"][0]["fr_nfr"]["partial_decisions"][0]["owner"] = value
+                self.refused(rec, "fr-nfr: partial decision lacks owner")
+                for key in ("text", "evidence"):
+                    rec = self.entry(
+                        verdict="PASS WITH CONDITIONS",
+                        conditions=[{**condition(), key: value}],
+                    )
+                    self.assertEqual(self.check(rec)[0], 1)
+                for key in ("location", "failure", "fix"):
+                    rec = self.entry(findings=[finding(**{key: value})])
+                    self.refused(rec, f"code: finding F1 has no {key}")
+        for value in ("\u00e9", "\u4e2d", "\u0663", "\u00bd", "- 1"):
+            with self.subTest(value=value):
+                self.assertEqual(self.check(self.entry(evidence=value))[0], 0)
+
+    def test_security_pass_lists_no_conditions(self):
+        rec = self.entry("security", summary="0 open", conditions=[condition()])
+        self.refused(rec, "security: security PASS lists no conditions")
+
+    def test_summary_is_one_line(self):
+        breaks = (
+            "\n",
+            "\r",
+            "\r\n",
+            "\x0b",
+            "\x0c",
+            "\x1c",
+            "\x1d",
+            "\x1e",
+            "\x85",
+            "\u2028",
+            "\u2029",
+        )
+        for brk in breaks:
+            for text in (f"a{brk}b", f"a{brk}", f"{brk}a"):
+                with self.subTest(text=text):
+                    self.refused(
+                        self.entry(summary=text), "code: summary must be one line"
+                    )
+        rec = self.entry(verdict="FAIL", summary="a\nb")
+        self.assertIn("code: summary must be one line", self.check(rec)[1])
+
+    def test_label_takes_the_value_as_written(self):
+        for value in (" C1", "C1 ", "C1\n"):
+            with self.subTest(value=value):
+                self.assertEqual(gate._label(value), "?")
+
+    def test_record_size_is_limited(self):
+        text = json.dumps(record())
+        limit = 1024 * 1024
+        at = self.write(text + " " * (limit - len(text)), "at.json")
+        self.assertEqual(self.run_cli("check", "--record", at, "--head", HEAD)[0], 0)
+        over = self.write(text + " " * (limit - len(text) + 1), "over.json")
+        for command in ("check", "render"):
+            code, out, err = self.run_cli(command, "--record", over, "--head", HEAD)
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("is larger than 1048576 bytes", err)
+
+    def test_render_defangs_issue_shorthand(self):
+        rec = self.entry(summary="GH-12 gh-3 Gh-4 GH-x", session="subagent:gH-5")
+        code, out, _ = self.run_cli(
+            "render", "--record", self.write(rec), "--head", HEAD
+        )
+        self.assertEqual(code, 0)
+        row = out.splitlines()[3]
+        for token in ("GH-\u200b12", "gh-\u200b3", "Gh-\u200b4", "gH-\u200b5", "GH-x"):
+            self.assertIn(token, row)
+        self.assertIsNone(re.search(r"(?i)gh-\d", row))
+
+    def test_render_writes_utf8_on_any_stdout_encoding(self):
+        rec = self.entry(summary="caf\u00e9 \u4e2d GH-1")
+        path = self.write(rec)
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="ascii")
+        with contextlib.redirect_stdout(stream):
+            code = gate.main(["render", "--record", path, "--head", HEAD])
+            stream.flush()
+        self.assertEqual(code, 0)
+        self.assertIn("caf\u00e9 \u4e2d GH-\u200b1", raw.getvalue().decode("utf-8"))
 
 
 class DocumentedExampleTests(CliCase):
@@ -1107,9 +1290,11 @@ class RenderTests(CliCase):
 
     def test_pipes_and_newlines_escaped(self):
         rec = record()
-        rec["reviewers"][1]["summary"] = "a | b\nc\r\nd"
+        rec["reviewers"][1]["session"] = "subagent:a | b\nc\r\nd"
+        rec["reviewers"][1]["summary"] = "e | f"
         row = self.render(rec)[3]
-        self.assertTrue(row.endswith("| a \\| b c d |"))
+        self.assertIn("| subagent:a \\| b c d |", row)
+        self.assertTrue(row.endswith("| e \\| f |"))
 
     def test_cells_are_capped(self):
         rec = record()

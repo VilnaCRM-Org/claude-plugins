@@ -250,7 +250,9 @@ other missing external capability degrades with a report instead of failing
      gate again. A push after the gate (including the gate's own fixes)
      changes the head and invalidates the record, so re-run step 5 on the new
      head first (CI, the FR/NFR gate and comments can move), then step 6
-     again. Before computing or reserving a new round, run the checker `check`
+     again.
+     A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
+     Before computing or reserving a new round, run the checker `check`
      on the record for the current head (`--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
      --head "$(git rev-parse HEAD)"`); on exit 0 reuse it: render the table and
      spend no round. The 5-round cap applies only when no passing record exists

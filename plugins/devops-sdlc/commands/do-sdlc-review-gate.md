@@ -80,7 +80,7 @@ this command never commits a change of its own, only the fix of the implementer.
 
    Exit 0 passes the gate. A non-zero exit is BLOCKED for every finish step: the lines `REVIEW_GATE_FAIL:` name the
    failures and the line `REVIEW_GATE_RERUN:` names the reviewers to run again. Never edit the record to make it pass;
-   run the reviewer again.
+   run the reviewer again. A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
 5. On a non-zero exit, give every `FAIL` finding and every open condition to the `platform-implementer` agent as
    one task, with the failing roles named. This command commits the fix with a `type(#N): subject` message of at
    most 100 characters per line and pushes the task branch with no force flag and no hook bypass. The new head

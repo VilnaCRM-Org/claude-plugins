@@ -54,6 +54,7 @@ not ready until it passes on the current head commit.
 
    Non-zero is BLOCKED: rerun the roles named on the
    `REVIEW_GATE_RERUN:` line.
+   A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
 4. Print the result table:
 
    ```bash

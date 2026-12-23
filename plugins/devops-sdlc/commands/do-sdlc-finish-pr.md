@@ -212,7 +212,7 @@ and last the record (11).
    on the new head. A new push invalidates the gate, so it runs again on the final head, in delta mode for the
    reviewers that passed. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
    `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding, never the text of a security
-   finding (the implementer reads that from the local record). Never edit the record to make it pass. After exit 0, render the table, append it under the heading `## Review gate` to `target/do-sdlc/pr-body.md`,
+   finding (the implementer reads that from the local record). Never edit the record to make it pass. A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round. After exit 0, render the table, append it under the heading `## Review gate` to `target/do-sdlc/pr-body.md`,
    update the body of the pull request from that file as in step 2 and fetch the published body again as in step 8, so that the soak note is still in it:
 
    ```bash
