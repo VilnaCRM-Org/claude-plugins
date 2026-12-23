@@ -855,8 +855,9 @@ async function d7Pass(rc, d7) {
 // so a record of another pull request never counts) and a new head never
 // resets it. A reviewer that passed the previous head runs again in delta
 // mode, one that failed or has an open condition in full mode. Private detail
-// stays in the local record: the agent returns roles, finding ids and the
-// REVIEW_GATE_FAIL lines only, and escalation text is built from those.
+// stays in the local record: the agent returns roles, finding ids, the
+// REVIEW_GATE_FAIL lines and, on exit 2, the checker's single REVIEW_GATE_ERROR
+// line only, and escalation text is built from those.
 const REVIEW_PASSED = Symbol('gate-passed')
 const GATE_ROLES = ['fr-nfr', 'code', 'security', 'performance', 'architecture', 'qa-ops']
 const SHA40 = /^[0-9a-f]{40}$/
@@ -909,9 +910,9 @@ function failLinesOf(g) {
     .slice(0, 20)
 }
 
-// The checker's exit 2 reason; no other line of an ERROR reply is shown.
+// The checker's exit 2 reason: the first line of its entry, nothing else.
 function errorLineOf(g) {
-  const line = listOf(g?.fail_lines).map((l) => String(l).trim()).find((l) => ERROR_LINE.test(l))
+  const line = listOf(g?.fail_lines).map((l) => String(l).trim().split(/[\r\n\u2028\u2029]/)[0]).find((l) => ERROR_LINE.test(l))
   return line ? clip(line, 300) : 'no REVIEW_GATE_ERROR line returned'
 }
 

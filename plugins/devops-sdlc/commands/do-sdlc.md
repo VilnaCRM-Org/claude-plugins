@@ -165,7 +165,7 @@ seconds, so that no foreground call exceeds 600 seconds.
    changed since stage 6 ended, is BLOCKED: return to stage 6, whose step 10 owns the gate loop, the fixes of the
    `platform-implementer` agent and their commits, and run it again on the current head until the check exits 0 or the five rounds
    of the key `review-gate` are used. A run that still has no passing record ends `ESCALATED` with the stage
-   `finish-pr`, the `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding (never the text of a
+   `finish-pr`, the `REVIEW_GATE_FAIL` lines, or on exit 2 the single `REVIEW_GATE_ERROR` line, and the finding ids and roles as the blocking finding (never the text of a
    security finding) and the maintainer as
    owner, and its `gates` list `review-gate` as `failed`. Never write `SUCCESS` for such a run, and never edit the
    gate record. The rendered table of the gate, from `review_gate_check.py render` with the same record and `--head "$(git rev-parse HEAD)"`, is part of the evidence of

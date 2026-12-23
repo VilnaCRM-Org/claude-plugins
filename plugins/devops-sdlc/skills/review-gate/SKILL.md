@@ -116,8 +116,9 @@ the full 40-hex head sha:
 `REVIEW_GATE_FAIL: <role>: <reason>` line per failure, at most 20 per role and
 then `REVIEW_GATE_FAIL: <role>: and <n> more`, and, when a reviewer fails, a
 `REVIEW_GATE_RERUN: <roles>` line naming the reviewers to run again. Exit 2 prints
-`REVIEW_GATE_ERROR: <reason>` on stderr: an unreadable record, bad arguments or a
-`--head` that is not 40 lowercase hex characters.
+`REVIEW_GATE_ERROR: <reason>` on stderr: an unreadable or invalid record, bad
+arguments or a `--head` that is not 40 lowercase hex characters (see
+[Checker](references/record-format.md#checker)).
 
 `render` prints the public Markdown table for the pull request body or the
 close-out record, and only when the record passes `check` for that head; otherwise
@@ -135,10 +136,10 @@ evidence, conditions or findings of any role.
   are in [the record format](references/record-format.md).
 - A security vulnerability's details never go into a PR body, a comment or a
   commit message. Only the counts-only summary is public.
-- Private detail stays local. Escalation and `BLOCKED` text, and any iteration log
-  or progress comment, carry only `REVIEW_GATE_FAIL` lines and finding ids and
-  roles, never security finding text. The implementer reads the detail from the
-  local record.
+- Private detail stays local. Escalation and `BLOCKED` text, and any iteration
+  log or progress comment, carry only `REVIEW_GATE_FAIL` lines, the checker's
+  single `REVIEW_GATE_ERROR` line on exit 2 and finding ids and roles, never
+  security finding text. The implementer reads the detail from the local record.
 - Every PARTIAL FR or NFR needs a recorded owner decision.
 - The finish step is blocked on a non-zero check. Never edit the record to make
   it pass; re-run the reviewer instead. Correcting a transcription error, so that

@@ -239,7 +239,8 @@ const REVIEW_GATE_SCHEMA = {
     check_exit: { type: 'integer' },
     table: { type: 'string' },
     body_updated: { type: 'boolean' },
-    // Private detail rule: only REVIEW_GATE_FAIL lines and finding ids with roles.
+    // Private detail rule: only REVIEW_GATE_FAIL lines, the single
+    // REVIEW_GATE_ERROR line of exit 2 and finding ids with roles.
     // Never a security finding's text.
     failing: { type: 'array', items: { type: 'string' } },
     finding_ids: { type: 'array', items: { type: 'string' } },
@@ -273,15 +274,23 @@ function reviewGatePrompt(state, used) {
     `Take the PR body with \`gh pr view ${state.pr} --json body --jq .body\`, replace its "## Review gate" section (up to the next "## " heading) with "## Review gate" plus the rendered table, or append that section when none exists, and save it with \`gh pr edit ${state.pr} --body-file <file>\`. Never put anything but the rendered table in the section.`,
     'Return result PASS only when the check exits 0, the table is non-empty and the body was updated (body_updated true); otherwise BLOCKED. Return head = `git rev-parse HEAD`, rounds = the round of the last record written, check_exit = the check exit code and table = the rendered Markdown.',
     'Run the checker with $P expanded to the absolute plugin root in the command text (python3 "<absolute plugin root>/skills/review-gate/scripts/review_gate_check.py" …), never a shell variable, so the call matches the path-scoped allow rule.',
-    'Private detail: `failing` carries only the REVIEW_GATE_FAIL lines, `finding_ids` only finding ids with their role (for example "security:S2"). Never return, log or post a security finding text; the implementer reads detail from the local record. Never edit the record to make it pass.',
+    'Exit 2 of the check on the written record, not from a transcription error (never the reuse check, which exits 2 while no record exists) → return result BLOCKED with check_exit 2, finding_ids empty and failing = the single REVIEW_GATE_ERROR line of its stderr, verbatim.',
+    'Private detail: `failing` carries only the REVIEW_GATE_FAIL lines or that REVIEW_GATE_ERROR line, `finding_ids` only finding ids with their role (for example "security:S2"). Never return, log or post a security finding text; the implementer reads detail from the local record. Never edit the record to make it pass.',
   ].join('\n')
 }
 
 // Only validated shapes reach an escalation: REVIEW_GATE_FAIL lines (the
-// security reason is replaced) and bare finding ids.
+// security reason is replaced) and bare finding ids; on exit 2 only the first
+// line of the REVIEW_GATE_ERROR entry.
+function errorLines(rg) {
+  const line = (rg?.failing || []).map((l) => String(l).trim().split(/[\r\n\u2028\u2029]/)[0]).find((l) => /^REVIEW_GATE_ERROR: ./.test(l))
+  return line ? [line.slice(0, 300)] : []
+}
+
 function safeFailing(rg) {
+  if (rg?.check_exit === 2) return errorLines(rg)
   const lines = (rg?.failing || [])
-    .filter((l) => typeof l === 'string' && new RegExp(`^REVIEW_GATE_FAIL: (${GATE_ROLES.join('|')}|record): [^\\n]{1,200}$`).test(l))
+    .filter((l) => typeof l === 'string' && new RegExp(`^REVIEW_GATE_FAIL: (${GATE_ROLES.join('|')}|record): .{1,200}$`).test(l))
     .map((l) => (l.startsWith('REVIEW_GATE_FAIL: security:') ? 'REVIEW_GATE_FAIL: security: see the local record' : l))
   const ids = (rg?.finding_ids || []).filter((i) => typeof i === 'string' && /^(?:[a-z-]+:)?[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(i))
   return [...lines, ...(ids.length ? [`finding ids: ${ids.join(',')}`] : [])]
@@ -314,6 +323,12 @@ function gateProblem(rg) {
   if (rounds > REVIEW_GATE_MAX_ROUNDS) {
     return report('ESCALATED', {
       escalation: escalation(`review gate reported round ${rounds}, above the cap of ${REVIEW_GATE_MAX_ROUNDS}`, 'the gate must never start round 6; inspect the records under .git/review-gate/ by hand'),
+    })
+  }
+  if (rg?.check_exit === 2) {
+    return report('ESCALATED', {
+      escalation: escalation(`review gate check exit 2 on head ${short(state.head)} — ${errorLines(rg)[0] || 'no REVIEW_GATE_ERROR line returned'}`, 'repair the cause the checker names (an unreadable or invalid record), then re-run; the record is never edited to pass'),
+      review_gate: gateSummary(rg),
     })
   }
   if (!rg || rg.result !== 'PASS' || rg.check_exit !== 0) {

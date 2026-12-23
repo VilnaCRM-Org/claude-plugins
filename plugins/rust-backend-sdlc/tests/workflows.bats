@@ -1159,6 +1159,12 @@ wf_same_as_child() {
   wf_scenario rs-sdlc-pr-until-green "$leaky"
   wf_expect 'r.result === "ESCALATED" && field("iteration") === "5/5 (review_gate)" && !has(JSON.stringify(r), "SECRETDETAIL")' \
     'has(field("blocking_finding"), "REVIEW_GATE_ERROR: xxx")'
+  local br
+  for br in '\n' '\r' '\u2028' '\u2029'; do
+    node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); s.replies[0].reply.fail_lines = [JSON.parse(`"REVIEW_GATE_ERROR: x${process.argv[3]}SECRETDETAIL"`)]; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$leaky" "$br"
+    wf_scenario rs-sdlc-pr-until-green "$leaky"
+    wf_expect 'r.result === "ESCALATED" && has(field("blocking_finding"), "REVIEW_GATE_ERROR: x") && !has(JSON.stringify(r), "SECRETDETAIL")'
+  done
   node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); s.replies[0].reply.fail_lines = []; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$leaky"
   wf_scenario rs-sdlc-pr-until-green "$leaky"
   wf_expect 'r.result === "ESCALATED" && count(/^review-gate fix/) === 0 && has(field("blocking_finding"), "no REVIEW_GATE_ERROR line returned")'

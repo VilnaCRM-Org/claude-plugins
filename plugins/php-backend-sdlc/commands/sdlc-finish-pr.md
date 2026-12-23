@@ -166,8 +166,8 @@ report instead of failing (NFR-4).
 
    Non-zero exit is BLOCKED: escalate with
    `blocking_finding: review-gate BLOCKED — <failing roles>` (only
-   `REVIEW_GATE_FAIL` lines and finding ids and roles, never security
-   finding text).
+   `REVIEW_GATE_FAIL` lines, the checker's single `REVIEW_GATE_ERROR` line
+   on exit 2 and finding ids and roles, never security finding text).
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
    A push after
    the gate invalidates it (the head changed), so any later push reruns

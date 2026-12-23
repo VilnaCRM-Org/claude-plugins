@@ -38,7 +38,8 @@ record is written at `$(git rev-parse --git-dir)/review-gate/<head-sha>.json` by
 only. The [sdlc-orchestrator](../../../agents/sdlc-orchestrator.md) and
 `/do-sdlc` hold no `Write`: they delegate the gate loop and the record to those two
 stage files and write none. Escalation, `BLOCKED` and iteration
-text carries only `REVIEW_GATE_FAIL` lines and finding ids and roles.
+text carries only `REVIEW_GATE_FAIL` lines, or on exit 2 the single
+`REVIEW_GATE_ERROR` line, and finding ids and roles.
 
 ## Requirement source
 

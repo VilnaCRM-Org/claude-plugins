@@ -87,8 +87,9 @@ summary is counts-only and must fullmatch
 `0 open, 3 re-verified fixed`); prose fails the check. A security `PASS` has an
 open count of 0 and no findings; open items need `PASS WITH CONDITIONS`, one
 condition each, or `FAIL`. Escalation and `BLOCKED` text and any iteration log
-carry only `REVIEW_GATE_FAIL` lines and finding ids and roles, never security
-finding text; the implementer reads detail from the local record.
+carry only `REVIEW_GATE_FAIL` lines, the checker's single `REVIEW_GATE_ERROR`
+line on exit 2 and finding ids and roles, never security finding text; the
+implementer reads detail from the local record.
 
 ```json
 {
@@ -257,6 +258,8 @@ Status: accepted · Date: 2026-12-20
 6. **Private detail stays local.** The record lives in the git directory.
    Escalation text, `BLOCKED` text and iteration logs carry only
    `REVIEW_GATE_FAIL` lines and finding ids and roles.
+   **Amendment (2026-12-23):** on exit 2 they may also carry the checker's single
+   `REVIEW_GATE_ERROR` line.
 7. **Self-attestation limit.** The orchestrator writes the record, so the checker
    validates its shape and internal consistency, not its truth. A dishonest or
    mistaken orchestrator can still write a passing record. The controls are the

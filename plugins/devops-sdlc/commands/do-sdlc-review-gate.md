@@ -129,8 +129,8 @@ stage: do-sdlc-review-gate
 iteration: <used>/5
 exit_condition: review gate passed: six reviewers PASS on the head SHA
 status: NOT MET
-blocking_finding: <the REVIEW_GATE_FAIL lines and the finding ids and roles, never security finding text, for example a FAIL verdict still open after round five or a head that is not pushed>
-iteration_log: <rounds as the record round, the REVIEW_GATE_FAIL and REVIEW_GATE_RERUN lines, finding ids and roles only, log paths and the head SHA>
+blocking_finding: <the REVIEW_GATE_FAIL lines, or on exit 2 the single REVIEW_GATE_ERROR line, and the finding ids and roles, never security finding text, for example a FAIL verdict still open after round five or a head that is not pushed>
+iteration_log: <rounds as the record round, the REVIEW_GATE_FAIL and REVIEW_GATE_RERUN lines, the single REVIEW_GATE_ERROR line of exit 2, finding ids and roles only, log paths and the head SHA>
 recommended_action: owner: <the maintainer who can fix it>; <the concrete fix, owner decision or missing input>
 === END ===
 ```

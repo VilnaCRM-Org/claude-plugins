@@ -121,12 +121,13 @@ spend no round); the 5-round cap applies only when no passing record exists
 for the head. The `target` is `PR #<n>` once the PR exists, else
 `branch <name>`; rounds recorded for `branch <name>` count toward that
 branch's `PR #<n>` (next round = highest across both, plus one).
-Escalation text carries only `REVIEW_GATE_FAIL` lines and finding ids and
-roles, never security finding text. A push after the
-gate (a later fix, a loop-back to stage 3) changes the head and invalidates
-the record, so the gate reruns. The run report carries the gate's `render`
-table (`render ... --head "$(git rev-parse HEAD)"`). The existing stage 4 review and the per-stage reviewers stay; the
-gate is additional and final.
+Escalation text carries only `REVIEW_GATE_FAIL` lines, the checker's single
+`REVIEW_GATE_ERROR` line on exit 2 and finding ids and roles, never security
+finding text. A push after the gate (a later fix, a loop-back to stage 3)
+changes the head and invalidates the record, so the gate reruns. The run
+report carries the gate's `render` table
+(`render ... --head "$(git rev-parse HEAD)"`). The existing stage 4 review and
+the per-stage reviewers stay; the gate is additional and final.
 
 ### QA loop-back rule
 

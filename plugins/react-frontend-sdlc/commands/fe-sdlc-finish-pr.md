@@ -262,14 +262,16 @@ other missing external capability degrades with a report instead of failing
      `PR #<n>` once the PR exists and `branch <name>` before; rounds recorded
      for `branch <name>` count toward that branch's `PR #<n>` (next = highest
      across both + 1). It is carried across every re-run of steps 5 and 6 and a
-     new head never resets it; round 6 is never started. Each record carries `plugin` `react-frontend-sdlc`, the `target`,
-     the `round`, a `mode` per reviewer and a counts-only security summary. A
-     reviewer that passed the previous head re-runs in `delta` mode with its
-     `reviewed_commit`; a reviewer that failed or had an open condition runs in
-     `full` mode. An exhausted counter, or a gate that ends
-     `## Review Gate: BLOCKED`, escalates with only the `REVIEW_GATE_FAIL`
-     lines and finding ids — the gate is never skipped, its record is never
-     edited to pass and security finding text never leaves the local record.
+     new head never resets it; round 6 is never started. Each record carries
+     `plugin` `react-frontend-sdlc`, the `target`, the `round`, a `mode` per
+     reviewer and a counts-only security summary. A reviewer that passed the
+     previous head re-runs in `delta` mode with its `reviewed_commit`; a
+     reviewer that failed or had an open condition runs in `full` mode. An
+     exhausted counter, or a gate that ends `## Review Gate: BLOCKED`,
+     escalates with only the `REVIEW_GATE_FAIL` lines, the checker's single
+     `REVIEW_GATE_ERROR` line on exit 2 and finding ids — the gate is never
+     skipped, its record is never edited to pass and security finding text
+     never leaves the local record.
 
    Always print: PR URL, checks state, FR/NFR gate state, review gate state
    with the rendered table, unresolved count, counters used (`A <a>/5`,

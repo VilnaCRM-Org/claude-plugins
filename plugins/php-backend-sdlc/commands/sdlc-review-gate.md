@@ -96,5 +96,5 @@ recommended_action: <human next step, e.g. owner decision for a PARTIAL requirem
 ```
 
 The report, `iteration_log` and any progress comment carry only
-`REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding
-text.
+`REVIEW_GATE_FAIL` lines, the checker's single `REVIEW_GATE_ERROR` line on
+exit 2 and finding ids and roles, never security finding text.

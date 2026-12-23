@@ -86,7 +86,7 @@ Triggers, each with its `blocking_finding` and `recommended_action`:
 - Profile invalid → `validate-profile.sh exit 1`; `run /rs-sdlc-setup on the default branch and commit the result`.
 - The head is not the pull request's head, or tracked changes → the mismatch or the files; check out the head or commit the changes, then re-run /rs-sdlc-review-gate.
 - A `REVIEW_GATE_FAIL:` line from the check (exit 1) that is not from a transcription error → the first line verbatim; run /rs-sdlc-finish-pr so `rust-implementer` fixes the findings and the failing roles run again, or record the owner decision a PARTIAL requirement needs.
-- `review_gate_check.py` exit 2 (unreadable record, bad arguments) that is not from a transcription error → the command and the error line; re-run the reviewers instead of editing the record.
+- `review_gate_check.py` exit 2 (unreadable record, bad arguments) that is not from a transcription error → the command, its exit code and the error line; re-run the reviewers instead of editing the record.
 - No requirement source → `no requirement source for the fr-nfr reviewer`; run /rs-sdlc-plan for the issue.
 - A reviewer that cannot start in a session or as a subagent → its role and the reason; start the missing session type, then re-run.
 - `review-gate round 5/5` failing → `iteration: 5/5 (review_gate)` with the failing roles; review the findings by hand before another run.

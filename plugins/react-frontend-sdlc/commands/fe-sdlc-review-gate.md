@@ -94,7 +94,7 @@ BLOCKED emits the canonical block and stops:
 stage: review-gate       iteration: <n>/5
 exit_condition: review_gate_check.py check exits 0 on the head
 status: NOT MET
-blocking_finding: <the REVIEW_GATE_FAIL lines and finding ids with roles; never security finding text>
+blocking_finding: <the REVIEW_GATE_FAIL lines, or on exit 2 the single REVIEW_GATE_ERROR line, and finding ids with roles; never security finding text>
 iteration_log: <one line per round>
 recommended_action: <the owner decision or fix that is missing>
 === END ===
