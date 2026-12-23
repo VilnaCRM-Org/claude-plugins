@@ -38,6 +38,7 @@ CELL_CAP = 200
 SHORT_SHA = 12
 MAX_LINES = 20
 MAX_BYTES = 1024 * 1024
+MAX_ITEMS = 100  # per JSON list or object
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 SECURITY_SUMMARY_RE = re.compile(
     r"(?P<open>[0-9]+) open(, (?P<blocking>[0-9]+) blocking)?"
@@ -116,6 +117,26 @@ def _unique_keys(pairs: list) -> dict:
     return data
 
 
+def _oversized(value) -> bool:
+    """Any list or object, at any depth, with more than MAX_ITEMS items."""
+    pending = [value]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, (dict, list)):
+            if len(value) > MAX_ITEMS:
+                return True
+            pending += value.values() if isinstance(value, dict) else value
+    return False
+
+
+def _check_container(data) -> None:
+    """A JSON object within the item limit, checked before any item is read."""
+    if not isinstance(data, dict):
+        raise GateError("record must be a JSON object")
+    if _oversized(data):
+        raise GateError(f"record has a list or object with more than {MAX_ITEMS} items")
+
+
 def load_record(path: str) -> dict:
     """Read the JSON record or raise GateError."""
     try:
@@ -130,8 +151,7 @@ def load_record(path: str) -> dict:
         raise GateError(f"cannot read record {path}: {exc.strerror or exc}") from exc
     except ValueError as exc:
         raise GateError(f"record {path} is not valid JSON: {exc}") from exc
-    if not isinstance(data, dict):
-        raise GateError("record must be a JSON object")
+    _check_container(data)
     reviewers = data.get("reviewers")
     if not isinstance(reviewers, list) or not all(
         isinstance(item, dict) for item in reviewers

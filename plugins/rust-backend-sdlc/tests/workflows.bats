@@ -1147,6 +1147,23 @@ wf_same_as_child() {
     'count(/^review-gate [0-9]/) === 5 && count(/^review-gate fix/) === 4'
 }
 
+@test "workflows: pug-review-gate-error: a checker exit 2 escalates at once with the current round and the REVIEW_GATE_ERROR reason, never a fix round" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-error
+  wf_expect 'r.result === "ESCALATED" && !r.review_gate && count(/^review-gate fix/) === 0 && count(/^publish /) === 0' \
+    'seq("pr-state", "pr-state confirm", "review-gate 1/5")' \
+    'field("iteration") === "1/5 (review_gate)" && has(field("blocking_finding"), "review gate check exit 2 on a1b2c3d", "REVIEW_GATE_ERROR: record", "is not valid JSON")' \
+    '!has(field("blocking_finding"), "no role named") && has(field("recommended_action"), "never edited to pass")' \
+    'has(call("review-gate 1/5").prompt, "Exit 2", "status ERROR", "REVIEW_GATE_ERROR line", "never the reuse check", "transcription error")'
+  local leaky="$BATS_TEST_TMPDIR/pug-gate-error-leaky.json"
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = s.replies[0].reply; g.round = 5; g.fail_lines = ["SECRETDETAIL prose", "REVIEW_GATE_FAIL: code: SECRETDETAIL", "REVIEW_GATE_ERROR: " + "x".repeat(300) + "SECRETDETAIL"]; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$leaky"
+  wf_scenario rs-sdlc-pr-until-green "$leaky"
+  wf_expect 'r.result === "ESCALATED" && field("iteration") === "5/5 (review_gate)" && !has(JSON.stringify(r), "SECRETDETAIL")' \
+    'has(field("blocking_finding"), "REVIEW_GATE_ERROR: xxx")'
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); s.replies[0].reply.fail_lines = []; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$leaky"
+  wf_scenario rs-sdlc-pr-until-green "$leaky"
+  wf_expect 'r.result === "ESCALATED" && count(/^review-gate fix/) === 0 && has(field("blocking_finding"), "no REVIEW_GATE_ERROR line returned")'
+}
+
 @test "workflows: pug-review-gate-null: a gate agent that returns nothing escalates, never a pass" {
   wf_scenario rs-sdlc-pr-until-green pug-review-gate-null
   wf_expect 'r.result === "ESCALATED" && !r.review_gate' \

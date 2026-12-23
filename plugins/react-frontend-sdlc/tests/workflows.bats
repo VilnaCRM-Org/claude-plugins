@@ -413,6 +413,19 @@ run_wf() { # <workflow-file> <scenario-file>
   ! echo "$output" | jq -e '.result.escalation | contains("free text that is not")' >/dev/null
 }
 
+@test "pr-until-green and feature: only documented finding ids reach a report" {
+  local ids='["S1","security:S2","code:a.b_c-d",".hidden","_x","-rf","security:.x","code:-y","ABCDEFGHIJKLMNOPQRSTUVWXYZ012345","ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456"]'
+  local want="finding ids: S1,security:S2,code:a.b_c-d,ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+  jq --argjson ids "$ids" '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":1,"failing":[],"finding_ids":$ids}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/ids.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/ids.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e --arg want "$want" '.result.review_gate.failing == [$want]'
+  jq --argjson ids "$ids" '.workflows["react-frontend-sdlc:fe-sdlc-pr-until-green"].review_gate.finding_ids = $ids' "$FX/feat-happy.json" >"$BATS_TEST_TMPDIR/fids.json"
+  run node "$HARNESS" "$WF/fe-sdlc-feature.js" "$BATS_TEST_TMPDIR/fids.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e --arg want "$want" '.result.review_gate.failing == [$want]'
+}
+
 @test "pr-until-green: a PASS whose check exit is non-zero is still BLOCKED" {
   jq '(.replies[] | select(.match == "^review-gate") | .reply.check_exit) = 1' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/exit1.json"
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/exit1.json"

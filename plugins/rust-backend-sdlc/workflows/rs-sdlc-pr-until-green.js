@@ -862,13 +862,14 @@ const GATE_ROLES = ['fr-nfr', 'code', 'security', 'performance', 'architecture',
 const SHA40 = /^[0-9a-f]{40}$/
 const FAIL_LINE = new RegExp(`^REVIEW_GATE_FAIL: (?:${GATE_ROLES.join('|')}|record): .{1,300}$`)
 const SECURITY_LINE = 'REVIEW_GATE_FAIL: security: see the local record'
+const ERROR_LINE = /^REVIEW_GATE_ERROR: ./
 const FINDING_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/
 const PROTECTED_LINE = /^BLOCKED: protected configuration/
 const REVIEW_SCHEMA = {
   type: 'object',
   required: ['status', 'round', 'head'],
   properties: {
-    status: { type: 'string', enum: ['PASS', 'FAIL'] },
+    status: { type: 'string', enum: ['PASS', 'FAIL', 'ERROR'] },
     round: { type: 'integer' },
     head: { type: 'string' },
     table: { type: ['string', 'null'] },
@@ -908,6 +909,12 @@ function failLinesOf(g) {
     .slice(0, 20)
 }
 
+// The checker's exit 2 reason; no other line of an ERROR reply is shown.
+function errorLineOf(g) {
+  const line = listOf(g?.fail_lines).map((l) => String(l).trim()).find((l) => ERROR_LINE.test(l))
+  return line ? clip(line, 300) : 'no REVIEW_GATE_ERROR line returned'
+}
+
 function failingOf(g) {
   const known = [...GATE_ROLES, 'record']
   return listOf(g?.failing)
@@ -930,8 +937,8 @@ function reviewGatePrompt(head7) {
     'Then run:',
     `  python3 "$P/skills/review-gate/scripts/review_gate_check.py" check --record ${record} --head "$(git rev-parse HEAD)"`,
     'A record that fails only through a transcription error is first corrected, as the Corrections section of the record format says, and checked again in the same round.',
-    `Exit 0 → status PASS: run the same script with render --record ${record} --head "$(git rev-parse HEAD)" and return its output as table; then write the pull-request body with a "## Review gate" section holding that table (a raw file under target/rust-sdlc/tmp/, "$P/scripts/lib/common.sh" redact --in … --out …, then gh pr edit with --body-file; keep every other line of the body) and never commit or push. Any other exit → status FAIL with fail_lines = the REVIEW_GATE_FAIL lines of the check, verbatim, and failing = one {role, finding_ids} per failing role.`,
-    'Never edit the record to make the check pass, never fix a finding, never commit, push, label or comment. Private detail stays in the local record: return roles, finding ids and the REVIEW_GATE_FAIL lines only, never finding, condition, evidence or vulnerability text. A reviewer that cannot run is a FAIL of its role with the reason in the record.',
+    `Exit 0 → status PASS: run the same script with render --record ${record} --head "$(git rev-parse HEAD)" and return its output as table; then write the pull-request body with a "## Review gate" section holding that table (a raw file under target/rust-sdlc/tmp/, "$P/scripts/lib/common.sh" redact --in … --out …, then gh pr edit with --body-file; keep every other line of the body) and never commit or push. Exit 2 of this check on the written record, not from a transcription error (never the reuse check, which exits 2 while no record exists) → status ERROR with fail_lines = the single REVIEW_GATE_ERROR line of its stderr, verbatim, and failing empty. Any other exit → status FAIL with fail_lines = the REVIEW_GATE_FAIL lines of the check, verbatim, and failing = one {role, finding_ids} per failing role.`,
+    'Never edit the record to make the check pass, never fix a finding, never commit, push, label or comment. Private detail stays in the local record: return roles, finding ids and the REVIEW_GATE_FAIL or REVIEW_GATE_ERROR lines only, never finding, condition, evidence or vulnerability text. A reviewer that cannot run is a FAIL of its role with the reason in the record.',
     'Run the checker with $P expanded to the absolute plugin root in the command text (python3 "<absolute plugin root>/skills/review-gate/scripts/review_gate_check.py" …), never a shell variable, so the call matches the path-scoped allow rule.',
     BACKGROUND,
     CONTAINER,
@@ -969,6 +976,7 @@ const headMatches = (g, head7) => typeof g.head === 'string' && g.head.startsWit
 const hasTable = (g) => typeof g.table === 'string' && g.table.trim() !== ''
 const gatePassed = (g, head7) => g.status === 'PASS' && headMatches(g, head7) && hasTable(g)
 const GATE_BY_HAND = 'run /rs-sdlc-review-gate by hand on the pull request head, then re-run'
+const GATE_ERROR_ACTION = 'repair the cause the checker names (an unreadable or invalid record), then re-run; the record is never edited to pass'
 const GATE_FIX_ACTION = 'fix the findings, or record the owner decision a PARTIAL requirement needs, then re-run; the record is never edited to pass'
 
 // The text of a failing round, built from the REVIEW_GATE_FAIL lines and the
@@ -979,10 +987,11 @@ function failFinding(g, head7) {
 }
 
 // A reply the run cannot act on: nothing, a round past the cap, or a PASS
-// without the table for this head. null for a PASS and for an ordinary FAIL.
+// without the table for this head, or a checker exit 2. null for a PASS and for an ordinary FAIL.
 function replyProblem(g, head7) {
   if (!g) return { finding: 'the review gate agent returned nothing', action: GATE_BY_HAND }
   if (roundOf(g) > GATE_CAP) return { finding: `the review gate reported round ${roundOf(g)} on ${head7}: a round above ${GATE_CAP} is never started`, action: 'a human decides how to go on; the record is never edited to get under the cap' }
+  if (g.status === 'ERROR') return { finding: `review gate check exit 2 on ${head7}: ${errorLineOf(g)}`, action: GATE_ERROR_ACTION }
   if (g.status === 'PASS' && !gatePassed(g, head7)) return { finding: `the review gate reported PASS on head ${clip(g.head, 40) || 'unknown'} without a table for ${head7}`, action: GATE_FIX_ACTION }
   return null
 }

@@ -138,7 +138,7 @@ Output contract (the implemented strings):
 | `check` | 1 | `REVIEW_GATE_FAIL: <role>: <reason>` lines (`<role>` is a reviewer role or `record`; at most 20 per role, then `and <n> more`), then `REVIEW_GATE_RERUN: <role,…>` when reviewers need a re-run |
 | `render --record FILE --head SHA` | 0 | the Markdown table, only when the record passes `check` for that head |
 | `render` | 1 | no table; `REVIEW_GATE_ERROR: render refused…` and the fail lines on stderr |
-| any | 2 | `REVIEW_GATE_ERROR: <reason>` on stderr: bad arguments, malformed `--head`, unreadable, over 1 MiB or invalid record |
+| any | 2 | `REVIEW_GATE_ERROR: <reason>` on stderr: bad arguments, malformed `--head`, unreadable, over 1 MiB, a list or object over 100 items, or invalid record |
 
 The check fails closed, and the format is closed: the record, a reviewer entry, a
 condition, a finding, `fr_nfr` and a partial decision accept only their
@@ -149,6 +149,9 @@ source of truth for the list:
 
 - Visible text has at least one letter or digit that is not a blank letter.
   Fixed values are compared as written, without stripping.
+- No list or object, at any depth, holds more than 100 items (room above any
+  real review); a larger one is exit 2 with one reason and its items are not
+  checked, which bounds the time and memory of a rejected record.
 - Record: at most 1 MiB; `schema`; a 40-hex `head_sha` equal to `--head`; a
   visible `plugin`; `target` exactly `PR #<n>` or `branch <name>` (no whitespace
   or category `C*` character in the name); `round` an integer 1 to 5; no unknown

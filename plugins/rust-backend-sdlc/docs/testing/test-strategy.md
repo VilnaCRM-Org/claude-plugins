@@ -36,10 +36,10 @@ A floor is the minimum number of cases a suite holds, counted with `grep -c '^@t
 | `pr-state.bats` | 33 | 30 | `pr-state.sh` | the verdict priority; human-gated checks by check name; service-added checks; profile defaults; zero checks with a profile list is `WAIT`; the `NEXT:` label |
 | `request-ai-reviews.bats` | 17 | 17 | `request-ai-reviews.sh` | the react cases ported; profile default reviewers; validation harmonised with `pr-state.sh` |
 | `component-counts.bats` | 20 | 20 | Markdown contracts | one case per id CC-01 to CC-36, the check of every citation in the degrade map below, the dependency-direction greps, the NFR-15 runtime-read check and the broken-copy and drifted-copy cases |
-| `workflows.bats` | 66 | 45 | workflows through the harness | 121 cases: 11 static cases (meta literal, phases, banned clock and random calls, nested names, call depth, P1–P7 and generalization grep, prompt sentences), one case per scenario (108, the review-gate cases of `pug-review-gate*` and `feat-no-review-gate` included, and `pug-ready` also proving the gate call) and one schema-gap case |
+| `workflows.bats` | 66 | 45 | workflows through the harness | 122 cases: 11 static cases (meta literal, phases, banned clock and random calls, nested names, call depth, P1–P7 and generalization grep, prompt sentences), one case per scenario (109, the review-gate cases of `pug-review-gate*` and `feat-no-review-gate` included, and `pug-ready` also proving the gate call) and one schema-gap case |
 | **Total** | **557** | 463 | | after the cut: 491 (NFR-8: 418) |
 
-The workflow layer is the cut line (ADR-18). If it is cut, `workflows.bats`, the four workflows, the harness, the 108 scenario files and `docs/workflows.md` leave the plugin together: 15 suites with floors totalling 491, 8 docs, and the Workflow scenarios column of the degrade map empties (D21, which only a workflow can reach, leaves the map with them).
+The workflow layer is the cut line (ADR-18). If it is cut, `workflows.bats`, the four workflows, the harness, the 109 scenario files and `docs/workflows.md` leave the plugin together: 15 suites with floors totalling 491, 8 docs, and the Workflow scenarios column of the degrade map empties (D21, which only a workflow can reach, leaves the map with them).
 
 ## Fixtures and stubs
 
@@ -69,7 +69,7 @@ It then runs `git init -q -b main`, makes one commit authored and committed by `
 | `gh/` | `gh` JSON payloads: PR review comments (paged, truncated, untrusted), issue comments (regular, forged, oversized NDJSON), issue state comments, and `gh/pr-state/` with the PR snapshots, review streams and comment streams of the sensor | `common-lib`, `get-pr-comments`, `post-review-findings`, `pr-state`, `request-ai-reviews` |
 | `variants/` | `repository-settings-service.md.tpl` (the service variant with one more `Required: yes` row) and `extension-seams-fixed.md.tpl` (the already repaired citation) | `common-lib`, `generate-profile`, `new-service` |
 | `ralph/` | `AGENT.md.tpl`, the `.ralph/@AGENT.md` the `bmalph` stub writes on `implement` | `common-lib` |
-| `workflows/` | the 108 scenario files: `feat-` (33), `fnr-` (23), `pug-` (34), `rp-` (18) | `workflows.bats` |
+| `workflows/` | the 109 scenario files: `feat-` (33), `fnr-` (23), `pug-` (35), `rp-` (18) | `workflows.bats` |
 | `bin/`, `bin-kislyuk/` | the stub executables below | `bin/`: every suite, through `common_setup`; `bin-kislyuk/`: `common-lib`, `setup-preflight` |
 
 ### Stub executables

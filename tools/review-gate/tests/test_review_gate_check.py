@@ -75,6 +75,55 @@ def finding(**changes) -> dict:
     return {**base, **changes}
 
 
+def with_conditions(n: int) -> dict:
+    rec = record()
+    rec["reviewers"][1]["conditions"] = [
+        {**condition(), "id": f"C{i}"} for i in range(n)
+    ]
+    return rec
+
+
+def with_findings(n: int) -> dict:
+    rec = record()
+    rec["reviewers"][1]["findings"] = [finding(id=f"F{i}") for i in range(n)]
+    return rec
+
+
+def with_decisions(n: int) -> dict:
+    rec = record()
+    block = rec["reviewers"][0]["fr_nfr"]
+    one = block["partial_decisions"][0]
+    block["partial"] = n
+    block["partial_decisions"] = [{**one, "id": f"N{i}"} for i in range(n)]
+    return rec
+
+
+def with_reviewers(n: int) -> dict:
+    rec = record()
+    rec["reviewers"] += [{}] * (n - len(rec["reviewers"]))
+    return rec
+
+
+def pad(block: dict, n: int) -> None:
+    block.update({f"k{i}": 0 for i in range(n - len(block))})
+
+
+def with_record_keys(n: int) -> dict:
+    rec = record()
+    pad(rec, n)
+    return rec
+
+
+def with_entry_keys(n: int) -> dict:
+    rec = record()
+    pad(rec["reviewers"][1], n)
+    return rec
+
+
+def with_nested_list(n: int) -> dict:
+    return {**record(), "extra": [[[0] * n]]}
+
+
 class CliCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -1117,6 +1166,31 @@ class StrictValueTests(CliCase):
             code, out, err = self.run_cli(command, "--record", over, "--head", HEAD)
             self.assertEqual((code, out), (2, ""))
             self.assertIn("is larger than 1048576 bytes", err)
+
+    def test_list_and_object_size_is_limited(self):
+        builds = {  # builder -> exit code at the limit
+            with_conditions: 0,
+            with_findings: 0,
+            with_decisions: 0,
+            with_reviewers: 1,
+            with_record_keys: 1,
+            with_entry_keys: 1,
+            with_nested_list: 1,
+        }
+        for build, at_limit in builds.items():
+            with self.subTest(build=build.__name__):
+                self.assertEqual(self.check(build(100))[0], at_limit)
+                self.assert_too_many_items(build(101))
+
+    def assert_too_many_items(self, rec):
+        line = (
+            "REVIEW_GATE_ERROR: record has a list or object with more than 100 items\n"
+        )
+        for command in ("check", "render"):
+            code, out, err = self.run_cli(
+                command, "--record", self.write(rec), "--head", HEAD
+            )
+            self.assertEqual((code, out, err), (2, "", line))
 
     def test_render_defangs_issue_shorthand(self):
         rec = self.entry(summary="GH-12 gh-3 Gh-4 GH-x", session="subagent:gH-5")

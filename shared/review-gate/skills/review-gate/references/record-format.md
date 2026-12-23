@@ -10,6 +10,9 @@ directory, so it is never committed or pushed.
 The record format is closed. The record, a reviewer entry, a condition, a
 finding, `fr_nfr` and a partial decision hold only the keys listed below; any
 other key fails the check. A key appears at most once in an object.
+No array or object in the record, at any depth, holds more than 100 items (the
+conditions, findings or partial decisions of an entry among them); a larger one
+is exit 2 with one reason, and its items are not checked.
 
 "Visible text" means a string with at least one letter or digit (Unicode category
 `L*` or `N*`), not counting the blank letters U+115F, U+1160,
@@ -177,8 +180,8 @@ Run the checker with the exact command the plugin lens map gives under its
 `--head` must be 40 lowercase hex characters, else exit 2 (`REVIEW_GATE_ERROR`).
 Exit 2 is also the answer to bad arguments and to a record that cannot be read:
 a missing or unreadable file, more than 1 MiB (1048576 bytes), not UTF-8 JSON,
-not an object, `reviewers` not an array of objects, a duplicate key or too deep
-nesting. `check` exits 0 on `REVIEW_GATE: PASS (6/6 on <sha12>)` and 1 with
+not an object, `reviewers` not an array of objects, a duplicate key, too deep
+nesting or an array or object with more than 100 items. `check` exits 0 on `REVIEW_GATE: PASS (6/6 on <sha12>)` and 1 with
 `REVIEW_GATE_FAIL: <role>: <reason>` lines, where `<role>` is one of the six
 roles or `record` (an unknown role is a `record` failure), plus
 `REVIEW_GATE_RERUN: <roles>` when a reviewer role fails. At most 20 failure lines

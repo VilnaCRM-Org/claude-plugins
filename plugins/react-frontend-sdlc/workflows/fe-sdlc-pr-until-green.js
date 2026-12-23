@@ -283,7 +283,7 @@ function safeFailing(rg) {
   const lines = (rg?.failing || [])
     .filter((l) => typeof l === 'string' && new RegExp(`^REVIEW_GATE_FAIL: (${GATE_ROLES.join('|')}|record): [^\\n]{1,200}$`).test(l))
     .map((l) => (l.startsWith('REVIEW_GATE_FAIL: security:') ? 'REVIEW_GATE_FAIL: security: see the local record' : l))
-  const ids = (rg?.finding_ids || []).filter((i) => typeof i === 'string' && /^(?:[a-z-]+:)?[A-Za-z0-9._-]{1,32}$/.test(i))
+  const ids = (rg?.finding_ids || []).filter((i) => typeof i === 'string' && /^(?:[a-z-]+:)?[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(i))
   return [...lines, ...(ids.length ? [`finding ids: ${ids.join(',')}`] : [])]
 }
 
