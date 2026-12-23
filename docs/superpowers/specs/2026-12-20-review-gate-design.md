@@ -121,8 +121,8 @@ finding text; the implementer reads detail from the local record.
 ```
 
 A reviewer whose model differs from the routing table must carry a
-`model_override_reason` of at least 10 characters (for example the routed model
-was unavailable).
+`model_override_reason` of at least 10 letters or digits (for example the routed
+model was unavailable).
 
 ### Checker
 

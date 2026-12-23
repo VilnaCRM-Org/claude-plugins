@@ -12,7 +12,8 @@ finding, `fr_nfr` and a partial decision hold only the keys listed below; any
 other key fails the check. A key appears at most once in an object.
 
 "Visible text" means a string with at least one letter or digit (Unicode category
-`L*` or `N*`), not counting the blank letters U+115F, U+1160, U+3164 and U+FFA0.
+`L*` or `N*`), not counting the blank letters U+115F, U+1160,
+U+3164, U+FFA0, U+13441 and U+13442.
 A well-formed id is a string that fullmatches `[A-Za-z0-9][A-Za-z0-9._-]{0,31}`.
 Fixed values (`schema`, `role`, `agent`, `model`, `verdict`, `mode`, `severity`,
 ids, `target`, commits) are compared as written: surrounding spaces or line

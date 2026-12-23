@@ -45,7 +45,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/review-gate/SKILL.md` with the Read tool and 
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
 ```
 
-Exit 0 → the gate passes. Exit 1 → the `REVIEW_GATE_FAIL:` lines are the failing roles and `REVIEW_GATE_RERUN:` names the reviewers to run again. Exit 2 → an unreadable record: a record that is unreadable only through a transcription error (duplicate key, JSON typo) is corrected as the Corrections section of the record format says and checked again, not a new round; any other exit 2 → `ESCALATED`. A reviewer that cannot run is a `FAIL` of its role with the reason, never a skipped role, and the record is never edited to make the check pass.
+Exit 0 → the gate passes. A check that fails, with exit 1 or exit 2, only because of a transcription error is first corrected, as the Corrections section of the record format says, and checked again in the same round: before a fix is routed, a round is spent or the run is blocked. Otherwise, exit 1 → the `REVIEW_GATE_FAIL:` lines are the failing roles and `REVIEW_GATE_RERUN:` names the reviewers to run again. Exit 2 → `ESCALATED`. A reviewer that cannot run is a `FAIL` of its role with the reason, never a skipped role, and the record is never edited to make the check pass.
 
 ### 4. Print the result
 
@@ -85,8 +85,8 @@ Triggers, each with its `blocking_finding` and `recommended_action`:
 
 - Profile invalid → `validate-profile.sh exit 1`; `run /rs-sdlc-setup on the default branch and commit the result`.
 - The head is not the pull request's head, or tracked changes → the mismatch or the files; check out the head or commit the changes, then re-run /rs-sdlc-review-gate.
-- A `REVIEW_GATE_FAIL:` line from the check (exit 1) → the first line verbatim; run /rs-sdlc-finish-pr so `rust-implementer` fixes the findings and the failing roles run again, or record the owner decision a PARTIAL requirement needs.
-- `review_gate_check.py` exit 2 (unreadable record, bad arguments) that is not a transcription error → the command and the error line; re-run the reviewers instead of editing the record.
+- A `REVIEW_GATE_FAIL:` line from the check (exit 1) that is not from a transcription error → the first line verbatim; run /rs-sdlc-finish-pr so `rust-implementer` fixes the findings and the failing roles run again, or record the owner decision a PARTIAL requirement needs.
+- `review_gate_check.py` exit 2 (unreadable record, bad arguments) that is not from a transcription error → the command and the error line; re-run the reviewers instead of editing the record.
 - No requirement source → `no requirement source for the fr-nfr reviewer`; run /rs-sdlc-plan for the issue.
 - A reviewer that cannot start in a session or as a subagent → its role and the reason; start the missing session type, then re-run.
 - `review-gate round 5/5` failing → `iteration: 5/5 (review_gate)` with the failing roles; review the findings by hand before another run.

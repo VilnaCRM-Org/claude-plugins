@@ -45,8 +45,9 @@ SECURITY_SUMMARY_RE = re.compile(
 )
 ESCAPED = set("\\`*_[]<>&!@#|~$")
 DROPPED = ("Cc", "Cf", "Cs")
-BLANK_LETTERS = frozenset("\u115f\u1160\u3164\uffa0")
+BLANK_LETTERS = frozenset("\u115f\u1160\u3164\uffa0\U00013441\U00013442")
 ZERO_WIDTH = "\u200b"
+NEEDS_TEXT = "needs at least one letter or digit"
 ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
 FAMILY = "(fable|opus|sonnet|haiku)"
 # The alias, ``claude-<family>-<version>[-<date>][[1m]]`` or the older
@@ -168,7 +169,7 @@ def _model_reasons(rev: dict, model: str) -> list[str]:
     if "model_override_reason" in rev and not explained:
         reasons.append(f"model_override_reason needs {MIN_REASON} letters or digits")
     if not _visible(rev.get("model")):
-        reasons.append("model is empty")
+        reasons.append(f"model {NEEDS_TEXT}")
     elif _family(rev["model"]) != model and not explained:
         reasons.append(
             f"model must be {model} (or give model_override_reason of "
@@ -224,7 +225,7 @@ def _check_identity(rev: dict, role: str, head: str) -> list[str]:
     reasons = _check_agent_model(rev, role) + _check_commits(rev, head)
     for key in ("session", "summary", "evidence"):
         if not _visible(rev.get(key)):
-            reasons.append(f"{key} is empty")
+            reasons.append(f"{key} {NEEDS_TEXT}")
     reasons += _line_reasons(rev.get("summary"))
     reasons += _session_reasons(rev.get("session"))
     if role == "security" and not _security_match(rev.get("summary")):
@@ -320,7 +321,7 @@ def _resolution_reasons(cond: dict, label: str) -> list[str]:
     if cond.get("resolved") is not True:
         return [f"condition {label} is unresolved"]
     if not _visible(cond.get("evidence")):
-        return [f"condition {label} has no resolution evidence"]
+        return [f"condition {label} resolution evidence {NEEDS_TEXT}"]
     return []
 
 
@@ -332,7 +333,7 @@ def _condition_reasons(cond) -> list[str]:
     if not _well_formed(cond.get("id")):
         reasons.append(f"condition {label} needs a well-formed id")
     if not _visible(cond.get("text")):
-        reasons.append(f"condition {label} has no text")
+        reasons.append(f"condition {label} text {NEEDS_TEXT}")
     return reasons + _resolution_reasons(cond, label)
 
 
@@ -364,7 +365,7 @@ def _finding_reason(finding) -> list[str]:
     if not _well_formed(finding.get("id")):
         reasons.append(f"finding {label} needs a well-formed id")
     reasons += [
-        f"finding {label} has no {key}"
+        f"finding {label} {key} {NEEDS_TEXT}"
         for key in FINDING_TEXTS
         if not _visible(finding.get(key))
     ]
@@ -397,7 +398,7 @@ def _decision_reasons(decision) -> list[str]:
     if _visible(decision.get("id")) and not _well_formed(decision["id"]):
         reasons.append("partial decision ? needs a well-formed id")
     return reasons + [
-        f"partial decision lacks {key}"
+        f"partial decision {key} {NEEDS_TEXT}"
         for key in DECISION_TEXTS
         if not _visible(decision.get(key))
     ]
@@ -475,7 +476,7 @@ def _record_reasons(record: dict, head: str) -> list[str]:
     if not _is_sha(record.get("head_sha")) or record["head_sha"] != head:
         reasons.append("head_sha must be the 40-hex head")
     if not _visible(record.get("plugin")):
-        reasons.append("plugin must be a non-empty string")
+        reasons.append(f"plugin {NEEDS_TEXT}")
     if not _target_ok(record.get("target")):
         reasons.append("target must be 'PR #<n>' or 'branch <name>'")
     return reasons + _round_reasons(record.get("round"))
@@ -543,9 +544,11 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def _cell(value) -> str:
     """Escape untrusted text for a Markdown table cell, capped at CELL_CAP chars."""
-    joined = " ".join(str(value).split())
-    text = "".join(c for c in joined if unicodedata.category(c) not in DROPPED)
-    text = text[:CELL_CAP]
+    # Line breaks and tabs are Cc: keep every space until the runs are collapsed.
+    kept = "".join(
+        c for c in str(value) if c.isspace() or unicodedata.category(c) not in DROPPED
+    )
+    text = " ".join(kept.split())[:CELL_CAP]
     text = text.replace("://", ":" + ZERO_WIDTH + "//")
     text = re.sub(r"(?i)gh-(?=\d)", lambda m: m.group(0) + ZERO_WIDTH, text)
     text = re.sub(r"(?i)www\.", lambda m: m.group(0)[:3] + ZERO_WIDTH + ".", text)
