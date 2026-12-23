@@ -1,6 +1,6 @@
 ---
 name: frontend-performance-accessibility
-description: Hold a React frontend to its Lighthouse performance budgets (desktop 95 / mobile 85, integer-percent floors mapped by quality.lighthouse_desktop and quality.lighthouse_mobile), keep web-vitals, bundle size, and code-splitting healthy, defend deferred-DI render paths, and meet WCAG 2.2 AA accessibility — pairing with the accessibility-audit skill and the accessibility-lead agent team. Use when improving frontend performance, Lighthouse scores, web-vitals, bundle or code-split cost, render-path / deferred-DI work, or accessibility.
+description: "Use when pages are slow, Lighthouse scores or web-vitals drop, the bundle grows, or you need code splitting; also routine a11y fixes (full audit: accessibility-audit)."
 ---
 
 # Frontend Performance & Accessibility

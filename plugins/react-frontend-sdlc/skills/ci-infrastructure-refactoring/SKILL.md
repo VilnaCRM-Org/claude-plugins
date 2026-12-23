@@ -1,6 +1,6 @@
 ---
 name: ci-infrastructure-refactoring
-description: Use when refactoring how CI executes rather than what it checks — moving a gate between host and container, changing compose service orchestration, altering how a workflow invokes a make target, or adding a CI-only compose overlay. Covers the runner-only defect classes (bind mounts hiding installed dependencies, NODE_ENV leaking through exec, Compose health-check differences, root-owned artifacts) that code review cannot see.
+description: "Use when changing how CI runs checks, not what they check: host versus container, compose setup, make invocations; or failures that happen only on the runner."
 ---
 
 # CI Infrastructure Refactoring

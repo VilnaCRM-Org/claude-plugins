@@ -1,11 +1,6 @@
 ---
 name: dependency-upgrade-troubleshooting
-description: >-
-  Use when a dependency bump reddens CI rather than the code — Playwright reporting "Executable
-  doesn't exist at", a Stryker shard dying with MODULE_NOT_FOUND on `testEnvironment`, dozens of
-  visual snapshots diffing by a pixel with no UI change, baselines that pass then fail after an
-  image-compression bot commit, or a test container still reporting the previous tool version after
-  its image was rebuilt for the bump.
+description: "Use when a dependency bump turns CI red: missing Playwright browser, Stryker MODULE_NOT_FOUND, one-pixel snapshot diffs, or a container still on the old version."
 ---
 
 # Dependency Upgrade Troubleshooting

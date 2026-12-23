@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Systematically retrieve, categorize, and address PR code review comments with an auditable evidence ledger — AI review loop, per-comment commits, suppression-free fixes, and pushed-head verification of required checks and approval. Use when handling code review feedback, addressing PR comments, or driving a reviewed React/TypeScript PR to merge-ready state.
+description: Use when reviewers left comments on your PR and you want them addressed one by one, with a commit and evidence for each, until the pushed head is approved and green.
 ---
 
 # Code Review Workflow Skill

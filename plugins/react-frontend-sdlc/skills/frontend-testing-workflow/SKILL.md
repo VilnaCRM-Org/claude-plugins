@@ -1,6 +1,6 @@
 ---
 name: frontend-testing-workflow
-description: Author and maintain frontend tests — Jest unit suites (jsdom client + node server), Testing Library semantic queries, Playwright E2E and visual regression, seeded Faker builders, and mutation-killing assertions. Use when writing, structuring, or fixing Jest, Testing Library, Playwright, or visual tests, or strengthening tests to kill escaped mutants.
+description: "Use when writing or improving tests for React code: Jest, Testing Library, Playwright, visual tests, fixtures, or killing surviving mutants. To run suites: testing-workflow."
 ---
 
 # Frontend Testing Workflow Skill

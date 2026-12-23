@@ -1,6 +1,6 @@
 ---
 name: documentation-sync
-description: Keep project documentation in sync with code changes. Use when implementing React components, modifying hooks or GraphQL operations, changing module architecture, adding configuration, updating auth flows, or making any change that affects user-facing or developer-facing documentation. Not for building an initial documentation suite from scratch (that is the documentation-creation skill).
+description: "Use when existing docs are stale or a code change outdates them: a renamed command or make target, or changed components, GraphQL, architecture, config or auth."
 ---
 
 # Documentation Synchronization Skill

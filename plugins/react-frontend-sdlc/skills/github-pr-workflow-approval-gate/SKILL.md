@@ -1,10 +1,6 @@
 ---
 name: github-pr-workflow-approval-gate
-description: >-
-  Use when a pull request will not merge although no check has failed, a workflow run sits in
-  `action_required` or shows as waiting for approval, required checks never report at all after a
-  push, or the checks page looks green while merge status stays pending. Also when sweeping
-  approvals for runs across a repository after pushing to a PR branch.
+description: "Use when a PR stays pending with nothing failed: runs waiting for approval (action_required) or required checks that never report after a push."
 ---
 
 # GitHub PR workflow approval gate

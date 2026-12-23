@@ -1,11 +1,6 @@
 ---
 name: mui-autocomplete-freesolo-ghost-text
-description: >-
-  Use when a MUI Autocomplete in freeSolo mode needs inline typeahead and the native autoComplete or
-  autoHighlight props do nothing, or when completed text concatenates onto what the user typed
-  instead of replacing it. Also for search, select, or multi-select combobox fields that must show a
-  grey inline suggestion after the caret, and for sharing that ghost-text behaviour across sibling
-  Autocomplete-based components.
+description: Use when a MUI Autocomplete needs inline grey typeahead text, or completion appends to the typed text instead of replacing it.
 ---
 
 # MUI Autocomplete freeSolo ghost text

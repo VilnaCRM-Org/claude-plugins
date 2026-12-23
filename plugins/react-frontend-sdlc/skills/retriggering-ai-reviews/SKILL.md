@@ -1,11 +1,6 @@
 ---
 name: retriggering-ai-reviews
-description: >-
-  Use when a pull request has no CodeRabbit, cubic, or Qodo review after a push, a bot replies that
-  the review was rate limited, that the review limit was reached, that the review was skipped
-  because the diff exceeds 100 files, or that reviews are paused; when several PRs need AI review in
-  one session; or when a CodeRabbit approval is required before merge. Names the mention commands
-  each bot accepts and the reviewers no mention can reach.
+description: "Use when CodeRabbit, cubic or Qodo has not reviewed, skipped, paused or rate limited a PR: the exact comment each bot accepts. Check before answering from memory."
 ---
 
 # Retriggering AI reviews

@@ -1,6 +1,6 @@
 ---
 name: load-testing
-description: Create and manage K6 load tests for the key user journeys of a React frontend SPA. Use when creating load tests, writing K6 scripts, testing page-load and sign-up flow performance, debugging load-test failures, or setting up performance-under-load monitoring. Covers journey scripts, deterministic VU patterns, test-data isolation, result artifacts, configuration, and load troubleshooting. Skip with a note when capabilities.load_testing is false.
+description: Use when writing, running or debugging K6 load tests for page loads and user journeys, or asked how the app holds up under traffic.
 ---
 
 # Load Testing Skill

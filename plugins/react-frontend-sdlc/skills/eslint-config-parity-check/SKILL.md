@@ -1,11 +1,6 @@
 ---
 name: eslint-config-parity-check
-description: >-
-  Use when changing ESLint configuration rather than code — dropping or replacing a shared preset,
-  migrating to flat config, upgrading eslint or a plugin major, consolidating rules into an inline
-  rules block, or reordering config objects — and before merging any config-only change. Triggers
-  include "eslint config migration", "drop the preset", "flat config", an eslint or plugin version
-  bump, and a diff that touches only eslint.config.mjs.
+description: "Use when changing ESLint config, not code: flat config migration, dropping a preset, major upgrades; verify no rule was silently lost."
 ---
 
 # ESLint config parity check

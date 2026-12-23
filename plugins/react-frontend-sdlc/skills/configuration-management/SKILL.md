@@ -1,11 +1,6 @@
 ---
 name: configuration-management
-description: >-
-  Use when adding, renaming or reading an environment variable, extending the typed config layer, or
-  diagnosing a build that fails at boot with a schema error. Triggers include "add an env var",
-  reading a NEXT_PUBLIC_* or REACT_APP_* value, an ESLint no-restricted-syntax error naming
-  process.env, a Zod validation error thrown during a build, and edits to .env, .env.example or
-  .env.production.
+description: Use when adding, renaming or reading an environment variable or typed config, touching .env files, or a build fails on env schema validation.
 ---
 
 # Configuration management

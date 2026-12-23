@@ -1,9 +1,6 @@
 ---
 name: storybook-dev-host-launch
-description: >-
-  Use when the repository's Storybook dev-server target appears to hang and the browser cannot reach
-  port 6006, when Storybook must be opened in a real browser for interactive component work, or when
-  checking whether a repository's compose stack actually publishes the Storybook port to the host.
+description: Use when Storybook seems to hang or port 6006 is unreachable from the browser.
 ---
 
 # Reaching Storybook from the browser

@@ -1,6 +1,6 @@
 ---
 name: bats-test-workflow
-description: Use when writing, running, or debugging Bats tests for infrastructure code — Makefile targets, shell scripts under the scripts and CI-scripts directories, jq filters, git hooks, and CI helpers. Triggers include a failing Bats suite target, a regression test that still passes on the buggy code, a stubbed `gh` or `docker` swallowing an error, and changing a Makefile target's shell recipe.
+description: Use when writing or debugging Bats tests for Makefile targets, shell and CI scripts or git hooks, including a test that stays green on buggy code.
 ---
 
 # Bats Test Workflow

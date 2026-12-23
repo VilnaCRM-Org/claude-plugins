@@ -1,11 +1,6 @@
 ---
 name: storybook-file-pattern-sync
-description: >-
-  Use when the set of Storybook story file extensions changes — adding a .stories.js, .stories.jsx
-  or .stories.mjs alongside .stories.tsx, renaming a story file, or widening the stories glob in
-  .storybook/main.ts. Symptoms include a new story file counted by the 100 percent coverage gate,
-  flagged as an orphan by dependency-cruiser, mutated by Stryker, emitted into a declaration build,
-  or linted with the wrong rule set.
+description: Use when adding a new story file extension or changing the stories glob breaks coverage, depcruise, Stryker, build or lint.
 ---
 
 # Storybook story file pattern sync

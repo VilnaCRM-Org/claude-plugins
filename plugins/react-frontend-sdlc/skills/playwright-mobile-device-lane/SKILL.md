@@ -1,10 +1,6 @@
 ---
 name: playwright-mobile-device-lane
-description: >-
-  Use when adding or extending real mobile-device coverage to a Playwright suite — touch/tap specs,
-  Pixel or iPhone device descriptors, `isMobile`/`hasTouch` contexts, device-pixel-ratio visual
-  baselines — or when mobile specs re-run under every desktop project, snapshot directories fill
-  with duplicate per-project baselines, or `locator.tap()` throws because the context has no touch.
+description: "Use when testing on emulated phones in Playwright: touch and tap, Pixel or iPhone descriptors, duplicate baselines, or locator.tap failing."
 ---
 
 # Playwright mobile device lane

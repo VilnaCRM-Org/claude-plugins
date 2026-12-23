@@ -1,22 +1,6 @@
 ---
 name: accessibility-audit
-description: >-
-  Adversarial, authorized accessibility deep-audit loop for a React frontend you
-  own — fans out one accessibility-auditor subagent per WCAG 2.2 principle / a11y
-  family in parallel, each probing the RUNNING stack (axe-core on the rendered
-  DOM, keyboard-only traversal, and accessibility-tree / accessible-name /
-  screen-reader semantic checks) AND inspecting the JSX/ARIA source (jsx-a11y
-  lint, semantic-HTML + ARIA-pattern audit), verifies every candidate by
-  reproducing the barrier against the running stack (no false positives), maps it
-  to a WCAG 2.2 Success Criterion + conformance level + severity band, then drives
-  root-cause, suppression-free fixes through react-implementer with a
-  failing-then-passing regression test per fix and re-dispatches only still-open
-  families until a clean pass. Use when accessibility-auditing, a11y-reviewing,
-  WCAG-auditing, or keyboard / screen-reader / contrast-checking an authorized
-  React frontend, or when the review stage triages the accessibility lens.
-  Defensive / authorized use only — probe ONLY the profile-resolved local stack.
-  Skip dynamic probing with a note when capabilities.dynamic_a11y_testing is false
-  or make.start is null; the static JSX/ARIA audit always runs.
+description: "Use when asked for an accessibility, a11y or WCAG audit of your own running React app: keyboard-only, screen reader and contrast testing with reproduced findings and tested fixes."
 ---
 
 # Accessibility Audit Skill

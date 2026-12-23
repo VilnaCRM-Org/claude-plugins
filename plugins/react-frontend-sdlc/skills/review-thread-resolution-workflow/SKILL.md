@@ -1,10 +1,6 @@
 ---
 name: review-thread-resolution-workflow
-description: >-
-  Use when a pull request carries many open review threads from several reviewers (CodeRabbit,
-  cubic, qlty, humans) and they need to be answered and resolved — including deciding when to
-  resolve, what to reply on a thread that will not be changed, and why the mapped pull-request
-  comment target may return fewer threads than the pull request actually has.
+description: "Use when a PR has many open review threads to answer and resolve: what to reply, when to resolve, and why some threads are missing from the list."
 ---
 
 # Review thread resolution workflow

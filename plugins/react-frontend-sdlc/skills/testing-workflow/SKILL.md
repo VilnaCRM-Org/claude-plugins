@@ -1,6 +1,6 @@
 ---
 name: testing-workflow
-description: Run and manage functional tests (unit, integration, E2E, visual, mutation) for a React 18 + TypeScript + Material UI v7 + Emotion frontend. Use when running tests, debugging test failures, ensuring coverage, updating visual snapshots, or fixing mutation testing issues. Covers Jest + Testing Library, Apollo server tests, Playwright (E2E + visual regression), and Stryker. For load/performance and Lighthouse, use the load-testing and frontend-performance-accessibility skills instead.
+description: Use when asked to run tests or update snapshots, or a unit, e2e, visual or mutation run fails and you need to debug it.
 ---
 
 # Testing Workflow Skill

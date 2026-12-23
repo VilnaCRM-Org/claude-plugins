@@ -1,10 +1,6 @@
 ---
 name: test-discovery-contract
-description: >-
-  Use when a test file exists, type-checks and lints clean but never runs — a spec under an e2e root
-  named with a Jest `.test.ts` suffix, a file missing a required infix, a new extension no runner
-  matches — or when writing a Bats contract that reconciles declared tests against what `jest
-  --listTests` and `playwright test --list` actually discover.
+description: Use when a test file exists but never runs, or you want a check that every written test is picked up by Jest or Playwright.
 ---
 
 # Test discovery contract

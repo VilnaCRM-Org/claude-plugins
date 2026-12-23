@@ -1,10 +1,6 @@
 ---
 name: aria-label-split-text-rendering
-description: >-
-  Use when one text value is rendered across two or more elements for styling — a typed prefix in
-  one ink and the completion in another, a highlighted search match, a two-tone label — and a
-  getByRole query for an option by its visible name fails, an accessible name comes back with an
-  extra or missing space, or a review flags the accessible name of a listbox row or custom control.
+description: "Use when text split across elements for styling (highlight, two-tone label) breaks its accessible name: getByRole cannot find it, or spaces go missing or double."
 ---
 
 # aria-label for split text rendering

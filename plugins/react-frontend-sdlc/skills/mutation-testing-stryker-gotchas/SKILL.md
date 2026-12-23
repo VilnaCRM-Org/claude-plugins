@@ -1,11 +1,6 @@
 ---
 name: mutation-testing-stryker-gotchas
-description: >-
-  Use when a Stryker survivor cannot be explained by a missing assertion — a mutant reported
-  `Survived` with an empty `killedBy` or `testsCompleted` of zero, a `Stryker disable next-line`
-  comment that never turns a mutant `Ignored`, an `ArrayDeclaration` mutant on a React hook
-  dependency array, a merged sharded score lower than every shard's own report, or survivors that
-  appear and vanish when an unrelated file is edited.
+description: "Use when a Stryker result makes no sense: survivor with no tests run, disable comment ignored, merged score below every shard, or flaky survivors."
 ---
 
 # Stryker gotchas in sharded pipelines

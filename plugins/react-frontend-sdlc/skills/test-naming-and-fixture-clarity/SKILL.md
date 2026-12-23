@@ -1,6 +1,6 @@
 ---
 name: test-naming-and-fixture-clarity
-description: Use when naming or reviewing a test whose title does not match what its fixture actually sets up, when a fixture keeps or removes files for a non-obvious reason, or when a maintainer is about to "simplify" a bulky-looking fixture. Applies to Bats gate tests, Jest specs, and Playwright specs.
+description: Use when a test's name does not match what it sets up, or someone wants to simplify a puzzling fixture.
 ---
 
 # Test Naming and Fixture Clarity

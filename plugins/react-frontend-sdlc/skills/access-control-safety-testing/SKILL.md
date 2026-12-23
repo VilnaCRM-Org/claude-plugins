@@ -1,11 +1,6 @@
 ---
 name: access-control-safety-testing
-description: >-
-  Use when writing or reviewing the must-fail fixture for a gate that bans direct role or permission
-  membership checks — an ESLint `no-restricted-syntax` selector, a dependency-cruiser rule, or a
-  hand-rolled permission validator. Symptoms include a fixture that seeds only `.includes()`, a role
-  check that slipped past a gate with a passing test, and a membership ban resolved at `warn`, which
-  never fails a lint run.
+description: "Use when a lint or depcruise rule bans direct role or permission checks and you need to prove it fails: writing its must-fail fixture, or a role check slipped past a green gate."
 ---
 
 # Access Control Safety Testing

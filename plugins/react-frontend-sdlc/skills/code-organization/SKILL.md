@@ -1,6 +1,6 @@
 ---
 name: code-organization
-description: Enforce frontend code organization — bulletproof-react ownership-first placement, the allowed-folder law (a folder holds only the kind of thing its name promises), kebab-case file naming with PascalCase / UI* identifiers, type-only files, classes-only / no-static-or-free-functions outside React, path-alias imports, semantic (no-data-testid) selectors, and hardcoded value / string extraction to `.env` and i18n. Use when placing, moving, renaming, or splitting components, hooks, repositories, stores, or modules; reviewing structure; fixing dependency-cruiser, ESLint, type-file, or duplication CI failures that stem from structural or naming issues; or extracting hardcoded configuration.
+description: Use when placing, naming, splitting or moving frontend files and modules, extracting hardcoded values to env or i18n, or CI fails on folder, naming or type-file rules.
 ---
 
 # Code Organization Skill

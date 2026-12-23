@@ -1,6 +1,6 @@
 ---
 name: uri-path-validation-normalization
-description: Use when code decides whether a request URI or a configured file path is allowed — extension allow-lists, directory allow-lists, edge/CDN request handlers, service workers, or a gate that asserts a specific file is covered. Triggers on percent-encoded input (`%2E`, `%2F`), dot segments, and any `endsWith`/`includes` check standing in for an identity test.
+description: "Use when code allows or blocks a URL or file path by extension or directory: percent-encoding and dot segments can bypass endsWith or includes checks."
 ---
 
 # URI and Path Validation Normalization

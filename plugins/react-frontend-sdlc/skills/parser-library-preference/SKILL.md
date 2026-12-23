@@ -1,6 +1,6 @@
 ---
 name: parser-library-preference
-description: Use when a CI gate, validation script, or config check reads YAML, JSON, TOML, or XML with `grep`, `sed`, or hand-written regex. Triggers on fail-open gate bugs, quoted or escaped keys, spaced colons, block scalars swallowing sibling keys, and repeated "fix the regex spelling" patches to the same script.
+description: Use when a CI or validation script reads YAML, JSON, TOML or XML with grep, sed or regex, or you keep patching that parsing.
 ---
 
 # Parser Library Preference

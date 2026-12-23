@@ -1,6 +1,6 @@
 ---
 name: documentation-creation
-description: Create a comprehensive frontend project documentation suite from scratch by analyzing the React/TypeScript codebase and verifying every claim against it. Use when setting up INITIAL documentation for a project or building a complete docs/ suite where none exists. NOT for updating existing docs (use documentation-sync instead). Covers project analysis, documentation structure, templates, and verification.
+description: Use when a project has no docs and you want them written from scratch from the code. To update existing docs use documentation-sync.
 ---
 
 # Documentation Creation Skill

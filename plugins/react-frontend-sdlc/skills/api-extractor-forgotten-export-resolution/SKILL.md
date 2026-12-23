@@ -1,10 +1,6 @@
 ---
 name: api-extractor-forgotten-export-resolution
-description: >-
-  Use when a library build prints `Warning: (ae-forgotten-export) The symbol "X" needs to be
-  exported by the entry point`, when a published `.d.ts` rollup shows props as `any` or as an
-  opaque generated alias, or when adding a component whose prop type is declared in a sibling
-  `types.ts` and must reach the package entry point.
+description: Use when a library build warns ae-forgotten-export, or published types show component props as any or an opaque alias instead of reaching the package entry point.
 ---
 
 # API Extractor forgotten-export resolution

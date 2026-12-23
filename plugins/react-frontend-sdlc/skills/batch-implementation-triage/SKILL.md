@@ -1,6 +1,6 @@
 ---
 name: batch-implementation-triage
-description: Use when a list of open GitHub issues has to be filtered before automated or batch implementation — separating issues already landed on main, issues an open pull request already claims, issues whose scope is UI/UX and needs a design gate, and issues that are destructive or change live repository settings and need a runbook plus explicit human approval.
+description: "Use when a backlog of open issues must be sorted before implementing them automatically or in bulk: already done, claimed by a PR, needs design, or needs human approval."
 ---
 
 # Batch Implementation Triage

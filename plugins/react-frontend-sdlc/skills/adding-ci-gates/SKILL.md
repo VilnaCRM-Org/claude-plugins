@@ -1,6 +1,6 @@
 ---
 name: adding-ci-gates
-description: Use when adding new CI checks or gates to a repository — batching several gate tickets onto one branch, deciding whether a gate ships now or is deferred, re-checking a gate design against the live main branch instead of a stale ticket snapshot, giving a new gate script a must-fail fixture, or handling bot-review findings on workflow files.
+description: "Use when adding or planning new CI checks (linters, size limits, scans): one PR or several, block now or later, noisy gates, proving a gate can fail."
 ---
 
 # Adding CI Gates

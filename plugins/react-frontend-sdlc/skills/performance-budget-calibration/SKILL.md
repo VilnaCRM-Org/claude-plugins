@@ -1,11 +1,6 @@
 ---
 name: performance-budget-calibration
-description: >-
-  Use when a byte budget is calibrated against the wrong unit and therefore cannot fire — setting or
-  reviewing a Lighthouse `resource-summary` script or total size assertion, a gzip entrypoint or
-  per-chunk ceiling, or a bundler size hint; a budget that has never failed while a real regression
-  shipped; a bundler raw-byte hint and a Lighthouse assertion that disagree by a large factor; or a
-  diff that edits budget numbers without a measured baseline.
+description: Use when setting or changing a size or performance budget number, or a budget never fails although the bundle grew, or two size numbers disagree.
 ---
 
 # Performance budget calibration

@@ -1,10 +1,6 @@
 ---
 name: compliance-drift-guard
-description: >-
-  Use when governance evidence lives in markdown — a component provenance registry, a deviation
-  ledger, a definition-of-done compliance matrix, a coverage manifest — and nothing stops it going
-  stale, such as rows citing deleted files, unknown status tokens, roll-up counts that no longer
-  match, or code carrying a documented exception that no ledger entry covers.
+description: "Use when markdown registries, deviation ledgers or compliance matrices go stale: rows citing deleted files, wrong counts, or exceptions in code that nothing records."
 ---
 
 # Compliance drift guard

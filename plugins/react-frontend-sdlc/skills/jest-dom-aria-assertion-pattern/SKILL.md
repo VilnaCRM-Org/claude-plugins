@@ -1,6 +1,6 @@
 ---
 name: jest-dom-aria-assertion-pattern
-description: Use when a component test asserts on ARIA attributes and ESLint reports jest-dom/prefer-required or jest-dom/prefer-to-have-attribute, when toBeRequired() cannot distinguish native required from aria-required, or when mutants inside aria-describedby / aria-required computation survive DOM assertions.
+description: Use when tests assert required or aria attributes and jest-dom lint rules complain, or ARIA-related mutants survive.
 ---
 
 # Jest-dom ARIA assertion pattern

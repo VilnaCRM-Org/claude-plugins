@@ -1,6 +1,6 @@
 ---
 name: complexity-management
-description: Maintain and improve React/TypeScript code quality with the rust-code-analysis metrics gate by refactoring code instead of relaxing configuration, keeping every metric at or under its policy ceiling (and Maintainability Index at or above its floor). Use when the metrics gate fails, a component body or hook exceeds cyclomatic/cognitive/ABC complexity, a file or function exceeds its LLOC/PLOC/SLOC or Halstead budget, the Maintainability Index drops, or when refactoring MUI/Emotion components, Zustand stores, or tsyringe collaborators for better maintainability.
+description: "Use when a component, hook or file is too complex or the metrics gate fails (cyclomatic, cognitive, size, maintainability): refactor, never raise the limit."
 ---
 
 # Complexity Management

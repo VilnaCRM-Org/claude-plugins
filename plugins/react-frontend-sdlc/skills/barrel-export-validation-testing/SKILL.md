@@ -1,10 +1,6 @@
 ---
 name: barrel-export-validation-testing
-description: >-
-  Use when writing or repairing a test that guards a public barrel — an index that re-exports
-  components and their prop types — and the guard parses export lines with a regex, checks names
-  with a loose "ends with Props" filter, or relies on runtime key inspection that cannot see
-  type-only exports. Also when a type leaked to or vanished from a package public surface unnoticed.
+description: Use when writing or fixing a test that guards what an index barrel exports, especially prop types, or a type leaked from or vanished from the public API unnoticed.
 ---
 
 # Barrel export validation testing
