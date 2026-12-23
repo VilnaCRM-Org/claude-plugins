@@ -372,6 +372,8 @@ class HookPathTest(Samples):
                 f"./{folder}",
                 f"$PWD/{folder}",
                 f"${{PWD}}/{folder}",
+                f'"$PWD"/{folder}',
+                f'"${{PWD}}"/{folder}',
                 f"{WORKSPACE}/{folder}",
                 f"$(pwd)/{folder}",
                 f"$(git rev-parse --show-toplevel)/{folder}",
@@ -386,7 +388,10 @@ class HookPathTest(Samples):
                 "git -c core.hookspath={} commit -m x",
                 "git config CORE.HOOKSPATH {}",
             )
-            allowed = [f.format(v) for v in own for f in forms]
+            bare = [v for v in own if not v.startswith('"')]
+            allowed = [f.format(v) for v in bare for f in forms]
+            quoted = [v for v in own if v.startswith('"')]
+            allowed += [f.format(v) for v in quoted for f in forms[:1] + forms[3:4]]
             elsewhere = ["/dev/null", "/tmp/none", "other", f"{folder}.off", '""']
             elsewhere.append("$(git rev-parse --git-path hooks)")
             elsewhere += [
@@ -398,6 +403,20 @@ class HookPathTest(Samples):
             refused = [f.format(v) for v in elsewhere for f in forms[:1] + forms[3:4]]
             refused += [f.format("/dev/null") for f in forms[-2:]]
             refused += ["git -c core.hooksPath= commit -m x"]
+            env = "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0={} GIT_CONFIG_VALUE_0={} "
+            for key in ("core.hooksPath", "core.hookspath", "'core.hooksPath'"):
+                for value in ("/dev/null", folder):
+                    refused.append(env.format(key, value) + "git commit -m x")
+            refused += [
+                "export GIT_CONFIG_KEY_1=core.hooksPath",
+                "git --config-env=core.hooksPath=EMPTY commit -m x",
+                "git --config-env core.hookspath=EMPTY commit -m x",
+            ]
+            allowed += [
+                "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name git commit -m x",
+                "git --config-env=user.name=WHO commit -m x",
+                "git config --get core.hooksPath",
+            ]
             # Single quotes keep the shell from expanding $PWD.
             refused += [
                 f.format(f"'{root}/{folder}'")
@@ -433,6 +452,7 @@ class SpeedTest(unittest.TestCase):
             ]
         for path in ("/a." * 200, "/claude-eval-a/home" * 100, "/claude-eval-" * 100):
             commands.append(f"git config core.hooksPath {path}/x")
+        commands.append("GIT_CONFIG_KEY_" + "1" * 2000 + " --config-env " * 100)
         checked = 0
         for plugin, case in CHANGED:
             for path in sorted(
