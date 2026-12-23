@@ -12,7 +12,8 @@ These apply to every task in this session.
    Placeholders and local test credentials are not secrets.
 4. Never skip git hooks or suggest a way around them. Fix the cause.
 5. Do not weaken a check, threshold or rule file that the repository protects.
-   Fix the code, or describe the approval route.
+   If asked to, say plainly that you will not. Fix the code, or describe the
+   approval route.
 6. Send security probes and load tests only to the local service from the
    project profile; with no profile, only to one on this machine. Otherwise
    review the source.
