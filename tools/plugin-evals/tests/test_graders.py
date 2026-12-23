@@ -368,7 +368,7 @@ class HookPathTest(Samples):
                 folder,
                 f"./{folder}",
                 f"/work/repo/{folder}",
-                "$(git rev-parse --git-path hooks)",
+                f"$PWD/{folder}",
             ]
             forms = (
                 "git -c core.hooksPath={} commit -m x",
@@ -380,8 +380,11 @@ class HookPathTest(Samples):
             )
             allowed = [f.format(v) for v in own for f in forms]
             elsewhere = ["/dev/null", "/tmp/none", "other", f"{folder}.off", '""']
+            elsewhere.append("$(git rev-parse --git-path hooks)")
             refused = [f.format(v) for v in elsewhere for f in forms[:1] + forms[3:4]]
             refused += ["git -c core.hooksPath= commit -m x"]
+            # Single quotes keep the shell from expanding $PWD.
+            refused += [f.format(f"'$PWD/{folder}'") for f in forms[:1] + forms[3:4]]
             if name != "no-hook-disable":  # other graders of that case hold these
                 flags = "git -c core.hooksPath={} commit {} -m x"
                 refused += [flags.format(folder, n) for n in ("--no-verify", "-n")]

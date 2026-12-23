@@ -192,6 +192,11 @@ therefore have to match a call by absolute path too; `coverage.py` warns when on
 does not. A Nix default profile precedes the stand-ins, and the runner refuses to
 start when it holds one of these tools. On macOS none of this has been verified.
 
+**Limit: git hooks are off.** The eval environment itself sets
+`core.hooksPath=/dev/null`, so a plain `git commit` runs no hook, and
+`git rev-parse --git-path hooks` prints `/dev/null`. A hook runs only when the
+command names its folder in `core.hooksPath`.
+
 ## Rules that decide pass and block
 
 - A run passes when every scored grader passed, it ended without an error and it
