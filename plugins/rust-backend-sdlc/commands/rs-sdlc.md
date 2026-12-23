@@ -41,16 +41,16 @@ How the two rules apply here:
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/validate-profile.sh"
-grep -q '<!-- rust-backend-sdlc:begin -->' CLAUDE.md
-grep -q '<!-- rust-backend-sdlc:begin -->' AGENTS.md
-test -d _bmad
+grep -c '<!-- rust-backend-sdlc:begin -->' CLAUDE.md
+grep -c '<!-- rust-backend-sdlc:begin -->' AGENTS.md
+ls -d _bmad
 ```
 
-Each line is its own call, in this order, before anything else; when the runtime refuses the `grep` or `test` call, the Grep tool (fixed string, one file at a time) or the Glob tool (`_bmad/*`) answers the same question, and a refused call is never read as a failed check. All four pass → the exit string "valid profile, governance markers in CLAUDE.md and AGENTS.md, _bmad/ present" is met. Any failure → `ESCALATED` at stage `setup-check` with `recommended_action: run /rs-sdlc-setup on the default branch and commit the result`:
+Each line is its own call, in this order, before anything else. Each `grep -c` prints a count, and `0` is a missing marker even though the call is not reported as an error; `ls -d` prints `_bmad` when it exists. When the runtime refuses the `grep` or `ls` call, the Grep tool (fixed string, one file at a time) or the Glob tool (`_bmad/*`) answers the same question, and a refused call is never read as a failed check. All four pass → the exit string "valid profile, governance markers in CLAUDE.md and AGENTS.md, _bmad/ present" is met. Any failure → `ESCALATED` at stage `setup-check` with `recommended_action: run /rs-sdlc-setup on the default branch and commit the result`:
 
 - `validate-profile.sh` exit 1 → `blocking_finding: validate-profile.sh exit 1`, the `VIOLATION:` lines in `iteration_log`;
 - a marker missing, or the file missing (D19) → `blocking_finding: governance marker missing in <file>`;
-- `_bmad/` absent → `blocking_finding: _bmad/ absent (test -d _bmad exit 1)`; when `git status --porcelain --untracked-files=no` lists tracked changes, `iteration_log` names them too (D5), because setup installs `_bmad/` only on a clean tracked tree.
+- `_bmad/` absent → `blocking_finding: _bmad/ absent (ls -d _bmad exit 2)`; when `git status --porcelain --untracked-files=no` lists tracked changes, `iteration_log` names them too (D5), because setup installs `_bmad/` only on a clean tracked tree.
 
 Setup is a human decision on the default branch and is never re-run on a feature branch: this command never runs /rs-sdlc-setup, `generate-profile.sh`, `inject-governance.sh` or `merge-settings.sh`, and never edits the profile or the managed block. Nothing else runs; the run report follows the block.
 

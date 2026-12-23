@@ -49,7 +49,7 @@ Where each stage runs and what it hands to the next one:
 
 | Order | Stage id | Run by | Success handles |
 | --- | --- | --- | --- |
-| 0 | `setup-check` | `/rs-sdlc` itself: `validate-profile.sh`, the managed-block marker in `CLAUDE.md` and `AGENTS.md`, `test -d _bmad` | none; any failure escalates |
+| 0 | `setup-check` | `/rs-sdlc` itself: `validate-profile.sh`, the managed-block marker in `CLAUDE.md` and `AGENTS.md`, `ls -d _bmad` | none; any failure escalates |
 | 1 | `issue` | `/rs-sdlc-issue` | `ISSUE_URL:`, `ISSUE_NUMBER:` |
 | — | `branch` | `/rs-sdlc` itself, one attempt | `BRANCH:` |
 | 2 | `plan` | `/rs-sdlc-plan` | `SPECS_DIR:` |

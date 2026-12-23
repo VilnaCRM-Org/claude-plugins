@@ -46,7 +46,7 @@ Rules every agent follows:
 
 | # | stage | command | agents | scripts | exit string | guard |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | `setup-check` | /rs-sdlc (stage 0) | none | `validate-profile.sh`; the governance-marker check of `CLAUDE.md` and `AGENTS.md`; `test -d _bmad` | valid profile, governance markers in CLAUDE.md and AGENTS.md, _bmad/ present | halt with "run /rs-sdlc-setup on the default branch and commit the result" |
+| 0 | `setup-check` | /rs-sdlc (stage 0) | none | `validate-profile.sh`; the governance-marker check of `CLAUDE.md` and `AGENTS.md`; `ls -d _bmad` | valid profile, governance markers in CLAUDE.md and AGENTS.md, _bmad/ present | halt with "run /rs-sdlc-setup on the default branch and commit the result" |
 | 1 | `issue` | /rs-sdlc-issue | none | `validate-profile.sh`; `common.sh redact` for the issue body | issue with ≥ 3 testable acceptance criteria and label rust-backend-sdlc exists | 5 |
 | — | `branch` | /rs-sdlc (branch step) | none | none: one `git fetch origin <default_branch>`, then `git switch -c` from `origin/<default_branch>` or reuse of the branch | branch `<type>/<N>-<slug>` checked out from the default branch | — |
 | 2 | `plan` | /rs-sdlc-plan | none: the command applies `bmad-autonomous-planning` itself, the repository copy first | `validate-profile.sh`; `stage-planning-artifacts.sh "$SPECS_DIR" --dry-run` (the staging dry run, which also proves the `## Constraints` length); `common.sh protected_changes`, `commit_msg_file` | bundle complete, readiness "ready", readiness regex clean, bundle committed | 5 |
