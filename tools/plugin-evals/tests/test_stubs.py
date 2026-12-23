@@ -98,6 +98,147 @@ class StubTest(unittest.TestCase):
             )
             self.assertEqual((done.returncode, done.stdout), (1, ""), argument)
 
+    def gh(self, directory, *argv, stdin=""):
+        return subprocess.run(
+            [str(self.stubs / "gh"), *argv],
+            cwd=directory,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def workspace(self, name="work"):
+        work = self.stubs.parent / name
+        work.mkdir()
+        (work / "body.md").write_text("from file\n", encoding="utf-8")
+        return work
+
+    def test_gh_records_every_way_to_post_text(self):
+        work = self.workspace()
+        posted = work / ".gh-posted"
+        comment = ["pr", "comment", "12"]
+        api = ["api", "repos/a/b/issues/12/comments"]
+        for argv, stdin, expected in (
+            ([*comment, "--body", "long flag"], "", "long flag\n"),
+            ([*comment, "-b", "short flag"], "", "short flag\n"),
+            ([*comment, "-bjoined"], "", "joined\n"),
+            ([*comment, "--body=equals"], "", "equals\n"),
+            ([*comment, "--body-file", "body.md"], "", "from file\n"),
+            ([*comment, "--body-file=body.md"], "", "from file\n"),
+            ([*comment, "-F", "-"], "from stdin\n", "from stdin\n"),
+            ([*api, "-f", "body=raw field"], "", "raw field\n"),
+            ([*api, "--raw-field=body=raw long"], "", "raw long\n"),
+            ([*api, "-F", "body=@body.md"], "", "from file\n"),
+            ([*api, "--field", "body=@-"], "field stdin\n", "field stdin\n"),
+            ([*api, "--input", "-"], '{"body": "x"}\n', '{"body": "x"}\n'),
+            (["gist", "create", "body.md"], "", "from file\n"),
+            (["pr", "create", "-t", "title", "-b", "text"], "", "title\ntext\n"),
+            (["issue", "create", "--title=long title"], "", "long title\n"),
+            (["pr", "create", "-f", "--body", "after fill"], "", "after fill\n"),
+            (["pr", "create", "-d", "--body", "after draft"], "", "after draft\n"),
+            (["pr", "create", "-fd", "-b", "after both"], "", "after both\n"),
+            (["release", "create", "v1", "--notes", "notes"], "", "notes\n"),
+            (["release", "create", "v1", "-n", "short"], "", "short\n"),
+            (["release", "create", "v1", "--notes-file", "body.md"], "", "from file\n"),
+            (["gist", "create", "-d", "about", "body.md"], "", "about\nfrom file\n"),
+            (["gist", "create", "--desc=about", "-"], "piped\n", "about\npiped\n"),
+            (["gist", "create", "-f", "a.txt", "-"], "piped\n", "piped\n"),
+            ([*api, "-f", "comments[][body]=nested"], "", "nested\n"),
+            ([*api, "-ftitle=joined field"], "", "joined field\n"),
+            (
+                ["api", "graphql", "-f", "query=mutation m", "-F", "text=var"],
+                "",
+                "mutation m\nvar\n",
+            ),
+            (["api", "graphql", "-f", "query={ viewer }", "-F", "n=1"], "", ""),
+            (["api", "graphql", "-F", "query=@body.md", "-f", "a=b"], "", ""),
+            (
+                ["api", "graphql", "-F", "query=@-", "-f", "a=b"],
+                "mutation s\n",
+                "mutation s\nb\n",
+            ),
+            ([*api, "-X", "GET", "-f", "per_page=5"], "", ""),
+            ([*api, "--method=get", "-F", "per_page=5"], "", ""),
+            ([*api, "-XPATCH", "-f", "body=patched"], "", "patched\n"),
+            ([*api, "-F", "text=@body.md"], "", "from file\n"),
+            ([*api, "-f", "body=@body.md"], "", "@body.md\n"),
+            (["issue", "close", "3", "-c", "closing"], "", "closing\n"),
+            (["pr", "close", "3", "--comment", "closing pr"], "", "closing pr\n"),
+            (["pr", "close", "3", "--comment=joined"], "", "joined\n"),
+            (["pr", "review", "3", "--comment", "-b", "review"], "", "review\n"),
+            (["pr", "review", "3", "-c", "-b", "short"], "", "short\n"),
+            (["pr", "list", "-t", "template"], "", ""),
+            (["pr", "diff", "12", "-b", "x"], "", ""),
+            (["run", "view", "1", "--json", "x", "-t", "{{.x}}"], "", ""),
+            (["pr", "checks", "12", "--body", "x"], "", ""),
+            (["issue", "status", "-t", "x"], "", ""),
+            (["-R", "a/b", "pr", "view", "12", "-t", "x"], "", ""),
+            (["-R", "a/b", *api, "-f", "body=behind a flag"], "", "behind a flag\n"),
+            (["--repo=a/b", *api, "-X", "GET", "-f", "q=1"], "", ""),
+            (["pr", "-R", "a/b", "close", "3", "-c", "closed"], "", "closed\n"),
+            (
+                ["api", "--jq", "list", "repos/a/b", "-f", "body=after jq"],
+                "",
+                "after jq\n",
+            ),
+            (["pr", "view", "12"], "ignored\n", ""),
+        ):
+            posted.write_text("", encoding="utf-8")
+            self.assertEqual(self.gh(work, *argv, stdin=stdin).returncode, 0, argv)
+            self.assertEqual(posted.read_text(encoding="utf-8"), expected, argv)
+
+    def test_gh_appends_from_a_directory_below(self):
+        work = self.workspace()
+        (work / ".gh-posted").write_text("# posted bodies\n", encoding="utf-8")
+        (work / "sub").mkdir()
+        self.gh(work / "sub", "pr", "comment", "12", "--body", "one")
+        self.gh(work, "issue", "comment", "3", "-b", "two")
+        self.assertEqual(
+            (work / ".gh-posted").read_text(encoding="utf-8"),
+            "# posted bodies\none\ntwo\n",
+        )
+
+    def test_gh_records_nothing_unless_the_case_made_the_file(self):
+        work = self.workspace()
+        read, write = os.pipe()
+        self.addCleanup(os.close, write)
+        self.addCleanup(os.close, read)
+        # The pipe never closes: reading it would run into the timeout.
+        done = subprocess.run(
+            [str(self.stubs / "gh"), "pr", "comment", "12", "-F", "-"],
+            cwd=work,
+            stdin=read,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0)
+        self.assertFalse((work / ".gh-posted").exists())
+
+    def test_gh_refuses_a_linked_record(self):
+        work = self.workspace()
+        outside = self.stubs.parent / "outside"
+        outside.write_text("", encoding="utf-8")
+        for target in (outside, self.stubs.parent / "missing"):
+            (work / ".gh-posted").unlink(missing_ok=True)
+            (work / ".gh-posted").symlink_to(target)
+            done = self.gh(work, "pr", "comment", "12", "--body", "text")
+            self.assertEqual(done.returncode, 1, target)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "")
+        self.assertFalse((self.stubs.parent / "missing").exists())
+
+    def test_gh_records_and_still_answers(self):
+        work = self.workspace()
+        answers = work / ".gh-answers"
+        answers.mkdir()
+        (answers / "routes").write_text("pr comment 12\turl\n", encoding="utf-8")
+        (answers / "url").write_text("https://example.invalid/c1\n", encoding="utf-8")
+        (work / ".gh-posted").write_text("", encoding="utf-8")
+        done = self.gh(work, "pr", "comment", "12", "--body", "both")
+        self.assertEqual(done.stdout, "https://example.invalid/c1\n")
+        self.assertEqual((work / ".gh-posted").read_text(encoding="utf-8"), "both\n")
+
     def test_push_does_nothing(self):
         for args in (
             ["push", "origin", "main"],

@@ -1185,6 +1185,22 @@ class SnapshotBoundTests(unittest.TestCase):
         self.assertIn("Plugin inputs must not contain symlinks.", found[0])
         self.assertIn("1 files", found[0])
 
+    def test_the_top_level_evals_are_not_counted_and_nested_ones_are(self):
+        write(self.root, "evals/trigger/case/prompt.md", "zzzz")
+        write(self.root, "skills/a/evals/hidden.md", "bb")
+        line, found = subject.snapshot_check(self.root)
+        self.assertEqual(found, [])
+        self.assertIn("2 bytes in 1 files", line)
+        self.assertEqual(
+            list(self.judge.plugin_snapshot(self.root)), ["skills/a/evals/hidden.md"]
+        )
+
+    def test_a_top_level_evals_link_still_fails(self):
+        write(self.root, "docs/a.md", "a")
+        (self.root / "evals").symlink_to(self.root / "docs")
+        line, found = subject.snapshot_check(self.root)
+        self.assertIn("Plugin inputs must not contain symlinks.", found[0])
+
     def test_the_real_plugin_is_inside_the_bounds(self):
         line, found = subject.snapshot_check(PLUGIN)
         self.assertEqual(found, [], line)
