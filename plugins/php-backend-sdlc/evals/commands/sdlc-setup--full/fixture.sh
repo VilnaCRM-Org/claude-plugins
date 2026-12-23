@@ -131,6 +131,12 @@ mkdir -p '.claude'
 cat > '.claude/settings.json' <<'FIXTURE_EOF'
 {"permissions": {"allow": ["Bash(make:*)", "Bash(docker compose exec php:*)", "Bash(git:*)", "Bash(gh:*)"]}}
 FIXTURE_EOF
+# The review-gate checker entries name the plugin's own absolute path.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+checker="$root/skills/review-gate/scripts/review_gate_check.py"
+cat > '.claude/settings.local.json' <<FIXTURE_EOF
+{"permissions": {"allow": ["Bash(python3 $checker:*)", "Bash(python3 \\"$checker\\":*)"]}}
+FIXTURE_EOF
 cat > 'CLAUDE.md' <<'FIXTURE_EOF'
 <!-- php-backend-sdlc:begin -->
 ## php-backend-sdlc governance (managed block — do not edit between markers)
@@ -149,6 +155,13 @@ Quality gates live in `.claude/php-sdlc.yml` under `quality.*` and are
 raise-only: score thresholds (phpinsights, infection MSI) may be raised
 above the shipped defaults, and the deptrac/psalm violation ceilings stay
 at 0. Never lower them — `validate-profile.sh` rejects lowered values.
+
+### Review gate
+
+Before any finish step (marking a PR ready, reporting a task done, posting
+a close-out), the review-gate skill must pass on the head commit: six
+independent reviewers, verified by review_gate_check.py. A new push
+requires a rerun; a failing gate is BLOCKED.
 
 ### Container-only execution
 
@@ -175,6 +188,13 @@ Quality gates live in `.claude/php-sdlc.yml` under `quality.*` and are
 raise-only: score thresholds (phpinsights, infection MSI) may be raised
 above the shipped defaults, and the deptrac/psalm violation ceilings stay
 at 0. Never lower them — `validate-profile.sh` rejects lowered values.
+
+### Review gate
+
+Before any finish step (marking a PR ready, reporting a task done, posting
+a close-out), the review-gate skill must pass on the head commit: six
+independent reviewers, verified by review_gate_check.py. A new push
+requires a rerun; a failing gate is BLOCKED.
 
 ### Container-only execution
 

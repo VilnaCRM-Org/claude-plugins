@@ -43,7 +43,18 @@
     "commands/sdlc-finish-pr.md",
     "scripts/validate-profile.sh",
     "scripts/setup-preflight.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "skills/review-gate/SKILL.md",
+    "skills/review-gate/references/plugin-lenses.md",
+    "skills/review-gate/references/record-format.md",
+    "skills/review-gate/scripts/review_gate_check.py",
+    "agents/gate-fr-nfr-reviewer.md",
+    "agents/gate-code-reviewer.md",
+    "agents/gate-security-reviewer.md",
+    "agents/gate-performance-reviewer.md",
+    "agents/gate-architecture-reviewer.md",
+    "agents/gate-qa-ops-reviewer.md",
+    "agents/php-implementer.md"
   ],
   "command-sdlc-issue": [
     "scripts/validate-profile.sh",
@@ -78,7 +89,18 @@
   "command-sdlc-finish-pr": [
     "scripts/validate-profile.sh",
     "scripts/get-pr-comments.sh",
-    "scripts/lib/common.sh"
+    "scripts/lib/common.sh",
+    "skills/review-gate/SKILL.md",
+    "skills/review-gate/references/plugin-lenses.md",
+    "skills/review-gate/references/record-format.md",
+    "skills/review-gate/scripts/review_gate_check.py",
+    "agents/gate-fr-nfr-reviewer.md",
+    "agents/gate-code-reviewer.md",
+    "agents/gate-security-reviewer.md",
+    "agents/gate-performance-reviewer.md",
+    "agents/gate-architecture-reviewer.md",
+    "agents/gate-qa-ops-reviewer.md",
+    "agents/php-implementer.md"
   ],
   "skill-documentation-creation": [
     "skill-documentation-sync"
