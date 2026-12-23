@@ -107,7 +107,7 @@ The release pull request also passes the shared review gate, the last check befo
 | Retired JSON profile | the 0.1.0 profile name appears only in `docs/migration-from-0.1.md`, the migration step of `commands/do-sdlc-setup.md`, `tests/fixtures/` and the test that guards it; `scripts/devops.py` takes the profile path as a required argument and names no default |
 
 Before tagging, `python3 tools/plugin-evals/check_record.py --release devops-sdlc` passes on the commit to be tagged.
-On tag builds the `eval-record` job also requires a full, current trigger pass. While a plugin has no trigger cases the check only warns and passes, so nothing has been measured.
+On tag builds the `eval-record` job also requires a full, current trigger pass. devops-sdlc has trigger cases, so this check fails until a full, current trigger pass of all of them is recorded.
 
 ### Recorded run
 
