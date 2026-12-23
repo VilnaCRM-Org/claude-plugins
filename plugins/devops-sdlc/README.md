@@ -115,6 +115,16 @@ See [the automation inventory](docs/automation-inventory.md) and [the ledger ref
 PASSED, FAILED, SKIPPED and BLOCKED remain distinct. Missing required credentials, placeholder previews, stale plans, empty CI checks or incomplete review pages cannot satisfy completion.
 Reports retain the source SHA, the target, provenance, observations and unresolved prerequisites. No raw state, decrypted secrets or sensitive plan payloads belong in reports.
 
+## Safety rules
+
+A `SessionStart` hook adds short rules to every session where the plugin is
+enabled, also in repositories without the plugin's profile: what stays a
+person's decision, production changes, secrets, git hooks and checks. The rules are
+[the shared core](hooks/safety-core.md) and
+[this plugin's part](hooks/safety-plugin.md). They reach the main session and are
+added again after compaction; they are not documented to reach subagents. They
+guide the agent and are not an enforcement boundary.
+
 ## Documentation index
 
 | Document | Subject |

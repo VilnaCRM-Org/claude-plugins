@@ -79,6 +79,16 @@ into the PR description (`render --head "$(git rev-parse HEAD)"`). The gate is a
 reviewers. Run it alone with `/sdlc-review-gate`; the per-role lens map is
 `skills/review-gate/references/plugin-lenses.md`.
 
+## Safety rules
+
+A `SessionStart` hook adds short rules to every session where the plugin is
+enabled, also in repositories without the plugin's profile: what stays a
+person's decision, secrets, git hooks, quality checks and test traffic. The rules are
+[the shared core](hooks/safety-core.md) and
+[this plugin's part](hooks/safety-plugin.md). They reach the main session and are
+added again after compaction; they are not documented to reach subagents. They
+guide the agent and are not an enforcement boundary.
+
 ## Documentation
 
 - [`/sdlc-setup` walkthrough](docs/setup-walkthrough.md) — the six setup

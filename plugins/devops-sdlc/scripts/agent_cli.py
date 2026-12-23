@@ -45,6 +45,24 @@ CODEX_CONFIG = (
     "project_doc_max_bytes=0",
     'web_search="disabled"',
 )
+# The one plugin integration evaluation accepts: the SessionStart hook that
+# prints the safety rules. Source: shared/safety-rules/hooks/hooks.json.
+SAFETY_HOOKS = r"""{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"${CLAUDE_PLUGIN_ROOT}/hooks/safety-core.md\" \"${CLAUDE_PLUGIN_ROOT}/hooks/safety-plugin.md\""
+          }
+        ]
+      }
+    ]
+  }
+}
+"""  # noqa: E501
+SAFETY_HOOK_FILES = frozenset({"hooks.json", "safety-core.md", "safety-plugin.md"})
 
 
 class AdapterError(ValueError):
@@ -235,11 +253,31 @@ def validate_plugin_manifest(root: Path) -> None:
     }
     if not isinstance(manifest, dict) or set(manifest) - metadata:
         raise AdapterError("Evaluation cannot load executable plugin integrations.")
-    if any(
-        (root / name).exists()
-        for name in ("hooks", ".mcp.json", ".lsp.json", "monitors")
-    ):
+    if any((root / name).exists() for name in (".mcp.json", ".lsp.json", "monitors")):
         raise AdapterError("Evaluation cannot load executable plugin integrations.")
+    validate_safety_hook(root / "hooks")
+
+
+def validate_safety_hook(hooks: Path) -> None:
+    """Allow one integration only: the safety rules hook.
+
+    ``hooks/`` must be absent, or hold exactly the expected ``hooks.json`` and
+    the two text files it prints, all regular files and none a symlink.
+    """
+    absent = not hooks.exists() and not hooks.is_symlink()
+    if not absent and not is_safety_hook(hooks):
+        raise AdapterError("Evaluation cannot load executable plugin integrations.")
+
+
+def is_safety_hook(hooks: Path) -> bool:
+    if hooks.is_symlink() or not hooks.is_dir():
+        return False
+    entries = list(hooks.iterdir())
+    if {entry.name for entry in entries} != SAFETY_HOOK_FILES:
+        return False
+    if any(entry.is_symlink() or not entry.is_file() for entry in entries):
+        return False
+    return read_bounded(hooks / "hooks.json") == SAFETY_HOOKS
 
 
 def read_plugin_components(
