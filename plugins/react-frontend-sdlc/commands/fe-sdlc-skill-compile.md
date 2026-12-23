@@ -63,7 +63,7 @@ plugin's own lint. The contract it applies is
 
    ```bash
    python3 tools/plugin-quality/lint/lint_all.py plugins/react-frontend-sdlc
-   npx --yes markdownlint-cli2 "plugins/react-frontend-sdlc/skills/<name>/*.md"
+   npx --yes markdownlint-cli2@0.24.0 "plugins/react-frontend-sdlc/skills/<name>/*.md"
    ```
 
 7. **Inventory**: add the skill to `skills/AI-AGENT-GUIDE.md` and
@@ -72,7 +72,7 @@ plugin's own lint. The contract it applies is
    README, bump the plugin `version` (MINOR), and run the bats suite:
 
    ```bash
-   npx --yes bats plugins/react-frontend-sdlc/tests/component-counts.bats
+   npx --yes bats@1.13.0 plugins/react-frontend-sdlc/tests/component-counts.bats
    ```
 
 8. **Report**: print the compile report JSON from the contract (name,

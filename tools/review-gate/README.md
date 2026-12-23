@@ -51,9 +51,9 @@ uvx coverage@7.6.7 run --rcfile=/dev/null --branch \
 uvx coverage@7.6.7 report --rcfile=/dev/null --fail-under=100 --omit='*/tests/*'
 ```
 
-CI also lints, format-checks, bounds the complexity of, type-checks and
-security-scans the checker and every `*.py` file below `tools/review-gate/`
-(tests are outside the type check and the security scan):
+CI also lints, format-checks, bounds the complexity of and type-checks the
+checker and every `*.py` file below `tools/review-gate/`, and scans them with
+bandit in `python-quality.yml` (tests are outside the type check and the scan):
 
 ```bash
 RG="shared/review-gate/skills/review-gate/scripts tools/review-gate"
@@ -62,5 +62,5 @@ uvx ruff@0.15.6 format --check $RG
 uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $RG
 SRC="shared/review-gate/skills/review-gate/scripts $(find tools/review-gate -name '*.py' -not -path '*/tests/*')"
 uvx ty@0.0.21 check --error-on-warning $SRC
-uvx --python 3.12 'bandit[toml]@1.8.6' -c pyproject.toml -r $SRC
+python3 tools/ci/bandit_scan.py $SRC
 ```

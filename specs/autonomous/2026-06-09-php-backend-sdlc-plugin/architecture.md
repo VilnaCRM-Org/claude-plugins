@@ -258,7 +258,8 @@ Codex `--output-last-message` dependency is gone: claude's `--output-format json
 
 **Amendment 2026-12-23:** `ci.yml` has two more jobs. `review-gate` checks that
 every plugin's copy of the shared reviewer gate matches `shared/review-gate/`, and
-lints, type-checks, security-scans and tests the checker and its tooling.
+lints, type-checks and tests the checker and its tooling (`python-quality.yml`
+scans them with bandit).
 `eval-record` runs the free plugin-eval checks (coverage, case loading and the
 committed record). `eval-record` is advisory, not a required check, until story
 3.3 of the [plugin evals plan](../2026-12-22-plugin-evals/plan.md).

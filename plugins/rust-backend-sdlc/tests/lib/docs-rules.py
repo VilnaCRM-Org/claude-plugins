@@ -40,6 +40,7 @@ import argparse
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -91,9 +92,12 @@ def read_lines(path):
 
 
 def run_git(root, args, stdin=None):
+    git = shutil.which("git")
+    if git is None:
+        raise UsageError("git could not run: not found on PATH")
     try:
-        return subprocess.run(
-            ["git", "-C", root, *args],
+        return subprocess.run(  # nosec B603 - resolved git, argv list, no shell
+            [git, "-C", root, *args],
             input=stdin,
             capture_output=True,
             check=False,

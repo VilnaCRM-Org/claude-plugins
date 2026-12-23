@@ -121,6 +121,8 @@ Every story ends with V1 to V8 from the repository root (exactly the Constraints
 
 **Plan correction (wave W26 review, V4):** the V4 row pins `--python 3.12`, and `.github/workflows/devops-quality.yml` does the same (protected-config, needs the `approved-config-change` label). Under the default Python 3.14 bandit 1.8.6 cannot parse any file, yet exits 0 and scans nothing, which is a silent hole in the security gate.
 
+**Note (2026-12-23):** the direct bandit command of V4 was replaced by `python3 tools/ci/bandit_scan.py plugins/devops-sdlc/scripts plugins/devops-sdlc/tests/ledger_reference plugins/devops-sdlc/tests/fixtures_runner.py`, which holds the pins and fails on an incomplete scan. The V7 command runs with the pin: `npx --yes markdownlint-cli2@0.24.0`.
+
 The stories of Epic 8 (delta bundle) add V9, `component_state.py check --epic 4`, to this kit.
 
 ## Epic List

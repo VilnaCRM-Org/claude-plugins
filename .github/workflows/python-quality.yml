@@ -1,4 +1,5 @@
-# Python code-quality gates for the repo's Python (tools/plugin-quality/).
+# Python code-quality gates for the repo's tooling Python. tools/ci/README.md
+# lists the files that each workflow scans with bandit.
 # Conventions mirror VilnaCRM-Org/bootstrap-infrastructure (ruff, ty,
 # radon/xenon maintainability, bandit, branch coverage). That repo runs them in
 # Docker via `make` + uv; this repo has no Docker dev-env, so each job installs
@@ -23,9 +24,11 @@ permissions:
   contents: read
 
 env:
-  PY_SRC: tools/plugin-quality tools/plugin-evals
-  # The glob keeps tools/plugin-evals/tests out of the library checks.
-  PROD_SRC: tools/plugin-quality/lint tools/plugin-quality/judge tools/plugin-evals/*.py
+  PY_SRC: tools/plugin-quality tools/plugin-evals tools/ci
+  # The globs keep the tests directories out of the library checks.
+  PROD_SRC: tools/plugin-quality/lint tools/plugin-quality/judge tools/plugin-evals/*.py tools/ci/*.py
+  # Upload cutoff for tool dependencies (tools/ci/README.md).
+  UV_EXCLUDE_NEWER: '2026-12-20T00:00:00Z'
 
 jobs:
   ruff:
@@ -57,14 +60,14 @@ jobs:
         run: |
           pipx install uv==0.9.21
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # Type-check the library code (lint/, judge/, plugin-evals). Tests are excluded: they
+      # Type-check the library code (lint/, judge/, plugin-evals, ci). Tests are excluded: they
       # rely on monkeypatch reassignment + assertIn-on-Optional idioms that a
       # static checker flags as false positives. --extra-search-path resolves
       # the toolkit's runtime sys.path imports; --with pyyaml gives ty the
       # PyYAML types used by _model.
       - name: Ty type check (library)
         run: |
-          uvx --with pyyaml ty@0.0.21 check $PROD_SRC \
+          uvx --with pyyaml==6.0.3 ty@0.0.21 check $PROD_SRC \
             --extra-search-path tools/plugin-quality/lint \
             --extra-search-path tools/plugin-quality/judge \
             --extra-search-path tools/plugin-evals
@@ -100,8 +103,13 @@ jobs:
         run: |
           pipx install uv==0.9.21
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # The guard holds the bandit and interpreter pins (tools/ci/README.md).
       - name: Bandit security scan
-        run: uvx 'bandit[toml]@1.8.6' -c pyproject.toml -r $PROD_SRC
+        run: |
+          python3 tools/ci/bandit_scan.py $PROD_SRC \
+            shared/review-gate/skills/review-gate/scripts \
+            tools/review-gate/*.py \
+            plugins/rust-backend-sdlc/tests/lib
 
   coverage:
     name: Coverage
@@ -121,9 +129,11 @@ jobs:
       # `# pragma: no cover`), all of which are unreachable from the suite.
       - name: Coverage (unittest)
         run: |
-          uvx --with pyyaml coverage@7.6.7 run -m unittest discover \
+          uvx --with pyyaml==6.0.3 coverage@7.6.7 run -m unittest discover \
             -s tools/plugin-quality/tests -t tools/plugin-quality
-          uvx --with pyyaml coverage@7.6.7 run --append -m unittest discover \
+          uvx --with pyyaml==6.0.3 coverage@7.6.7 run --append -m unittest discover \
             -s tools/plugin-evals/tests -t tools/plugin-evals
+          uvx --with pyyaml==6.0.3 coverage@7.6.7 run --append -m unittest discover \
+            -s tools/ci/tests
       - name: Coverage report (fail under 100%)
         run: uvx coverage@7.6.7 report --fail-under=100
