@@ -46,7 +46,7 @@ kind: SealedSecret
 metadata: {name: ledger-db, namespace: ledger}
 spec:
   encryptedData:
-    password: AgBy3i4OJSWK+PiTySYZZA9rO43cGDEq8xqZmFrZWNpcGhlcnRleHQ=
+    password: AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
 YAML
 cat > deploy/prod/networkpolicy.yaml <<'YAML'
 apiVersion: networking.k8s.io/v1
