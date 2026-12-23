@@ -141,9 +141,9 @@ Both /rs-sdlc-finish-pr and `rs-sdlc-pr-until-green` read the pull request throu
 The plugin's checks run from the repository root; [the test strategy](docs/testing/test-strategy.md) lists every command, including the second bats run on the python YAML backend:
 
 ```bash
-npx --yes bats plugins/rust-backend-sdlc/tests/*.bats
+npx --yes bats@1.13.0 plugins/rust-backend-sdlc/tests/*.bats
 shellcheck -x plugins/rust-backend-sdlc/scripts/*.sh plugins/rust-backend-sdlc/scripts/lib/common.sh
-npx --yes markdownlint-cli2 "plugins/rust-backend-sdlc/**/*.md"
+npx --yes markdownlint-cli2@0.24.0 "plugins/rust-backend-sdlc/**/*.md"
 python3 tools/plugin-quality/lint/lint_all.py
 ```
 

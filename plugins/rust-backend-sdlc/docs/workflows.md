@@ -160,7 +160,7 @@ node plugins/rust-backend-sdlc/tests/lib/workflow-harness.mjs [--as-child] <work
 The suite needs only node: a workstation without it skips each case with the reason, and CI, where node is always installed, fails instead. Run it from the repository root:
 
 ```bash
-npx --yes bats plugins/rust-backend-sdlc/tests/workflows.bats
+npx --yes bats@1.13.0 plugins/rust-backend-sdlc/tests/workflows.bats
 node plugins/rust-backend-sdlc/tests/lib/workflow-harness.mjs plugins/rust-backend-sdlc/workflows/rs-sdlc-pr-until-green.js plugins/rust-backend-sdlc/tests/fixtures/workflows/pug-full-loop.json
 node plugins/rust-backend-sdlc/tests/lib/workflow-harness.mjs --as-child plugins/rust-backend-sdlc/workflows/rs-sdlc-pr-until-green.js plugins/rust-backend-sdlc/tests/fixtures/workflows/pug-as-child.json
 ```

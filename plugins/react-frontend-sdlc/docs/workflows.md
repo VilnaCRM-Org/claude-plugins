@@ -242,5 +242,5 @@ sensor's verdict table against fixture PR shapes. Run both with the rest of
 the suite:
 
 ```bash
-npx --yes bats plugins/react-frontend-sdlc/tests
+npx --yes bats@1.13.0 plugins/react-frontend-sdlc/tests
 ```

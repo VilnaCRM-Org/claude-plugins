@@ -739,6 +739,15 @@ ig_template_repository_name() {
   [ "$(printf '%s\n' "$output" | grep -c '^(3) ')" -eq 2 ]
 }
 
+@test "inject-governance: docs_rules exits 2 when git is not on PATH" {
+  local path
+  path="$(sandbox_path python3)"
+  run --separate-stderr env PATH="$path" \
+    python3 -I "$PLUGIN_ROOT/tests/lib/docs-rules.py" --root "$REPO" CLAUDE.md
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"git could not run"* ]]
+}
+
 @test "inject-governance: no code span starts with / and the backticked tokens are exactly those of content rule 2" {
   "$SCRIPT" "$REPO" >/dev/null
   ig_block_of "$REPO/CLAUDE.md" >"$BATS_TEST_TMPDIR/written.txt"

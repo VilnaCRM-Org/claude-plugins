@@ -484,14 +484,17 @@ class EpicEightPointTests(unittest.TestCase):
             "--fail-under=100",
             "ruff@0.15.6",
             "ty@0.0.21",
-            "bandit[toml]@1.8.6",
-            "--python 3.12",
+            "tools/ci/bandit_scan.py plugins/devops-sdlc/scripts",
+            "plugins/devops-sdlc/tests/ledger_reference",
+            "plugins/devops-sdlc/tests/fixtures_runner.py",
             "Agent model check",
             "xenon@0.9.3",
             "lint_all.py",
             "unittest discover -s plugins/devops-sdlc/tests",
         ):
             self.assertIn(pinned, text)
+        # Only the guard runs bandit: its pins are asserted in tools/ci/tests.
+        self.assertNotRegex(text, r"\bbandit(?!\w)")
 
     def test_the_agent_model_check_reads_only_the_frontmatter(self):
         text = (PLUGIN.parents[1] / ".github/workflows/devops-quality.yml").read_text(

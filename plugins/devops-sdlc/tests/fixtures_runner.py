@@ -65,7 +65,7 @@ class ToolMissing(Exception):
 def outcome(argv: list[str], cwd: Path | None = None) -> str:
     """Run one vector and return ``passed`` or ``failed`` by its exit code."""
     try:
-        done = subprocess.run(
+        done = subprocess.run(  # nosec B603 - fixed tool argv, no shell
             argv, cwd=cwd, capture_output=True, text=True, check=False
         )
     except FileNotFoundError as error:

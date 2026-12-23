@@ -1,5 +1,5 @@
-# Python tooling config for the repository's Python code (the prompt-quality
-# toolkit under tools/plugin-quality/). Conventions mirror
+# Python tooling config for the repository's Python code (the tooling under
+# tools/ and the plugins' and shared scripts). Conventions mirror
 # VilnaCRM-Org/bootstrap-infrastructure (ruff line-length 88, lint select
 # C90/E/F/I, mccabe max-complexity 10, ty/bandit/coverage), adapted to this
 # repo: the toolkit is pure stdlib + PyYAML and runs on the runner via uv/uvx
@@ -23,7 +23,6 @@ dev = [
     "ty>=0.0.21,<0.1",
     "radon>=6,<7",
     "xenon>=0.9,<1",
-    "bandit[toml]>=1.8,<2",
     "coverage[toml]>=7.6,<8",
     "deptry>=0.23,<0.24",
 ]
@@ -36,6 +35,7 @@ target-version = "py310"
 include = [
     "tools/plugin-quality/**/*.py",
     "tools/plugin-evals/**/*.py",
+    "tools/ci/**/*.py",
     "tools/security-audit-validation/**/*.py",
     "plugins/devops-sdlc/**/*.py",
     "shared/review-gate/**/*.py",
@@ -61,8 +61,13 @@ source = [
     "tools/plugin-quality/lint",
     "tools/plugin-quality/judge",
     "tools/plugin-evals",
+    "tools/ci",
 ]
-omit = ["tools/plugin-quality/tests/*", "tools/plugin-evals/tests/*"]
+omit = [
+    "tools/plugin-quality/tests/*",
+    "tools/plugin-evals/tests/*",
+    "tools/ci/tests/*",
+]
 
 [tool.coverage.report]
 show_missing = true
@@ -77,12 +82,6 @@ exclude_lines = [
 # The judge engine shells out to the `claude` CLI via subprocess with a fixed
 # argv list (never shell=True, no untrusted interpolation into a shell). B404
 # (importing subprocess) is benign repo-wide; B603 (the subprocess call) is NOT
-# globally skipped — it is suppressed precisely at the single call site with an
+# globally skipped — it is suppressed per call site with an
 # inline `# nosec B603` so any future, unreviewed subprocess use is still flagged.
-targets = [
-    "tools/plugin-quality/lint",
-    "tools/plugin-quality/judge",
-    "tools/plugin-evals",
-]
-exclude_dirs = ["tools/plugin-evals/tests"]
 skips = ["B404"]
