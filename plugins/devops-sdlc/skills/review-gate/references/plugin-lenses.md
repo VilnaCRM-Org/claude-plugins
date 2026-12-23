@@ -24,8 +24,9 @@ so run it only after that reader returned `VERIFIED`; never use a bare `python3`
 
 Before computing or reserving a round, run the `check` command above on the record for
 the current head: on exit 0 reuse it (render it, spend no round, make no new
-`attempts.json` reservation). The five-round cap applies only when no passing record
-exists for the head.
+`attempts.json` reservation). On exit 2 while a record file exists for the head, stop
+as the review-gate skill's exit 2 rule says, with no reservation or round. The
+five-round cap applies only when no passing record exists for the head.
 
 The record this plugin writes carries `plugin` `devops-sdlc`, a `target` (`PR #<n>`
 once a pull request exists, else `branch <name>`; the `attempts.json` key of stage

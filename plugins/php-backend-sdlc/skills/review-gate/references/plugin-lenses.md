@@ -23,8 +23,9 @@ a counts-only `security` summary.
 
 - Reuse first: before computing or reserving a new round, run this checker's
   `check` on the record for the current head. On exit 0, reuse it: render it
-  and spend no round. The 5-round cap applies only when no passing record
-  exists for the head.
+  and spend no round. On exit 2 while a record file exists for the head, stop as
+  the review-gate skill's exit 2 rule says, with no new round. The 5-round cap
+  applies only when no passing record exists for the head.
 - Target identity: rounds recorded for `branch <name>` count toward that
   branch's `PR #<n>` once the PR exists; the next round is the highest
   `round` across both targets plus one.

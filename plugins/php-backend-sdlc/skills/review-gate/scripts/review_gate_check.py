@@ -146,7 +146,8 @@ def _check_container(data) -> None:
 
 def load_record(path: str) -> dict:
     """Read the JSON record or raise GateError naming only the record file."""
-    name = Path(path).name
+    # Printable only, so a line break in a file name cannot split the error line.
+    name = "".join(c if c.isprintable() else "?" for c in Path(path).name)
     try:
         with Path(path).open("rb") as handle:
             raw = handle.read(MAX_BYTES + 1)

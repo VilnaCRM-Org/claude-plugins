@@ -108,19 +108,22 @@ own claim is not the gate):
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
 ```
 
-A non-zero exit is BLOCKED: the run ends ESCALATED, never SUCCESS. On exit 2 of
+On exit 1 the run ends ESCALATED, never SUCCESS. On exit 2 of
 an existing record (not a transcription error, which is corrected and
 checked again in the same round) it stops at the current round, with no fix
 task, reviewer re-run or new round: `blocking_finding` is the checker's single
 `REVIEW_GATE_ERROR` line, a human repairs the cause it names and runs the gate
-again, and the record is never edited to pass. Exit 2 while no record exists for
-the head only means no passing record: the round starts normally. Any push
+again, and the record is never edited to pass. On exit 2 while no record exists
+for the head there is only no passing record: re-enter stage 6 at its step 6,
+where the round starts normally. Any push
 after the check changes the head and invalidates it, so the gate is re-run on
 the new head before the report. The gate has 5 rounds per PR in total, counted
 by the record's `round` and never reset by a new head; round 6 is never
 started, and a failing round 5 escalates. Before computing a new round, `check`
 the record for the current head: on exit 0 reuse it (render the table, spend no
-round); the cap applies only when no passing record exists for the head. The
+round); on exit 2 while a record file exists for the head, stop as the exit 2
+rule above says, with no new round. The cap applies only when no passing record
+exists for the head. The
 target is `PR #<n>` once a PR exists, else `branch <name>`; `branch <name>`
 rounds count toward that branch's `PR #<n>` (next = highest across both + 1). The mandatory accessibility gate and the
 FR/NFR gate stay in force; the review gate is additional. The final run

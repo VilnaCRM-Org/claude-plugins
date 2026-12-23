@@ -22,7 +22,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py"
 Append `check` or `render`, then `--record` and `--head "$(git rev-parse HEAD)"`.
 Round rule: before computing or reserving a new round, run `check` on the record
 for the current head (`$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`);
-on exit 0 reuse it (render the table, spend no round). The 5-round cap applies
+on exit 0 reuse it (render the table, spend no round). On exit 2 while a record
+file exists for the head, stop as the review-gate skill's exit 2 rule says, with
+no new round. The 5-round cap applies
 only when no passing record exists for the head.
 Records written by this plugin carry `plugin` `react-frontend-sdlc`, the `target`
 (`PR #<n>` once a pull request exists, else `branch <name>`; rounds recorded

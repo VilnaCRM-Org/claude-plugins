@@ -162,7 +162,7 @@ for any other `target` never count. Once a pull request exists the target is
 round = highest round across both + 1), so opening the PR never restarts the
 count. Before computing or reserving a new round, run `<checker command> check`
 on the record for the current head; on exit 0 reuse it (render the table) and
-spend no round. The 5-round cap applies only when no passing record exists for
+spend no round (on exit 2, see the [Loop](../SKILL.md#loop) of the skill). The 5-round cap applies only when no passing record exists for
 the head. The checker rejects `round` outside 1 to 5; it does not check how
 rounds were counted. After `BLOCKED` at round 5 the run stops and a human
 decides; the plugin must not start round 6.
@@ -181,8 +181,8 @@ Run the checker with the exact command the plugin lens map gives under its
 Exit 2 is also the answer to bad arguments and to a record that cannot be read:
 a missing or unreadable file, more than 1 MiB (1048576 bytes), not UTF-8 JSON,
 not an object, `reviewers` not an array of objects, a duplicate key, too deep
-nesting or an array or object with more than 100 items. An error about the
-record names the record file. What a run does on exit 2 is in the
+nesting or an array or object with more than 100 items. An error names at most
+the record file, never its directory or an argument value. What a run does on exit 2 is in the
 [Loop](../SKILL.md#loop) of the skill. `check` exits 0 on `REVIEW_GATE: PASS (6/6 on <sha12>)` and 1 with
 `REVIEW_GATE_FAIL: <role>: <reason>` lines, where `<role>` is one of the six
 roles or `record` (an unknown role is a `record` failure), plus

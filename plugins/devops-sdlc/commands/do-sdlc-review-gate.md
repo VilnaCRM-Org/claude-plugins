@@ -55,7 +55,9 @@ this command never commits a change of its own, only the fix of the implementer.
    state named, because a verdict on a commit that is not on the remote proves nothing.
 3. First run the `check` command of step 4 on the record for the current head: on exit 0 reuse that record (go to
    step 6 and render it; spend no round and make no new `attempts.json` reservation); the five-round cap applies only
-   when no passing record exists for the head. Otherwise reserve the next round with the
+   when no passing record exists for the head.
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round.
+   Otherwise reserve the next round with the
    [atomic reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation)
    of the agent guide, keyed by task, stage `review-gate`, agent, target and environment, where the ledger target is always
    `branch <name>` (the head branch; it does not change when the pull request opens, so there is no restart and no
@@ -85,7 +87,7 @@ this command never commits a change of its own, only the fix of the implementer.
    fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line; a
    human repairs the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the
    step 3 reuse check while no record exists for the head only means no passing record: the round starts normally.
-5. On exit 1, give every `FAIL` finding and every open condition to the `platform-implementer` agent as
+5. On exit 1 below round 5, give every `FAIL` finding and every open condition to the `platform-implementer` agent as
    one task, with the failing roles named. This command commits the fix with a `type(#N): subject` message of at
    most 100 characters per line and pushes the task branch with no force flag and no hook bypass. The new head
    starts the next round: reserve it, run the failed reviewers and those with open conditions in full mode and the
@@ -93,7 +95,8 @@ this command never commits a change of its own, only the fix of the implementer.
    names the head it is run on. A fifth failing round is never followed by a sixth: the run ends `ESCALATED`, owner
    the maintainer, with the `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding, never the
    text of a security finding.
-6. Print the verdict, the head SHA, the table and the rounds. Render the table for the pull request body or the
+6. Print the verdict, the head SHA, the table and the rounds (a failing check has no table; after an exit 2 stop,
+   print the `REVIEW_GATE_ERROR` line instead and run no render). Render the table for the pull request body or the
    close-out record:
 
    ```bash

@@ -53,7 +53,8 @@ implementer agent, which runs on sonnet.
 0. Before computing or reserving a new round, run `<checker command> check` on
    the record for the current head (see [Checker command](#checker-command)). On
    exit 0 reuse that record: render the table and spend no round (see
-   [Rounds](#rounds)).
+   [Rounds](#rounds)). On exit 2 while a record file exists for the head, stop as
+   the exit 2 rule after step 6 says, with no new round.
 1. Run every reviewer that still needs a verdict on the head commit, in parallel.
 2. Collect each reply into the record.
 3. Route every `FAIL` finding and every open condition to the plugin's
@@ -94,8 +95,8 @@ One rule for every plugin:
   of the same target. Records for any other `target` never count towards it.
 - Reuse before counting: before computing or reserving a new round, run
   `<checker command> check` on the record for the current head. On exit 0 reuse it
-  (render the table) and spend no round. The 5-round cap applies only when no
-  passing record exists for the head.
+  (render the table) and spend no round (exit 2: see the [Loop](#loop)). The
+  5-round cap applies only when no passing record exists for the head.
 - A failing round 5 ends the run as `BLOCKED`. The plugin stops and a human
   decides what happens next. The plugin must not start round 6, must not edit
   `round` to get under the cap and must not open a fresh target to restart the

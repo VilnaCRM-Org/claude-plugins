@@ -192,7 +192,9 @@ and last the record (11).
    applicable threads, the flag ladder check of step 8 passed against the published body, the platform pull request of step 9 (when there is one) ready, marked by this command or by the maintainer, the review gate passing on this same SHA, and the review and QA evidence bound to this same SHA. The review gate is the last check before the ready mark and runs on that final head, after
    the last code change is pushed. Follow the [review-gate skill](../skills/review-gate/SKILL.md). First run the `check` command below on
    the record for the current head: on exit 0 reuse that record (render it, spend no round and make no new `attempts.json`
-   reservation); the five-round cap applies only when no passing record exists for the head. Otherwise reserve each round with the atomic
+   reservation); the five-round cap applies only when no passing record exists for the head.
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round.
+   Otherwise reserve each round with the atomic
    reservation under the stage key `review-gate` (five rounds, never reset, ledger target always `branch <name>`, separate from A, B, C and R), run the six
    `gate-*-reviewer` roles in isolated sessions on the head, and write their replies with `Write` into the record
    `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`, the only file this step writes there: it sits
@@ -211,7 +213,7 @@ and last the record (11).
    other than a transcription error, ends the run `ESCALATED` at the current round, owner the maintainer: no fix task,
    reviewer re-run or new round; the blocking finding is the checker's single `REVIEW_GATE_ERROR` line, a human repairs
    the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the reuse check
-   while no record exists for the head only means no passing record: the round starts normally. On exit 1 give every `FAIL` finding and
+   while no record exists for the head only means no passing record: the round starts normally. On exit 1 below round 5 give every `FAIL` finding and
    open condition to the `platform-implementer` agent as one task, commit and push as step 4 does, and return to step 3
    on the new head. A new push invalidates the gate, so it runs again on the final head, in delta mode for the
    reviewers that passed. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
@@ -232,7 +234,7 @@ and last the record (11).
 
    The command never calls a merge endpoint, never enables auto-merge, never dispatches a workflow and never edits a release pull request; the merge belongs to a maintainer or the org GitHub App.
 11. Print the verdict, the final head SHA, the check conclusions, the thread disposition, the counters as `A
-   n/5 B n/5 C n/3 R n/3`, the gate evidence, the review gate table of step 10 with its rounds as `review-gate n/5`, and any blocker. Keep separate rows for the local work and the
+   n/5 B n/5 C n/3 R n/3`, the gate evidence, the review gate table of step 10 with its rounds as `review-gate n/5` (a failing check has no table; after an exit 2 stop, the `REVIEW_GATE_ERROR` line instead), and any blocker. Keep separate rows for the local work and the
    overall gate, and record `Local work: none observed; evidence unavailable` when there is no evidence of
    local completion. When the service pull request is ready and the platform pull request (if any) is
    ready with both statuses `success`, the run ends `SUCCESS` with the degrade note `handoff: service PR <link>

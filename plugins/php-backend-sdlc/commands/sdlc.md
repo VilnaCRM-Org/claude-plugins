@@ -111,7 +111,8 @@ counts-only `security` summary; see the
 [lens map](../skills/review-gate/references/plugin-lenses.md#checker-command).
 
 A non-zero exit is not SUCCESS. On exit 1, or on exit 2 while no record
-exists for the head: if stage 6 budget remains, re-enter stage 6 (which
+exists for the head: if stage 6 budget and gate rounds remain,
+re-enter stage 6 (which
 reruns the gate); otherwise the run ends ESCALATED with
 `blocking_finding: review-gate BLOCKED — <failing roles>`. Exit 2 on an existing
 record, other than a transcription error (corrected and checked
@@ -125,7 +126,10 @@ Reuse first: before computing or reserving a round, run the `check` command
 above on the record for the current head; on exit 0 reuse it (render it,
 spend no round); the 5-round cap applies only when no passing record exists
 for the head (exit 2 of that check while no record exists for the head only
-means no passing record: the round starts normally). The `target` is `PR #<n>` once the PR exists, else
+means no passing record: the round starts normally).
+On exit 2 while a record file exists for the head, stop as the exit 2 rule
+above says, with no new round.
+The `target` is `PR #<n>` once the PR exists, else
 `branch <name>`; rounds recorded for `branch <name>` count toward that
 branch's `PR #<n>` (next round = highest across both, plus one).
 Escalation text carries only `REVIEW_GATE_FAIL` lines, the checker's single

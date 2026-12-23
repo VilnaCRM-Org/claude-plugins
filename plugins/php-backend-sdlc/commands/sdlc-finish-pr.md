@@ -151,7 +151,10 @@ report instead of failing (NFR-4).
    both targets, plus one). Reuse first: before computing or reserving a
    round, run the checker `check` command below on the record for the
    current head; on exit 0 reuse that record (render it, spend no round,
-   and do not touch C). The 5-round cap applies only when no passing
+   and do not touch C).
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   below says, with no new round.
+   The 5-round cap applies only when no passing
    record exists for the head. C is never reset by a new head
    or a new invocation, and after a failing round 5 the run is BLOCKED —
    never start round 6. Write each record with `plugin`
@@ -164,8 +167,10 @@ report instead of failing (NFR-4).
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Non-zero exit is BLOCKED. On exit 1, escalate with
-   `blocking_finding: review-gate BLOCKED — <failing roles>`. Exit 2 on an existing
+   Non-zero exit is BLOCKED. On exit 1 with rounds of C left, route the
+   findings and re-run the gate as above; when the failing round is round 5,
+   escalate with `blocking_finding: review-gate BLOCKED — <failing roles>`.
+   Exit 2 on an existing
    record escalates at the current round of C, with no fix task,
    reviewer re-run or new round: `blocking_finding` is the checker's single
    `REVIEW_GATE_ERROR` line; a human repairs the cause it names and runs the
@@ -193,7 +198,8 @@ report instead of failing (NFR-4).
    degrade path was taken, the status is SUCCESS-WITH-REPORT and the
    summary lists every degrade note. Always print: PR URL, checks
    state, unresolved count, counters used (`A <a>/5`, `B <b>/5`, `C <c>/5`),
-   the review-gate table, degrade notes.
+   the review-gate table (a failing check has none; after an exit 2 stop, the
+   `REVIEW_GATE_ERROR` line instead), degrade notes.
 
 ## Loop & exit condition
 

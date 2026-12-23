@@ -442,7 +442,14 @@ run_wf() { # <workflow-file> <scenario-file>
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/noline.json"
   echo "$output" | jq -e '.result.escalation | contains("no REVIEW_GATE_ERROR line returned")'
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$FX/pug-ready.json"
-  echo "$output" | jq -e '[.calls[] | select(.label == "review-gate 1/5")][0].prompt | contains("check_exit 2") and contains("REVIEW_GATE_ERROR line") and contains("never the reuse check")'
+  echo "$output" | jq -e '[.calls[] | select(.label == "review-gate 1/5")][0].prompt | contains("check_exit 2") and contains("REVIEW_GATE_ERROR line") and contains("the reuse check included") and contains("while no record file exists") and contains("Any exit code") and contains("at least 1")'
+}
+
+@test "pr-until-green: a check exit code other than 0 and 1 escalates like exit 2" {
+  jq '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":127,"failing":["REVIEW_GATE_FAIL: code: verdict FAIL"],"finding_ids":["security:S2"]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/exit127.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/exit127.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED" and .result.review_gate.failing == [] and (.result.escalation | contains("review gate check exit 127 on head aaaa111") and contains("no REVIEW_GATE_ERROR line returned"))'
 }
 
 @test "pr-until-green: exit 2, BLOCKED and a PASS without a table name the gate's head when the gate moved it" {

@@ -40,7 +40,9 @@ and `--head "$(git rev-parse HEAD)"`.
   toward that branch's `PR #<n>` (next = highest across both + 1).
 - Reuse: before computing or reserving a round, run the checker command's
   `check` on the record for the current head; exit 0 → reuse that record
-  (render it, spend no round, write no record).
+  (render it, spend no round, write no record). On exit 2 while a record file
+  exists for the head, stop as the review-gate skill's exit 2 rule says, with no
+  new round.
 - `round` counts the records of this `target` only: the highest `round` among the
   records under the git-dir `review-gate/` directory whose `target` equals this
   one (or its branch), plus one (1 without such a record). Records of another

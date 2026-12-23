@@ -35,7 +35,7 @@ Exit 1 → stop with `run /rs-sdlc-setup on the default branch and commit the re
 1. `git rev-parse HEAD` gives `<head>`. With `--pr <n>`, `gh pr view <n> --json number,state,headRefOid` must show an `OPEN` pull request whose `headRefOid` equals `<head>`; a mismatch or a non-zero exit → `ESCALATED` (`blocking_finding: PR #<n> head <sha7> is not the checked-out commit <head7>`, `recommended_action: check out the pull-request head, then re-run /rs-sdlc-review-gate`).
 2. `git status --porcelain --untracked-files=no` prints nothing; tracked changes → `ESCALATED` (`blocking_finding: uncommitted tracked changes: <files>`, `recommended_action: commit them through the stage that owns them, then re-run /rs-sdlc-review-gate`). The reviewers judge the commit, never a working tree.
 3. Base: `git merge-base <ci.base_ref> HEAD` prints `<base>` (one `git fetch origin <project.default_branch>` when the ref is missing; still missing → `<base>` is `HEAD` with `DEGRADED: base ref <ci.base_ref> unavailable; the gate reviewed against HEAD (D24)`).
-4. **Reuse first:** run the check command of step 3 on the record of `<head>` before computing or reserving a round; exit 0 → a passing record exists for this head: reuse it, run no reviewer, spend no round, and go on with step 4 (print the result). Otherwise restate `review-gate round <r>/5`, `<r>` being the highest `round` among the records under `$(git rev-parse --git-dir)/review-gate/` whose `target` equals this one plus one (1 without such a record). The target is `PR #<n>` once a pull request exists, else `branch <name>`; rounds recorded for `branch <name>` count toward that branch's `PR #<n>` (next = highest across both + 1). Records of another target never count and a new head never resets `<r>`; when no passing record exists for the head and that highest round is already 5, stop `BLOCKED` with `iteration: 5/5 (review_gate)` and never start round 6. The 5-round cap applies only when no passing record exists for the head.
+4. **Reuse first:** run the check command of step 3 on the record of `<head>` before computing or reserving a round; exit 0 → a passing record exists for this head: reuse it, run no reviewer, spend no round, and go on with step 4 (print the result). On exit 2 while a record file exists for `<head>`, stop as the exit 2 rule of step 3 says, with no new round. Otherwise restate `review-gate round <r>/5`, `<r>` being the highest `round` among the records under `$(git rev-parse --git-dir)/review-gate/` whose `target` equals this one plus one (1 without such a record). The target is `PR #<n>` once a pull request exists, else `branch <name>`; rounds recorded for `branch <name>` count toward that branch's `PR #<n>` (next = highest across both + 1). Records of another target never count and a new head never resets `<r>`; when no passing record exists for the head and that highest round is already 5, stop `BLOCKED` with `iteration: 5/5 (review_gate)` and never start round 6. The 5-round cap applies only when no passing record exists for the head.
 
 ### 3. Run the gate
 
@@ -49,11 +49,13 @@ Exit 0 → the gate passes. A check that fails, with exit 1 or exit 2, only beca
 
 ### 4. Print the result
 
+After an exit 2 stop run no render: there is no table.
+
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
 ```
 
-Print, in this order: the degrade notes (one `DEGRADED: <note>` line each, or `degrade_notes: none`); the rendered table; `review-gate round <r>/5`; then `## Review Gate: PASS` as the last line of a passing run, or `## Review Gate: BLOCKED` followed by the failing roles with their reasons (on exit 2 the `REVIEW_GATE_ERROR` line instead) and the escalation block. A security finding's details are never printed; only the counts-only summary is.
+Print, in this order: the degrade notes (one `DEGRADED: <note>` line each, or `degrade_notes: none`); the rendered table (a failing check has none; after an exit 2 stop, the `REVIEW_GATE_ERROR` line instead); `review-gate round <r>/5`; then `## Review Gate: PASS` as the last line of a passing run, or `## Review Gate: BLOCKED` followed by the failing roles with their reasons (after an exit 2 stop there are none) and the escalation block. A security finding's details are never printed; only the counts-only summary is.
 
 ## Loop & exit condition
 
@@ -85,7 +87,7 @@ Triggers, each with its `blocking_finding` and `recommended_action`:
 
 - Profile invalid → `validate-profile.sh exit 1`; `run /rs-sdlc-setup on the default branch and commit the result`.
 - The head is not the pull request's head, or tracked changes → the mismatch or the files; check out the head or commit the changes, then re-run /rs-sdlc-review-gate.
-- A `REVIEW_GATE_FAIL:` line from the check (exit 1) that is not from a transcription error → the first line verbatim; run /rs-sdlc-finish-pr so `rust-implementer` fixes the findings and the failing roles run again, or record the owner decision a PARTIAL requirement needs.
+- A `REVIEW_GATE_FAIL:` line from the check (exit 1) below round 5 that is not from a transcription error → the first line verbatim; run /rs-sdlc-finish-pr so `rust-implementer` fixes the findings and the failing roles run again, or record the owner decision a PARTIAL requirement needs.
 - `review_gate_check.py` exit 2 on an existing record (unreadable or invalid record, bad arguments) that is not from a transcription error → the single `REVIEW_GATE_ERROR` line, with the command as written in step 3 and its exit code; `iteration` is the current round; repair the cause the checker names, then run the gate again; no reviewer re-run or new round in this run, and the record is never edited to pass.
 - No requirement source → `no requirement source for the fr-nfr reviewer`; run /rs-sdlc-plan for the issue.
 - A reviewer that cannot start in a session or as a subagent → its role and the reason; start the missing session type, then re-run.

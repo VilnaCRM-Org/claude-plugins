@@ -81,7 +81,8 @@ for `branch <name>` count towards `PR #<n>` for that branch's pull request (next
 round = highest round across both + 1), so opening the PR never restarts the
 count. Records for any other `target` never count. Before computing or reserving a
 new round, run `<checker command> check` on the record for the current head; on
-exit 0 reuse it (render the table) and spend no round. The 5-round cap applies
+exit 0 reuse it (render the table) and spend no round (exit 2 as the Loop section
+above says). The 5-round cap applies
 only when no passing record exists for the head. After `BLOCKED` at round 5 the
 run stops and a human decides; the plugin must not start round 6.
 

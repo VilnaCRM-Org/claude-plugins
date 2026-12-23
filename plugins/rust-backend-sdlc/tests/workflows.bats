@@ -6,15 +6,15 @@
 # parallel(), pipeline(), phase(), log(), workflow(), args and budget in
 # scope. tests/lib/workflow-harness.mjs reproduces that contract in node and
 # answers every agent call from the scripted replies of one scenario file
-# under tests/fixtures/workflows/ (103 files: feat- 32, fnr- 23, pug- 30,
+# under tests/fixtures/workflows/ (109 files: feat- 33, fnr- 23, pug- 35,
 # rp- 18), so every loop, counter, hand-back and escalation path is pinned
 # without a model in the loop. The suite proves control flow over mocked
 # replies only: it never observes what a real model does or how Ralph
 # behaves.
 #
-# Layout: 11 static cases (the runtime rules every workflow file meets) and
-# one case per scenario file, which asserts the outcome the scenario's name
-# documents. Every scenario run also meets the shared contract of wf_contract
+# Layout: 11 static cases (the runtime rules every workflow file meets), one
+# case per scenario file, which asserts the outcome the scenario's name
+# documents, 5 further review-gate cases and 1 schema-gap case. Every scenario run also meets the shared contract of wf_contract
 # (exit 0, an outcome word, the 7-field block on ESCALATED and only there,
 # phases declared in meta.phases, agent types that name a file under agents/,
 # plugin-qualified nested names, the bmalph run note in every feature report).
@@ -1153,7 +1153,7 @@ wf_same_as_child() {
     'seq("pr-state", "pr-state confirm", "review-gate 1/5")' \
     'field("iteration") === "1/5 (review_gate)" && has(field("blocking_finding"), "review gate check exit 2 on a1b2c3d", "REVIEW_GATE_ERROR: record", "is not valid JSON")' \
     '!has(field("blocking_finding"), "no role named") && has(field("recommended_action"), "never edited to pass")' \
-    'has(call("review-gate 1/5").prompt, "Exit 2", "status ERROR", "REVIEW_GATE_ERROR line", "never the reuse check", "transcription error")'
+    'has(call("review-gate 1/5").prompt, "Exit 2", "status ERROR", "REVIEW_GATE_ERROR line", "the reuse check included", "while no record file exists", "any exit code", "at least 1", "Exit 1 → status FAIL", "transcription error")'
   local leaky="$BATS_TEST_TMPDIR/pug-gate-error-leaky.json"
   node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = s.replies[0].reply; g.round = 5; g.fail_lines = ["SECRETDETAIL prose", "REVIEW_GATE_FAIL: code: SECRETDETAIL", "REVIEW_GATE_ERROR: " + "x".repeat(300) + "SECRETDETAIL"]; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$leaky"
   wf_scenario rs-sdlc-pr-until-green "$leaky"

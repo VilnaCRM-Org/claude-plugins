@@ -258,7 +258,7 @@ function reviewGatePrompt(state, used) {
     `review_gate on PR #${state.pr} (${state.url || ''}), head ${state.head}. Rounds already used for this PR: ${used}/${REVIEW_GATE_MAX_ROUNDS}. The next record has round ${next}.`,
     `Reuse first: before computing or reserving any round, run the checker on the record for the current head:`,
     `  ${CHECKER} check --record ${RECORD} --head "$(git rev-parse HEAD)"`,
-    `On exit 0 reuse that record: render the table, spend no round, and return result PASS with rounds = that record's round (even when it is round ${REVIEW_GATE_MAX_ROUNDS}). The ${REVIEW_GATE_MAX_ROUNDS}-round cap applies only when no passing record exists for the head.`,
+    `On exit 0 reuse that record: render the table, spend no round, and return result PASS with rounds = that record's round (even when it is round ${REVIEW_GATE_MAX_ROUNDS}). On exit 2 (or any exit code other than 0 and 1) while a record file exists for this head, run no reviewer and stop as the exit 2 rule below says, with rounds = the highest round you can read from the records (at least 1). The ${REVIEW_GATE_MAX_ROUNDS}-round cap applies only when no passing record exists for the head.`,
     `Target identity: once a PR exists the target is "PR #${state.pr}"; rounds recorded earlier for "branch <name>" (this branch before the PR existed) count toward "PR #${state.pr}", so next = the highest round across both targets + 1.`,
     `Outer re-runs: this workflow may be a re-run, so read the records under "$(git rev-parse --git-dir)/review-gate/" whose target is "PR #${state.pr}" or "branch <name>"; the rounds used are the higher of ${used} and the highest record round. Use that number for the next round (highest + 1). When it is already ${REVIEW_GATE_MAX_ROUNDS} and no passing record exists for the head, do not start a round: return result BLOCKED with rounds ${REVIEW_GATE_MAX_ROUNDS} and check_exit 1.`,
     `Round rule: the PR gets ${REVIEW_GATE_MAX_ROUNDS} rounds in total, counted by the record's round (records whose target is "PR #${state.pr}", plus earlier "branch <name>" records). A new head never resets the count. Never start round ${REVIEW_GATE_MAX_ROUNDS + 1}; a failing round ${REVIEW_GATE_MAX_ROUNDS} ends BLOCKED.`,
@@ -274,7 +274,7 @@ function reviewGatePrompt(state, used) {
     `Take the PR body with \`gh pr view ${state.pr} --json body --jq .body\`, replace its "## Review gate" section (up to the next "## " heading) with "## Review gate" plus the rendered table, or append that section when none exists, and save it with \`gh pr edit ${state.pr} --body-file <file>\`. Never put anything but the rendered table in the section.`,
     'Return result PASS only when the check exits 0, the table is non-empty and the body was updated (body_updated true); otherwise BLOCKED. Return head = `git rev-parse HEAD`, rounds = the round of the last record written, check_exit = the check exit code and table = the rendered Markdown.',
     'Run the checker with $P expanded to the absolute plugin root in the command text (python3 "<absolute plugin root>/skills/review-gate/scripts/review_gate_check.py" …), never a shell variable, so the call matches the path-scoped allow rule.',
-    'Exit 2 of the check on an existing record, not from a transcription error (never the reuse check, which exits 2 while no record exists) → stop at once (no fix, reviewer re-run or new round) and return result BLOCKED with check_exit 2, finding_ids empty and failing = the single REVIEW_GATE_ERROR line of its stderr, verbatim.',
+    'Any exit code of the check other than 0 and 1 counts as exit 2. Exit 2 of the check, the reuse check included, unless it comes from a transcription error or is the reuse check while no record file exists for the head (then the round starts normally) → stop at once (no fix, reviewer re-run or new round) and return result BLOCKED with check_exit 2, finding_ids empty, rounds = the highest round you can read from the records (at least 1) and failing = the single REVIEW_GATE_ERROR line of its stderr, verbatim (empty when there is none).',
     'Private detail: `failing` carries only the REVIEW_GATE_FAIL lines or that REVIEW_GATE_ERROR line, `finding_ids` only finding ids with their role (for example "security:S2"). Never return, log or post a security finding text; the implementer reads detail from the local record. Never edit the record to make it pass.',
   ].join('\n')
 }
@@ -287,8 +287,11 @@ function errorLines(rg) {
   return line ? [line.slice(0, 300)] : []
 }
 
+// Any exit code but 0 (pass) and 1 (failing round) is handled like exit 2.
+const errorExit = (rg) => Number.isInteger(rg?.check_exit) && rg.check_exit !== 0 && rg.check_exit !== 1
+
 function safeFailing(rg) {
-  if (rg?.check_exit === 2) return errorLines(rg)
+  if (errorExit(rg)) return errorLines(rg)
   const lines = (rg?.failing || [])
     .filter((l) => typeof l === 'string' && new RegExp(`^REVIEW_GATE_FAIL: (${GATE_ROLES.join('|')}|record): .{1,200}$`).test(l))
     .map((l) => (l.startsWith('REVIEW_GATE_FAIL: security:') ? 'REVIEW_GATE_FAIL: security: see the local record' : l))
@@ -328,9 +331,9 @@ function gateProblem(rg) {
       escalation: escalation(`review gate reported round ${rounds}, above the cap of ${REVIEW_GATE_MAX_ROUNDS}`, 'the gate must never start round 6; inspect the records under .git/review-gate/ by hand'),
     })
   }
-  if (rg?.check_exit === 2) {
+  if (errorExit(rg)) {
     return report('ESCALATED', {
-      escalation: escalation(`review gate check exit 2 on head ${gatedHead(rg)} — ${errorLines(rg)[0] || 'no REVIEW_GATE_ERROR line returned'}`, 'repair the cause the checker names (an unreadable or invalid record), then re-run; the record is never edited to pass'),
+      escalation: escalation(`review gate check exit ${rg.check_exit} on head ${gatedHead(rg)} — ${errorLines(rg)[0] || 'no REVIEW_GATE_ERROR line returned'}`, 'repair the cause the checker names (an unreadable or invalid record), then re-run; the record is never edited to pass'),
       review_gate: gateSummary(rg),
     })
   }

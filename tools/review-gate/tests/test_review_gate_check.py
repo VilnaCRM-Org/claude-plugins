@@ -1301,6 +1301,18 @@ class ErrorTests(CliCase):
                     self.assertIn(f"REVIEW_GATE_ERROR: {reason}", err)
                     self.assertNotIn(str(self.dir), err)
 
+    def test_record_name_with_a_line_break_stays_on_one_line(self):
+        for separator in ("\n", "\u2028"):
+            name = f"a{separator}b.json"
+            for record in (self.write("{nope", name), str(self.dir / f"no{name}")):
+                with self.subTest(record=record):
+                    code, out, err = self.run_cli(
+                        "check", "--record", record, "--head", HEAD
+                    )
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertEqual(len(err.splitlines()), 1)
+                    self.assertIn("a?b.json", err)
+
     def test_read_error_without_strerror_names_only_the_file(self):
         record = str(self.dir / "odd.json")
         with mock.patch.object(Path, "open", side_effect=OSError(record)):
@@ -1318,6 +1330,8 @@ class ErrorTests(CliCase):
             ([value], "argument command: invalid choice"),
             ([*full, f"--help={value}"], "ignored explicit argument"),
             (["check", "--record", value, "--head", value], "--head must be"),
+            (["check", f"--={value}"], "ambiguous option"),
+            ([*full, "a\n" + value], "unrecognized arguments"),
         )
         for argv, reason in cases:
             with self.subTest(reason=reason):

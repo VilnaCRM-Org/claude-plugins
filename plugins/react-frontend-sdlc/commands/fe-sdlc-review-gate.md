@@ -35,7 +35,14 @@ ready until it passes on the current head commit.
 1. Resolve the base and head commits (`git rev-parse HEAD` is the head). The
    working tree must be clean and pushed; otherwise report BLOCKED with the
    dirty or unpushed state.
-2. Follow the review-gate skill: run the six gate reviewers in isolated
+2. Reuse first: before computing or reserving a new round, run `check` on the
+   record for the current head
+   (`$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`,
+   `--head "$(git rev-parse HEAD)"`); on exit 0 reuse it (go to step 4, spend no
+   round).
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   below says, with no new round.
+   Otherwise follow the review-gate skill: run the six gate reviewers in isolated
    sessions and collect the verdicts into the record under
    `$(git rev-parse --git-dir)/review-gate/`. Route every `FAIL` finding and
    open condition to a `react-implementer` subagent (Task tool). The
@@ -48,11 +55,7 @@ ready until it passes on the current head commit.
    under that directory and continue from it; a new head never resets it. The
    target is `PR #<n>` once a PR exists and `branch <name>` before; rounds
    recorded for `branch <name>` count toward that branch's `PR #<n>` (next =
-   highest across both + 1). Reuse first: before computing or reserving a new
-   round, run `check` on the record for the current head
-   (`$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`,
-   `--head "$(git rev-parse HEAD)"`); on exit 0 reuse it (render the table,
-   spend no round). A
+   highest across both + 1). A
    reviewer that passed the previous head re-runs in `delta` mode with its
    `reviewed_commit`; a reviewer that failed or had an open condition runs in
    `full` mode.
@@ -62,15 +65,17 @@ ready until it passes on the current head commit.
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Exit 1 is BLOCKED for this head: re-run the roles named on the
-   `REVIEW_GATE_RERUN:` line. Exit 2 on an existing record stops the run as
+   Exit 1 is BLOCKED for this head: below round 5, re-run the roles named on the
+   `REVIEW_GATE_RERUN:` line; at round 5, stop (see Failure escalation). Exit 2
+   on an existing record stops the run as
    BLOCKED at the current round: no fix task, reviewer re-run or new round.
    `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
    human repairs the cause it names and runs the gate again, and the record is
    never edited to pass. The exit 2 of the step 2 reuse check while no record
    exists for the head only means no passing record: the round starts normally.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
-4. Print the verdict table:
+4. Print the verdict table (a failing check has none; after an exit 2 stop,
+   print the `REVIEW_GATE_ERROR` line instead):
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
@@ -106,5 +111,6 @@ recommended_action: <the owner decision or fix that is missing>
 ```
 
 End with `## Review Gate: PASS` or `## Review Gate: BLOCKED`, the rendered
-table, and `rounds: <n>/5`. A security vulnerability's details never go into
+table (a failing check has none; after an exit 2 stop: the `REVIEW_GATE_ERROR`
+line, no table), and `rounds: <n>/5`. A security vulnerability's details never go into
 the table, a PR comment or a commit message.

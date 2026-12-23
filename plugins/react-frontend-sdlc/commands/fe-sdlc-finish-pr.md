@@ -230,7 +230,15 @@ other missing external capability degrades with a report instead of failing
 
 6. **Review gate — counter D** — the last blocking step, run after the last
    code change is pushed and before the PR is marked ready or reported
-   finished. Run the [review-gate skill](../skills/review-gate/SKILL.md)
+   finished. Reuse first: before computing or reserving a new round, run the
+   checker `check` on the record for the current
+   head (`--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+   --head "$(git rev-parse HEAD)"`); on exit 0 reuse it: render the table, write
+   it to the PR body as below and spend no round.
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   below says, with no new round.
+   The 5-round cap applies only when no passing record exists for the head.
+   Otherwise run the [review-gate skill](../skills/review-gate/SKILL.md)
    (lens map `skills/review-gate/references/plugin-lenses.md`; requirement
    source `specs/<slug>/`, else the PR description and its linked issues) on
    the current head. It is additional to the FR/NFR gate, the accessibility
@@ -242,6 +250,9 @@ other missing external capability degrades with a report instead of failing
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
+   A transcription error is corrected first, as the Corrections section of the
+   record format says, and checked again in the same round; then:
+
    - Exit 0 — the gate passed on this head. Render the table with the same
      script (`render --record ... --head "$(git rev-parse HEAD)"`) and write it
      as a `## Review gate` section of the PR description (`gh pr edit`). Only now
@@ -250,20 +261,16 @@ other missing external capability degrades with a report instead of failing
      at the current round: no fix task, reviewer re-run or new round.
      `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
      human repairs the cause it names and runs the gate again, and the record
-     is never edited to pass. The exit 2 of the reuse check below while no
+     is never edited to pass. The exit 2 of the reuse check above while no
      record exists for the head only means no passing record: the round starts
      normally.
-   - Exit 1 — BLOCKED for this head: route the findings, push, and run the
-     gate again. A push after the gate (including the gate's own fixes)
+   - Exit 1 — BLOCKED for this head: below round 5, route the findings, push,
+     and run the gate again; at round 5, escalate. A push after the gate
+     (including the gate's own fixes)
      changes the head and invalidates the record, so re-run step 5 on the new
      head first (CI, the FR/NFR gate and comments can move), then step 6
      again.
-     A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
-     Before computing or reserving a new round, run the checker `check`
-     on the record for the current head (`--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
-     --head "$(git rev-parse HEAD)"`); on exit 0 reuse it: render the table and
-     spend no round. The 5-round cap applies only when no passing record exists
-     for the head. Counter D is the review-gate round budget of this PR: 5
+     Counter D is the review-gate round budget of this PR: 5
      rounds in total, counted by the record's `round` for target `PR #<n>`
      (`review_gate <d>/5`, `d` = the highest round written). The target is
      `PR #<n>` once the PR exists and `branch <name>` before; rounds recorded
@@ -281,7 +288,8 @@ other missing external capability degrades with a report instead of failing
      never leaves the local record.
 
    Always print: PR URL, checks state, FR/NFR gate state, review gate state
-   with the rendered table, unresolved count, counters used (`A <a>/5`,
+   with the rendered table (a failing check has none; after an exit 2 stop, the
+   `REVIEW_GATE_ERROR` line instead), unresolved count, counters used (`A <a>/5`,
    `B <b>/5`, `C <c>/3`, `D <d>/5`), degrade notes.
 
 ## Loop & exit condition
