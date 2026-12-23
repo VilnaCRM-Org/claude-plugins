@@ -237,7 +237,12 @@
           "2: GATE hand-back -> rs-sdlc-fr-nfr-review --pr 34 --head b2c3d4e (gate 1/3) -> SUCCESS, iterations 2, 1 fixed, fixes published",
           "3: READY -> confirmation snapshot -> READY on c3d4e5f"
         ],
-        "degrade_notes": []
+        "degrade_notes": [],
+        "review_gate": {
+          "round": 1,
+          "head": "c3d4e5f60718293a4b5c6d7e8f90123456789012",
+          "table": "| role | agent | model | session | commit | verdict | summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| fr-nfr | gate-fr-nfr-reviewer | opus | subagent:gate-fr-nfr-reviewer | c3d4e5f | PASS | 3 READY, 0 GAP |"
+        }
       }
     ]
   }

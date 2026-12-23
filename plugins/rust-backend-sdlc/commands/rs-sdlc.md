@@ -143,7 +143,15 @@ Each stage from the resume point on is executed by reading `${CLAUDE_PLUGIN_ROOT
 4. **QA `FAIL`** below `qa iteration 5/5` → step 5, the loop-back; at 5/5 the QA procedure escalates itself.
 5. **After every stage**, the state record of step 6; every `DEGRADED:` line goes to `degrade_notes` and every `<target>: not run (<reason>)` line to `targets_not_run`. The handles `SPECS_DIR:` and `PR_URL:` are printed when the stage prints them.
 
-The run ends `SUCCESS` when finish-pr ends `## Status: ALL-GREEN` (`SUCCESS`, or `SUCCESS-WITH-REPORT` with notes) or `## Status: SKIPPED-NO-CI` (`SUCCESS-WITH-REPORT`, D8).
+6. **Review gate (blocking).** The run is finished only when the review gate holds on the final head. finish-pr's own `READY` path runs the gate; this command then proves it before it records finish-pr `PASS`, prints the run report or reports `result: SUCCESS`:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+   ```
+
+   Exit 0 → print the table from `review_gate_check.py render --record <the same record> --head "$(git rev-parse HEAD)"` above the run report; the pull-request body already carries it. A non-zero exit, or a record that belongs to another head (a push after the gate changed `HEAD`), means the gate is not met: read `${CLAUDE_PLUGIN_ROOT}/skills/review-gate/SKILL.md`, run the gate again on the current head, and check again. The gate reuses a passing record for the head (a check that exits 0 spends no round); the target is `PR #<n>` once the pull request exists, and rounds recorded for `branch <name>` count toward it (next = highest across both + 1). Still non-zero after `review-gate round 5/5` → `ESCALATED` at stage `finish-pr` with `iteration: 5/5 (review_gate)`, the first `REVIEW_GATE_FAIL:` line as `blocking_finding`, the failing roles in `iteration_log` and `recommended_action: fix the findings, or record the owner decision a PARTIAL requirement needs, then run /rs-sdlc <N> again`; the finish-pr row is recorded `ESCALATED`, never `PASS`. /rs-sdlc-review-gate runs the same gate by hand.
+
+The run ends `SUCCESS` when finish-pr ends `## Status: ALL-GREEN` (`SUCCESS`, or `SUCCESS-WITH-REPORT` with notes) or `## Status: SKIPPED-NO-CI` (`SUCCESS-WITH-REPORT`, D8) and item 6 holds.
 
 ### Step 5 — QA `FAIL` loop-back (ADR-10a)
 
@@ -239,7 +247,7 @@ After every stage 1–6 that ran (stage 1 after the branch step) and on its esca
 
 ### Step 7 — Run report
 
-Print the handles as they become known (`ISSUE_URL:`, `ISSUE_NUMBER:`, `BRANCH:`, `SPECS_DIR:`, `PR_URL:`), and on every exit path, success and escalation alike, the run report of `## Run report` as the last output.
+Print the handles as they become known (`ISSUE_URL:`, `ISSUE_NUMBER:`, `BRANCH:`, `SPECS_DIR:`, `PR_URL:`), the review-gate table once the gate passed, and on every exit path, success and escalation alike, the run report of `## Run report` as the last output.
 
 ## Stage table
 
@@ -360,7 +368,7 @@ escalation: none
 
 ## Loop & exit condition
 
-Exit string of the run: every stage meets its exit string, in stage-table order, the last being finish-pr's "CI green + FR/NFR gate green on the head SHA + 0 unresolved review threads"; the run then ends `result: SUCCESS`.
+Exit string of the run: every stage meets its exit string, in stage-table order, the last being finish-pr's "CI green + FR/NFR gate green on the head SHA + 0 unresolved review threads", and the review gate passes on the final head (step 4 item 6); the run then ends `result: SUCCESS`.
 
 Each stage's own guard; a `SUCCESS-WITH-REPORT` stage records `met: yes (degraded)` and keeps `result: SUCCESS`; an `ESCALATED` stage records `met: no` and ends the run. The only loop this command adds is the QA loop-back: a QA `FAIL` appends `### Story <E>.<k>: Fix QA findings <n>`, commits it and runs stages 3, 4, 5 and 6 again, each on its own continuing counter. Degrade paths never loop and never fake a pass: an absent capability ends a stage `SUCCESS-WITH-REPORT` with its note, a mapped capability that cannot run or a safety block ends it `ESCALATED` unless its degrade-matrix row names `SUCCESS-WITH-REPORT` for the stage (for the loop stages only D13, whose `ask` targets are lifecycle and `-fix` targets and never a gate), and a skipped QA is never reported as a QA pass.
 
@@ -406,6 +414,7 @@ Triggers this command owns, each with its stage, `blocking_finding` and `recomme
 - `BLOCKED_STAGE: implement breaker=<OPEN|HALF_OPEN>` on resume (D22) → `implement`, nothing run; diagnose the cause in `.ralph/logs/`; the plugin never resets the breaker and never edits `.ralph/.ralphrc`.
 - A stage whose restored counter is already 5, or that ends without its success handle → that stage, `iteration: 5/5` or its counter; review the iteration log by hand before another run.
 - QA loop-back stops: implement's budget spent → `implement`, `iteration: 5/5`; hooks not active, a protected file or profile change (D23), a rejected subject, a staged path other than `epics.md`, or a failed commit → `qa`; the `HOOKS:` line, `protected file <path> changed (<commit>)`, the validator or `git commit -F <path> exit <code>`; `make install-hooks`, a revert with `git restore --source=<merge-base-sha> -- <path>`, or the hook failure fixed by hand.
+- The review gate not passing on the final head after `review-gate round 5/5` → `finish-pr`, `iteration: 5/5 (review_gate)`; the first `REVIEW_GATE_FAIL:` line; fix the findings or record the owner decision a PARTIAL requirement needs, then run `/rs-sdlc <N>` again.
 - A second concurrent change of the state comment → the current stage; `concurrent /rs-sdlc runs on issue #<N>`; stop the other run, then run /rs-sdlc again. A failing state-cache write → the current stage; the `state_cache_update` error line.
 
 Under this command, every stage escalation also records the stage's row `ESCALATED` (step 6) when `<N>` and `<slug>` are known, so a later `/rs-sdlc <N>` resumes at that stage with its counter.

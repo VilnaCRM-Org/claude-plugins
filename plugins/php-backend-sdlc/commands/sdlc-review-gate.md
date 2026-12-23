@@ -1,0 +1,99 @@
+---
+description: "Run the shared six-reviewer review gate on a PR or branch: FR/NFR, code, security, performance, architecture and QA/ops, looped through php-implementer until all six pass or BLOCKED"
+argument-hint: "[pr-number | branch]"
+allowed-tools: ["Bash", "Read", "Write", "Glob", "Grep", "Task"]
+---
+
+# /sdlc-review-gate — standalone review gate
+
+Runs the [review-gate skill](../skills/review-gate/SKILL.md) on its own. The
+same gate is a blocking prerequisite of `/sdlc-finish-pr` and `/sdlc`; use
+this command to run it early, or to re-run it after a manual push. It is
+additional to `/sdlc-review` and the per-stage reviewers, and final: a PR is
+not ready until it passes on the current head commit.
+
+## Inputs
+
+- First action (stage contract): run
+
+  ```bash
+  "${CLAUDE_PLUGIN_ROOT}/scripts/validate-profile.sh"
+  ```
+
+  On exit 1, ABORT and instruct the user to run `/sdlc-setup`.
+- The target: the `pr-number` or `branch` argument, else the current
+  branch's PR (`gh pr view`), else the current branch against the default
+  branch. Target identity: `PR #<n>` once a PR exists, else
+  `branch <name>`; rounds recorded for `branch <name>` count toward that
+  branch's `PR #<n>`.
+- `specs/<slug>/` — the requirement source for the `fr-nfr` reviewer.
+- The lens map: `${CLAUDE_PLUGIN_ROOT}/skills/review-gate/references/plugin-lenses.md`.
+
+## Procedure
+
+1. Resolve the base and head commits (`git rev-parse HEAD` is the head).
+   Check out the target branch if the argument names another one. The
+   working tree must be clean and pushed; otherwise report BLOCKED with
+   the dirty or unpushed state.
+2. Reuse first: run the `check` command from step 3 on the record for the
+   current head; on exit 0 reuse it (go to step 4, spend no round). The
+   5-round cap in the iteration guard applies only when no passing record
+   exists for the head. Otherwise follow the review-gate skill: run the six
+   gate reviewers in isolated sessions, collect the verdicts into the record under
+   `$(git rev-parse --git-dir)/review-gate/` (the only path this command
+   writes with `Write`), and route every `FAIL`
+   finding and open condition to a `php-implementer` subagent (Task
+   tool). This command commits and pushes that remediation (the implementer
+   runs no git), which changes the head, so each push starts the next
+   round on the new head.
+3. Verify the record on the current head:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+   ```
+
+   Non-zero is BLOCKED: rerun the roles named on the
+   `REVIEW_GATE_RERUN:` line.
+4. Print the result table:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
+   ```
+
+## Loop & exit condition
+
+Exit condition: `review_gate_check.py check` exits 0 on the current head
+(`## Review Gate: PASS`). Any push after the check invalidates it; the
+record is keyed by head sha, so a new head needs a new run.
+
+## Iteration guard
+
+`MAX_ITERATIONS=5` per target (`PR #<n>`, or `branch <name>` before the PR exists; branch rounds count toward the PR): one iteration is
+one gate round (reviewers, then the implementer fix and push). The counter
+`<n>` is the record's `round` for this target: before starting, read the
+highest `round` among the records under `$(git rev-parse --git-dir)/review-gate/`
+whose `target` matches and use that plus one (1 when none), taking the highest across `branch <name>`
+and `PR #<n>` for the same branch. A new head or a
+new invocation never resets it. Restate `review_gate iteration <n>/5` every
+turn. A failing round 5 ends the run as BLOCKED; never start round 6, edit
+`round`, or open a fresh target to restart the count.
+
+## Failure escalation
+
+On a failing round 5, a reviewer that cannot run, or a missing
+requirement source, emit the canonical report and stop:
+
+```text
+=== SDLC ESCALATION ===
+stage: review-gate       iteration: <n>/5
+exit_condition: review_gate_check.py exits 0 on the current head
+status: NOT MET
+blocking_finding: <first failing role and its REVIEW_GATE_FAIL reason>
+iteration_log: <one line per round: failing roles + finding ids>
+recommended_action: <human next step, e.g. owner decision for a PARTIAL requirement>
+=== END ===
+```
+
+The report, `iteration_log` and any progress comment carry only
+`REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding
+text.

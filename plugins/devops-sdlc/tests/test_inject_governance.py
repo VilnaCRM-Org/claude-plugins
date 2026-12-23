@@ -46,6 +46,8 @@ class BlockTextTests(unittest.TestCase):
             "escalated to a maintainer with the approval label",
             "/do-sdlc-setup",
             "/do-sdlc-finish-pr",
+            "Review gate required before finish",
+            "/do-sdlc-review-gate",
         ):
             self.assertIn(phrase, BLOCK)
         self.assertTrue(BLOCK.startswith(gov.BEGIN + "\n"))

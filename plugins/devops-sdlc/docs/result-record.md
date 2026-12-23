@@ -84,6 +84,8 @@ The comment starts with the marker `<!-- sdlc-result -->`, then a line `<!-- hea
 - `not-run-gate`: a `not run` required gate in a `SUCCESS` record. The required gates are `quality.required_gates` of the profile; without a profile every gate of the record is required.
 - `required-gate-missing`: with a profile, a required gate that the record does not list.
 - `fr-nfr-gate`: a `SUCCESS` record needs the gate `fr-nfr-gate` with outcome `passed`.
+- `review-gate`: a `SUCCESS` record needs the gate `review-gate` with outcome `passed`, which the finish step records only after `review_gate_check.py check` exited 0 on the head SHA of the record.
+  A record of an earlier release without that gate is invalid for a `SUCCESS` result; an `ESCALATED` record needs no such gate. The rendered table of the gate belongs to the pull request body and the close-out, never to a secret-bearing field.
 - `secret-shape`: a string or key that the redactor would change.
 
 ## The two accepted `not run` gates

@@ -21,6 +21,9 @@ Each exit string is byte-identical in the stage command, in the stage table of `
 | 6 finish-pr | `do-sdlc-finish-pr` | `PR ready: CI green on head, comments resolved, FR/NFR status success` |
 | result | `do-sdlc` | `result record posted with status SUCCESS or ESCALATED` |
 
+The standalone command `do-sdlc-review-gate` is not a stage of the table: it runs the review gate described below on its own.
+Its exit string is `review gate passed: six reviewers PASS on the head SHA`.
+
 ## Flow
 
 ```text
@@ -28,14 +31,31 @@ Each exit string is byte-identical in the stage command, in the stage table of `
 5 qa FAIL        -> fix story appended to epics.md -> 3 implement
 4 review finding -> one remediation task           -> 3 implement
 6 counter C      -> gate findings                   -> 3 implement
+6 review gate    -> failing role findings           -> platform-implementer -> push -> 6 again on the new head
 any stage        -> guard exhausted, blocker, invalid profile or 4 hour timeout -> ESCALATED record
 ```
 
 Gate 1 is the label `gate-1-approved`, set by a maintainer; stage 3 starts only when it is verified. An invalid or missing profile ends the run with the message "run /do-sdlc-setup on the default branch and commit the result"; the loop never runs setup.
 
+## The review gate
+
+The shared review gate is a required, blocking step of every finish path. Six independent reviewers (`gate-fr-nfr-reviewer`, `gate-code-reviewer`, `gate-security-reviewer`, `gate-performance-reviewer`, `gate-architecture-reviewer` and `gate-qa-ops-reviewer`)
+each read the head commit in their own session, as the [review-gate skill](../skills/review-gate/SKILL.md) and its [lens map](../skills/review-gate/references/plugin-lenses.md) describe.
+The gate is additional to the stage 4 review, the FR/NFR status and the QA gates, and it is final.
+
+- Where it runs: inside stage 6, after the last code change is pushed and every other condition of the ready mark holds on the head, and before `gh pr ready`. The team lead checks the record again on the reported head before it writes a `SUCCESS` record.
+- What blocks: `review_gate_check.py check` with a non-zero exit. The pull request stays a draft, no `SUCCESS` record is written, and the `REVIEW_GATE_FAIL` lines with the finding ids and roles are the blocking finding; escalation, `BLOCKED` and iteration text never carries security finding text. A new push changes the head and invalidates the pass, so the gate runs again on the new head.
+- Reuse: run `review_gate_check.py check` on the record for the current head first; on exit 0 reuse it (render it, spend no round, no new `attempts.json` reservation). The five-round cap applies only when no passing record exists for the head.
+- Target: the record `target` is `PR #<n>` once a pull request exists, `branch <name>` before it; the `attempts.json` key of stage `review-gate` is always `branch <name>` (the head branch), so opening the pull request restarts nothing and no counts are merged.
+- Rounds: five per branch, counted under the stage key `review-gate` in `attempts.json` and equal to the `round` of the record (1 to 5), never reset by a new head and never followed by a sixth.
+- Round counter: separate from the counters A, B, C, W, R and P. Every finding goes to `platform-implementer`, the command commits and pushes the fix, and the next round starts on the new head. A fifth failing round ends the run `ESCALATED` with the maintainer as owner.
+- Record: `do-sdlc-finish-pr` and `do-sdlc-review-gate` write it (`do-sdlc` and `sdlc-orchestrator` hold no `Write` and delegate it) with `plugin` `devops-sdlc`, `target` `PR #<n>` (or `branch <name>` before a pull request), the `round`, a `mode` per reviewer and a counts-only security summary; `render` always takes `--head "$(git rev-parse HEAD)"`.
+- Output: the table of `review_gate_check.py render` goes into the pull request body under `## Review gate` and into the close-out. The security row carries counts only; the details stay in the local record `$(git rev-parse --git-dir)/review-gate/<head-sha>.json`, which is never committed or pushed.
+- Record: a `SUCCESS` result record lists the gate `review-gate` with outcome `passed`, and `result_record.py validate` rejects one without it.
+
 ## Counters and the ledger
 
-Every stage has `MAX_ITERATIONS=5`. Stage 6 keeps the counters A (5), B (5), C (3), W (6), R (3) and P (3). A
+Every stage has `MAX_ITERATIONS=5`. Stage 6 keeps the counters A (5), B (5), C (3), W (6), R (3) and P (3). The review gate rounds (five, key `review-gate`) are kept beside them. A
 loop-back consumes the budget of the stage it re-enters, and no counter and no tripped Ralph circuit breaker is ever
 reset in a run. The adjacent `attempts.json` is the only counter authority; the local ledger `target/do-sdlc/ledger/<N>-<slug>.json` mirrors the counters that it holds. After each stage
 `state_comment.py sync` mirrors it into the issue comment that starts with `<!-- do-sdlc-state -->`, which holds
