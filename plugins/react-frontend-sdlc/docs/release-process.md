@@ -32,8 +32,9 @@ one plugin. On tag builds the
 (`${TAG##*-v}`), then asserts the tag version equals that plugin's
 `plugin.json` `version` — a mismatch fails the release. On tag builds the `eval-record` job also
 requires a full, current trigger pass
-(`check_record.py --release react-frontend-sdlc`). While a plugin has no
-trigger cases the check only warns and passes, so nothing has been measured.
+(`check_record.py --release react-frontend-sdlc`). react-frontend-sdlc has
+trigger cases, so this check fails until a full, current trigger pass of all of
+them is recorded.
 
 ### Tagging with the `claude plugin tag` helper
 
