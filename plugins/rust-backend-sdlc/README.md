@@ -124,6 +124,15 @@ Both /rs-sdlc-finish-pr and `rs-sdlc-pr-until-green` read the pull request throu
 - A missing capability never fakes a pass: a target that did not run is reported `not run (<reason>)` with a degrade note from [the degrade matrix](docs/degrade-matrix.md).
 - Every issue body, pull request body, comment and reply the plugin publishes is redacted first and passed as a body file, never inline.
 
+## Safety rules
+
+A `SessionStart` hook adds short rules to every session where the plugin is
+enabled, also in repositories without the plugin's profile: what stays a
+person's decision, secrets, git hooks, protected files and test traffic. The rules are
+[the shared core](hooks/safety-core.md) and
+[this plugin's part](hooks/safety-plugin.md). They guide the agent and are not
+an enforcement boundary.
+
 ## Documentation
 
 - [Setup walkthrough](docs/setup-walkthrough.md): install, the nine setup steps with sample output, the single commit, protected settings, `--exec`, re-runs after a template sync or a plugin update, and the version floors

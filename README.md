@@ -38,6 +38,7 @@ Plugins follow the [Claude Code plugin format](https://docs.claude.com/en/docs/c
 `.claude-plugin/plugin.json` plus `commands/`, `agents/`, `skills/`, `hooks/`, `scripts/`.
 Open an issue before submitting a new plugin or a major change.
 The shared reviewer gate lives in `shared/review-gate/`: edit it there and run `python3 tools/review-gate/sync.py --write` instead of editing a plugin's copy.
+The safety rules that the rust, devops and php plugins add to every session live in `shared/safety-rules/` and are synced the same way.
 
 ## Plugin evals
 
