@@ -1,6 +1,6 @@
 ---
 name: configuration-management
-description: Use when a Rust service gains, renames or removes a setting, an environment variable, a `?=` make variable or a compose variable, or changes its HTTP port, so the value enters only through the clap CLI and config modules of the composition root (`architecture.composition_root`), `.env` and `.env.test` hold local placeholders and never a secret, `docs/environment.md` gets exactly one row per variable (docs-check rule 5) and the drift check mapped by `make.docs_check` stays green. Skip, reported as SKIPPED, when `architecture.composition_root` is null. Not for documenting a change that adds no variable (use documentation-sync) and not for writing a new documentation page (use documentation-creation).
+description: "Use when something hard-coded in a Rust service should become configurable, or a setting, environment variable, port, make or compose variable is added, renamed or removed. Load before answering how to wire it: the service template allows one way in (clap and config in the composition root) and a docs drift check fails otherwise. Not for other doc upkeep (documentation-sync)."
 ---
 
 # Configuration Management

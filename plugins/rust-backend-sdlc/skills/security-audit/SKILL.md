@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: Use when the security lens of /rs-sdlc-review, or a standalone audit of a service the user owns, must check a Rust service for the attack families injection, BOLA/IDOR, mass assignment, DoS, information disclosure, secrets and dependency advisories, and verify every candidate by reproduction through the dependency-policy, secret-scan and image-scan lanes, a source review per family and loopback-only HTTP probes sent through common.sh http_probe. Skip, inside a review, when the diff since the merge base touches no Rust source, `Cargo.toml`, `Cargo.lock`, `migrations/`, `.sqlx/`, `deny.toml`, `Dockerfile` or CI workflow; skip only the dynamic probes when `capabilities.dynamic_security_testing` is false (the static lanes still run). Not for changing dependency allow-lists or licence policy (use dependency-policy), not for designing the error-to-problem model (use rust-error-handling), not for adding spans and log fields (use observability-instrumentation).
+description: "Use when someone asks to check a Rust service for security holes, for example before a release or before outsiders get access: can one user or tenant see or change another's data, what could an attacker do. Load before reading any code: it sets the attack families, how each finding is proven and which probes are allowed. Not for one crate advisory (dependency-policy)."
 ---
 
 # Security Audit

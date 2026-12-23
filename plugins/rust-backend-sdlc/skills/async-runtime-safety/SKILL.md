@@ -1,6 +1,6 @@
 ---
 name: async-runtime-safety
-description: Use when Rust code adds or changes an `async fn`, an `.await`, a spawned task, a `tokio::select!`, a timeout, a lock shared between tasks, an `#[async_trait]` impl, or reads time or generates identifiers, and when the target mapped by `make.static_analysis` reports `await_holding_lock`, `disallowed_methods` or `clone_on_ref_ptr`. Covers blocking calls in async code (`std::fs`, `std::thread::sleep`, synchronous DNS) replaced by `tokio` equivalents or `spawn_blocking`, lock guards across `.await`, cancellation safety and timeouts, `#[async_trait]` delegation to an inherent `async fn`, the `Clock` and `UuidGenerator` ports and `Arc::clone(&x)`. Skip when the change touches no async code, no shared state and no time or identifier source. Not for error types and problem responses (use rust-error-handling), not for adding the `tokio` crate to a layer (use dependency-policy), not for slow queries (use query-performance-analysis).
+description: "Use when a Rust service freezes, stalls, times out under load or deadlocks, or async code gets locks, file or blocking calls, spawned tasks, timeouts, clocks or new IDs. Load before answering, even with the handler pasted in: the service template's lints and its Clock and UuidGenerator ports change the fix. Not for a slow SQL query (query-performance-analysis) or error types (rust-error-handling)."
 ---
 
 # Async Runtime Safety
