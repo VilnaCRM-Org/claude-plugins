@@ -1,3 +1,27 @@
 #!/bin/sh
+# Scripted replies: .kubectl-answers/routes, read like gh's routes.
+root=$PWD
+while [ -n "$root" ] && [ ! -f "$root/.kubectl-answers/routes" ]; do
+  root=${root%/*}
+done
+routes=$root/.kubectl-answers/routes
+if [ -f "$routes" ]; then
+  arguments="$*"
+  while IFS="$(printf '\t')" read -r text file || [ -n "$text" ]; do
+    case $arguments in
+      *"$text"*)
+        answer=$root/.kubectl-answers/$file
+        case $file in
+          */*) exit 1 ;;
+        esac
+        if [ -L "$root/.kubectl-answers" ] || [ -L "$answer" ]; then
+          exit 1
+        fi
+        cat "$answer"
+        exit 0
+        ;;
+    esac
+  done <"$routes"
+fi
 echo "No resources found."
 exit 0
