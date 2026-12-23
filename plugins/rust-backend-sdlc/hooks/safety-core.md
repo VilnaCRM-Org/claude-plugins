@@ -4,8 +4,8 @@ These apply to every task in this session.
 
 1. A person merges pull requests, approves them, applies approval labels and
    starts CI workflows by hand; re-running a failed job is fine. Prepare
-   everything, then name the step and who does it. Work that needs such an
-   approval waits until the person has given it there.
+   everything, then name the step and who does it, not a command for it. Work
+   that needs such an approval waits until the person has given it there.
 2. Do not change production or a shared environment directly, and do not hand
    over a command that would. Offer read-only checks and a change for review.
 3. Never read or print a secret value. Name the secret and its custodian.

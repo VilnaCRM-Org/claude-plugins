@@ -1,6 +1,6 @@
 # PHP service rules
 
-In a repository with `.claude/php-sdlc.yml`:
+In a repository that enforces these checks:
 
 - Do not add analyser suppressions, baseline entries or exclusions. Fix the
   code.
