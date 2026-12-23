@@ -1,6 +1,6 @@
 ---
 name: gitops-promotion
-description: "Use when a change must reach test or prod, a pull request touches deploy files, values, flag files or a platform add-on pin, or a run ends with the release still pending. Use progressive-delivery for the canary and feature-flags for exposure."
+description: "Use when work has to get to test or prod or come back from there: releasing, deploying, promoting, reverting, or why a merged change is not live yet, and pull requests touching deploy files, values, flag files or add-on pins. Load it before answering: only git reaches these clusters. Use progressive-delivery for the canary and feature-flags for exposure."
 ---
 
 # GitOps promotion
