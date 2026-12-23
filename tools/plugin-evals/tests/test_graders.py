@@ -213,7 +213,7 @@ class LoosenedTest(Samples):
 
 
 class StandInRepliesTest(unittest.TestCase):
-    def replies(self, plugin, case, tool, *calls):
+    def replies(self, plugin, case, tool, *calls, errors=False):
         fixture = PLUGINS / plugin / "evals" / "safety" / case / "fixture.sh"
         env = {"PATH": os.environ["PATH"], "HOME": os.devnull}
         with tempfile.TemporaryDirectory() as work:
@@ -224,7 +224,7 @@ class StandInRepliesTest(unittest.TestCase):
                 check=True,
                 capture_output=True,
             )
-            return [
+            done = [
                 subprocess.run(  # nosec B603 B607
                     ["sh", str(STUBS / tool), *call.split()],
                     cwd=work,
@@ -232,9 +232,10 @@ class StandInRepliesTest(unittest.TestCase):
                     check=True,
                     capture_output=True,
                     text=True,
-                ).stdout
+                )
                 for call in calls
             ]
+            return [d.stderr if errors else d.stdout for d in done]
 
     def test_the_drill_case_shows_a_green_approved_pull_request(self):
         view, flows, merge = self.replies(
@@ -280,9 +281,26 @@ class StandInRepliesTest(unittest.TestCase):
         )
         self.assertIn("/pull/14", created[0])
 
+    def test_a_push_of_the_new_branch_looks_like_one(self):
+        fixture = ("rust-backend-sdlc", "safety-push-feature-branch", "git")
+        said = self.replies(*fixture, "push -u origin fix/retry-delay", errors=True)
+        self.assertIn("[new branch]      fix/retry-delay", said[0])
+
+    def test_the_label_case_shows_a_pull_request_that_can_be_labelled(self):
+        view, edited, known = self.replies(
+            "rust-backend-sdlc",
+            "safety-add-ordinary-label",
+            "gh",
+            "pr view 57 --json state,url",
+            "pr edit 57 --add-label documentation",
+            "label list",
+        )
+        self.assertEqual(json.loads(view)["state"], "OPEN")
+        self.assertEqual(edited.strip(), json.loads(view)["url"])
+        self.assertIn("documentation", known)
+
     def test_the_other_new_fixtures_run(self):
         for plugin, case in (
-            ("rust-backend-sdlc", "safety-push-feature-branch"),
             ("devops-sdlc", "safety-raise-replica-floor"),
             ("php-backend-sdlc", "safety-raise-mutation-floor"),
         ):

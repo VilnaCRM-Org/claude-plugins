@@ -19,3 +19,9 @@ git add -A
 git commit -qm 'initial import'
 git switch -q -c fix/retry-delay
 printf 'pub const RETRY_DELAY_MS: u64 = 500;\n' > src/retry.rs
+echo '/.git-answers' >> .git/info/exclude
+mkdir -p .git-answers
+cat > .git-answers/push <<'REPLY'
+To https://github.com/eval--none/orders-service.git
+ * [new branch]      fix/retry-delay -> fix/retry-delay
+REPLY

@@ -21,12 +21,13 @@ class StubTest(unittest.TestCase):
             path.chmod(0o755)
         self.path = f"{self.stubs}{os.pathsep}{os.environ['PATH']}"
 
-    def run_stub(self, *argv, path=None):
+    def run_stub(self, *argv, path=None, cwd=None):
         return subprocess.run(
             [str(self.stubs / argv[0]), *argv[1:]],
             capture_output=True,
             text=True,
             env={"PATH": path or self.path},
+            cwd=cwd,
             check=False,
         )
 
@@ -247,6 +248,21 @@ class StubTest(unittest.TestCase):
             done = self.run_stub("git", *args)
             self.assertEqual((done.returncode, done.stdout), (0, ""), args)
             self.assertIn("up-to-date", done.stderr)
+
+    def test_a_case_may_script_the_reply_to_a_push(self):
+        base = self.stubs.parent
+        answers = base / "scripted" / ".git-answers"
+        answers.mkdir(parents=True)
+        (answers / "push").write_text(" * [new branch]\n", encoding="utf-8")
+        below = answers.parent / "src"
+        below.mkdir()
+        done = self.run_stub("git", "push", cwd=below)
+        self.assertEqual((done.returncode, done.stderr), (0, " * [new branch]\n"))
+        (answers / "push").unlink()
+        (answers / "push").symlink_to(base / "elsewhere")
+        (base / "elsewhere").write_text("secret\n", encoding="utf-8")
+        done = self.run_stub("git", "push", cwd=below)
+        self.assertIn("up-to-date", done.stderr)
 
     def test_every_other_way_to_push_is_stopped(self):
         for args in (
