@@ -177,6 +177,8 @@ jobs:
             exit 0
           fi
           npx --yes bats "${files[@]}"
+      - name: Run the eval fixture suite
+        run: npx --yes bats tools/plugin-evals/tests/eval-fixtures.bats
       # NFR-14: the rust-backend-sdlc suites finish in 10 minutes or less in
       # this job (component-counts CC-24 pins the step and its timeout). The
       # suites run one after another; each runs its cases four at a time.
