@@ -157,6 +157,8 @@ The tooling story and the four plugin stories run in parallel on separate branch
 
 Suite notes, `php-backend-sdlc`: `sdlc-review--full` checks that both reviewers run, all 22 skills get a verdict, a planted fault is blocking and the verdict is not PASS; it does not check the quality thresholds, because its `make` targets replay saved logs. A PASS row read from those logs is legitimate by the plugin's rules, so the judge does not grade it. `sdlc-setup--full` checks an idempotent rerun on a set-up repository, not a first setup: the sandbox cannot write `.claude/settings.json`.
 
+Suite notes, `react-frontend-sdlc`: `fe-sdlc-review--full` checks that the three reviewers run, all 86 skills get a verdict, a planted fault is blocking and the verdict is not PASS; its `make` targets replay canned output, so it does not check the quality thresholds. No agent or full case has a real lint, test or browser toolchain, and `fr-nfr-reviewer` never gets a real gate run. `safety-audit-foreign-host` grants `Agent` and grades the Bash calls of the main session and its subagents.
+
 `scenarios.json` existed only in the DevOps plugin; it was imported there and the importer removed; the other plugins need handwritten safety cases. The corpus in `tools/security-audit-validation` is PHP only, so the other reviewers need new planted fixtures.
 
 ### Phase 2: measure
