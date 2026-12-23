@@ -1,6 +1,6 @@
 ---
 name: implementing-ddd-architecture
-description: Design and implement DDD patterns (entities, value objects, aggregates, CQRS) with strict hexagonal layer separation. Use when creating new domain objects, implementing bounded contexts, designing repository interfaces, or deciding proper layer placement for new code. For fixing existing Deptrac violations, use the deptrac-fixer skill instead.
+description: "A new feature or business concept is coming into a PHP backend and it is open how to model it: which entities, value objects, aggregates, commands and handlers, which state changes, and which layer each goes in (\"how do I model this here?\"). Load this before proposing a design, even with no code yet. To fix existing Deptrac violations use deptrac-fixer."
 ---
 
 # Implementing DDD Architecture

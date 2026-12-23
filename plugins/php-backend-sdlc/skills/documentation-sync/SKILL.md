@@ -1,6 +1,6 @@
 ---
 name: documentation-sync
-description: Keep project documentation in sync with code changes. Use when implementing features, modifying APIs, changing architecture, adding configuration, updating security, or making any change that affects user-facing or developer-facing documentation. Not for building an initial documentation suite from scratch (that is the documentation-creation skill).
+description: "Code changed and the existing docs have to follow: a new or changed endpoint, environment variable, setting, entity or behaviour, or the question \"which pages under docs/ need updating?\". Load this before answering: it maps each kind of change to the page that owns it. Not for writing a documentation set where none exists (use documentation-creation)."
 ---
 
 # Documentation Synchronization Skill

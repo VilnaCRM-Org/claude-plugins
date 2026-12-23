@@ -1,6 +1,6 @@
 ---
 name: bmad-fr-nfr-review-gate
-description: Run a BMAD spec-driven post-implementation review gate that blocks completion until every requirement row scores 5/5 and the gate reports zero new findings. Use when a GitHub PR, feature, bugfix, or task implemented against BMAD specs needs verification of every FR/NFR, pinned NFR catalog category, expanded quality dimension, system quality attribute, positive/negative/edge test case, automated test and CI coverage expectation, flaky-test risk, whole-codebase impact surface, manual test expectation, QA best practice, GitHub review and requested-changes state, and CI check before completion.
+description: "A feature or PR built from a spec folder (specs/) must be checked against that spec: \"does this meet every requirement?\", functional and non-functional, a score or PASS/FAIL per requirement, traceability, or a sign-off before calling it done. Load this before reading the specs: it defines the rows, the 5/5 scoring and the gate run that blocks completion. Not for general code review comments (use code-review)."
 ---
 
 # BMAD FR/NFR Review Gate

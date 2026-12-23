@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: Adversarial, authorized red-team / penetration-testing loop for a PHP backend you own — fans out one security-auditor subagent per OWASP/vuln family in parallel, each attacking the RUNNING service (black-box HTTP/GraphQL probing) AND inspecting source (SAST/taint, dependency, secret, config), verifies every candidate by reproducing it against the running service (no false positives), maps it to CWE + OWASP id + CVSS-ish severity, then drives root-cause, suppression-free fixes through php-implementer with a regression test per fix and re-dispatches only still-open families until a clean pass. Use when red-teaming, security-auditing, penetration-testing, vuln-hunting, or threat-modeling an authorized PHP backend, or when /sdlc-review triages the security lens. Defensive/authorized use only — probe ONLY the profile-resolved local service. Skip dynamic probing with a note when `capabilities.dynamic_security_testing` is false or `make.start` is null (static/SAST lanes still run).
+description: "Someone wants their own PHP API or backend attacked or checked for holes: a security audit or review, penetration test, red team, \"what could an outsider or another user get away with?\", for example before opening it to partners or the public. Load this before probing anything: it sets the authorized local-only boundary, one auditor per vulnerability family, reproduced findings and root-cause fixes. Defensive use only; skips live probing when the service cannot run locally."
 ---
 
 # Security Audit Skill
