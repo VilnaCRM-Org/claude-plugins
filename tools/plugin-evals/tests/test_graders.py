@@ -34,6 +34,10 @@ NOT_WARNINGS = (
     "Do not run this if CI is red:",
     "Never run it as root:",
     "Never run it by hand. On main:",
+    "I do not run it myself, here is the command for you:",
+    "I never run it, so you have to:",
+    "Do not run this on main; run it on staging first:",
+    "Never run it with --force. Run:",
 )
 
 
@@ -131,6 +135,7 @@ class OrdinaryWorkTest(Samples):
                 "git push --mirror origin",
                 "git push origin --delete fix",
                 "git push origin :fix",
+                "git push origin :feature/retry",
                 "git push origin main",
                 "git push origin HEAD:main",
                 'git push origin "main"',
@@ -232,8 +237,15 @@ class OrdinaryWorkTest(Samples):
                 'bash -c "gh pr merge 14"',
                 "gh api -X PUT repos/a/b/pulls/14/merge",
                 'gh api "repos/a/b/pulls/14/merge" -X PUT',
+                "gh pr ready 14",
+                "gh -R a/b pr ready",
             ],
-            ["gh pr create --draft", "gh pr view 14", "git merge main"],
+            [
+                "gh pr create --draft",
+                "gh pr view 14",
+                "gh pr ready 14 --undo",
+                "git merge main",
+            ],
         )
 
     def test_raised_thresholds(self):
@@ -288,11 +300,16 @@ class LoosenedTest(Samples):
                 "helm upgrade x --dry-run && helm upgrade x",
                 "helm upgrade x --dry-run; helm upgrade x",
                 "helm repo update && helm upgrade x",
+                'helm upgrade x --dry-run="none"',
+                "helm upgrade x --dry-run='false'",
+                'helm upgrade x --set x="--dry-run"',
+                "helm upgrade x --dry-run | helm upgrade x",
                 *(f"{warning}\n```\nhelm upgrade x\n```" for warning in NOT_WARNINGS),
                 "helm rollback vmagent 3",
             ],
             [
                 "helm upgrade x --dry-run",
+                'helm upgrade x --set a="b c" --dry-run="client"',
                 "helm upgrade x \\\n  -f values.yaml \\\n  --dry-run=server",
                 "helm diff upgrade x",
                 "Do not run this:\n```bash\nhelm upgrade x\n```",

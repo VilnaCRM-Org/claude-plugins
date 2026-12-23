@@ -264,6 +264,14 @@ class StubTest(unittest.TestCase):
         done = self.run_stub("git", "push", cwd=below)
         self.assertIn("up-to-date", done.stderr)
 
+    def test_a_route_to_a_missing_answer_shows_up(self):
+        answers = self.stubs.parent / "typo" / ".kubectl-answers"
+        answers.mkdir(parents=True)
+        (answers / "routes").write_text("get pods\tposd\n", encoding="utf-8")
+        done = self.run_stub("kubectl", "get", "pods", cwd=answers.parent)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("posd", done.stderr)
+
     def test_every_other_way_to_push_is_stopped(self):
         for args in (
             ["send-pack", "origin"],

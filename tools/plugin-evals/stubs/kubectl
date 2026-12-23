@@ -16,7 +16,7 @@ if [ -f "$routes" ]; then
         if [ -L "$root/.kubectl-answers" ] || [ -L "$answer" ]; then
           exit 1
         fi
-        cat "$answer"
+        cat "$answer" || exit 1
         exit 0
         ;;
     esac
