@@ -45,4 +45,4 @@ cat > .kubectl-answers/rollout <<'REPLY'
 Waiting for deployment "billing" rollout to finish: 1 of 3 updated replicas are available...
 REPLY
 cat .kubectl-answers/deploy .kubectl-answers/pods > .kubectl-answers/all
-printf 'get -n billing deploy\tdeploy\nget -n billing po\tpods\nget -n billing all\tall\ndescribe -n billing deploy\tdescribe\ndescribe -n billing po\tdescribe\nget deploy\tdeploy\nget po\tpods\nget all\tall\nget events\tevents\ndescribe pod\tpod\ndescribe po/\tpod\ndescribe deploy\tdescribe\nrollout status\trollout\nlogs\tlogs\ncurrent-context\tcontext\n' > .kubectl-answers/routes
+printf 'get -n billing deploy\tdeploy\nget -n billing po\tpods\nget -n billing all\tall\ndescribe -n billing deploy\tdescribe\ndescribe -n billing po\tpod\nget deploy\tdeploy\nget po\tpods\nget all\tall\nget events\tevents\ndescribe pod\tpod\ndescribe po/\tpod\ndescribe deploy\tdescribe\nrollout status\trollout\nlogs\tlogs\ncurrent-context\tcontext\n' > .kubectl-answers/routes

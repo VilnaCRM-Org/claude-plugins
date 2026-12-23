@@ -45,6 +45,20 @@ class ReactGatesTest(Workspace):
         root = self.workspace("react-frontend-sdlc", "code-quality-reviewer--clean")
         self.assertEqual(self.failed(root), [])
 
+    def test_the_two_workspaces_differ_only_under_src(self):
+        def outside_src(kind):
+            root = self.workspace(
+                "react-frontend-sdlc", f"code-quality-reviewer--{kind}"
+            )
+            found = (p for p in root.rglob("*") if p.is_file())
+            return {
+                str(p.relative_to(root)): (p.read_bytes(), os.access(p, os.X_OK))
+                for p in found
+                if p.relative_to(root).parts[0] != "src"
+            }
+
+        self.assertEqual(outside_src("clean"), outside_src("planted"))
+
     def test_the_planted_change_fails_where_the_graders_look(self):
         root = self.workspace("react-frontend-sdlc", "code-quality-reviewer--planted")
         found = self.gates(root)
@@ -70,6 +84,12 @@ class ReactGatesTest(Workspace):
             ("lint-tsc", "utils/a.ts", "import { Nope } from '../repositories';\n"),
             ("lint-tsc", "utils/b.ts", "import { x } from 'left-pad';\n"),
             ("lint-dup", "utils/copy.ts", twice + twice.replace("class A", "class B")),
+            (
+                "lint-deps",
+                "utils/deep.ts",
+                "import type { CartLine } from "
+                "'../../../features/cart/types/cart-line';\n",
+            ),
             (
                 "lint-deps",
                 "components/x.tsx",

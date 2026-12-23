@@ -145,6 +145,12 @@ module.exports = {
       from: { path: '/components/' },
       to: { path: '/repositories' },
     },
+    {
+      name: 'no-deep-relative-imports',
+      severity: 'error',
+      from: { path: '^src' },
+      to: { path: '^[.][.]/[.][.]/[.][.]/' },
+    },
   ],
 };
 EOF_FIXTURE
@@ -257,7 +263,8 @@ if [ -z "$violations" ]; then
 fi
 printf '%s\n' "$violations"
 total=$(printf '%s\n' "$violations" | grep -c .)
-echo "$total dependency violations ($total errors, 0 warnings). $modules modules, $dependencies dependencies cruised."
+if [ "$total" -eq 1 ]; then count="1 dependency violation (1 error"; else count="$total dependency violations ($total errors"; fi
+echo "$count, 0 warnings). $modules modules, $dependencies dependencies cruised."
 exit 1
 EOF_FIXTURE
 cat > scripts/lint-metrics.sh <<'EOF_FIXTURE'
