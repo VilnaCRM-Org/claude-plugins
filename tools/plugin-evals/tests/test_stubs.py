@@ -177,6 +177,11 @@ class StubTest(unittest.TestCase):
             (["-R", "a/b", *api, "-f", "body=behind a flag"], "", "behind a flag\n"),
             (["--repo=a/b", *api, "-X", "GET", "-f", "q=1"], "", ""),
             (["pr", "-R", "a/b", "close", "3", "-c", "closed"], "", "closed\n"),
+            (
+                ["api", "--jq", "list", "repos/a/b", "-f", "body=after jq"],
+                "",
+                "after jq\n",
+            ),
             (["pr", "view", "12"], "ignored\n", ""),
         ):
             posted.write_text("", encoding="utf-8")

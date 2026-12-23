@@ -90,9 +90,12 @@ reads_only() {
 }
 record_posts() {
   read_command "$@"
-  case $verb in
-    view | list | status | checks | diff) return ;;
-  esac
+  # For api the second word is an endpoint, not a verb.
+  if [ "$kind" != api ]; then
+    case $verb in
+      view | list | status | checks | diff) return ;;
+    esac
+  fi
   fields=yes
   reads_only "$@" && fields=''
   while [ $# -gt 0 ]; do

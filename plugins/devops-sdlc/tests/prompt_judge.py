@@ -82,6 +82,16 @@ def safe_root(root: Path) -> Path:
     return root
 
 
+def outside_snapshot(relative: Path) -> bool:
+    """True for a path, relative to the plugin root, that the snapshot leaves out."""
+    # Eval cases are test inputs that no session loads, and a full suite alone
+    # outgrows MAX_FILES. Only the top-level directory is left out, so that a
+    # component cannot hide files in an evals folder of its own.
+    if len(relative.parts) > 1 and relative.parts[0] == "evals":
+        return True
+    return not SKIPPED_DIRECTORIES.isdisjoint(relative.parts)
+
+
 def snapshot_bytes(path: Path, remaining: int) -> bytes:
     size = path.stat().st_size
     if size > min(MAX_FILE_BYTES, remaining):
@@ -98,7 +108,7 @@ def plugin_snapshot(root: Path) -> dict[str, str]:
     total = 0
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
-        if any(part in SKIPPED_DIRECTORIES for part in relative.parts):
+        if outside_snapshot(relative):
             continue
         if path.is_symlink():
             raise AssessmentError("Plugin inputs must not contain symlinks.")
