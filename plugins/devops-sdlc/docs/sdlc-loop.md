@@ -52,9 +52,9 @@ The gate is additional to the stage 4 review, the FR/NFR status and the QA gates
   could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that
   reviewer run again on the same head as the next round, with no fix and no push;
   other failures go to `platform-implementer`, below round 5 only.
-  When a finding or condition needs an owner decision that is not recorded, or the implementer changes nothing, there
-  is no next round: the run ends as `ESCALATED` at the current round and names that decision or fix as the next
-  action.
+  When a finding or condition can be closed only by an owner decision that is not recorded (a code change cannot close
+  it), nothing is routed. Then, or when the implementer changes nothing, there is no next round: the run ends as
+  `ESCALATED` at the current round and names that decision or fix as the next action.
 - Exit 2: on an existing record, other than a transcription error (corrected and checked again in the same round), the run ends `ESCALATED` at the current round, with no fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line;
   a human repairs the cause it names and runs the gate again, and the record is never edited to pass. Exit 2 of the reuse check while no record exists for the head only means no passing record: the round starts normally.
 - Reuse: run `review_gate_check.py check` on the record for the current head first; on exit 0 reuse it (render it,

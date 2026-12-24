@@ -178,8 +178,9 @@ report instead of failing (NFR-4).
    findings and re-run the gate as above; when the failing round is round 5,
    escalate with `blocking_finding: review-gate BLOCKED — <failing roles>`, with no
    fix and no push.
-   When a finding or condition needs an owner decision that is not recorded,
-   or the implementer changes nothing, there is no next round: the run ends
+   When a finding or condition can be closed only by an owner decision that is
+   not recorded (a code change cannot close it), nothing is routed. Then, or
+   when the implementer changes nothing, there is no next round: the run ends
    as `BLOCKED` at the current round and names that decision or fix as the
    next action.
    Exit 2 on an existing

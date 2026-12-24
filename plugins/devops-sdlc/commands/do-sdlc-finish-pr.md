@@ -230,9 +230,9 @@ and last the record (11).
    (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full
    mode).
    Such a next round is reserved as above, below round 5 only. At round 5 the run ends `ESCALATED` with no fix and no push.
-   When a finding or condition needs an owner decision that is not recorded, or the implementer changes nothing,
-   there is no next round: the run ends as `ESCALATED` at the current round and names that decision or fix as the
-   next action.
+   When a finding or condition can be closed only by an owner decision that is not recorded (a code change cannot
+   close it), nothing is routed. Then, or when the implementer changes nothing, there is no next round: the run ends
+   as `ESCALATED` at the current round and names that decision or fix as the next action.
    Otherwise, below round 5, give every `FAIL` finding and
    open condition to the `platform-implementer` agent as one task, commit and push as step 4 does, and return to step 3
    on the new head. A new push invalidates the gate, so it runs again on the final head, in delta mode for the

@@ -89,10 +89,12 @@ implementer agent, which runs on sonnet.
      head in full mode.
    Step 5 applies only when the round of the record is below 5, whether step 0
    found the record or this run wrote it; at round 5 the run ends as `BLOCKED`
-   with no fix and no push. When a finding or condition needs an owner decision
-   that is not recorded, or the implementer changes nothing, there is no next
-   round: the run ends as `BLOCKED` at the current round and names that decision
-   or fix as the next action.
+   with no fix and no push.
+   When a finding or condition can be closed only by an owner decision that is
+   not recorded (a code change cannot close it), nothing is routed. Then, or
+   when the implementer changes nothing, there is no next round: the run ends as
+   `BLOCKED` at the current round and names that decision or fix as the next
+   action.
 6. Rounds are capped at 5 (see [Rounds](#rounds)). A failing round 5 ends the
    run as `BLOCKED` with the last failing verdicts.
 

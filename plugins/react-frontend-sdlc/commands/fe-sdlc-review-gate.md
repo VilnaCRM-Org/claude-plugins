@@ -74,10 +74,13 @@ ready until it passes on the current head commit.
    Otherwise, below round 5, fix and push (step 2) and start the next round on
    the new head: the roles on the `REVIEW_GATE_RERUN:` line in full mode, the
    others in delta mode. At round 5, stop in every case (see Failure
-   escalation): exit 1 is BLOCKED for this head. When a finding or condition
-   needs an owner decision that is not recorded, or the implementer changes
-   nothing, there is no next round: the run ends as `BLOCKED` at the current
-   round and names that decision or fix as the next action. Exit 2
+   escalation): exit 1 is BLOCKED for this head.
+   When a finding or condition can be closed only by an owner decision that is
+   not recorded (a code change cannot close it), nothing is routed. Then, or
+   when the implementer changes nothing, there is no next round: the run ends
+   as `BLOCKED` at the current round and names that decision or fix as the
+   next action.
+   Exit 2
    on an existing record stops the run as
    BLOCKED at the current round: no fix task, reviewer re-run or new round.
    `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a

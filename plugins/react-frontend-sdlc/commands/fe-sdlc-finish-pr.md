@@ -272,10 +272,11 @@ other missing external capability degrades with a report instead of failing
      Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full mode).
      Otherwise, below round 5, route the findings, push,
      and run the gate again; at round 5, escalate with no fix and no push.
-     When a finding or condition needs an owner decision that is not
-     recorded, or the implementer changes nothing, there is no next round:
-     the run ends as `BLOCKED` at the current round and names that decision
-     or fix as the next action.
+     When a finding or condition can be closed only by an owner decision that
+     is not recorded (a code change cannot close it), nothing is routed. Then,
+     or when the implementer changes nothing, there is no next round: the run
+     ends as `BLOCKED` at the current round and names that decision or fix as
+     the next action.
      A push after the gate
      (including the gate's own fixes)
      changes the head and invalidates the record, so re-run step 5 on the new

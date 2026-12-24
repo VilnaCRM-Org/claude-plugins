@@ -1089,7 +1089,7 @@ wf_same_as_child() {
     'seq("pr-state", "pr-state confirm", "review-gate 1/5", "review-gate fix 1/5", "publish 1", "pr-state", "pr-state confirm", "review-gate 2/5")' \
     'call("review-gate fix 1/5").agentType === "rust-backend-sdlc:rust-implementer"' \
     'has(call("review-gate fix 1/5").prompt, "failing code: finding ids F1", "failing security: finding ids F2", "REVIEW_GATE_FAIL: code: unchecked empty list", "review_gate 1/5", "review-gate/$(git rev-parse HEAD).json")' \
-    'has(call("review-gate fix 1/5").prompt, "needs an owner decision that is not recorded", "return changed_files []")' \
+    'has(call("review-gate fix 1/5").prompt, "can be closed only by an owner decision that is not recorded", "return changed_files []")' \
     'has(call("publish 1").prompt, "fix(#<N>): address review gate round 1 findings")' \
     'r.journal.some((e) => has(e, "review gate round 1/5 fix, publish", "pushed c3d4e5f"))'
 }

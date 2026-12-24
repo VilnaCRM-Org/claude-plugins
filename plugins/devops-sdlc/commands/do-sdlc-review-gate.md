@@ -104,9 +104,9 @@ this command never commits a change of its own, only the fix of the implementer.
    (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full
    mode).
    Such a next round is reserved as in step 3, below round 5 only. At round 5 the run ends `ESCALATED` with no fix and no push.
-   When a finding or condition needs an owner decision that is not recorded, or the implementer changes nothing,
-   there is no next round: the run ends as `ESCALATED` at the current round and names that decision or fix as the
-   next action.
+   When a finding or condition can be closed only by an owner decision that is not recorded (a code change cannot
+   close it), nothing is routed. Then, or when the implementer changes nothing, there is no next round: the run ends
+   as `ESCALATED` at the current round and names that decision or fix as the next action.
    Otherwise, below round 5, give every `FAIL` finding and every open condition to the `platform-implementer` agent as
    one task, with the failing roles named. This command commits the fix with a `type(#N): subject` message of at
    most 100 characters per line and pushes the task branch with no force flag and no hook bypass. The new head
