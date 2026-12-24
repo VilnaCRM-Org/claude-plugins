@@ -14,7 +14,7 @@
 #
 # Layout: 11 static cases (the runtime rules every workflow file meets), one
 # case per scenario file, which asserts the outcome the scenario's name
-# documents, 5 further review-gate cases and 1 schema-gap case. Every scenario run also meets the shared contract of wf_contract
+# documents, 6 further review-gate cases and 1 schema-gap case. Every scenario run also meets the shared contract of wf_contract
 # (exit 0, an outcome word, the 7-field block on ESCALATED and only there,
 # phases declared in meta.phases, agent types that name a file under agents/,
 # plugin-qualified nested names, the bmalph run note in every feature report).
