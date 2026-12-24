@@ -160,10 +160,12 @@ for any other `target` never count. Once a pull request exists the target is
 `PR #<n>`; before that it is `branch <name>`, and rounds recorded for
 `branch <name>` count towards `PR #<n>` for that branch's pull request (next
 round = highest round across both + 1), so opening the PR never restarts the
-count. Before computing or reserving a new round, run `<checker command> check`
-on the record for the current head; on exit 0 reuse it (render the table) and
-spend no round (on exit 2, see the [Loop](../SKILL.md#loop) of the skill). The 5-round cap applies only when no passing record exists for
-the head. The checker rejects `round` outside 1 to 5; it does not check how
+count. Reuse comes before counting ([Loop](../SKILL.md#loop) step 0 of the
+skill): a record of the head that exits 1 starts no round, and step 4 goes on
+with it, also after round 5. After an exit 2 stop a human renames a rejected record to
+`<head-sha>.round-<n>.rejected` and that round stays spent
+([Rounds](../SKILL.md#rounds) of the skill). The 5-round cap applies only when no
+passing record exists for the head, and only to starting a round. The checker rejects `round` outside 1 to 5; it does not check how
 rounds were counted. After `BLOCKED` at round 5 the run stops and a human
 decides; the plugin must not start round 6.
 
@@ -209,8 +211,9 @@ orchestrator adds itself (`agent`, `model`, `session`, `target`) are corrected
 only to what actually happened; `round` is never lowered. `resolved` and the
 resolution `evidence` of a condition record only what was verified or what the
 owner accepted (see Conditions). A reply that itself breaks a rule of this
-document is not repaired in the record: the reviewer runs again (after an exit 2
-stop, when a human runs the gate again).
+document is not repaired in the record: the reviewer runs again as the
+[Loop](../SKILL.md#loop) says (after an exit 2 stop, when a human runs the gate
+again).
 
 ## Example
 
@@ -288,6 +291,8 @@ Rules for the reply:
 - `commit` is the head the reviewer actually checked out and read.
 - `FAIL` lists at least one blocking finding; `PASS WITH CONDITIONS` lists at
   least one condition; `PASS` lists neither blocking findings nor open conditions.
+- `summary` is one line. No list or object holds more than 100 items: more than
+  100 findings are grouped.
 - An empty `conditions`, `findings` or `partial_decisions` is written as `[]` or
   left out, never as a bare key or `null`. `reviewed_commit` is left out in full
   mode.

@@ -51,34 +51,54 @@ implementer agent, which runs on sonnet.
 ## Loop
 
 0. Before computing or reserving a new round, run `<checker command> check` on
-   the record for the current head (see [Checker command](#checker-command)). On
-   exit 0 reuse that record: render the table and spend no round (see
-   [Rounds](#rounds)). On exit 2 while a record file exists for the head, stop as
-   the exit 2 rule after step 6 says, with no new round.
-1. Run every reviewer that still needs a verdict on the head commit, in parallel.
+   the record for the current head (see [Checker command](#checker-command)):
+   - exit 0: reuse the record, render the table and spend no round;
+   - the check fails, with exit 1 or 2, only because the record was transcribed
+     wrongly: correct it (see
+     [Corrections](references/record-format.md#corrections)) and check again; no
+     round is spent;
+   - exit 2, or any exit code other than 0 and 1, while a record file exists for
+     the head: stop (the exit 2 rule below);
+   - no record: start the next round;
+   - exit 1: go on at step 4 with that record, before any round is computed or
+     reserved and before the cap is applied.
+1. Run every reviewer that needs a verdict on the head commit, in parallel: each
+   one without an entry on this head that passes the check. A reviewer that passed
+   an earlier head with no open condition runs in delta mode
+   (`reviewed_commit..head` only), every other one in full mode (after a rejected
+   record every one, see [Rounds](#rounds)).
 2. Collect each reply into the record.
-3. Route every `FAIL` finding and every open condition to the plugin's
-   implementer agent (sonnet) and push the fix. A condition is resolved when it
-   was verified or when the owner accepted it; the orchestrator writes
-   `resolved` and its `evidence` (see
-   [Conditions](references/record-format.md#conditions)).
-4. On the new head, re-run each reviewer that failed or had open conditions in
-   full mode, and each reviewer that passed in delta mode (`reviewed_commit..head`
-   only). Every re-run writes a new verdict on the new head.
-5. Run the checker. Repeat from step 3 while it exits 1, until it exits 0.
+3. Run the checker at once, before anything is routed. Exit 0: the gate passes. A
+   transcription error: correct it and check again, in the same round. Otherwise
+   exit 2, or any exit code other than 0 and 1: stop; route nothing and push
+   nothing.
+4. Exit 1: first close what needs no code change, on the same head and in the same
+   round. A condition that was verified or that the owner accepted gets `resolved`
+   and `evidence` (see [Conditions](references/record-format.md#conditions)); then
+   check again. If that exits 0, the gate passes with no push.
+5. Still exit 1:
+   - route every `FAIL` finding and every open condition to the plugin's
+     implementer agent (sonnet), push the fix and start the next round on the new
+     head;
+   - an entry that fails only because the reviewer's own reply breaks the record
+     format, the reviewer could not run or an owner decision was missing that is
+     recorded now, with nothing to fix in the code: that reviewer runs again on the
+     same head in full mode, as the next round, with no fix and no push;
+   - with both kinds, the push comes first and that reviewer runs again on the new
+     head.
+   For a record that step 0 found, step 5 applies when its round is below 5; at
+   round 5 the run ends as `BLOCKED`.
 6. Rounds are capped at 5 (see [Rounds](#rounds)). A failing round 5 ends the
    run as `BLOCKED` with the last failing verdicts.
 
-Exit 2 is not a failing round. Unless it is a transcription error (corrected and
-checked again in the same round, see
-[Corrections](references/record-format.md#corrections)) or the step 0 check while
-no record exists for the head, the run stops as `BLOCKED` at the current round: no
-fix task, no reviewer re-run, no new round (exit 2 prints no `FAIL` or `RERUN`
-line). This also holds for an unreadable record that an earlier run left behind.
-The blocking finding is the checker's single `REVIEW_GATE_ERROR` line. A human
-repairs the cause it names and runs the gate again; the record is never edited to
-pass. The exit 2 of the step 0 check while no record exists only means there is no
-passing record, so the round starts normally.
+Exit 2 is not a failing round. Unless it is a transcription error or the step 0
+check while no record exists for the head (there is then only no passing record),
+the run stops as `BLOCKED` at the current round: no fix task, no reviewer re-run,
+no push and no new round (exit 2 prints no `FAIL` or `RERUN` line). This also
+holds for an unreadable record that an earlier run left behind. The blocking
+finding is the checker's single `REVIEW_GATE_ERROR` line. A human repairs the
+cause it names and runs the gate again; the record is never edited to pass, and a
+rejected record is set aside as [Rounds](#rounds) says.
 
 An exit code other than 0, 1 and 2 (the checker crashed, was killed or did not
 start) is handled like exit 2. Without a `REVIEW_GATE_ERROR` line, the blocking
@@ -97,10 +117,21 @@ One rule for every plugin:
   targets plus 1, so opening the pull request never restarts the count.
 - A new head commit never resets the count: round 2 on a new head is still round 2
   of the same target. Records for any other `target` never count towards it.
-- Reuse before counting: before computing or reserving a new round, run
-  `<checker command> check` on the record for the current head. On exit 0 reuse it
-  (render the table) and spend no round (exit 2: see the [Loop](#loop)). The
-  5-round cap applies only when no passing record exists for the head.
+- Reuse comes before counting ([Loop](#loop) step 0). The 5-round cap applies only
+  when no passing record exists for the head, and only to starting a round: a
+  failing record of the head goes through step 4 first.
+- A rejected record, after an exit 2 stop, is set aside by a human only. It is
+  kept, never edited or deleted: rename `<head-sha>.json` to
+  `<head-sha>.round-<n>.rejected` in the same directory, `<n>` being the round
+  that the report of the stopped run names (or the `round` in the file, when that
+  is higher), and run the gate again. There is no record for the head now, so the
+  next round starts, with every reviewer in full mode. That round is the highest
+  of the readable records and of the `.rejected` files whose commit is the head or
+  one of its ancestors, plus one. A rejected round stays spent; with round 5 spent
+  no round is left and the maintainer decides. A new commit alone does not give
+  the round back either: the same counting applies. Where the lens map makes an
+  attempts ledger the counter, only that ledger counts, and it already holds the
+  rejected round.
 - A failing round 5 ends the run as `BLOCKED`. The plugin stops and a human
   decides what happens next. The plugin must not start round 6, must not edit
   `round` to get under the cap and must not open a fresh target to restart the
@@ -158,8 +189,7 @@ evidence, conditions or findings of any role.
   security finding text. The implementer reads the detail from the local record.
 - Every PARTIAL FR or NFR needs a recorded owner decision.
 - The finish step is blocked on a non-zero check. Never edit the record to make
-  it pass; on exit 1 re-run the reviewer instead, and on exit 2 stop as the
-  [Loop](#loop) says. Correcting a transcription error, so that the record
+  it pass; on exit 1 and on exit 2 go on as the [Loop](#loop) says. Correcting a transcription error, so that the record
   matches the reviewer's reply exactly, is not such an edit and not a new round;
   verdicts, counts, findings and conditions are never changed beyond the reply
   (see [Corrections](references/record-format.md#corrections)).

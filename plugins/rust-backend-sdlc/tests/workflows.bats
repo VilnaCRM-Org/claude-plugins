@@ -1143,6 +1143,7 @@ wf_same_as_child() {
   wf_scenario rs-sdlc-pr-until-green "$reuse"
   wf_expect 'r.result === "SUCCESS" && r.review_gate.round === 5 && count(/^review-gate [0-9]/) === 1 && count(/^review-gate fix/) === 0' \
     'has(call("review-gate 1/5").prompt, "Reuse first", "on exit 0 a passing record for this head already exists", "spend no round", "applies only when no passing record exists for the head", "\"branch <name>\" (the current branch name) counts toward it", "\"PR #7\" because the pull request exists")' \
+    'has(call("review-gate 1/5").prompt, "exits 1 starts no round", "run no reviewer first", "before anything is returned or routed", "exit 0 then passes with no push", "the reviewer could not run", "with no fix and no push", ".rejected files of the head or its ancestors")' \
     '!has(JSON.stringify(r), "BLOCKED")'
 }
 

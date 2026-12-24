@@ -52,24 +52,38 @@ for re-verification.
 
 ### Loop
 
-1. Run the reviewers that still need a verdict on the head commit, in parallel.
+0. Reuse check on the record of the current head, before a round is computed or
+   reserved: exit 0 reuses it and spends no round; a check that fails only because
+   the record was transcribed wrongly is corrected and run again, with no round
+   spent; exit 2, or any exit code other than 0 and 1, while a record file exists
+   stops the run; no record starts the next round; exit 1 goes on at step 4 with
+   that record, before any round is computed or reserved and before the cap is
+   applied (step 5 then applies below round 5; at round 5 the run ends
+   `BLOCKED`).
+1. Run the reviewers that need a verdict on the head commit, in parallel: those
+   that passed an earlier head with no open condition in delta mode (they review
+   `reviewed_commit..head` only), the others in full mode.
 2. Collect verdicts into the gate record.
-3. Route each `FAIL` finding and each open condition to the implementer
-   (sonnet), push the fix.
-4. On the new head: re-run every reviewer that failed or had open conditions
-   in full mode, and every reviewer that passed in delta mode (it reviews
-   `reviewed_commit..head` only). Each re-run writes a new verdict on the new head.
-5. Repeat while `review_gate_check.py check` exits 1, until it exits 0 or the
-   round cap (5) is reached, which ends the run as `BLOCKED` with the last failing
-   verdicts.
+3. Run the checker at once, before anything is routed.
+4. On exit 1, first close what needs no code change (a verified or owner-accepted
+   condition gets `resolved` and `evidence`) and check again; exit 0 then passes
+   with no push.
+5. Still exit 1: route each `FAIL` finding and open condition to the implementer
+   (sonnet), push the fix and start the next round on the new head. An entry that
+   fails only because the reviewer's own reply breaks the record format, the
+   reviewer could not run or an owner decision was missing that is recorded now,
+   with nothing to fix in the code, has that reviewer run again on the same head
+   in full mode as the next round, with no fix and no push; with both kinds, the
+   push comes first.
+6. The round cap is 5; a failing round 5 ends the run as `BLOCKED` with the last
+   failing verdicts.
 
-Exit 2 on an existing record, other than a transcription error (which
-is corrected and checked again in the same round), stops the run as `BLOCKED` at
-the current round: no fix task, reviewer re-run or new round. The blocking finding
-is the checker's single `REVIEW_GATE_ERROR` line; a human repairs the cause it
-names and runs the gate again, and the record is never edited to pass. The exit 2
-of the reuse check while no record exists for the head only means there is no
-passing record: the round starts normally.
+Exit 2, or any exit code other than 0 and 1, other than a transcription error
+(corrected and checked again in the same round) and the reuse check while no
+record exists for the head, stops the run as `BLOCKED` at the current round: no
+fix task, reviewer re-run, push or new round. The blocking finding is the
+checker's single `REVIEW_GATE_ERROR` line; a human repairs the cause it names and
+runs the gate again, and the record is never edited to pass.
 
 ### Rounds
 
@@ -81,9 +95,12 @@ for `branch <name>` count towards `PR #<n>` for that branch's pull request (next
 round = highest round across both + 1), so opening the PR never restarts the
 count. Records for any other `target` never count. Before computing or reserving a
 new round, run `<checker command> check` on the record for the current head; on
-exit 0 reuse it (render the table) and spend no round (exit 2 as the Loop section
-above says). The 5-round cap applies
-only when no passing record exists for the head. After `BLOCKED` at round 5 the
+exit 0 reuse it (render the table) and spend no round (other results as Loop step
+0 says). The 5-round cap applies
+only when no passing record exists for the head, and only to starting a round.
+After an exit 2 stop a human may
+rename a rejected record to `<head-sha>.round-<n>.rejected`; that round stays
+spent (the skill's Rounds). After `BLOCKED` at round 5 the
 run stops and a human decides; the plugin must not start round 6.
 
 ### Record

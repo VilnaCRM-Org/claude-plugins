@@ -235,16 +235,19 @@ other missing external capability degrades with a report instead of failing
    head (`--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
    --head "$(git rev-parse HEAD)"`); on exit 0 reuse it: render the table, write
    it to the PR body as below and spend no round.
+   A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED.
    On exit 2 while a record file exists for the head, stop as the exit 2 rule
    below says, with no new round.
-   The 5-round cap applies only when no passing record exists for the head.
-   Otherwise run the [review-gate skill](../skills/review-gate/SKILL.md)
+   The 5-round cap applies only when no passing record exists for the head, and only to starting a round.
+   With no record for the head, run the [review-gate skill](../skills/review-gate/SKILL.md)
    (lens map `skills/review-gate/references/plugin-lenses.md`; requirement
    source `specs/<slug>/`, else the PR description and its linked issues) on
    the current head. It is additional to the FR/NFR gate, the accessibility
-   gate and `/fe-sdlc-review`, which stay in force. Route every gate finding
-   to `react-implementer`; THE COMMAND commits and pushes the fixes. Then
-   verify the record on the current head:
+   gate and `/fe-sdlc-review`, which stay in force. Verify the record on the
+   current head before anything is routed; only on exit 1, in the order below,
+   route gate findings and open conditions to `react-implementer`, and THE
+   COMMAND commits and pushes the fixes:
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
@@ -265,7 +268,9 @@ other missing external capability degrades with a report instead of failing
      record exists for the head only means no passing record: the round starts
      normally.
      An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
-   - Exit 1 — BLOCKED for this head: below round 5, route the findings, push,
+   - Exit 1 — BLOCKED for this head. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
+     Still exit 1: an entry that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first).
+     Below round 5, route the findings, push,
      and run the gate again; at round 5, escalate. A push after the gate
      (including the gate's own fixes)
      changes the head and invalidates the record, so re-run step 5 on the new
@@ -273,7 +278,8 @@ other missing external capability degrades with a report instead of failing
      again.
      Counter D is the review-gate round budget of this PR: 5
      rounds in total, counted by the record's `round` for target `PR #<n>`
-     (`review_gate <d>/5`, `d` = the highest round written). The target is
+     (`review_gate <d>/5`, `d` = the highest round written, `.rejected` files of
+     the head or its ancestors included: review-gate skill, Rounds). The target is
      `PR #<n>` once the PR exists and `branch <name>` before; rounds recorded
      for `branch <name>` count toward that branch's `PR #<n>` (next = highest
      across both + 1). It is carried across every re-run of steps 5 and 6 and a
@@ -281,7 +287,7 @@ other missing external capability degrades with a report instead of failing
      `plugin` `react-frontend-sdlc`, the `target`, the `round`, a `mode` per
      reviewer and a counts-only security summary. A reviewer that passed the
      previous head re-runs in `delta` mode with its `reviewed_commit`; a
-     reviewer that failed or had an open condition runs in `full` mode. An
+     reviewer that failed or had an open condition runs in `full` mode, except in the first round after a rejected record (every reviewer `full`). An
      exhausted counter, or a gate that ends `## Review Gate: BLOCKED`,
      escalates with only the `REVIEW_GATE_FAIL` lines, the checker's single
      `REVIEW_GATE_ERROR` line on exit 2 and finding ids — the gate is never

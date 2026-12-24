@@ -40,11 +40,14 @@ ready until it passes on the current head commit.
    (`$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`,
    `--head "$(git rev-parse HEAD)"`); on exit 0 reuse it (go to step 4, spend no
    round).
+   A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED.
    On exit 2 while a record file exists for the head, stop as the exit 2 rule
    below says, with no new round.
-   Otherwise follow the review-gate skill: run the six gate reviewers in isolated
+   With no record for the head, follow the review-gate skill: run the six gate reviewers in isolated
    sessions and collect the verdicts into the record under
-   `$(git rev-parse --git-dir)/review-gate/`. Route every `FAIL` finding and
+   `$(git rev-parse --git-dir)/review-gate/`, and check it (step 3) before
+   anything is routed. Only on exit 1, in the order step 3 gives, route every `FAIL` finding and
    open condition to a `react-implementer` subagent (Task tool). The
    implementer runs no git: this command commits the remediation (hooks
    enabled) and pushes it, which changes the head, so each push starts the next
@@ -52,21 +55,25 @@ ready until it passes on the current head commit.
    `target` (`PR #<n>` when a PR exists, else `branch <name>`), the `round`, a
    `mode` per reviewer and a counts-only security summary. Rounds are counted per
    target: read the highest `round` of the earlier records for the same `target`
-   under that directory and continue from it; a new head never resets it. The
+   under that directory and the `.rejected`
+   files of the head or its ancestors (review-gate skill, Rounds) and continue from it; a new head never resets it. The
    target is `PR #<n>` once a PR exists and `branch <name>` before; rounds
    recorded for `branch <name>` count toward that branch's `PR #<n>` (next =
    highest across both + 1). A
    reviewer that passed the previous head re-runs in `delta` mode with its
    `reviewed_commit`; a reviewer that failed or had an open condition runs in
-   `full` mode.
+   `full` mode, except in the first round after a rejected record (every reviewer `full`).
 3. Verify the record on the current head:
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Exit 1 is BLOCKED for this head: below round 5, re-run the roles named on the
-   `REVIEW_GATE_RERUN:` line; at round 5, stop (see Failure escalation). Exit 2
+   Run it at once after the replies are collected, before anything is routed.
+   On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
+   Still exit 1: an entry that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first).
+   Exit 1 is BLOCKED for this head: below round 5, fix and push (step 2) and re-run the roles named on the
+   `REVIEW_GATE_RERUN:` line as the next round; at round 5, stop (see Failure escalation). Exit 2
    on an existing record stops the run as
    BLOCKED at the current round: no fix task, reviewer re-run or new round.
    `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
@@ -93,8 +100,9 @@ changes, so the gate runs again.
 `MAX_ITERATIONS=5` — `review_gate <n>/5`, where `n` is the record's `round` for
 this target. The 5 rounds are per target in total, never reset by a new head or a
 re-run of this command. A failing round 5 ends the run as BLOCKED and round 6 is
-never started. The cap applies only when no passing record exists for the head;
-a passing record on the head is reused without a new round.
+never started. The cap applies only when no passing record exists for the head,
+and only to starting a round; a passing record on the head is reused without a new
+round, and a failing one goes on as step 2 says.
 
 ## Failure escalation
 

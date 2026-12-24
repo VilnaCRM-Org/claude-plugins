@@ -519,6 +519,8 @@ run_wf() { # <workflow-file> <scenario-file>
   echo "$output" | jq -e '.calls[1].prompt | contains("mode \"delta\" with reviewed_commit") and contains("failed or had an open condition") and contains("mode \"full\"")'
   echo "$output" | jq -e '.calls[1].prompt | contains("Rounds already used for this PR: 0/5") and contains("next record has round 1") and contains("Never start round 6") and contains("this workflow may be a re-run") and contains("highest record round")'
   echo "$output" | jq -e '.calls[1].prompt | contains("Never return, log or post a security finding text")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("exits 1 starts no round") and contains("run no reviewer first") and contains("before anything is routed") and contains("exit 0 then passes with no push")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("the reviewer could not run") and contains("with no fix and no push") and contains(".rejected files of the head or its ancestors")'
   echo "$output" | jq -e '.result.counters.review == 1'
 }
 

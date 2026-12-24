@@ -25,10 +25,16 @@ a counts-only `security` summary.
   `check` on the record for the current head. On exit 0, reuse it: render it
   and spend no round. On exit 2 while a record file exists for the head, stop as
   the review-gate skill's exit 2 rule says, with no new round. The 5-round cap
-  applies only when no passing record exists for the head.
+  applies only when no passing record exists for the head, and only to starting a
+  round.
+- A record of the head that exits 1 starts no round: go on at step 4 of the
+  review-gate skill's Loop with that record, before any round is computed or
+  reserved and before the cap is applied; if it still exits 1, step 5 applies when
+  its round is below 5, and at round 5 the run ends BLOCKED.
 - Target identity: rounds recorded for `branch <name>` count toward that
   branch's `PR #<n>` once the PR exists; the next round is the highest
-  `round` across both targets plus one.
+  `round` across both targets (and of the `.rejected` files: review-gate skill,
+  Rounds) plus one.
 
 ## Requirement source
 

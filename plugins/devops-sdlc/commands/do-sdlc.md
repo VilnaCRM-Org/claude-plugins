@@ -161,7 +161,7 @@ seconds, so that no foreground call exceeds 600 seconds.
    reserved under the key `review-gate` (never reset by a new head, never a sixth) and a counts-only security summary.
    This command writes no record: it delegates stage 6, record included, to `do-sdlc-finish-pr` and `do-sdlc-review-gate`.
 
-   Exit 0 adds the gate `review-gate` with outcome `passed` to `gates` of the facts. Exit 2 on an existing
+   Exit 0 adds the gate `review-gate` with outcome `passed` to `gates` of the facts. Exit 2 (or any exit code other than 0 and 1) on an existing
    record, other than a transcription error (corrected and checked again in the same round), ends the run `ESCALATED`
    with the stage `finish-pr` at the current round, owner the maintainer, and `gates` lists `review-gate` as `failed`:
    no return to stage 6, fix task, reviewer re-run or new round; the
@@ -169,8 +169,11 @@ seconds, so that no foreground call exceeds 600 seconds.
    gate again, and the record is never edited to pass. Exit 1, exit 2 while no record exists for the head (the round
    starts normally), or a head that changed since stage 6 ended, is BLOCKED: return to stage 6, whose step 10 owns the gate loop, the fixes of the
    `platform-implementer` agent and their commits, and run it again on the current head until the check exits 0 or the five rounds
-   of the key `review-gate` are used. A run that still has no passing record ends `ESCALATED` with the stage
-   `finish-pr`, the `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding (never the text of a
+   of the key `review-gate` are used. A record of the head that exits 1 starts no round: go on at step 4 of the
+   review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied;
+   if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED. Nothing is
+   reserved before step 5 needs the next round. A run that still has no passing record ends `ESCALATED` with the
+   stage `finish-pr`, the `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding (never the text of a
    security finding) and the maintainer as
    owner, and its `gates` list `review-gate` as `failed`. Never write `SUCCESS` for such a run, and never edit the
    gate record. The rendered table of the gate, from `review_gate_check.py render` with the same record and `--head "$(git rev-parse HEAD)"` after a passing check, is part of the evidence of

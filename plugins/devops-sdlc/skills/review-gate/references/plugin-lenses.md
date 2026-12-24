@@ -26,7 +26,12 @@ Before computing or reserving a round, run the `check` command above on the reco
 the current head: on exit 0 reuse it (render it, spend no round, make no new
 `attempts.json` reservation). On exit 2 while a record file exists for the head, stop
 as the review-gate skill's exit 2 rule says, with no reservation or round. The
-five-round cap applies only when no passing record exists for the head.
+five-round cap applies only when no passing record exists for the head, and only to
+starting a round.
+A record of the head that exits 1 starts no round: go on at step 4 of the review-gate
+skill's Loop with that record, before any round is computed or reserved and before the
+cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at
+round 5 the run ends BLOCKED. Nothing is reserved before step 5 needs the next round.
 
 The record this plugin writes carries `plugin` `devops-sdlc`, a `target` (`PR #<n>`
 once a pull request exists, else `branch <name>`; the `attempts.json` key of stage

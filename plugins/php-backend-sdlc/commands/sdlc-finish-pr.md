@@ -139,23 +139,27 @@ report instead of failing (NFR-4).
    pushed and both loops have exited, run the
    [review-gate skill](../skills/review-gate/SKILL.md) on the PR head
    (six isolated reviewers: FR/NFR, code, security, performance,
-   architecture, QA/ops). Route every `FAIL` finding and open condition
+   architecture, QA/ops). Run the check below before anything is routed
+   and, only on exit 1 in the order given there, route every `FAIL` finding and open condition
    to `php-implementer`; this command commits and pushes the fix, then
    re-polls `gh pr checks` once (re-enter counter A if it regressed and
    has budget) and re-runs the gate on the new head. Each gate round is
    one iteration of counter C (`review_gate iteration <c>/5`). C is the
    `round` of the records for this PR (`target` `PR #<n>`) under
    `$(git rev-parse --git-dir)/review-gate/`: the next round is the highest
-   existing `round` plus one (1 when none), counting rounds recorded for
+   existing `round`, `.rejected` files of the head or its ancestors included
+   (review-gate skill, Rounds), plus one (1 when none), counting rounds recorded for
    `branch <name>` before the PR existed toward `PR #<n>` (highest across
    both targets, plus one). Reuse first: before computing or reserving a
    round, run the checker `check` command below on the record for the
    current head; on exit 0 reuse that record (render it, spend no round,
    and do not touch C).
+   A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED.
    On exit 2 while a record file exists for the head, stop as the exit 2 rule
    below says, with no new round.
    The 5-round cap applies only when no passing
-   record exists for the head. C is never reset by a new head
+   record exists for the head, and only to starting a round. C is never reset by a new head
    or a new invocation, and after a failing round 5 the run is BLOCKED —
    never start round 6. Write each record with `plugin`
    `php-backend-sdlc`, that `target` and `round`, a `mode` per reviewer and
@@ -167,7 +171,10 @@ report instead of failing (NFR-4).
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Non-zero exit is BLOCKED. On exit 1 with rounds of C left, route the
+   Run it at once after the replies are collected, before anything is routed.
+   Non-zero exit is BLOCKED. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
+   Still exit 1: an entry that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first).
+   With rounds of C left, route the
    findings and re-run the gate as above; when the failing round is round 5,
    escalate with `blocking_finding: review-gate BLOCKED — <failing roles>`.
    Exit 2 on an existing
