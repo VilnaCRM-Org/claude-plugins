@@ -54,11 +54,11 @@ and `--head "$(git rev-parse HEAD)"`.
 - A record of the head that exits 1 starts no round: go on at step 4 of the
   review-gate skill's Loop with that record, before any round is computed or
   reserved and before the cap is applied; if it still exits 1, step 5 applies when
-  its round is below 5, and at round 5 the run ends BLOCKED.
-- Every reviewer carries its `mode`: a reviewer that passed the previous head
-  (`PASS`, or `PASS WITH CONDITIONS` with every condition resolved) runs in
-  `delta` mode with `reviewed_commit` set to the commit it reviewed; a reviewer
-  that failed or has an open condition runs in `full` mode, as does every
+  its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
+- Every reviewer carries its `mode`: a reviewer whose latest entry passed the
+  check, on an earlier head (`PASS`, or `PASS WITH CONDITIONS` with every
+  condition resolved), runs in `delta` mode with `reviewed_commit` set to the
+  commit it reviewed; every other one runs in `full` mode, as does every
   reviewer in the first round after a rejected record.
 - The `security` summary is counts-only (`<n> open[, <n> blocking][, <n>
   re-verified fixed]`).

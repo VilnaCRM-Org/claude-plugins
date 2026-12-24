@@ -236,9 +236,9 @@ other missing external capability degrades with a report instead of failing
    --head "$(git rev-parse HEAD)"`); on exit 0 reuse it: render the table, write
    it to the PR body as below and spend no round.
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
-   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
    On exit 2 while a record file exists for the head, stop as the exit 2 rule
-   below says, with no new round.
+   below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    The 5-round cap applies only when no passing record exists for the head, and only to starting a round.
    With no record for the head, run the [review-gate skill](../skills/review-gate/SKILL.md)
    (lens map `skills/review-gate/references/plugin-lenses.md`; requirement
@@ -269,9 +269,14 @@ other missing external capability degrades with a report instead of failing
      normally.
      An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
    - Exit 1 — BLOCKED for this head. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
-     Still exit 1: an entry that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first).
-     Below round 5, route the findings, push,
-     and run the gate again; at round 5, escalate. A push after the gate
+     Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full mode).
+     Otherwise, below round 5, route the findings, push,
+     and run the gate again; at round 5, escalate with no fix and no push.
+     When a finding or condition needs an owner decision that is not
+     recorded, or the implementer changes nothing, there is no next round:
+     the run ends as `BLOCKED` at the current round and names that decision
+     or fix as the next action.
+     A push after the gate
      (including the gate's own fixes)
      changes the head and invalidates the record, so re-run step 5 on the new
      head first (CI, the FR/NFR gate and comments can move), then step 6
@@ -285,9 +290,9 @@ other missing external capability degrades with a report instead of failing
      across both + 1). It is carried across every re-run of steps 5 and 6 and a
      new head never resets it; round 6 is never started. Each record carries
      `plugin` `react-frontend-sdlc`, the `target`, the `round`, a `mode` per
-     reviewer and a counts-only security summary. A reviewer that passed the
-     previous head re-runs in `delta` mode with its `reviewed_commit`; a
-     reviewer that failed or had an open condition runs in `full` mode, except in the first round after a rejected record (every reviewer `full`). An
+     reviewer and a counts-only security summary. A reviewer whose latest entry passed the check, on an earlier head,
+     re-runs in `delta` mode with its `reviewed_commit`; every other one runs in
+     `full` mode, except in the first round after a rejected record (every reviewer `full`). An
      exhausted counter, or a gate that ends `## Review Gate: BLOCKED`,
      escalates with only the `REVIEW_GATE_FAIL` lines, the checker's single
      `REVIEW_GATE_ERROR` line on exit 2 and finding ids — the gate is never

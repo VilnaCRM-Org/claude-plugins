@@ -168,10 +168,10 @@ seconds, so that no foreground call exceeds 600 seconds.
    blocking finding is the checker's single `REVIEW_GATE_ERROR` line, a human repairs the cause it names and runs the
    gate again, and the record is never edited to pass. Exit 1, exit 2 while no record exists for the head (the round
    starts normally), or a head that changed since stage 6 ended, is BLOCKED: return to stage 6, whose step 10 owns the gate loop, the fixes of the
-   `platform-implementer` agent and their commits, and run it again on the current head until the check exits 0 or the five rounds
-   of the key `review-gate` are used. A record of the head that exits 1 starts no round: go on at step 4 of the
+   `platform-implementer` agent and their commits, and run it again on the current head until the check exits 0, stage 6 escalates or the five
+   rounds of the key `review-gate` are used. A record of the head that exits 1 starts no round: go on at step 4 of the
    review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied;
-   if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED. Nothing is
+   if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push. Nothing is
    reserved before step 5 needs the next round. A run that still has no passing record ends `ESCALATED` with the
    stage `finish-pr`, the `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding (never the text of a
    security finding) and the maintainer as

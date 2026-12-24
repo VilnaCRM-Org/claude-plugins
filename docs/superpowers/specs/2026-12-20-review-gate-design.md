@@ -61,8 +61,8 @@ for re-verification.
    applied (step 5 then applies below round 5; at round 5 the run ends
    `BLOCKED`).
 1. Run the reviewers that need a verdict on the head commit, in parallel: those
-   that passed an earlier head with no open condition in delta mode (they review
-   `reviewed_commit..head` only), the others in full mode.
+   whose latest entry passed the check, on an earlier head, in delta mode (they
+   review `reviewed_commit..head` only), the others in full mode.
 2. Collect verdicts into the gate record.
 3. Run the checker at once, before anything is routed.
 4. On exit 1, first close what needs no code change (a verified or owner-accepted
@@ -70,11 +70,17 @@ for re-verification.
    with no push.
 5. Still exit 1: route each `FAIL` finding and open condition to the implementer
    (sonnet), push the fix and start the next round on the new head. An entry that
-   fails only because the reviewer's own reply breaks the record format, the
+   is missing, or that fails only because the reviewer's own reply breaks the record format, the
    reviewer could not run or an owner decision was missing that is recorded now,
    with nothing to fix in the code, has that reviewer run again on the same head
    in full mode as the next round, with no fix and no push; with both kinds, the
-   push comes first.
+   push comes first and that reviewer runs again on the new head in full mode.
+   Step 5 applies only when the round of the record is below 5, whether step 0
+   found the record or this run wrote it; at round 5 the run ends as `BLOCKED`
+   with no fix and no push. When a finding or condition needs an owner decision
+   that is not recorded, or the implementer changes nothing, there is no next
+   round: the run ends as `BLOCKED` at the current round and names that decision
+   or fix as the next action.
 6. The round cap is 5; a failing round 5 ends the run as `BLOCKED` with the last
    failing verdicts.
 
@@ -83,7 +89,9 @@ Exit 2, or any exit code other than 0 and 1, other than a transcription error
 record exists for the head, stops the run as `BLOCKED` at the current round: no
 fix task, reviewer re-run, push or new round. The blocking finding is the
 checker's single `REVIEW_GATE_ERROR` line; a human repairs the cause it names and
-runs the gate again, and the record is never edited to pass.
+runs the gate again, and the record is never edited to pass. A run that the reuse check stops names the highest round it can read from the
+records (at least 1), or the count in the attempts ledger where the lens map
+makes that the counter.
 
 ### Rounds
 

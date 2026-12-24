@@ -521,6 +521,8 @@ run_wf() { # <workflow-file> <scenario-file>
   echo "$output" | jq -e '.calls[1].prompt | contains("Never return, log or post a security finding text")'
   echo "$output" | jq -e '.calls[1].prompt | contains("exits 1 starts no round") and contains("run no reviewer first") and contains("before anything is routed") and contains("exit 0 then passes with no push")'
   echo "$output" | jq -e '.calls[1].prompt | contains("the reviewer could not run") and contains("with no fix and no push") and contains(".rejected files of the head or its ancestors")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("only to starting a round") and contains("latest entry passed the check") and contains("an entry that is missing") and contains("runs again on the new head in full mode")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("at round 5 the run ends BLOCKED with no fix and no push") and contains("needs an owner decision that is not recorded, or the implementer changes nothing")'
   echo "$output" | jq -e '.result.counters.review == 1'
 }
 

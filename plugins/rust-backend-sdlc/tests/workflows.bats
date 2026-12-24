@@ -1089,6 +1089,7 @@ wf_same_as_child() {
     'seq("pr-state", "pr-state confirm", "review-gate 1/5", "review-gate fix 1/5", "publish 1", "pr-state", "pr-state confirm", "review-gate 2/5")' \
     'call("review-gate fix 1/5").agentType === "rust-backend-sdlc:rust-implementer"' \
     'has(call("review-gate fix 1/5").prompt, "failing code: finding ids F1", "failing security: finding ids F2", "REVIEW_GATE_FAIL: code: unchecked empty list", "review_gate 1/5", "review-gate/$(git rev-parse HEAD).json")' \
+    'has(call("review-gate fix 1/5").prompt, "needs an owner decision that is not recorded", "return changed_files []")' \
     'has(call("publish 1").prompt, "fix(#<N>): address review gate round 1 findings")' \
     'r.journal.some((e) => has(e, "review gate round 1/5 fix, publish", "pushed c3d4e5f"))'
 }
@@ -1144,6 +1145,7 @@ wf_same_as_child() {
   wf_expect 'r.result === "SUCCESS" && r.review_gate.round === 5 && count(/^review-gate [0-9]/) === 1 && count(/^review-gate fix/) === 0' \
     'has(call("review-gate 1/5").prompt, "Reuse first", "on exit 0 a passing record for this head already exists", "spend no round", "applies only when no passing record exists for the head", "\"branch <name>\" (the current branch name) counts toward it", "\"PR #7\" because the pull request exists")' \
     'has(call("review-gate 1/5").prompt, "exits 1 starts no round", "run no reviewer first", "before anything is returned or routed", "exit 0 then passes with no push", "the reviewer could not run", "with no fix and no push", ".rejected files of the head or its ancestors")' \
+    'has(call("review-gate 1/5").prompt, "only to starting a round", "latest entry passed the check", "an entry that is missing", "runs again on the new head in full mode")' \
     '!has(JSON.stringify(r), "BLOCKED")'
 }
 

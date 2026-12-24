@@ -33,6 +33,11 @@ python3 tools/review-gate/sync.py --check   # exit 1 on drift, missing or stale 
 - `skills/review-gate/references/plugin-lenses.md` is plugin-owned and never
   touched. `--check` fails when it is missing; pass `--allow-missing-lenses`
   while plugins are still adding theirs.
+- `shared/safety-rules/hooks/hooks.json` and `safety-core.md` are copied to
+  `hooks/` of each plugin that has its own `hooks/safety-plugin.md`; that file is
+  plugin-owned. `--check` and `--write` also report another file in that `hooks/`,
+  a `hooks` key in the manifest, and a `safety-core.md` without the plugin's own
+  part.
 - `--root DIR` points the tool at another repository root (used by the tests).
 
 ## Tests

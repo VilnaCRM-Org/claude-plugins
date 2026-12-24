@@ -31,7 +31,7 @@ starting a round.
 A record of the head that exits 1 starts no round: go on at step 4 of the review-gate
 skill's Loop with that record, before any round is computed or reserved and before the
 cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at
-round 5 the run ends BLOCKED. Nothing is reserved before step 5 needs the next round.
+round 5 the run ends `ESCALATED` with no fix and no push. Nothing is reserved before step 5 needs the next round.
 
 The record this plugin writes carries `plugin` `devops-sdlc`, a `target` (`PR #<n>`
 once a pull request exists, else `branch <name>`; the `attempts.json` key of stage

@@ -108,7 +108,9 @@ own claim is not the gate):
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
 ```
 
-On exit 1 the run ends ESCALATED, never SUCCESS. On exit 2 (or any exit code other than 0 and 1) of
+On exit 1 the run is not SUCCESS: re-enter stage 6 at its step 6, which goes on
+with that record as said below. Only when that record still exits 1 at round 5,
+or stage 6 itself escalates, does the run end ESCALATED, never SUCCESS. On exit 2 (or any exit code other than 0 and 1) of
 an existing record (not a transcription error, which is corrected and
 checked again in the same round) it stops at the current round, with no fix
 task, reviewer re-run or new round: `blocking_finding` is the checker's single
@@ -122,8 +124,8 @@ by the record's `round` and never reset by a new head; round 6 is never
 started, and a failing round 5 escalates. Before computing a new round, `check`
 the record for the current head: on exit 0 reuse it (render the table, spend no
 round); on exit 2 while a record file exists for the head, stop as the exit 2
-rule above says, with no new round. The cap applies only when no passing record
-exists for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED. The
+rule above says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter. The cap applies only when no passing record
+exists for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push. The
 target is `PR #<n>` once a PR exists, else `branch <name>`; `branch <name>`
 rounds count toward that branch's `PR #<n>` (next = highest across both + 1,
 `.rejected` files counted too: review-gate skill, Rounds). The mandatory accessibility gate and the

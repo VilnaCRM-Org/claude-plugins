@@ -77,9 +77,9 @@ Counters:
   changes it). It is the record's `round` for target `PR #<n>`, carried across
   every outer run and never reset by a new head; round 6 is never started. A
   `READY` snapshot is not SUCCESS: the workflow runs the review gate on that
-  head, which continues at the next round. Reviewers that passed the previous
-  head re-run in `delta` mode (`reviewed_commit..head`), failed or
-  open-condition ones in `full` mode. On PASS the gate step renders the table
+  head, which continues at the next round. Reviewers whose latest entry passed the
+  check re-run in `delta` mode (`reviewed_commit..head`), the others in `full`
+  mode. On PASS the gate step renders the table
   with `--head` and writes it as a `## Review gate` section of the PR body
   (`gh pr edit`); the workflow accepts PASS only with check exit 0, a
   non-empty six-role table and the body updated. A gate that pushed fixes moved

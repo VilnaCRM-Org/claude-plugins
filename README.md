@@ -27,6 +27,7 @@ claude plugin install devops-sdlc@vilnacrm-plugins
 .claude-plugin/marketplace.json   # marketplace manifest
 plugins/<name>/                   # one directory per plugin
 shared/review-gate/               # single source of the shared reviewer gate
+shared/safety-rules/              # single source of the safety rules of three plugins
 tools/                            # repository tooling (ci, plugin-evals, plugin-quality, review-gate, security-audit-validation)
 docs/superpowers/specs/           # design documents
 specs/autonomous/                 # planning artifacts and specifications, one directory per effort

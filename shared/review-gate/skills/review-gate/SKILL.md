@@ -63,8 +63,8 @@ implementer agent, which runs on sonnet.
    - exit 1: go on at step 4 with that record, before any round is computed or
      reserved and before the cap is applied.
 1. Run every reviewer that needs a verdict on the head commit, in parallel: each
-   one without an entry on this head that passes the check. A reviewer that passed
-   an earlier head with no open condition runs in delta mode
+   one without an entry on this head that passes the check. A reviewer
+   whose latest entry passed the check, on an earlier head, runs in delta mode
    (`reviewed_commit..head` only), every other one in full mode (after a rejected
    record every one, see [Rounds](#rounds)).
 2. Collect each reply into the record.
@@ -80,14 +80,19 @@ implementer agent, which runs on sonnet.
    - route every `FAIL` finding and every open condition to the plugin's
      implementer agent (sonnet), push the fix and start the next round on the new
      head;
-   - an entry that fails only because the reviewer's own reply breaks the record
-     format, the reviewer could not run or an owner decision was missing that is
-     recorded now, with nothing to fix in the code: that reviewer runs again on the
-     same head in full mode, as the next round, with no fix and no push;
+   - an entry that is missing, or that fails only because the reviewer's own reply
+     breaks the record format, the reviewer could not run or an owner decision was
+     missing that is recorded now, with nothing to fix in the code: that reviewer
+     runs again on the same head in full mode, as the next round, with no fix and
+     no push;
    - with both kinds, the push comes first and that reviewer runs again on the new
-     head.
-   For a record that step 0 found, step 5 applies when its round is below 5; at
-   round 5 the run ends as `BLOCKED`.
+     head in full mode.
+   Step 5 applies only when the round of the record is below 5, whether step 0
+   found the record or this run wrote it; at round 5 the run ends as `BLOCKED`
+   with no fix and no push. When a finding or condition needs an owner decision
+   that is not recorded, or the implementer changes nothing, there is no next
+   round: the run ends as `BLOCKED` at the current round and names that decision
+   or fix as the next action.
 6. Rounds are capped at 5 (see [Rounds](#rounds)). A failing round 5 ends the
    run as `BLOCKED` with the last failing verdicts.
 
@@ -98,7 +103,9 @@ no push and no new round (exit 2 prints no `FAIL` or `RERUN` line). This also
 holds for an unreadable record that an earlier run left behind. The blocking
 finding is the checker's single `REVIEW_GATE_ERROR` line. A human repairs the
 cause it names and runs the gate again; the record is never edited to pass, and a
-rejected record is set aside as [Rounds](#rounds) says.
+rejected record is set aside as [Rounds](#rounds) says. A run that the reuse
+check stops names the highest round it can read from the records (at least 1), or
+the count in the attempts ledger where the lens map makes that the counter.
 
 An exit code other than 0, 1 and 2 (the checker crashed, was killed or did not
 start) is handled like exit 2. Without a `REVIEW_GATE_ERROR` line, the blocking
@@ -122,9 +129,10 @@ One rule for every plugin:
   failing record of the head goes through step 4 first.
 - A rejected record, after an exit 2 stop, is set aside by a human only. It is
   kept, never edited or deleted: rename `<head-sha>.json` to
-  `<head-sha>.round-<n>.rejected` in the same directory, `<n>` being the round
-  that the report of the stopped run names (or the `round` in the file, when that
-  is higher), and run the gate again. There is no record for the head now, so the
+  `<head-sha>.round-<n>.rejected` in the same directory, `<n>` being the highest
+  of the `round` in the file and the rounds that the reports of the stopped runs on
+  this head name (with neither, one more than the highest readable round, at most
+  5), and run the gate again. There is no record for the head now, so the
   next round starts, with every reviewer in full mode. That round is the highest
   of the readable records and of the `.rejected` files whose commit is the head or
   one of its ancestors, plus one. A rejected round stays spent; with round 5 spent

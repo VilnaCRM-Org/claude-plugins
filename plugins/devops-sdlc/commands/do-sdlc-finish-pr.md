@@ -196,9 +196,9 @@ and last the record (11).
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
    A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that
    record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5
-   applies when its round is below 5, and at round 5 the run ends BLOCKED. Nothing is reserved before step 5 needs
+   applies when its round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push. Nothing is reserved before step 5 needs
    the next round.
-   On exit 2 while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round.
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    With no record for the head, reserve each round with the atomic
    reservation under the stage key `review-gate` (five rounds, never reset, ledger target always `branch <name>`, separate from A, B, C and R), run the six
    `gate-*-reviewer` roles in isolated sessions on the head, and write their replies with `Write` into the record
@@ -224,11 +224,19 @@ and last the record (11).
    evidence; the round stays spent. The later run starts with the reuse check: exit 0 reserves nothing, exit 1 reserves
    nothing before step 5 of the skill's Loop needs the next round, no record needs the next round, and with five rounds spent none is reserved: the maintainer decides.
    On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
-   Still exit 1: an entry that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first).
-   Such a next round is reserved as above, below round 5 only. Otherwise, below round 5, give every `FAIL` finding and
+   Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record
+   format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in
+   the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push
+   (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full
+   mode).
+   Such a next round is reserved as above, below round 5 only. At round 5 the run ends `ESCALATED` with no fix and no push.
+   When a finding or condition needs an owner decision that is not recorded, or the implementer changes nothing,
+   there is no next round: the run ends as `ESCALATED` at the current round and names that decision or fix as the
+   next action.
+   Otherwise, below round 5, give every `FAIL` finding and
    open condition to the `platform-implementer` agent as one task, commit and push as step 4 does, and return to step 3
    on the new head. A new push invalidates the gate, so it runs again on the final head, in delta mode for the
-   reviewers that passed. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
+   reviewers whose latest entry passed the check, on an earlier head. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
    `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding, never the text of a security
    finding (the implementer reads that from the local record). Never edit the record to make it pass. A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round. After exit 0, render the table, append it under the heading `## Review gate` to `target/do-sdlc/pr-body.md`,
    update the body of the pull request from that file as in step 2 and fetch the published body again as in step 8, so that the soak note is still in it:

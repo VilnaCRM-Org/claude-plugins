@@ -30,7 +30,7 @@ a counts-only `security` summary.
 - A record of the head that exits 1 starts no round: go on at step 4 of the
   review-gate skill's Loop with that record, before any round is computed or
   reserved and before the cap is applied; if it still exits 1, step 5 applies when
-  its round is below 5, and at round 5 the run ends BLOCKED.
+  its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
 - Target identity: rounds recorded for `branch <name>` count toward that
   branch's `PR #<n>` once the PR exists; the next round is the highest
   `round` across both targets (and of the `.rejected` files: review-gate skill,

@@ -41,9 +41,9 @@ ready until it passes on the current head commit.
    `--head "$(git rev-parse HEAD)"`); on exit 0 reuse it (go to step 4, spend no
    round).
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
-   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
    On exit 2 while a record file exists for the head, stop as the exit 2 rule
-   below says, with no new round.
+   below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    With no record for the head, follow the review-gate skill: run the six gate reviewers in isolated
    sessions and collect the verdicts into the record under
    `$(git rev-parse --git-dir)/review-gate/`, and check it (step 3) before
@@ -59,9 +59,8 @@ ready until it passes on the current head commit.
    files of the head or its ancestors (review-gate skill, Rounds) and continue from it; a new head never resets it. The
    target is `PR #<n>` once a PR exists and `branch <name>` before; rounds
    recorded for `branch <name>` count toward that branch's `PR #<n>` (next =
-   highest across both + 1). A
-   reviewer that passed the previous head re-runs in `delta` mode with its
-   `reviewed_commit`; a reviewer that failed or had an open condition runs in
+   highest across both + 1). A reviewer whose latest entry passed the check, on an earlier head,
+   re-runs in `delta` mode with its `reviewed_commit`; every other one runs in
    `full` mode, except in the first round after a rejected record (every reviewer `full`).
 3. Verify the record on the current head:
 
@@ -71,9 +70,14 @@ ready until it passes on the current head commit.
 
    Run it at once after the replies are collected, before anything is routed.
    On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
-   Still exit 1: an entry that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first).
-   Exit 1 is BLOCKED for this head: below round 5, fix and push (step 2) and re-run the roles named on the
-   `REVIEW_GATE_RERUN:` line as the next round; at round 5, stop (see Failure escalation). Exit 2
+   Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full mode).
+   Otherwise, below round 5, fix and push (step 2) and start the next round on
+   the new head: the roles on the `REVIEW_GATE_RERUN:` line in full mode, the
+   others in delta mode. At round 5, stop in every case (see Failure
+   escalation): exit 1 is BLOCKED for this head. When a finding or condition
+   needs an owner decision that is not recorded, or the implementer changes
+   nothing, there is no next round: the run ends as `BLOCKED` at the current
+   round and names that decision or fix as the next action. Exit 2
    on an existing record stops the run as
    BLOCKED at the current round: no fix task, reviewer re-run or new round.
    `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a

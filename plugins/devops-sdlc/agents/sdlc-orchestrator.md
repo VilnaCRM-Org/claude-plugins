@@ -33,12 +33,13 @@ and [its lens map](../skills/review-gate/references/plugin-lenses.md): six indep
 pull request is marked ready and again as the last check before the result record. Run
 `"$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"`:
 exit 0 reuses the record for that head (render it, spend no round, make no new `attempts.json` reservation; the five-round
-cap applies only when no passing record exists for the head); a non-zero exit is BLOCKED, never `SUCCESS`. On exit 1 the fixes go to `platform-implementer`, a new push invalidates the gate
+cap applies only when no passing record exists for the head); a non-zero exit is BLOCKED, never `SUCCESS`. On exit 1, after step 4 of the skill's Loop, the remaining findings and open
+conditions go to `platform-implementer`, a new push invalidates the gate
 so it runs again on the new head, and the fifth failing round ends the run `ESCALATED` with the maintainer as owner,
 whose blocking finding is the `REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding text.
 A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record,
 before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its
-round is below 5, and at round 5 the run ends BLOCKED. Nothing is reserved before step 5 needs the next round.
+round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push. Nothing is reserved before step 5 needs the next round.
 Exit 2 (or any exit code other than 0 and 1) on an existing record, other than a transcription error (corrected and checked again in the same round),
 ends the run `ESCALATED` at the current round, the maintainer as owner and the gate `review-gate` listed as `failed`:
 no fix task, reviewer re-run or new round; the blocking finding is the

@@ -155,9 +155,9 @@ report instead of failing (NFR-4).
    current head; on exit 0 reuse that record (render it, spend no round,
    and do not touch C).
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
-   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
    On exit 2 while a record file exists for the head, stop as the exit 2 rule
-   below says, with no new round.
+   below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    The 5-round cap applies only when no passing
    record exists for the head, and only to starting a round. C is never reset by a new head
    or a new invocation, and after a failing round 5 the run is BLOCKED —
@@ -173,10 +173,15 @@ report instead of failing (NFR-4).
 
    Run it at once after the replies are collected, before anything is routed.
    Non-zero exit is BLOCKED. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
-   Still exit 1: an entry that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first).
-   With rounds of C left, route the
+   Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full mode).
+   Otherwise, with rounds of C left, route the
    findings and re-run the gate as above; when the failing round is round 5,
-   escalate with `blocking_finding: review-gate BLOCKED — <failing roles>`.
+   escalate with `blocking_finding: review-gate BLOCKED — <failing roles>`, with no
+   fix and no push.
+   When a finding or condition needs an owner decision that is not recorded,
+   or the implementer changes nothing, there is no next round: the run ends
+   as `BLOCKED` at the current round and names that decision or fix as the
+   next action.
    Exit 2 on an existing
    record escalates at the current round of C, with no fix task,
    reviewer re-run or new round: `blocking_finding` is the checker's single
