@@ -76,10 +76,12 @@ returns `FAIL` and the next action is `/fe-sdlc-plan`.
 
 ## Fixes
 
-Every finding and every open condition goes to the plugin's implementer agent,
+The findings and open conditions that remain after step 4 of the skill's Loop,
+and that a code change can close, go to the plugin's implementer agent,
 [react-implementer](../../../agents/react-implementer.md), with the findings as
-data. Its changes are committed and pushed by the finish step, never by the
-agent. A push changes the head, so the gate runs again on the new head.
+data, as step 5 says. Its changes are committed and pushed by the finish step,
+never by the agent. A push changes the head, so the gate runs again on the new
+head.
 
 ## Finish steps the gate blocks
 

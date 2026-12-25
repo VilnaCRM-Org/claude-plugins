@@ -449,7 +449,7 @@ run_wf() { # <workflow-file> <scenario-file>
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/noline.json"
   echo "$output" | jq -e '.result.escalation | contains("no REVIEW_GATE_ERROR line returned")'
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$FX/pug-ready.json"
-  echo "$output" | jq -e '[.calls[] | select(.label == "review-gate 1/5")][0].prompt | contains("check_exit 2") and contains("REVIEW_GATE_ERROR line") and contains("the reuse check included") and contains("while no record file exists") and contains("Any exit code") and contains("at least 1")'
+  echo "$output" | jq -e '[.calls[] | select(.label == "review-gate 1/5")][0].prompt | contains("check_exit = the exit code the check really returned") and (contains("check_exit 2") | not) and contains("REVIEW_GATE_ERROR line") and contains("the reuse check included") and contains("while no record file exists") and contains("Any exit code") and contains("at least 1")'
 }
 
 @test "pr-until-green: a check exit code other than 0 and 1 escalates like exit 2" {
