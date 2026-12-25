@@ -1,6 +1,6 @@
 ---
 name: playwright-mobile-device-lane
-description: "Use when adding real mobile-device coverage to Playwright: touch and tap, Pixel or iPhone descriptors, specs repeating under desktop projects, duplicate baselines, locator.tap failing."
+description: "Use when adding or fixing real mobile-device coverage in Playwright: device descriptors, touch input, and which specs and baselines each project gets."
 ---
 
 # Playwright mobile device lane

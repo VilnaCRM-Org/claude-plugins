@@ -1,6 +1,6 @@
 ---
 name: qlty-transient-build-error
-description: "Use when Qlty reports Build errored though its analysis found nothing and ran for about zero seconds, with other checks passing: likely an outage, not the code."
+description: "Use when the Qlty check errors while its own analysis reports no findings: likely a service fault rather than the code."
 ---
 
 # Qlty transient cloud build error

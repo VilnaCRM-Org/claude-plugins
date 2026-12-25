@@ -205,7 +205,8 @@ Degrades report and continue; they never loop and never hard-fail
   in the dispatch prompt (Inputs item 1) — this agent is stateless across
   dispatches, so it resumes from the dispatched `<b>` instead of
   restarting at 1 on a re-dispatch. One iteration = one full fetch →
-  disposition-every-thread → re-fetch cycle. Restate the counter at the
+  disposition-every-thread → re-fetch cycle; a pass that only resolves
+  threads whose fix is already pushed spends none. Restate the counter at the
   start of every pass (`comment_resolution iteration <b>/5`).
 - Done when the post-pass re-fetch reports zero unresolved threads
   (degraded mode: the AI review loop verdict is PASS) — return the

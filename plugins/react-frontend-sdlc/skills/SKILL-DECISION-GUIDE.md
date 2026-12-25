@@ -147,7 +147,7 @@ All 19 process skills appear above: `accessibility-audit`, `architecture`,
 The 19 process skills above own the SDLC stages and gates. The technique library below holds
 narrower, symptom-triggered skills learned inside the reference repository shapes. They take part
 in the same triage — **every skill verdict recorded, no silent skips** — and are decided from their
-frontmatter `description` alone; open a body only after an EXECUTE verdict. None of them gates a
+frontmatter `description` and their line below; open a body only after an EXECUTE verdict. None of them gates a
 capability, so a NOT-APPLICABLE verdict for a technique skill always cites the absent symptom.
 
 ### Mutation testing (Stryker)

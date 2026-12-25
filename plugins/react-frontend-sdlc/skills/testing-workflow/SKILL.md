@@ -1,6 +1,6 @@
 ---
 name: testing-workflow
-description: Use when asked to run unit, integration, e2e, visual or mutation tests, update snapshots, check coverage, or debug a failing run. For load tests use load-testing.
+description: Use when asked to run unit, integration, e2e, visual or mutation tests, update snapshots, check coverage, or debug a failing run. To write tests use frontend-testing-workflow, for load tests load-testing.
 ---
 
 # Testing Workflow Skill

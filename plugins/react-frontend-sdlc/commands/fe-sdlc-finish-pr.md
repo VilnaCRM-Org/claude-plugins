@@ -172,6 +172,8 @@ other missing external capability degrades with a report instead of failing
    exception: a required check that passes only once review threads are
    resolved is not waited for or sent to `ci-fixer` — with every other
    check green, the agent resolves and that check is then confirmed green.
+   A dispatch that
+   only resolves threads whose fix is already pushed spends no iteration.
    One command-owned
    resolve-commit-push-refetch cycle is one iteration of counter B
    (`comment_resolution iteration <b>/5`). Loop until the script reports
@@ -246,7 +248,7 @@ other missing external capability degrades with a report instead of failing
    it to the PR body as below and spend no round.
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
    A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
-   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   On any checker exit code other than 0 and 1 while a record file exists for the head, stop as the error-exit rule
    below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    The 5-round cap applies only when no passing record exists for the head, and only to starting a round.
    With no record for the head, run the [review-gate skill](../skills/review-gate/SKILL.md)
@@ -269,14 +271,14 @@ other missing external capability degrades with a report instead of failing
      script (`render --record ... --head "$(git rev-parse HEAD)"`) and write it
      as a `## Review gate` section of the PR description (`gh pr edit`). Only now
      is the PR finished.
-   - Exit 2 on an existing record, other than a transcription error — BLOCKED
+   - Any checker exit code other than 0 and 1 on an existing record, other than a transcription error — BLOCKED
      at the current round: no fix task, reviewer re-run or new round.
      `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
      human repairs the cause it names and runs the gate again, and the record
-     is never edited to pass. The exit 2 of the reuse check above while no
+     is never edited to pass. Such an exit of the reuse check above while no
      record exists for the head only means no passing record: the round starts
      normally.
-     An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+     Without a `REVIEW_GATE_ERROR` line (the checker crashed or did not start), name the exit code; the next action is to make the check command run.
    - Exit 1 — BLOCKED for this head. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
      Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full mode).
      Otherwise, below round 5, route the findings, push,
@@ -305,12 +307,12 @@ other missing external capability degrades with a report instead of failing
      `full` mode, except in the first round after a rejected record (every reviewer `full`). An
      exhausted counter, or a gate that ends `## Review Gate: BLOCKED`,
      escalates with only the `REVIEW_GATE_FAIL` lines, the checker's single
-     `REVIEW_GATE_ERROR` line on exit 2 and finding ids — the gate is never
+     `REVIEW_GATE_ERROR` line on any checker exit code other than 0 and 1 and finding ids — the gate is never
      skipped, its record is never edited to pass and security finding text
      never leaves the local record.
 
    Always print: PR URL, checks state, FR/NFR gate state, review gate state
-   with the rendered table (a failing check has none; after an exit 2 stop, the
+   with the rendered table (a failing check has none; after an error-exit stop, the
    `REVIEW_GATE_ERROR` line instead), unresolved count, counters used (`A <a>/5`,
    `B <b>/5`, `C <c>/3`, `D <d>/5`), degrade notes.
 
@@ -349,7 +351,7 @@ reached (`A 0/5, B 0/5, C 0/3, D 0/5` for a pre-loop step-1/step-2 block):
 stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/3, D <d>/5
 exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved AI review comments + review gate PASS on the head
 status: NOT MET
-blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>", OR "review gate BLOCKED — <failing roles>", OR on review gate exit 2 the single REVIEW_GATE_ERROR line>
+blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>", OR "review gate BLOCKED — <failing roles>", OR on a review gate check exit other than 0 and 1 the single REVIEW_GATE_ERROR line>
 iteration_log: <one line per iteration, all four counters>
 recommended_action: <human next step>
 === END ===

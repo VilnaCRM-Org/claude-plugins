@@ -610,3 +610,28 @@ run_wf() { # <workflow-file> <scenario-file>
   echo "$output" | jq -e '.result.review_gate.result == "PASS" and (.result.review_gate | has("table") and (has("extra") | not))'
   ! echo "$output" | jq -c '.result' | grep -q "SQL injection"
 }
+
+@test "pr-until-green: check exit 127 never counts, under PASS or FAIL, and names the next action" {
+  local result
+  for result in PASS FAIL; do
+    jq --arg r "$result" '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":$r,"check_exit":127,"failing":[]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/crash.json"
+    run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/crash.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.result == "ESCALATED" and (.result.escalation | contains("check exit 127") and contains("make the check command run"))'
+  done
+}
+
+@test "pr-until-green: a PASS with no check_exit is not accepted" {
+  jq 'del(.replies[] | select(.match == "^review-gate") | .reply.check_exit)' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/absent.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/absent.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED"'
+}
+
+@test "pr-until-green: the pass that only resolves pushed fixes spends no fix round" {
+  jq '.replies[0].reply |= [.[0], (.[0] | .head = "bbbb222" | .ci = {"status":"pending","failing":[],"pending":["unit testing"]})] + .[1:]' "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/resolve.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/resolve.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1'
+  echo "$output" | jq -e '[.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 1 and (.[0].prompt | contains("resolve pass after a push"))'
+}

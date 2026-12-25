@@ -41,6 +41,8 @@ and PR as the code.
 
 ## When to Use This Skill
 
+Not for building a documentation suite from scratch: that is `documentation-creation`.
+
 - **Component / hook changes**: adding or modifying a public `framework.ui`
   component (the `architecture.component_prefix` family) or a reusable hook
 - **GraphQL / mock changes**: queries, mutations, or `framework.graphql_mock`

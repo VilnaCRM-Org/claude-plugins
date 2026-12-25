@@ -1,6 +1,6 @@
 ---
 name: jest-dom-aria-assertion-pattern
-description: Use when a component test asserts ARIA or required attributes and jest-dom lint rules complain, toBeRequired cannot tell native from aria, or ARIA mutants survive.
+description: "Use when asserting ARIA or form-state attributes in component tests, above all when jest-dom lint rules reject each form tried or ARIA mutants survive."
 ---
 
 # Jest-dom ARIA assertion pattern

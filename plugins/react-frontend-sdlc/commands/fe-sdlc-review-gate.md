@@ -42,7 +42,7 @@ ready until it passes on the current head commit.
    round).
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
    A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
-   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   On any checker exit code other than 0 and 1 while a record file exists for the head, stop as the error-exit rule
    below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    With no record for the head, follow the review-gate skill: run the six gate reviewers in isolated
    sessions and collect the verdicts into the record under
@@ -80,16 +80,16 @@ ready until it passes on the current head commit.
    when the implementer changes nothing, there is no next round: the run ends
    as `BLOCKED` at the current round and names that decision or fix as the
    next action.
-   Exit 2
+   Any checker exit code other than 0 and 1
    on an existing record stops the run as
    BLOCKED at the current round: no fix task, reviewer re-run or new round.
    `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
    human repairs the cause it names and runs the gate again, and the record is
-   never edited to pass. The exit 2 of the step 2 reuse check while no record
+   never edited to pass. Such an exit of the step 2 reuse check while no record
    exists for the head only means no passing record: the round starts normally.
-   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+   Without a `REVIEW_GATE_ERROR` line (the checker crashed or did not start), name the exit code; the next action is to make the check command run.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
-4. Print the verdict table (a failing check has none; after an exit 2 stop,
+4. Print the verdict table (a failing check has none; after an error-exit stop,
    print the `REVIEW_GATE_ERROR` line instead):
 
    ```bash
@@ -120,13 +120,13 @@ BLOCKED emits the canonical block and stops:
 stage: review-gate       iteration: <n>/5
 exit_condition: review_gate_check.py check exits 0 on the head
 status: NOT MET
-blocking_finding: <the REVIEW_GATE_FAIL lines, or on exit 2 the single REVIEW_GATE_ERROR line, and finding ids with roles; never security finding text>
+blocking_finding: <the REVIEW_GATE_FAIL lines, or on any checker exit code other than 0 and 1 the single REVIEW_GATE_ERROR line, and finding ids with roles; never security finding text>
 iteration_log: <one line per round>
 recommended_action: <the owner decision or fix that is missing>
 === END ===
 ```
 
 End with `## Review Gate: PASS` or `## Review Gate: BLOCKED`, the rendered
-table (a failing check has none; after an exit 2 stop: the `REVIEW_GATE_ERROR`
+table (a failing check has none; after an error-exit stop: the `REVIEW_GATE_ERROR`
 line, no table), and `rounds: <n>/5`. A security vulnerability's details never go into
 the table, a PR comment or a commit message.
