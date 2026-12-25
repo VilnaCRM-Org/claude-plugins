@@ -1202,6 +1202,10 @@ wf_same_as_child() {
   node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); Object.assign(s.replies[0].reply, { status: "FAIL", round: 5, check_exit: 2, fail_lines: ["REVIEW_GATE_FAIL: record: cap reached"] }); fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$f"
   wf_scenario rs-sdlc-pr-until-green "$f"
   wf_expect 'r.result === "ESCALATED" && has(field("blocking_finding"), "review gate FAIL on a1b2c3d") && !has(field("blocking_finding"), "exit 2")'
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); Object.assign(s.replies[0].reply, { status: "FAIL", check_exit: 2, fail_lines: ["REVIEW_GATE_ERROR: record unreadable"] }); fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$f"
+  wf_scenario rs-sdlc-pr-until-green "$f"
+  wf_expect 'r.result === "ESCALATED" && count(/^review-gate fix/) === 0' \
+    'has(field("blocking_finding"), "review gate check exit 2 on a1b2c3d") && has(field("blocking_finding"), "record unreadable")'
 }
 
 @test "workflows: pug-review-gate-null: a gate agent that returns nothing escalates, never a pass" {

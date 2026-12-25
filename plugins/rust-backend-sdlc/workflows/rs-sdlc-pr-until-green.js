@@ -984,7 +984,7 @@ const exitCodeOf = (g) => (Number.isInteger(g.check_exit) ? g.check_exit : null)
 const exitAllowsPass = (g) => exitCodeOf(g) === null || exitCodeOf(g) === 0
 // Any code but 0 and 1 is a checker error, whatever the status says. The one
 // exception is FAIL with 2: the reuse check of a head without a record.
-const checkerError = (g) => g.status === 'ERROR' || (![null, 0, 1].includes(exitCodeOf(g)) && !(g.status === 'FAIL' && exitCodeOf(g) === 2))
+const checkerError = (g) => g.status === 'ERROR' || (![null, 0, 1].includes(exitCodeOf(g)) && !(g.status === 'FAIL' && exitCodeOf(g) === 2 && errorLineOf(g) === NO_ERROR_LINE))
 const gatePassed = (g, head7) => g.status === 'PASS' && exitAllowsPass(g) && headMatches(g, head7) && hasTable(g)
 const GATE_BY_HAND = 'run /rs-sdlc-review-gate by hand on the pull request head, then re-run'
 const GATE_ERROR_ACTION = 'repair the cause the checker names (an unreadable or invalid record), then re-run; the record is never edited to pass'
