@@ -276,9 +276,7 @@ other missing external capability degrades with a report instead of failing
      at the current round: no fix task, reviewer re-run or new round.
      `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
      human repairs the cause it names and runs the gate again, and the record
-     is never edited to pass. Such an exit of the reuse check above while no
-     record exists for the head only means no passing record: the round starts
-     normally.
+     is never edited to pass. Only exit 2 of the reuse check while no record exists for the head means no passing record: the round starts. Any other code apart from 0 and 1 stops at once; the next action is to make the check command run.
      Without a `REVIEW_GATE_ERROR` line (the checker crashed or did not start), name the exit code; the next action is to make the check command run.
    - Exit 1 — BLOCKED for this head. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
      Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full mode).

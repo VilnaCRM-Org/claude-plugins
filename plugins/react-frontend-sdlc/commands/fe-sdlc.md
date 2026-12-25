@@ -115,9 +115,10 @@ an existing record (not a transcription error, which is corrected and
 checked again in the same round) it stops at the current round, with no fix
 task, reviewer re-run or new round: `blocking_finding` is the checker's single
 `REVIEW_GATE_ERROR` line, a human repairs the cause it names and runs the gate
-again, and the record is never edited to pass. On any checker exit code other than 0 and 1 while no record exists
-for the head there is only no passing record: re-enter stage 6 at its step 6,
-where the round starts normally. Any push
+again, and the record is never edited to pass. Only exit 2 of the reuse check while no record exists
+for the head means no passing record: re-enter stage 6 at its step 6, where the
+round starts normally. Any other code apart from 0 and 1 stops at once, and the
+next action is to make the check command run. Any push
 after the check changes the head and invalidates it, so the gate is re-run on
 the new head before the report. The gate has 5 rounds per PR in total, counted
 by the record's `round` and never reset by a new head; round 6 is never

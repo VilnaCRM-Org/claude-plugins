@@ -85,8 +85,7 @@ ready until it passes on the current head commit.
    BLOCKED at the current round: no fix task, reviewer re-run or new round.
    `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
    human repairs the cause it names and runs the gate again, and the record is
-   never edited to pass. Such an exit of the step 2 reuse check while no record
-   exists for the head only means no passing record: the round starts normally.
+   never edited to pass. Only exit 2 of the step 2 reuse check while no record exists for the head means no passing record: the round starts. Any other code apart from 0 and 1 stops at once; the next action is to make the check command run.
    Without a `REVIEW_GATE_ERROR` line (the checker crashed or did not start), name the exit code; the next action is to make the check command run.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
 4. Print the verdict table (a failing check has none; after an error-exit stop,

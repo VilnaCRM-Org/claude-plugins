@@ -67,7 +67,7 @@ five independently; a green checks page hides four of them.
 | Approval dismissed after merge | Push a real commit, then re-request the review             |
 | Approval on a stale SHA        | Re-request the review against the current head             |
 | Stale `CHANGES_REQUESTED`      | Have the reviewer re-review the current head               |
-| commitlint failed              | Reword to `type(#issue): subject` on the title and commits |
+| commitlint failed              | Reword the title; a person decides about pushed commits    |
 | Cancelled then passing check   | Read the later attempt; the cancelled one is not a failure |
 | CODEOWNERS approval missing    | Request review from the owner of the touched path          |
 | Open review threads            | Resolve each with a fix or a reasoned reply                |

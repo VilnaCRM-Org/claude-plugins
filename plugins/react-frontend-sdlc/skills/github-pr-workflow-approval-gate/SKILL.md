@@ -1,6 +1,6 @@
 ---
 name: github-pr-workflow-approval-gate
-description: "Use when checks or workflow runs on a PR wait and never start or report: runs awaiting approval (action_required), or approving pending runs in bulk."
+description: "Use when checks or workflow runs on a PR wait and never start or report: runs awaiting approval (action_required) and who has to approve them."
 ---
 
 # GitHub PR workflow approval gate
@@ -22,14 +22,14 @@ the PR page says so plainly, which is what makes it a silent blocker.
 - Merge status is pending or blocked and no check is red.
 - A required check named in `ci.required_checks` is listed as expected but has never reported on
   this head.
-- Fresh commits were pushed to a PR branch and the runs need approving before triage is meaningful.
+- Fresh commits were pushed to a PR branch and the runs wait for approval before triage is meaningful.
 - Not for: a run that started and failed — that is a real failure, fix its cause.
 
 ## Applicability by repository shape
 
 - **React SPA shape** (feature modules under the source root, a bootable app, an aggregate CI
   target): yes — many required checks are `pull_request`-triggered, so an unapproved run withholds
-  the check entirely; the sweep below is repository-agnostic.
+  the check entirely; the listing below is repository-agnostic.
 - **Next.js app shape** (routed pages, no aggregate duplication gate): yes — as described.
 - **Component-library shape** (Storybook-first, no bootable app, published package): yes — as
   described.
@@ -43,41 +43,37 @@ the PR page says so plainly, which is what makes it a silent blocker.
    REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
    ```
 
-2. List the runs that are waiting, so you can see what is being withheld before approving anything.
+2. List the runs that are waiting, with branch, author and head, so a maintainer can see what is
+   being withheld.
 
    ```bash
    gh api --paginate "repos/$REPO/actions/runs?status=action_required&per_page=100" \
-     --jq '.workflow_runs[] | {id, name, head_branch}'
+     --jq '.workflow_runs[] | {name, head_branch, actor: .actor.login, head_sha, html_url}'
    ```
 
-3. Approve them.
+3. A maintainer approves each run on its page (`html_url`) after reading that pull request's diff.
+   Do not approve runs yourself and do not hand over a command that does: report the list and name
+   who has to act.
 
-   ```bash
-   gh api --paginate "repos/$REPO/actions/runs?status=action_required&per_page=100" \
-     --jq '.workflow_runs[].id' \
-   | xargs -I {} gh api -X POST "repos/$REPO/actions/runs/{}/approve"
-   ```
-
-4. Re-read the check status once the runs have started, and only then judge merge readiness. A run
-   approved a moment ago reports nothing yet, so an immediate re-check looks identical to the
-   blocked state you just cleared.
+4. Once the maintainer has approved and the runs have started, re-read the check status, and only
+   then judge merge readiness. A run approved a moment ago reports nothing yet, so an immediate
+   re-check looks identical to the blocked state.
 
 ## Why the state exists
 
 The approval requirement is a repository or organisation security setting, not a property of the
 workflow file — it exists so a pull request cannot make a repository's runners execute unreviewed
-code. Read the approval as "has anyone looked at this diff", and approve only after you have. Do not
+code. The approval means a person has looked at this diff. Do not
 try to route around it by changing a workflow's trigger away from `pull_request`; that would remove
 the check from the pull request, which is the opposite of what merge readiness needs.
 
 ## Common mistakes
 
 - Reading the checks tab and concluding the pipeline is green when the run never started.
-- Approving without looking at the branch and the diff first.
-- Approving once and forgetting: every push to the branch creates new runs that queue in the same
-  state, so sweep again after each significant push.
+- Treating one approval as final: every push to the branch can create new runs that queue in the
+  same state, so list again after each significant push.
 - Filtering the run list by workflow name and missing runs from workflows you did not expect to be
   triggered.
 - Listing runs without the `status` query parameter and without `--paginate` — one unfiltered page
   holds only the most recent runs of every status, so a busy repository's waiting runs are dropped
-  and the sweep reports a clean state it never checked.
+  and the listing reports a clean state it never checked.

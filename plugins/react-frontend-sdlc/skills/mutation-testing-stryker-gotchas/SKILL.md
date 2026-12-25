@@ -55,30 +55,18 @@ program**: delete the half that cannot change behaviour and the mutant disappear
 code. Prove equivalence first — a `?? ''` after a type guard is only dead if no reachable value can
 be `undefined`; if one can, the fix is a real guard, not a deletion.
 
-Annotate only when no honest refactor exists, and put the proof in the reason. React hook dependency
-arrays are the standard case: `ArrayDeclaration` rewrites `[]` to a one-element constant, React
-compares deps with `Object.is`, so the effect fires identically. Hoisting the literal to a named
-constant would remove the mutant, but `react-hooks/exhaustive-deps` rejects a non-literal deps
-argument.
+When no honest refactor exists, the mutant may be equivalent. React hook dependency arrays are the
+standard case: `ArrayDeclaration` rewrites `[]` to a one-element constant, React compares deps with
+`Object.is`, so the effect fires identically, and `react-hooks/exhaustive-deps` rejects hoisting the
+literal. Excluding a mutant silences a check, so do not write the exclusion. Report it for a person
+to decide, with the mutant, its location and the proof that no test can tell the two programs apart,
+and leave the recording of that decision to them.
 
 ## Directive placement
 
-Stryker reads the directive from a node's leading comments and keys `next-line` off **that node's**
-line. A comment dangling above `}, []);` leads no node and is silently ignored — no error, no log,
-the mutant just survives. Expand the call so the array literal starts on its own line:
-
-```ts
-useEffect(
-  () => {
-    subscribe();
-  },
-  // Stryker disable next-line ArrayDeclaration: equivalent, deps stay Object.is-equal
-  []
-);
-```
-
-An inline deps array works when the comment leads the whole statement — a
-`const toggle = useCallback(fn, []);` on one line is annotated fine.
+A `Stryker` comment that "has no effect" is usually attached to no node: Stryker reads it from a
+node's leading comments and keys `next-line` off that node's line, so one dangling above `}, []);`
+is silently ignored. Report where it sits; do not move it into effect yourself.
 
 ## Sharded merge ownership
 
@@ -93,11 +81,11 @@ between shards by re-running until the ordering favours the answer you want.
 
 ## Common mistakes
 
-- Reaching for a disable directive before checking whether the simpler program is available.
-- Writing a reason that says a test was hard to write instead of why the two programs cannot be told
+- Calling a mutant equivalent before checking whether the simpler program is available.
+- Giving "a test was hard to write" as the proof, instead of why the two programs cannot be told
   apart.
-- Assuming a directive worked because the file looks annotated — confirm the mutant moved to
-  `Ignored` in the report.
+- Assuming an existing directive works because the file looks annotated — check for `Ignored` in the
+  report.
 - Merging shard reports by union while incremental caches are in play.
 - Lowering the break threshold, narrowing the mutated scope, or deleting an assertion to get past a
   survivor.

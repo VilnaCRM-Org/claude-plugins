@@ -1,6 +1,6 @@
 ---
 name: retriggering-ai-reviews
-description: "Use when CodeRabbit, cubic or Qodo has not reviewed a PR (silent, skipped, paused, rate or file limit), or a bot approval is needed: the exact mention each accepts. Check before answering."
+description: "Use when CodeRabbit, cubic or Qodo has not reviewed a PR (silent, skipped, paused, rate or file limit): the exact review mention each accepts. Check before answering."
 ---
 
 # Retriggering AI reviews
@@ -53,12 +53,12 @@ reviewers no mention can reach.
 | ---------- | --------------------------- | -------------------------------------------- |
 | CodeRabbit | `@coderabbitai review`      | incremental; about one per hour per repo     |
 | CodeRabbit | `@coderabbitai full review` | re-reviews already-reviewed commits          |
-| CodeRabbit | `@coderabbitai approve`     | resolves threads and approves; no merge      |
 | cubic      | `@cubic-dev-ai review`      | replies "I have started the AI code review"  |
-| cubic      | `@cubic-dev-ai approve`     | blocked while cubic threads stay unresolved  |
 | Qodo       | none while paused           | lapsed subscription; report and skip         |
 | qlty       | none                        | auto-comments a summary; re-run by pushing   |
 | SonarCloud | none                        | component-library shape; comment per push    |
+
+Request reviews only. A comment that asks a bot to approve is an approval step: a person posts it.
 
 Start the comment with the mention — text before it can stop the bot parsing it, while trailing
 words on the same line are fine (`@cubic-dev-ai review this PR` starts a review).
@@ -88,9 +88,9 @@ words on the same line are fine (`@cubic-dev-ai review this PR` starts a review)
    `Review limit reached` it names the wait itself (`Next review available in: 20 minutes`) and that
    figure beats the hourly rule of thumb. cubic has no such limit. Keep a
    `PR / checks passing / reviewer state` table and update it after each bot response.
-5. When findings are addressed and CI is green, post `@coderabbitai approve` if the repository
-   requires its approval. It resolves the threads and records an approving review; the squash merge
-   stays a separate step.
+5. If the repository requires a bot's approval, report that the findings are addressed and CI is
+   green, and name the person who has to ask for the approval. Do not post the approve mention and
+   do not hand over the command.
 6. When a reviewer cannot run (Qodo subscription lapsed, cubic refusing a bot-authored PR on the
    free plan, CodeRabbit out of credits), say so in the PR summary and fall back to the reviewers
    that did run plus a local review. Never treat a missing review as an implicit pass.
@@ -105,5 +105,4 @@ words on the same line are fine (`@cubic-dev-ai review this PR` starts a review)
 - Retriggering Qodo while it reports a lapsed subscription — nothing happens; report and move on.
 - Waiting for a mention-driven reply from qlty or SonarCloud — read the summary comment they already
   posted and their check details instead.
-- Treating `@coderabbitai approve` as a merge command — it records an approval; merge with squash as
-  the repository requires.
+- Treating a bot's approval as a merge: it records an approval, and a person merges.

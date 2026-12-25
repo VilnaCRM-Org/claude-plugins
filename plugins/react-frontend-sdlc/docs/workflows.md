@@ -91,8 +91,9 @@ Counters:
   any checker exit code other than 0 and 1 of an existing record (not a transcription error) it escalates at the
   current round with only the checker's single `REVIEW_GATE_ERROR` line: no
   fix, reviewer re-run or new round; a human repairs the cause it names and runs
-  the gate again, and the record is never edited to pass. Such an exit of the
-  reuse check while no record exists for the head only means the round starts.
+  the gate again, and the record is never edited to pass. Only exit 2 of the
+  reuse check while no record exists for the head means the round starts; any
+  other code apart from 0 and 1 stops at once.
   The result carries the rendered `review_gate` table.
 - `wait` — one per 9-minute poll, or per resolver pass that found checks
   still pending, max 6 per head; resets when a push changes the head. A reviewer that acknowledged but never reviewed the
