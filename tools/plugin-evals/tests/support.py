@@ -25,6 +25,9 @@ import _cases  # isort: skip  # noqa: E402
 import _procs  # isort: skip  # noqa: E402
 import _runner  # isort: skip  # noqa: E402
 
+# The README tells people to export this; a test must not start their CLI.
+os.environ.pop(_runner.CLAUDE_VARIABLE, None)
+
 
 def load_coverage_cli():
     """coverage.py shares its name with the coverage package."""

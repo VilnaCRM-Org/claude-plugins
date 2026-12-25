@@ -1539,9 +1539,17 @@ class McpCheckTests(Base):
 class McpWiringTests(unittest.TestCase):
     """The plugin tree stays loadable and the explicit-context backend has no MCP."""
 
-    def test_the_tree_holds_no_hook_no_mcp_file_and_loads(self) -> None:
-        for name in ("hooks", ".mcp.json", ".lsp.json", "monitors"):
+    def test_the_tree_holds_one_safety_hook_no_mcp_file_and_loads(self) -> None:
+        for name in (".mcp.json", ".lsp.json", "monitors"):
             self.assertFalse((PLUGIN / name).exists(), name)
+        self.assertEqual(
+            (PLUGIN / "hooks/hooks.json").read_text(encoding="utf-8"),
+            agent_cli.SAFETY_HOOKS,
+        )
+        self.assertEqual(
+            {path.name for path in (PLUGIN / "hooks").iterdir()},
+            agent_cli.SAFETY_HOOK_FILES,
+        )
         root, _, components = agent_cli.plugin_context(PLUGIN, judge_snapshot=True)
         self.assertEqual(root, PLUGIN)
         self.assertTrue(components)

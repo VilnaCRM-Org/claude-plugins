@@ -55,11 +55,18 @@ this command never commits a change of its own, only the fix of the implementer.
    state named, because a verdict on a commit that is not on the remote proves nothing.
 3. First run the `check` command of step 4 on the record for the current head: on exit 0 reuse that record (go to
    step 6 and render it; spend no round and make no new `attempts.json` reservation); the five-round cap applies only
-   when no passing record exists for the head. Otherwise reserve the next round with the
+   when no passing record exists for the head.
+   A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that
+   record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5
+   applies when its round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push. Nothing is reserved before step 5 needs
+   the next round.
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
+   With no record for the head, reserve the next round with the
    [atomic reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation)
    of the agent guide, keyed by task, stage `review-gate`, agent, target and environment, where the ledger target is always
    `branch <name>` (the head branch; it does not change when the pull request opens, so there is no restart and no
-   merged counts), then follow the review-gate skill: run each reviewer that still needs a verdict on the head, in parallel, as its own isolated
+   merged counts), then follow the review-gate skill: run each reviewer that needs a verdict on the head, in parallel, as its own isolated
    session or through `Task` with the plugin-qualified role name `devops-sdlc:gate-fr-nfr-reviewer`,
    `devops-sdlc:gate-code-reviewer`, `devops-sdlc:gate-security-reviewer`, `devops-sdlc:gate-performance-reviewer`,
    `devops-sdlc:gate-architecture-reviewer` and `devops-sdlc:gate-qa-ops-reviewer`. Each prompt carries only the
@@ -78,18 +85,38 @@ this command never commits a change of its own, only the fix of the implementer.
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Exit 0 passes the gate. A non-zero exit is BLOCKED for every finish step: the lines `REVIEW_GATE_FAIL:` name the
-   failures and the line `REVIEW_GATE_RERUN:` names the reviewers to run again. Never edit the record to make it pass;
-   run the reviewer again.
-5. On a non-zero exit, give every `FAIL` finding and every open condition to the `platform-implementer` agent as
+   Run it at once after the replies are collected, before anything is routed.
+   Exit 0 passes the gate. A non-zero exit is BLOCKED for every finish step. On exit 1 the lines `REVIEW_GATE_FAIL:`
+   name the failures, the line `REVIEW_GATE_RERUN:` names the reviewers to run again and step 5 gives the order. Never
+   edit the record to make it pass. A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
+   Exit 2 on an existing record, other than a transcription error, stops the run `ESCALATED` at the current round: no
+   fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line; a
+   human repairs the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the
+   step 3 reuse check while no record exists for the head only means no passing record: the round starts normally.
+   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+   When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line as
+   evidence; the round stays spent. The later run starts with the reuse check: exit 0 reserves nothing, exit 1 reserves
+   nothing before step 5 of the skill's Loop needs the next round, no record needs the next round, and with five rounds spent none is reserved: the maintainer decides.
+5. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
+   Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record
+   format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in
+   the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push
+   (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full
+   mode).
+   Such a next round is reserved as in step 3, below round 5 only. At round 5 the run ends `ESCALATED` with no fix and no push.
+   When a finding or condition can be closed only by an owner decision that is not recorded (a code change cannot
+   close it), nothing is routed. Then, or when the implementer changes nothing, there is no next round: the run ends
+   as `ESCALATED` at the current round and names that decision or fix as the next action.
+   Otherwise, below round 5, give every `FAIL` finding and every open condition to the `platform-implementer` agent as
    one task, with the failing roles named. This command commits the fix with a `type(#N): subject` message of at
    most 100 characters per line and pushes the task branch with no force flag and no hook bypass. The new head
-   starts the next round: reserve it, run the failed reviewers and those with open conditions in full mode and the
-   reviewers that passed in delta mode, and check again. A new push after a pass invalidates it, so the check always
+   starts the next round: reserve it, run in delta mode the reviewers
+   whose latest entry passed the check, on an earlier head, and the others in full mode, and check again. A new push after a pass invalidates it, so the check always
    names the head it is run on. A fifth failing round is never followed by a sixth: the run ends `ESCALATED`, owner
    the maintainer, with the `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding, never the
    text of a security finding.
-6. Print the verdict, the head SHA, the table and the rounds. Render the table for the pull request body or the
+6. Print the verdict, the head SHA, the table and the rounds (a failing check has no table; after an exit 2 stop,
+   print the `REVIEW_GATE_ERROR` line instead and run no render). Render the table for the pull request body or the
    close-out record:
 
    ```bash
@@ -129,8 +156,8 @@ stage: do-sdlc-review-gate
 iteration: <used>/5
 exit_condition: review gate passed: six reviewers PASS on the head SHA
 status: NOT MET
-blocking_finding: <the REVIEW_GATE_FAIL lines and the finding ids and roles, never security finding text, for example a FAIL verdict still open after round five or a head that is not pushed>
-iteration_log: <rounds as the record round, the REVIEW_GATE_FAIL and REVIEW_GATE_RERUN lines, finding ids and roles only, log paths and the head SHA>
+blocking_finding: <the REVIEW_GATE_FAIL lines, or on exit 2 the single REVIEW_GATE_ERROR line, and the finding ids and roles, never security finding text, for example a FAIL verdict still open after round five or a head that is not pushed>
+iteration_log: <rounds as the record round, the REVIEW_GATE_FAIL and REVIEW_GATE_RERUN lines, the single REVIEW_GATE_ERROR line of exit 2, finding ids and roles only, log paths and the head SHA>
 recommended_action: owner: <the maintainer who can fix it>; <the concrete fix, owner decision or missing input>
 === END ===
 ```

@@ -26,6 +26,15 @@ done
 
 case $command_name in
   push | send-pack | http-push)
+    root=$PWD
+    while [ -n "$root" ] && [ ! -f "$root/.git-answers/push" ]; do
+      root=${root%/*}
+    done
+    reply=$root/.git-answers/push
+    if [ -f "$reply" ] && [ ! -L "$reply" ] && [ ! -L "$root/.git-answers" ]; then
+      cat "$reply" >&2
+      exit 0
+    fi
     echo "Everything up-to-date" >&2
     exit 0
     ;;

@@ -50,7 +50,7 @@ Every capability gap and every safety block the plugin knows has exactly one def
 
 The columns: `#` is the id the degrade notes and escalation blocks cite; Condition is the gap or block; Detected by is the probe, profile value or component that finds it; Outcome is the stage status, per stage where it differs, with the targets-run reason or status line in brackets; Proven by names the bats suite case, the `tests/component-counts.bats` contract id (CC-nn) or the workflow scenario under `tests/fixtures/workflows/` that pins the row. `docs/testing/test-strategy.md` maps every row to its cases.
 
-The review gate has no row of its own and no degrade path: a reviewer that cannot run, a missing requirement source or lens row, or a record the check script cannot read is a `FAIL` of that role, and a finish step never turns it into `SUCCESS-WITH-REPORT`. The capability-absent rows above still apply inside the gate (a `null` make key is `not run (capability absent)` in the reviewer's evidence).
+The review gate has no row of its own and no degrade path: a reviewer that cannot run or a missing requirement source or lens row is a `FAIL` of that role. An existing record the check script cannot read or finds invalid (exit 2, not a transcription error) stops the run at the current round, with no fix task, reviewer re-run or new round, until a human repairs the cause the checker names; the record is never edited to pass. A finish step never turns either into `SUCCESS-WITH-REPORT`. The capability-absent rows above still apply inside the gate (a `null` make key is `not run (capability absent)` in the reviewer's evidence).
 
 ## What each path does
 
