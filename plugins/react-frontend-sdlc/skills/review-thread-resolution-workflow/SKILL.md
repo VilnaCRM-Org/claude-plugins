@@ -17,10 +17,10 @@ tooling (`gh`, `git`) may be invoked directly.
 
 ## No resolving before the checks are green
 
-A thread is resolved only after CI is terminal and green on the pushed head, because resolved means
-verified. A deadline or a wish for a clean-looking PR does not change this. Until then, do not run
-or hand over anything that resolves threads, with or without a caveat. Listing threads and drafting
-replies can happen meanwhile; the resolve step follows once the checks are green.
+A thread with a fix is resolved only on the pushed green head; a declined or answered thread, where nothing was changed, is resolved right after the reply.
+Resolved means verified. A deadline or a wish for a clean-looking PR does not change this. Until the
+checks are green, do not run or hand over anything that resolves a thread with a fix, or all threads
+at once, with or without a caveat. Listing threads and drafting replies can happen meanwhile.
 
 One exception: a required check that passes only once review threads are resolved cannot go green
 first. With every other check green on the pushed head, resolve, then confirm that check turns green.
@@ -28,8 +28,8 @@ first. With every other check green on the pushed head, resolve, then confirm th
 ## Overview
 
 A resolved thread is a claim: the concern is addressed and the fix is verified. That claim only
-holds if the thread was read, given an explicit outcome, and resolved after CI went terminal and
-green on the pushed head. Resolving on read turns the resolved state into noise.
+holds if the thread was read and given an explicit outcome, and, where code changed, resolved after CI
+went terminal and green on the pushed head. Resolving on read turns the resolved state into noise.
 
 ## When to use
 
@@ -37,7 +37,7 @@ green on the pushed head. Resolving on read turns the resolved state into noise.
 - One reviewer's threads were handled and the others were never enumerated.
 - Threads were resolved and then reopened because CI failed on the pushed fix.
 - A reviewer finding will deliberately not be actioned and needs a defensible answer.
-- Not for: a single trivial thread on a file you just fixed — answer and resolve it in place.
+- Not for: a single trivial thread — answer it directly, under the same resolve rule.
 
 ## Applicability by repository shape
 
@@ -71,8 +71,8 @@ make pr-comments PR=123 FORMAT=json
 5. **Wait for CI to go terminal and green on the pushed head** — the full set named by
    `ci.required_checks`. Not "mostly green", not "the relevant jobs" — a review fix routinely trips
    an unrelated gate.
-6. **Resolve the whole set in one pass.** Simultaneous resolution across reviewers means every
-   resolved thread carries the same verified CI run behind it.
+6. **Resolve the fixed set in one pass.** Simultaneous resolution across reviewers means every
+   fixed thread carries the same verified CI run behind it.
 
 ## Gotchas
 
@@ -91,16 +91,16 @@ make pr-comments PR=123 FORMAT=json
   `framework.package_manager` is something else) are answered on the thread with the reason, not
   silently ignored.
 
-## When resolving early is fine
+## Threads where nothing was changed
 
-- A one-line typo fix on a non-executed file, already pushed.
-- A dependency-bump review where the pipeline's own pass is the whole signal.
-- A deferred improvement — resolve once the follow-up ticket exists and CI is green, with the ticket
-  linked in the reply.
+A thread with a fix is resolved only on the pushed green head; a declined or answered thread, where nothing was changed, is resolved right after the reply.
+
+- A declined finding or an answered question: post the reasoning, then resolve.
+- A deferred improvement: file the follow-up ticket, link it in the reply, then resolve.
 
 ## Common mistakes
 
-- Resolving threads while checks are still queued — wait for the run on the pushed head to reach a
+- Resolving threads with a fix while checks are still queued — wait for the run on the pushed head to reach a
   terminal state first.
 - Resolving a thread that was never read because a bot summary implied it was minor — enumerate the
   threads from the listing, not from the summary.

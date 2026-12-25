@@ -87,7 +87,9 @@ other missing external capability degrades with a report instead of failing
    (governance-protected), never softening a workflow. The agent runs NO
    git and returns exactly one of its four contract statuses
    (`ALL-GREEN | FIXES-READY | SKIPPED-NO-CI | BLOCKED`); handle each
-   with a bounded outcome:
+   with a bounded outcome. A required check that passes only once review
+   threads are resolved is not a red check for this loop: do not dispatch
+   `ci-fixer` for it alone; it is confirmed green after step 4 resolves.
 
    - `ALL-GREEN` — nothing to fix; the CI half of the exit condition is
      satisfied. Leave counter A as-is and continue to step 3.
@@ -158,11 +160,8 @@ other missing external capability degrades with a report instead of failing
    ```
 
    For every unresolved thread the agent applies a working-tree code fix
-   OR posts a reasoned reply (via `gh`) — never a silent dismissal. A
-   fixed thread stays unresolved until its fix is pushed and the checks are
-   green on that head; the next pass of this same loop resolves it. An
-   answered or declined thread follows the
-   `review-thread-resolution-workflow` skill. The agent runs NO git: code fixes land in
+   OR posts a reasoned reply (via `gh`) — never a silent dismissal. A thread with a fix is resolved only on the pushed green head; a declined or answered thread, where nothing was changed, is resolved right after the reply.
+   The next pass of this same loop resolves a fixed thread. The agent runs NO git: code fixes land in
    the working tree and its report flags `push required: yes`. When it
    returns with `push required: yes`, THE COMMAND commits the code fixes
    and pushes (replies are already posted by the agent via `gh` and need
@@ -250,7 +249,7 @@ other missing external capability degrades with a report instead of failing
    it to the PR body as below and spend no round.
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
    A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
-   On any checker exit code other than 0 and 1 while a record file exists for the head, stop as the error-exit rule
+   On any checker exit code other than 0 and 1 while a record file exists for the head, stop as the exit 2 rule
    below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    The 5-round cap applies only when no passing record exists for the head, and only to starting a round.
    With no record for the head, run the [review-gate skill](../skills/review-gate/SKILL.md)

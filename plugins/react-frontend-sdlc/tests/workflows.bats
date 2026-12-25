@@ -665,3 +665,25 @@ snap() {
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.result == "ESCALATED" and .result.counters.fix == 1 and (.result.escalation | contains("wait budget exhausted with checks still pending: e2e"))'
 }
+
+@test "pr-until-green: the last fix round still gets its resolve passes while checks are pending" {
+  local red; red="$(snap aaaa111 red 1)"
+  pug_snapshots "[$red,$red,$red,$red,$red,$(snap bbbb222 pending 1),$(snap bbbb222 pending 1)]"
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 5 and ([.calls[] | select(.label == "pr-comment-resolver resolve 5/5")] | length == 2)'
+}
+
+@test "pr-until-green: a check red after the push goes to ci-fixer, then the threads are resolved" {
+  pug_snapshots "[$(snap aaaa111 red 1),$(snap bbbb222 red 1),$(snap cccc333 pending 1)]"
+  echo "$output" | jq -e '.result.counters.fix == 2 and ([.calls[].label] | index("ci-fixer 2/5") < index("pr-comment-resolver resolve 2/5"))'
+}
+
+@test "pr-until-green: a check that waits for resolved threads does not hold back the resolve pass" {
+  local gate
+  gate="$(snap bbbb222 red 1 | jq -c '.ci.failing = ["threads resolved"]')"
+  jq --argjson g "$gate" "$PUG_ONE_PUSH"' | .replies[0].reply |= ([($g | .head = "aaaa111"), $g] + .[1:])
+    | (.replies[] | select(.match == "^ci-fixer") | .reply) = {status: "ALL-GREEN", thread_gated: ["threads resolved"]}' \
+    "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/gated.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/gated.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1 and ([.calls[] | select(.label | startswith("ci-fixer"))] | length == 1) and ([.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 1)'
+}

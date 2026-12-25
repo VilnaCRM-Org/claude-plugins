@@ -168,6 +168,7 @@ const CI_SCHEMA = {
     status: { type: 'string', enum: ['ALL-GREEN', 'FIXES-READY', 'SKIPPED-NO-CI', 'BLOCKED'] },
     summary: { type: 'string' },
     blocking_finding: { type: ['string', 'null'] },
+    thread_gated: { type: 'array', items: { type: 'string' } },
   },
 }
 
@@ -193,13 +194,13 @@ const PUBLISH_SCHEMA = {
   },
 }
 
-function ciFixPrompt(state, iteration) {
+function ciFixPrompt(state, iteration, failing) {
   return [
     `ci_fix iteration ${iteration}/${OPTS.maxFixRounds} on PR #${state.pr} (${state.url || ''}).`,
-    `Failing checks reported by the sensor: ${(state.ci?.failing || []).join(', ') || '(re-read with gh pr checks)'}.`,
+    `Failing checks reported by the sensor: ${failing.join(', ') || '(re-read with gh pr checks)'}.`,
     'Follow your agent contract: poll `gh pr checks`, read the failure logs, fix the ROOT CAUSE in the working tree,',
     'verify locally through the profile make map, run no git, never suppress a finding or soften a check.',
-    'A check that passes only once review threads are resolved is not yours to fix: do not return BLOCKED for it.',
+    'A check that passes only once review threads are resolved is not yours to fix and is not BLOCKED: name it in thread_gated, and when no other check is red return ALL-GREEN.',
     'Return the contract status (ALL-GREEN | FIXES-READY | SKIPPED-NO-CI | BLOCKED) with a one-paragraph summary as the structured output.',
   ].join('\n')
 }
@@ -260,7 +261,7 @@ function reviewGatePrompt(state, used) {
     `review_gate on PR #${state.pr} (${state.url || ''}), head ${state.head}. Rounds already used for this PR: ${used}/${REVIEW_GATE_MAX_ROUNDS}. The next record has round ${next}.`,
     `Reuse first: before computing or reserving any round, run the checker on the record for the current head:`,
     `  ${CHECKER} check --record ${RECORD} --head "$(git rev-parse HEAD)"`,
-    `A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent. On exit 0 reuse that record: render the table, spend no round, and return result PASS with rounds = that record's round (even when it is round ${REVIEW_GATE_MAX_ROUNDS}). A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill\'s Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push. With that record run no reviewer first: go on at the On exit 1 line below. On any exit code other than 0 and 1 while a record file exists for this head, run no reviewer and stop as the error-exit rule below says, with rounds = the highest round you can read from the records (at least 1). The ${REVIEW_GATE_MAX_ROUNDS}-round cap applies only when no passing record exists for the head, and only to starting a round.`,
+    `A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent. On exit 0 reuse that record: render the table, spend no round, and return result PASS with rounds = that record's round (even when it is round ${REVIEW_GATE_MAX_ROUNDS}). A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill\'s Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push. With that record run no reviewer first: go on at the On exit 1 line below. On any exit code other than 0 and 1 while a record file exists for this head, run no reviewer and stop as the exit 2 rule below says, with rounds = the highest round you can read from the records (at least 1). The ${REVIEW_GATE_MAX_ROUNDS}-round cap applies only when no passing record exists for the head, and only to starting a round.`,
     `Target identity: once a PR exists the target is "PR #${state.pr}"; rounds recorded earlier for "branch <name>" (this branch before the PR existed) count toward "PR #${state.pr}", so next = the highest round across both targets + 1.`,
     `Outer re-runs: this workflow may be a re-run, so read the records under "$(git rev-parse --git-dir)/review-gate/" whose target is "PR #${state.pr}" or "branch <name>"; the rounds used are the higher of ${used} and the highest record round, the .rejected files of the head or its ancestors included (review-gate skill, Rounds; in the first round after a rejected record every reviewer runs full). Use that number for the next round (highest + 1). When it is already ${REVIEW_GATE_MAX_ROUNDS} and there is no record for the head, do not start a round: return result BLOCKED with rounds ${REVIEW_GATE_MAX_ROUNDS} and check_exit 1.`,
     `Round rule: the PR gets ${REVIEW_GATE_MAX_ROUNDS} rounds in total, counted by the record's round (records whose target is "PR #${state.pr}", plus earlier "branch <name>" records). A new head never resets the count. Never start round ${REVIEW_GATE_MAX_ROUNDS + 1}; a failing round ${REVIEW_GATE_MAX_ROUNDS} ends BLOCKED.`,
@@ -279,7 +280,7 @@ function reviewGatePrompt(state, used) {
     `Take the PR body with \`gh pr view ${state.pr} --json body --jq .body\`, replace its "## Review gate" section (up to the next "## " heading) with "## Review gate" plus the rendered table, or append that section when none exists, and save it with \`gh pr edit ${state.pr} --body-file <file>\`. Never put anything but the rendered table in the section.`,
     'Return result PASS only when the check exits 0, the table is non-empty and the body was updated (body_updated true); otherwise BLOCKED. Return head = `git rev-parse HEAD`, rounds = the round of the last record written, check_exit = the check exit code and table = the rendered Markdown.',
     'Run the checker with $P expanded to the absolute plugin root in the command text (python3 "<absolute plugin root>/skills/review-gate/scripts/review_gate_check.py" …), never a shell variable, so the call matches the path-scoped allow rule.',
-    'Error-exit rule. Any exit code of the check other than 0 and 1 (2, or a crash), the reuse check included, unless it comes from a transcription error or is the reuse check while no record file exists for the head (then the round starts normally) → stop at once (no fix, reviewer re-run or new round) and return result BLOCKED with check_exit = the exit code the check really returned, finding_ids empty, rounds = the round you just ran, or, when the reuse check stopped the run, the highest round you can read from the records (at least 1) and failing = the single REVIEW_GATE_ERROR line of its stderr, verbatim (empty when there is none).',
+    'Exit 2 rule. Any exit code of the check other than 0 and 1 (2, or a crash), the reuse check included, unless it comes from a transcription error or is the reuse check while no record file exists for the head (then the round starts normally) → stop at once (no fix, reviewer re-run or new round) and return result BLOCKED with check_exit = the exit code the check really returned, finding_ids empty, rounds = the round you just ran, or, when the reuse check stopped the run, the highest round you can read from the records (at least 1) and failing = the single REVIEW_GATE_ERROR line of its stderr, verbatim (empty when there is none).',
     'Private detail: `failing` carries only the REVIEW_GATE_FAIL lines or that REVIEW_GATE_ERROR line, `finding_ids` only finding ids with their role (for example "security:S2"). Never return, log or post a security finding text; the implementer reads detail from the local record. Never edit the record to make it pass.',
   ].join('\n')
 }
@@ -515,6 +516,12 @@ async function runGate() {
 
 let requestsForHead = 0
 let awaitingResolve = false
+// Checks ci-fixer named as passing only once threads are resolved. While threads
+// are open they neither block the resolve pass nor count as something to wait for.
+const threadGated = new Set()
+const withoutGated = (s, names) => ((s.unresolved?.total || 0) > 0 ? (names || []).filter((n) => !threadGated.has(n)) : names || [])
+const failingNow = (s) => withoutGated(s, s.ci?.failing)
+const pendingNow = (s) => withoutGated(s, s.ci?.pending)
 let passedGate = null
 let lastHead = null
 
@@ -551,20 +558,20 @@ while (true) {
   }
 
   if (state.verdict === 'FIX') {
-    if (counters.fix >= OPTS.maxFixRounds && !(awaitingResolve && !(state.ci?.failing || []).length)) {
+    if (counters.fix >= OPTS.maxFixRounds && !(awaitingResolve && !failingNow(state).length)) {
       return report('ESCALATED', {
         escalation: escalation(`fix budget exhausted with: ${state.next}`, 'inspect the remaining failing checks and threads by hand, then re-run'),
       })
     }
     // A resolve pass (after a push, or while checks are still pending) spends no
     // fix round. It is bounded: one per counted push, else one wait each.
-    const resolveOnly = awaitingResolve && !(state.ci?.failing || []).length
+    const resolveOnly = awaitingResolve && !failingNow(state).length
     awaitingResolve = false
     if (!resolveOnly) counters.fix += 1
     phase('Fix')
     const changes = []
-    if ((state.ci?.failing || []).length) {
-      const ci = await agent(ciFixPrompt(state, counters.fix), {
+    if (failingNow(state).length) {
+      const ci = await agent(ciFixPrompt(state, counters.fix, failingNow(state)), {
         label: `ci-fixer ${counters.fix}/${OPTS.maxFixRounds}`,
         phase: 'Fix',
         agentType: 'react-frontend-sdlc:ci-fixer',
@@ -577,6 +584,7 @@ while (true) {
       }
       if (ci.status === 'SKIPPED-NO-CI') degradeNotes.add('CI stage skipped: the PR reports no checks')
       if (ci.status === 'FIXES-READY') changes.push('CI fixes')
+      for (const n of ci.thread_gated || []) threadGated.add(n)
       note(`ci-fixer → ${ci.status}`)
     }
     if ((state.unresolved?.total || 0) > 0) {
@@ -597,13 +605,13 @@ while (true) {
       note('nothing to publish; re-reading state')
     }
     state = await snapshot(0)
-    if (!(state.ci?.failing || []).length && (state.unresolved?.total || 0) > 0) {
+    if (!failingNow(state).length && (state.unresolved?.total || 0) > 0) {
       if (changes.length) {
         awaitingResolve = !resolveOnly
-      } else if (state.ci?.status === 'pending') {
+      } else if (pendingNow(state).length) {
         counters.wait += 1
         if (counters.wait > OPTS.maxWaitRounds) {
-          return report('ESCALATED', { escalation: escalation(`wait budget exhausted with checks still pending: ${(state.ci.pending || []).join(', ')}`, 'find out why the checks do not finish, then re-run') })
+          return report('ESCALATED', { escalation: escalation(`wait budget exhausted with checks still pending: ${pendingNow(state).join(', ')}`, 'find out why the checks do not finish, then re-run') })
         }
         awaitingResolve = true
       }

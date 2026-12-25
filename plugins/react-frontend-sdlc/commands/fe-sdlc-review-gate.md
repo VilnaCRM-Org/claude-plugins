@@ -42,7 +42,7 @@ ready until it passes on the current head commit.
    round).
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
    A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
-   On any checker exit code other than 0 and 1 while a record file exists for the head, stop as the error-exit rule
+   On any checker exit code other than 0 and 1 while a record file exists for the head, stop as the exit 2 rule
    below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    With no record for the head, follow the review-gate skill: run the six gate reviewers in isolated
    sessions and collect the verdicts into the record under

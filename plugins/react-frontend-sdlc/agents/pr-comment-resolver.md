@@ -67,8 +67,7 @@ re-measured by script output, never by memory of what was handled.
   2. **Reply** — the comment is wrong, out of scope, or already
      addressed: post a reasoned reply via `gh` explaining WHY, citing
      `file:line` evidence from the current tree, then resolve the
-     thread as the `review-thread-resolution-workflow` skill says; nothing
-     was fixed, so it adds no wait of its own.
+     thread. A thread with a fix is resolved only on the pushed green head; a declined or answered thread, where nothing was changed, is resolved right after the reply.
   3. **Blocked** — neither a fix nor a reply was possible this pass
      (e.g. a `gh` call still failing after its one retry — see Degrade
      paths): record the thread as `blocked` in the report with the raw
@@ -77,7 +76,7 @@ re-measured by script output, never by memory of what was handled.
   reply, never reply with bare acknowledgments ("done", "ack",
   "will fix"), never delete, hide, or minimize comments. Silent
   dismissal in any form is a contract violation.
-- **Resolving a fixed thread.** A thread that already carries your fix
+- **Resolving a fixed thread.** A thread with a fix is resolved only on the pushed green head; a declined or answered thread, where nothing was changed, is resolved right after the reply. A thread that already carries your fix
   reply was pushed by the dispatcher before this dispatch. Read
   `gh pr checks <n>` on the current head, waiting at most 540 s while
   checks are pending: all green → resolve it; red or still pending →

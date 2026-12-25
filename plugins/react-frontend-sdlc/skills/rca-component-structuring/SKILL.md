@@ -5,6 +5,9 @@ description: "Use when writing a new or growing React component, so it passes ru
 
 # RCA-compliant component structuring
 
+The metrics to stay under are `lloc_file`, `lloc_function`, `nargs_function`,
+`nom_functions_file`, `cyclomatic` and `halstead_volume`.
+
 ## Profile keys consumed
 
 - `make.lint_metrics`

@@ -1,6 +1,6 @@
 ---
 name: test-discovery-contract
-description: Use when a test file exists but never runs, or you want a check that every written test is picked up by Jest or Playwright.
+description: Use when a test file exists but never runs, or you want a check that every written test is discovered by a runner.
 ---
 
 # Test discovery contract

@@ -123,7 +123,7 @@ the new head before the report. The gate has 5 rounds per PR in total, counted
 by the record's `round` and never reset by a new head; round 6 is never
 started, and a failing round 5 escalates. Before computing a new round, `check`
 the record for the current head: on exit 0 reuse it (render the table, spend no
-round); on any checker exit code other than 0 and 1 while a record file exists for the head, stop as the error-exit
+round); on any checker exit code other than 0 and 1 while a record file exists for the head, stop as the exit 2
 rule above says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter. The cap applies only when no passing record
 exists for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push. The
 target is `PR #<n>` once a PR exists, else `branch <name>`; `branch <name>`

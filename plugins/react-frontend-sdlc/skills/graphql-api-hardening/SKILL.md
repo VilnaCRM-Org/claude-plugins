@@ -5,6 +5,9 @@ description: "Use when editing the Apollo mock or GraphQL resolvers, error forma
 
 # GraphQL API hardening
 
+The usual touch points are `formatError`, `validationRules`, `parseOptions` and
+`includeStacktraceInErrorResponses` in the Apollo Server setup.
+
 ## Profile keys consumed
 
 - `make.test_unit_server`

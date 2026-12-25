@@ -80,7 +80,8 @@ against a make target that has since been split or renamed.
    conditions, and token scoping. Reject findings that assume a toolchain the repository does not
    use — always check the installer declared by `framework.package_manager` before accepting a
    finding that names a different one — and record the reason on the thread so it stands as
-   evidence. Resolve each thread as its change lands.
+   evidence.
+   A thread with a fix is resolved only on the pushed green head; a declined or answered thread, where nothing was changed, is resolved right after the reply.
 
 ## Verification
 
