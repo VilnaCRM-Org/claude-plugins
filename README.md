@@ -7,6 +7,7 @@ Claude Code plugin marketplace for VilnaCRM engineering automation.
 ```bash
 claude plugin marketplace add VilnaCRM-Org/claude-plugins
 claude plugin install php-backend-sdlc@vilnacrm-plugins
+claude plugin install react-frontend-sdlc@vilnacrm-plugins
 claude plugin install rust-backend-sdlc@vilnacrm-plugins
 claude plugin install devops-sdlc@vilnacrm-plugins
 ```
@@ -26,8 +27,10 @@ claude plugin install devops-sdlc@vilnacrm-plugins
 .claude-plugin/marketplace.json   # marketplace manifest
 plugins/<name>/                   # one directory per plugin
 shared/review-gate/               # single source of the shared reviewer gate
+shared/safety-rules/              # single source of the safety rules of three plugins
 tools/                            # repository tooling (ci, plugin-evals, plugin-quality, review-gate, security-audit-validation)
 docs/superpowers/specs/           # design documents
+specs/autonomous/                 # planning artifacts and specifications, one directory per effort
 ```
 
 ## Contributing
@@ -36,6 +39,7 @@ Plugins follow the [Claude Code plugin format](https://docs.claude.com/en/docs/c
 `.claude-plugin/plugin.json` plus `commands/`, `agents/`, `skills/`, `hooks/`, `scripts/`.
 Open an issue before submitting a new plugin or a major change.
 The shared reviewer gate lives in `shared/review-gate/`: edit it there and run `python3 tools/review-gate/sync.py --write` instead of editing a plugin's copy.
+The safety rules that the rust, devops and php plugins add to every session live in `shared/safety-rules/` and are synced the same way.
 
 ## Plugin evals
 

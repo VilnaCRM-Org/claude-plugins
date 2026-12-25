@@ -1,5 +1,8 @@
 import json
+import os
 import pathlib
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -210,6 +213,20 @@ class ProcessTest(support.RepoTest):
             with self.assertRaisesRegex(_cases.EvalError, "written or entered"):
                 _runner.workspace_tmpdir(env)
         asked.assert_called_once_with(str(path), _runner.os.W_OK | _runner.os.X_OK)
+
+    def test_an_exported_cli_does_not_reach_the_tests(self):
+        code = (
+            "import os, support; print(os.environ.get(support._runner.CLAUDE_VARIABLE))"
+        )
+        done = subprocess.run(  # nosec B603
+            [sys.executable, "-c", code],
+            cwd=pathlib.Path(__file__).parent,
+            env={**os.environ, _runner.CLAUDE_VARIABLE: str(self.root / "recorder")},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(done.stdout, "None\n")
 
     def test_the_real_limits(self):
         socket = "/claude-eval-XXXXXX/tmp/claude-socks-0123456789abcdef.sock"

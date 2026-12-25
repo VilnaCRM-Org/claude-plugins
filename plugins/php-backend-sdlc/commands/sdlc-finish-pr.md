@@ -139,20 +139,27 @@ report instead of failing (NFR-4).
    pushed and both loops have exited, run the
    [review-gate skill](../skills/review-gate/SKILL.md) on the PR head
    (six isolated reviewers: FR/NFR, code, security, performance,
-   architecture, QA/ops). Route every `FAIL` finding and open condition
+   architecture, QA/ops). Run the check below before anything is routed
+   and, only on exit 1 in the order given there, route every `FAIL` finding and open condition
    to `php-implementer`; this command commits and pushes the fix, then
    re-polls `gh pr checks` once (re-enter counter A if it regressed and
    has budget) and re-runs the gate on the new head. Each gate round is
    one iteration of counter C (`review_gate iteration <c>/5`). C is the
    `round` of the records for this PR (`target` `PR #<n>`) under
    `$(git rev-parse --git-dir)/review-gate/`: the next round is the highest
-   existing `round` plus one (1 when none), counting rounds recorded for
+   existing `round`, `.rejected` files of the head or its ancestors included
+   (review-gate skill, Rounds), plus one (1 when none), counting rounds recorded for
    `branch <name>` before the PR existed toward `PR #<n>` (highest across
    both targets, plus one). Reuse first: before computing or reserving a
    round, run the checker `check` command below on the record for the
    current head; on exit 0 reuse that record (render it, spend no round,
-   and do not touch C). The 5-round cap applies only when no passing
-   record exists for the head. C is never reset by a new head
+   and do not touch C).
+   A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
+   The 5-round cap applies only when no passing
+   record exists for the head, and only to starting a round. C is never reset by a new head
    or a new invocation, and after a failing round 5 the run is BLOCKED —
    never start round 6. Write each record with `plugin`
    `php-backend-sdlc`, that `target` and `round`, a `mode` per reviewer and
@@ -164,10 +171,30 @@ report instead of failing (NFR-4).
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Non-zero exit is BLOCKED: escalate with
-   `blocking_finding: review-gate BLOCKED — <failing roles>` (only
-   `REVIEW_GATE_FAIL` lines and finding ids and roles, never security
-   finding text). A push after
+   Run it at once after the replies are collected, before anything is routed.
+   Non-zero exit is BLOCKED. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
+   Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full mode).
+   Otherwise, with rounds of C left, route the
+   findings and re-run the gate as above; when the failing round is round 5,
+   escalate with `blocking_finding: review-gate BLOCKED — <failing roles>`, with no
+   fix and no push.
+   When a finding or condition can be closed only by an owner decision that is
+   not recorded (a code change cannot close it), nothing is routed. Then, or
+   when the implementer changes nothing, there is no next round: the run ends
+   as `BLOCKED` at the current round and names that decision or fix as the
+   next action.
+   Exit 2 on an existing
+   record escalates at the current round of C, with no fix task,
+   reviewer re-run or new round: `blocking_finding` is the checker's single
+   `REVIEW_GATE_ERROR` line; a human repairs the cause it names and runs the
+   gate again, and the record is never edited to pass. The exit 2 of the reuse
+   check while no record exists for the head only means no passing record: the
+   round starts normally. Escalation text carries only `REVIEW_GATE_FAIL`
+   lines, that `REVIEW_GATE_ERROR` line and finding ids and roles, never
+   security finding text.
+   A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
+   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+   A push after
    the gate invalidates it (the head changed), so any later push reruns
    the gate. On exit 0, refresh the PR description with `gh pr edit`,
    appending the output of `review_gate_check.py render --record
@@ -185,7 +212,8 @@ report instead of failing (NFR-4).
    degrade path was taken, the status is SUCCESS-WITH-REPORT and the
    summary lists every degrade note. Always print: PR URL, checks
    state, unresolved count, counters used (`A <a>/5`, `B <b>/5`, `C <c>/5`),
-   the review-gate table, degrade notes.
+   the review-gate table (a failing check has none; after an exit 2 stop, the
+   `REVIEW_GATE_ERROR` line instead), degrade notes.
 
 ## Loop & exit condition
 
@@ -210,8 +238,9 @@ for this PR, so a rerun resumes it.
 ## Failure escalation
 
 Escalate — emit the canonical report and stop — on ANY of: any
-counter breaching (A, B or C); a non-zero `review_gate_check.py check`
-at the end of counter C; a step-1 PR-state/create blocking finding (merged,
+counter breaching (A, B or C); an exit 1 of `review_gate_check.py check`
+at the end of counter C, or an exit 2 of it on an existing record at any
+round (both after any transcription correction); a step-1 PR-state/create blocking finding (merged,
 closed, or `gh pr create` failure); or a `ci-fixer` `BLOCKED` return in
 step 2. The escalation is identical in form for every case; the
 `blocking_finding` line names the cause, and the `iteration` line
@@ -223,7 +252,7 @@ pre-loop step-1/step-2 block):
 stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/5
 exit_condition: CI green + 0 unresolved AI review comments + review gate PASS
 status: NOT MET
-blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "review-gate BLOCKED — <failing roles>">
+blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "review-gate BLOCKED — <failing roles>", OR on review-gate exit 2 the single REVIEW_GATE_ERROR line>
 iteration_log: <one line per iteration, all counters>
 recommended_action: <human next step>
 === END ===

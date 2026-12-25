@@ -77,9 +77,9 @@ Counters:
   changes it). It is the record's `round` for target `PR #<n>`, carried across
   every outer run and never reset by a new head; round 6 is never started. A
   `READY` snapshot is not SUCCESS: the workflow runs the review gate on that
-  head, which continues at the next round. Reviewers that passed the previous
-  head re-run in `delta` mode (`reviewed_commit..head`), failed or
-  open-condition ones in `full` mode. On PASS the gate step renders the table
+  head, which continues at the next round. Reviewers whose latest entry passed the
+  check re-run in `delta` mode (`reviewed_commit..head`), the others in `full`
+  mode. On PASS the gate step renders the table
   with `--head` and writes it as a `## Review gate` section of the PR body
   (`gh pr edit`); the workflow accepts PASS only with check exit 0, a
   non-empty six-role table and the body updated. A gate that pushed fixes moved
@@ -87,8 +87,13 @@ Counters:
   already recorded on the re-read head is reused, any other head runs the gate
   again from the next round. A gate that is `BLOCKED`, whose check exits
   non-zero, or that has used all 5 rounds, escalates with only the
-  `REVIEW_GATE_FAIL` lines and finding ids (never security finding text). The
-  result carries the rendered `review_gate` table.
+  `REVIEW_GATE_FAIL` lines and finding ids (never security finding text). On
+  exit 2 of an existing record (not a transcription error) it escalates at the
+  current round with only the checker's single `REVIEW_GATE_ERROR` line: no
+  fix, reviewer re-run or new round; a human repairs the cause it names and runs
+  the gate again, and the record is never edited to pass. The exit 2 of the
+  reuse check while no record exists for the head only means the round starts.
+  The result carries the rendered `review_gate` table.
 - `wait` — one per 9-minute poll, max 6 per head; resets when a push
   changes the head. A reviewer that acknowledged but never reviewed the
   head within the budget is dropped with a degrade note.
