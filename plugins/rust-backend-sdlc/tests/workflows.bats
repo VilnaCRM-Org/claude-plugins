@@ -6,15 +6,15 @@
 # parallel(), pipeline(), phase(), log(), workflow(), args and budget in
 # scope. tests/lib/workflow-harness.mjs reproduces that contract in node and
 # answers every agent call from the scripted replies of one scenario file
-# under tests/fixtures/workflows/ (103 files: feat- 32, fnr- 23, pug- 30,
+# under tests/fixtures/workflows/ (109 files: feat- 33, fnr- 23, pug- 35,
 # rp- 18), so every loop, counter, hand-back and escalation path is pinned
 # without a model in the loop. The suite proves control flow over mocked
 # replies only: it never observes what a real model does or how Ralph
 # behaves.
 #
-# Layout: 11 static cases (the runtime rules every workflow file meets) and
-# one case per scenario file, which asserts the outcome the scenario's name
-# documents. Every scenario run also meets the shared contract of wf_contract
+# Layout: 11 static cases (the runtime rules every workflow file meets), one
+# case per scenario file, which asserts the outcome the scenario's name
+# documents, 6 further review-gate cases and 1 schema-gap case. Every scenario run also meets the shared contract of wf_contract
 # (exit 0, an outcome word, the 7-field block on ESCALATED and only there,
 # phases declared in meta.phases, agent types that name a file under agents/,
 # plugin-qualified nested names, the bmalph run note in every feature report).
@@ -1089,8 +1089,16 @@ wf_same_as_child() {
     'seq("pr-state", "pr-state confirm", "review-gate 1/5", "review-gate fix 1/5", "publish 1", "pr-state", "pr-state confirm", "review-gate 2/5")' \
     'call("review-gate fix 1/5").agentType === "rust-backend-sdlc:rust-implementer"' \
     'has(call("review-gate fix 1/5").prompt, "failing code: finding ids F1", "failing security: finding ids F2", "REVIEW_GATE_FAIL: code: unchecked empty list", "review_gate 1/5", "review-gate/$(git rev-parse HEAD).json")' \
+    'has(call("review-gate fix 1/5").prompt, "can be closed only by an owner decision that is not recorded", "return changed_files []")' \
     'has(call("publish 1").prompt, "fix(#<N>): address review gate round 1 findings")' \
     'r.journal.some((e) => has(e, "review gate round 1/5 fix, publish", "pushed c3d4e5f"))'
+}
+
+@test "workflows: pug-review-gate-error-no-round: an exit 2 reply that ran no new round is not counted as one" {
+  local same="$BATS_TEST_TMPDIR/pug-gate-no-round.json"
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); Object.assign(s.replies[0].reply[1], { status: "ERROR", round: 1, table: null, fail_lines: ["REVIEW_GATE_ERROR: x"] }); fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-fix.json" "$same"
+  wf_scenario rs-sdlc-pr-until-green "$same"
+  wf_expect 'r.result === "ESCALATED" && field("iteration") === "1/5 (review_gate)"'
 }
 
 @test "workflows: pug-review-gate-target-round: the round is counted over the records of this PR only, a stale higher-round record of another target never counts and a round above 5 is never started" {
@@ -1118,11 +1126,12 @@ wf_same_as_child() {
 
 @test "workflows: pug-review-gate-private: finding text of a gate reply never reaches the fix prompt, the escalation block, the iteration log or the result; only roles, finding ids and REVIEW_GATE_FAIL lines do" {
   local leaky="$BATS_TEST_TMPDIR/pug-gate-leaky.json" leaky_stop="$BATS_TEST_TMPDIR/pug-gate-leaky-stop.json"
-  local mut='const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = [].concat(s.replies[0].reply)[0]; g.findings = ["SECRETDETAIL sql injection in handler.rs:12"]; g.blocking_finding = "SECRETDETAIL"; g.failing[1].reason = "SECRETDETAIL"; g.failing[1].finding_ids.push("SECRETDETAIL with spaces"); g.fail_lines.push("security: SECRETDETAIL prose line without the prefix"); g.fail_lines.push("REVIEW_GATE_FAIL: security: SECRETDETAIL free text of a finding"); g.fail_lines.push("REVIEW_GATE_FAIL: unknown-role: SECRETDETAIL"); g.fail_lines.unshift("REVIEW_GATE_FAIL: security: SECRETDETAIL first line"); fs.writeFileSync(process.argv[2], JSON.stringify(s))'
+  local mut='const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = [].concat(s.replies[0].reply)[0]; g.findings = ["SECRETDETAIL sql injection in handler.rs:12"]; g.blocking_finding = "SECRETDETAIL"; g.failing[1].reason = "SECRETDETAIL"; g.failing[1].finding_ids.push("SECRETDETAIL with spaces", "A".repeat(32), "B".repeat(33)); g.fail_lines.push("security: SECRETDETAIL prose line without the prefix"); g.fail_lines.push("REVIEW_GATE_FAIL: security: SECRETDETAIL free text of a finding"); g.fail_lines.push("REVIEW_GATE_FAIL: unknown-role: SECRETDETAIL"); g.fail_lines.unshift("REVIEW_GATE_FAIL: security: SECRETDETAIL first line"); fs.writeFileSync(process.argv[2], JSON.stringify(s))'
   node -e "$mut" "$FX/pug-review-gate-fix.json" "$leaky"
   wf_scenario rs-sdlc-pr-until-green "$leaky"
   wf_expect 'r.result === "SUCCESS" && !has(JSON.stringify(r), "SECRETDETAIL") && !has(call("review-gate fix 1/5").prompt, "SECRETDETAIL")' \
-    'has(call("review-gate fix 1/5").prompt, "failing security: finding ids F2", "REVIEW_GATE_FAIL: security: see the local record") && !has(call("review-gate fix 1/5").prompt, "prose line", "unknown-role")'
+    'has(call("review-gate fix 1/5").prompt, "failing security: finding ids F2", "REVIEW_GATE_FAIL: security: see the local record") && !has(call("review-gate fix 1/5").prompt, "prose line", "unknown-role")' \
+    'has(call("review-gate fix 1/5").prompt, "A".repeat(32)) && !has(call("review-gate fix 1/5").prompt, "B".repeat(33))'
   node -e "$mut" "$FX/pug-review-gate-no-fix.json" "$leaky_stop"
   wf_scenario rs-sdlc-pr-until-green "$leaky_stop"
   wf_expect 'r.result === "ESCALATED" && !has(JSON.stringify(r), "SECRETDETAIL")' \
@@ -1135,6 +1144,8 @@ wf_same_as_child() {
   wf_scenario rs-sdlc-pr-until-green "$reuse"
   wf_expect 'r.result === "SUCCESS" && r.review_gate.round === 5 && count(/^review-gate [0-9]/) === 1 && count(/^review-gate fix/) === 0' \
     'has(call("review-gate 1/5").prompt, "Reuse first", "on exit 0 a passing record for this head already exists", "spend no round", "applies only when no passing record exists for the head", "\"branch <name>\" (the current branch name) counts toward it", "\"PR #7\" because the pull request exists")' \
+    'has(call("review-gate 1/5").prompt, "exits 1 starts no round", "run no reviewer first", "before anything is returned or routed", "exit 0 then passes with no push", "the reviewer could not run", "with no fix and no push", ".rejected files of the head or its ancestors")' \
+    'has(call("review-gate 1/5").prompt, "only to starting a round", "latest entry passed the check", "an entry that is missing", "runs again on the new head in full mode")' \
     '!has(JSON.stringify(r), "BLOCKED")'
 }
 
@@ -1144,6 +1155,29 @@ wf_same_as_child() {
     'field("stage") === "finish-pr" && field("iteration") === "5/5 (review_gate)"' \
     'has(field("blocking_finding"), "review gate FAIL", "code, security")' \
     'count(/^review-gate [0-9]/) === 5 && count(/^review-gate fix/) === 4'
+}
+
+@test "workflows: pug-review-gate-error: a checker exit 2 escalates at once with the current round and the REVIEW_GATE_ERROR reason, never a fix round" {
+  wf_scenario rs-sdlc-pr-until-green pug-review-gate-error
+  wf_expect 'r.result === "ESCALATED" && !r.review_gate && count(/^review-gate fix/) === 0 && count(/^publish /) === 0' \
+    'seq("pr-state", "pr-state confirm", "review-gate 1/5")' \
+    'field("iteration") === "1/5 (review_gate)" && has(field("blocking_finding"), "review gate check exit 2 on a1b2c3d", "REVIEW_GATE_ERROR: record", "is not valid JSON")' \
+    '!has(field("blocking_finding"), "no role named") && has(field("recommended_action"), "never edited to pass")' \
+    'has(call("review-gate 1/5").prompt, "Exit 2", "status ERROR", "REVIEW_GATE_ERROR line", "the reuse check included", "while no record file exists", "any exit code", "at least 1", "Exit 1 → status FAIL", "transcription error")'
+  local leaky="$BATS_TEST_TMPDIR/pug-gate-error-leaky.json"
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = s.replies[0].reply; g.round = 5; g.fail_lines = ["SECRETDETAIL prose", "REVIEW_GATE_FAIL: code: SECRETDETAIL", "REVIEW_GATE_ERROR: " + "x".repeat(300) + "SECRETDETAIL"]; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$leaky"
+  wf_scenario rs-sdlc-pr-until-green "$leaky"
+  wf_expect 'r.result === "ESCALATED" && field("iteration") === "5/5 (review_gate)" && !has(JSON.stringify(r), "SECRETDETAIL")' \
+    'has(field("blocking_finding"), "REVIEW_GATE_ERROR: xxx")'
+  local br
+  for br in '\n' '\r' '\u2028' '\u2029'; do
+    node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); s.replies[0].reply.fail_lines = [JSON.parse(`"REVIEW_GATE_ERROR: x${process.argv[3]}SECRETDETAIL"`)]; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$leaky" "$br"
+    wf_scenario rs-sdlc-pr-until-green "$leaky"
+    wf_expect 'r.result === "ESCALATED" && has(field("blocking_finding"), "REVIEW_GATE_ERROR: x") && !has(JSON.stringify(r), "SECRETDETAIL")'
+  done
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); s.replies[0].reply.fail_lines = []; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$leaky"
+  wf_scenario rs-sdlc-pr-until-green "$leaky"
+  wf_expect 'r.result === "ESCALATED" && count(/^review-gate fix/) === 0 && has(field("blocking_finding"), "no REVIEW_GATE_ERROR line returned")'
 }
 
 @test "workflows: pug-review-gate-null: a gate agent that returns nothing escalates, never a pass" {

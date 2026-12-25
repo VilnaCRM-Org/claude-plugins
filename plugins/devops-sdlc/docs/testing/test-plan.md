@@ -108,6 +108,9 @@ The release pull request also passes the shared review gate, the last check befo
 | K12 | open and not met: the re-scope comment is posted on #307 and the one on #26 waits for its owner's acknowledgment; the #307 comment alone never counts as K12 met |
 | Retired JSON profile | the 0.1.0 profile name appears only in `docs/migration-from-0.1.md`, the migration step of `commands/do-sdlc-setup.md`, `tests/fixtures/` and the test that guards it; `scripts/devops.py` takes the profile path as a required argument and names no default |
 
+Before tagging, `python3 tools/plugin-evals/check_record.py --release devops-sdlc` passes on the commit to be tagged.
+On tag builds the `eval-record` job also requires a full, current trigger pass. devops-sdlc has trigger cases, so this check fails until a full, current trigger pass of all of them is recorded.
+
 ### Recorded run
 
 The checks that the plugin tree alone decides were run on the tree of Story 7.5:

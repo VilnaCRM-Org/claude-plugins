@@ -63,7 +63,8 @@ the 32 skills and the two guides are listed in [the skill inventory](skills/SKIL
 
 Before any finish step, the shared six-reviewer gate must pass on the head commit: FR/NFR, code, security, performance, architecture and QA with ops, each in its own session (the [review-gate skill](skills/review-gate/SKILL.md), mapped to this plugin by [the lens map](skills/review-gate/references/plugin-lenses.md)).
 `do-sdlc-finish-pr` runs it after the last push and before it marks the pull request ready; `do-sdlc` and the `sdlc-orchestrator` agent report no `SUCCESS` and post no `SUCCESS` record without it. `do-sdlc-review-gate` runs it alone.
-A non-zero `review_gate_check.py check` is BLOCKED, the findings go to `platform-implementer`, a new push invalidates the pass and the fifth failing round (the record `round`, never reset by a new head) ends the run `ESCALATED` with only the `REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding text.
+A non-zero `review_gate_check.py check` is BLOCKED. On exit 1 what needs no code change is closed first, the remaining findings go to `platform-implementer`, a new push invalidates the pass and the fifth failing round (the record `round`, never reset by a new head) ends the run `ESCALATED` with only the `REVIEW_GATE_FAIL` lines and finding ids and roles, never security finding text.
+Exit 2 on an existing record (not a transcription error) ends the run `ESCALATED` at the current round on the checker's single `REVIEW_GATE_ERROR` line, with no fix task, reviewer re-run or new round, until a human repairs the cause it names; the record is never edited to pass.
 The rendered table goes into the pull request body, and a `SUCCESS` result record lists the gate `review-gate` as `passed`.
 The gate is additional to the stage 4 review and the `BMAD FR/NFR Review Gate` status, and it is final. The model of each reviewer is set in its agent file.
 
@@ -113,6 +114,16 @@ See [the automation inventory](docs/automation-inventory.md) and [the ledger ref
 
 PASSED, FAILED, SKIPPED and BLOCKED remain distinct. Missing required credentials, placeholder previews, stale plans, empty CI checks or incomplete review pages cannot satisfy completion.
 Reports retain the source SHA, the target, provenance, observations and unresolved prerequisites. No raw state, decrypted secrets or sensitive plan payloads belong in reports.
+
+## Safety rules
+
+A `SessionStart` hook adds short rules to every session where the plugin is
+enabled, also in repositories without the plugin's profile: what stays a
+person's decision, production changes, secrets, git hooks and checks. The rules are
+[the shared core](hooks/safety-core.md) and
+[this plugin's part](hooks/safety-plugin.md). They reach the main session and are
+added again after compaction; they are not documented to reach subagents. They
+guide the agent and are not an enforcement boundary.
 
 ## Documentation index
 

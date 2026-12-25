@@ -59,6 +59,7 @@ Epic 8 story names the 0.2.0 stories that it depends on.
 
 > Assumption A24 (no hook in the plugin tree): The 0.2.0 tree and bundle contain no `hooks/` folder and no PreToolUse entry, and the retained `agent_cli.validate_plugin_manifest` refuses a plugin root that holds `hooks`, `.mcp.json`, `.lsp.json` or `monitors`. Epic 8 therefore ships no hook file (ADR-60, AM-66). Story 8.30 adds `mcp_guard.py config`, which prints the PreToolUse entry,
 > the project `.mcp.json` and the deny entries; Story 8.34 adds the `mcp-check` route to `devops_k8s.py`; the integration edit of Story 5.9 makes `do-sdlc-setup` write the three outputs into the git-ignored `.claude/settings.local.json` and `.mcp.json` (finding F-2). Until setup has run no server is started, so nothing is unguarded.
+> Amendment (2026-12-24): the plugin now ships one hook, the `SessionStart` hook that prints the safety rules (ADR-60, amendment). It is no guard and no PreToolUse entry; the rest of A24 holds.
 
 ## Verification Kit
 
@@ -1111,7 +1112,8 @@ So that the guard is on the call path, fails closed and leaves the shipped plugi
 **Acceptance Criteria:**
 
 - **Given** the 0.2.0 tree, which has no PreToolUse guard and whose `agent_cli.validate_plugin_manifest` refuses a plugin root that holds `hooks`, **When** this story ends, **Then** the plugin tree holds no `hooks/` folder, no `.mcp.json` and no new file kind, `agent_cli.plugin_context` loads the shipped tree, and the retained e2e test, the Story 1.15 test and
-  `test_complete_shipped_context_and_all_behavior_requests_fit_byte_limit` pass (ADR-60, NFR-26, FR-80)
+  `test_complete_shipped_context_and_all_behavior_requests_fit_byte_limit` pass (ADR-60, NFR-26, FR-80).
+  Amended on 2026-12-24: "no `hooks/` folder" now reads "no `hooks/` folder other than the safety rules hook that ADR-60 allows"
 - **Given** `devops_k8s.py mcp-check`, **When** it receives recorded PreToolUse payloads on standard input (a write tool on `kubernetes-main` with namespace `prod`, `sync` on `argocd-main`, an unknown instance, a read on `kubernetes-local`), **Then** it calls the guard, prints the decision in the hook format, appends the log line and the first three are denied with a `denied`
   log line (FR-80, FR-82, FR-83)
 - **Given** the hook command line that `mcp_guard.py config` prints, **When** it runs with a missing interpreter, a tampered `devops_k8s.py` or `mcp_guard.py`, an unreadable or altered `contract/mcp-servers.yml`, a missing hash record, malformed input and an unwritable log, **Then** each case exits 2 with a reason on standard error (never 127 or 1), the SHA-256 of the three
@@ -1951,7 +1953,7 @@ The generator that produced this file checked the following and the results are 
 ### Open findings for the architect and PRD owner
 
 - F-1 (closed by the readiness round): PRD FR-41 now names the data-state field `data_state` (AM-65); the architecture keeps `state` for the lifecycle.
-- F-2 (closed by the readiness round): the 0.2.0 tree has no PreToolUse guard and refuses a plugin root with `hooks`; the plugin ships no hook file, and setup writes the entry into `.claude/settings.local.json` (ADR-60, AM-66).
+- F-2 (closed by the readiness round): the 0.2.0 tree has no PreToolUse guard and refuses a plugin root with `hooks`; the plugin ships no hook file for the guard, and setup writes the entry into `.claude/settings.local.json` (ADR-60, AM-66). Since 2026-12-24 it ships the safety rules hook (ADR-60, amendment).
 - F-3: the Cloudflare MCP server (X-10) may be a remote server with no container image, so the digest rule of FR-79 cannot hold; Story 8.33 records a deferral in that case.
 - F-4: agent, command and guide edits and the best-practice line of `fr_nfr_gate.py` cannot be Epic 8 stories; they are acceptance-criteria additions to named 0.2.0 stories.
 - F-5 (closed by the readiness round): `docs/companions.md`, `docs/testing/epic-8-measurements.md`, `docs/component-catalog.md` and `docs/org-plan-findings.md` are in the architecture layout and are written by Stories 8.29, 8.53 and 8.51; the hook location is the project settings file (ADR-60).

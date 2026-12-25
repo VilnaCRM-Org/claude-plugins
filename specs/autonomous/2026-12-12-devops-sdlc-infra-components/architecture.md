@@ -72,6 +72,7 @@ plugins/devops-sdlc/
 ```
 
 The plugin tree holds no `hooks/` folder, no `.mcp.json` and no settings file. The retained `agent_cli.validate_plugin_manifest` refuses a plugin root that holds `hooks`, `.mcp.json`, `.lsp.json` or `monitors`, and a shipped hook would change every session of the installed 0.1.x plugin (NFR-26).
+**Amendment (2026-12-24, ADR-60):** the tree holds one `hooks/` folder. It has exactly the `SessionStart` hook that prints the safety rules, and `validate_plugin_manifest` accepts only that hook. The MCP guard stays outside the plugin tree.
 The MCP guard entry, the server launch configuration and the deny entries live in the project of the repository that enables MCP: `.claude/settings.local.json` and `.mcp.json`, both git-ignored and written by `do-sdlc-setup` from the output of `mcp_guard.py config` (ADR-60, AM-66).
 
 The six extended skills keep their Epic 4 folders: `helm-chart-conventions`, `progressive-delivery`, `feature-flags`, `supply-chain`, `local-stack`, `gitops-promotion`.
@@ -875,6 +876,11 @@ config` (integration edit of Story 5.9).
   - Reason: this option keeps the headless loop, the retained e2e test and every wave green and leaves the 0.1.x plugin unchanged, while the guard stays fail closed and hash checked. The cost is that the guard exists only where setup has run; without the entry no server is started, so nothing is unguarded.
   - Alternatives rejected: amending `validate_plugin_manifest` to allow a reviewed hooks file (a retained-code change in a security check, a new story before W19 and a changed 0.1.x plugin for every session); a hook wrapper that depends on `$TRUSTED_PYTHON` (unset in a hook environment); the matcher `mcp__.*` (denies every unrelated server); credentials as variables of the
     session (visible to every shell the agent starts); a PostToolUse entry for result sizes (a second writer of the log and a second guard surface for one field).
+  - Amendment (2026-12-24, decided by the repository owner): the plugin ships exactly one hook, and the rejected alternative "allow a reviewed hooks file" is taken for this hook only.
+    (a) What ships: `hooks/hooks.json` with one `SessionStart` entry that prints `hooks/safety-core.md` and `hooks/safety-plugin.md`. `hooks.json` and `safety-core.md` are copies of `shared/safety-rules/`, kept equal by `tools/review-gate/sync.py`. The hook only prints text: it decides no tool call and writes nothing.
+    (b) What the validator accepts: `validate_plugin_manifest` accepts a `hooks/` folder only when it holds exactly these three regular files and `hooks.json` has the expected content. Every other hook, `.mcp.json`, `.lsp.json` and `monitors` are still refused, so the retained tests load the shipped tree.
+    (c) What stays: parts (1) to (6) for the MCP guard. The guard is not shipped in the plugin tree, and setup writes its PreToolUse entry into `.claude/settings.local.json`.
+    (d) Accepted effect: the hook adds its text to every session of the installed plugin, which NFR-26 was to avoid. The owner accepts this effect for the safety rules. Reason for a hook: rules that load only with a skill do not reach a session that starts no skill. Another hook needs a new decision.
 
 ## Corpus ceilings and snapshot bounds (ADR-46)
 
@@ -936,7 +942,7 @@ This amends PRD NFR-29 (4.5 million bytes and 600 files) by AM-46. `MAX_FILE_BYT
 | AM-56 | Agent Roster (`fr-nfr-reviewer` and the three reviewers) | best-practice verdict table at stage 2 and stage 4; one load line per agent file                                                                                           |
 | AM-57 | Safety Model tables, write-path guard (ADR-8)            | MCP tool classes, MCP allowlist, log, scenario test; placement and target binding by AM-66                                                                                 |
 | AM-58 | ADR-36                                                   | the hash-verified set includes the three new contract files and `THIRD_PARTY_NOTICES.md`                                                                                   |
-| AM-66 | ADR-8, AM-57, Story 5.9                                  | the MCP guard is a PreToolUse entry that setup writes into `.claude/settings.local.json` with `.mcp.json` and deny entries; no `hooks/` folder in the plugin tree (ADR-60) |
+| AM-66 | ADR-8, AM-57, Story 5.9                                  | the MCP guard is a PreToolUse entry that setup writes into `.claude/settings.local.json` with `.mcp.json` and deny entries; no `hooks/` folder in the plugin tree (ADR-60; since 2026-12-24 one folder with the safety rules hook only, see the ADR-60 amendment) |
 | AM-67 | ADR-38, AM-45, Stories 1.15, 5.5, 5.6, 6.1, 6.5          | transition path for callers without a selection (ADR-46 Statement 4)                                                                                                       |
 
 Renames and corrections against the PRD: the data-state field `state` of FR-41 is stored as `data_state` (the catalog uses `state` for the lifecycle `defined`, `after-spike`, `deferred`); `qa.crd_families` becomes `quality.crd_families`; R7 budget 10 becomes 12 minutes; lens rows move from `security-iam` to `k8s-static-gates` and `k8s-qa`; C-05 joins DE; R5 is selected by

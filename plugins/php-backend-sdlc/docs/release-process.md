@@ -19,7 +19,9 @@ this marketplace repo). On tag builds, the `manifest-validate` CI job
 asserts the tag version equals `plugin.json`'s `version` — a mismatch
 fails the release. On tag builds the `eval-record` job also
 requires a full, current trigger pass
-(`check_record.py --release php-backend-sdlc`).
+(`check_record.py --release php-backend-sdlc`). php-backend-sdlc has trigger
+cases, so this check fails until a full, current trigger pass of all of them is
+recorded.
 
 ## Marketplace source and the pin trigger
 
@@ -50,8 +52,8 @@ freely between tags.
    php-backend-sdlc` passes on the commit to be tagged.
 2. `plugin.json` version bumped per the semver rules above.
 3. Changelog entry appended below.
-4. Tag `php-backend-sdlc-vX.Y.Z` pushed (manifest-validate asserts the
-   version match).
+4. Tag `php-backend-sdlc-vX.Y.Z` pushed; the tag build's
+   `manifest-validate` (version match) and `eval-record` jobs must pass.
 5. Past the pin trigger: marketplace `ref`/`sha` updated to the new
    tag.
 

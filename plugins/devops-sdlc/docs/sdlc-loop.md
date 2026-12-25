@@ -32,6 +32,7 @@ Its exit string is `review gate passed: six reviewers PASS on the head SHA`.
 4 review finding -> one remediation task           -> 3 implement
 6 counter C      -> gate findings                   -> 3 implement
 6 review gate    -> failing role findings           -> platform-implementer -> push -> 6 again on the new head
+6 review gate    -> check exit 2 on the record      -> ESCALATED record at the current round
 any stage        -> guard exhausted, blocker, invalid profile or 4 hour timeout -> ESCALATED record
 ```
 
@@ -44,7 +45,10 @@ each read the head commit in their own session, as the [review-gate skill](../sk
 The gate is additional to the stage 4 review, the FR/NFR status and the QA gates, and it is final.
 
 - Where it runs: inside stage 6, after the last code change is pushed and every other condition of the ready mark holds on the head, and before `gh pr ready`. The team lead checks the record again on the reported head before it writes a `SUCCESS` record.
-- What blocks: `review_gate_check.py check` with a non-zero exit. The pull request stays a draft, no `SUCCESS` record is written, and the `REVIEW_GATE_FAIL` lines with the finding ids and roles are the blocking finding; escalation, `BLOCKED` and iteration text never carries security finding text. A new push changes the head and invalidates the pass, so the gate runs again on the new head.
+- What blocks: `review_gate_check.py check` with a non-zero exit. The pull request stays a draft, no `SUCCESS` record is written, and on exit 1 the `REVIEW_GATE_FAIL` lines with the finding ids and roles are the blocking finding;
+  escalation, `BLOCKED` and iteration text never carries security finding text. A new push changes the head and invalidates the pass, so the gate runs again on the new head.
+- Exit 2: on an existing record, other than a transcription error (corrected and checked again in the same round), the run ends `ESCALATED` at the current round, with no fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line;
+  a human repairs the cause it names and runs the gate again, and the record is never edited to pass. Exit 2 of the reuse check while no record exists for the head only means no passing record: the round starts normally.
 - Reuse: run `review_gate_check.py check` on the record for the current head first; on exit 0 reuse it (render it, spend no round, no new `attempts.json` reservation). The five-round cap applies only when no passing record exists for the head.
 - Target: the record `target` is `PR #<n>` once a pull request exists, `branch <name>` before it; the `attempts.json` key of stage `review-gate` is always `branch <name>` (the head branch), so opening the pull request restarts nothing and no counts are merged.
 - Rounds: five per branch, counted under the stage key `review-gate` in `attempts.json` and equal to the `round` of the record (1 to 5), never reset by a new head and never followed by a sixth.

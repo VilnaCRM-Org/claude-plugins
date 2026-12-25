@@ -23,6 +23,7 @@ This page describes the loop as a whole: the stage table, the guards and counter
  │     └─[## Verdict: FAIL]── append "Fix QA findings <n>" to SPECS_DIR/epics.md, commit ─────────────┘
  └─ stage 6 finish-pr (/rs-sdlc-finish-pr): pr-state.sh sensor loop, counters A B C W R
        └─ confirmed READY ──► review gate (six reviewers, review_gate_check.py check) ──[FAIL]── rust-implementer, push, sensor loop again
+       │         (exit 2 on an existing record ──► ESCALATED at the current round)
        └──► PR_URL:, ## Status: ALL-GREEN (or SKIPPED-NO-CI) ──► run report, result: SUCCESS
 ```
 
@@ -81,7 +82,7 @@ Degrade paths never loop and never fake a pass: an absent capability ends a stag
 - `implement`: at most five resumable `bmalph run` attempts, plus Ralph's circuit breaker, which is never reset (see "Ralph rules" below). Only resumable exits consume an attempt.
 - `qa`: a QA `FAIL` routes to stage 3 through the QA loop-back, which consumes implement's budget, and the next QA pass consumes QA's; at most four loop-backs fit one run before QA's own guard escalates.
 - `setup-check` and `branch` run once per invocation and are never retried.
-- `review-gate`: five gate rounds per head lineage, stored in the `round` field of the gate record and restated as `review-gate round <r>/5`; the fifth failing round ends `BLOCKED` (`iteration: 5/5 (review_gate)`). Inside finish-pr the round is not part of the counter cell.
+- `review-gate`: five gate rounds per target, stored in the `round` field of the gate record and restated as `review-gate round <r>/5`; the fifth failing round ends `BLOCKED` (`iteration: 5/5 (review_gate)`), and a check exit 2 on an existing record (not a transcription error) ends `BLOCKED` at the current round. Inside finish-pr the round is not part of the counter cell.
 - `setup`: five regeneration attempts of the profile. `new-service`: five hook-failure remediation rounds at S11 and S13, then the finish-pr counters after the hand-off. `new-context`: five remediation rounds of the gate stages.
 - There is no run-level cap beyond the stage guards: they bound the run, and Ralph's circuit breaker ends it independently (D22).
 
@@ -111,7 +112,7 @@ In one line: A `ci_fix` 5, B `comment_resolution` 5, C `fr_nfr_gate` 3, W `wait`
 | `REQUEST` | `request-ai-reviews.sh` with the arguments of the sensor's `NEXT:` hint | R `request` (3) |
 | `WAIT` | `pr-state.sh --wait-seconds 540` | W `wait` (6) |
 | `BLOCKED` | `ESCALATED` naming the label or the conflict | — |
-| `READY` | second snapshot; the review gate on the confirmed head (a failing gate goes to `rust-implementer`, is pushed and re-enters the sensor loop); conclusion comment; `## Status: ALL-GREEN` | review gate round (5), outside the cell |
+| `READY` | second snapshot; the review gate on the confirmed head (a failing gate goes to `rust-implementer`, is pushed and re-enters the sensor loop; a check exit 2 escalates instead); conclusion comment; `## Status: ALL-GREEN` | review gate round (5), outside the cell |
 
 `READY` is confirmed by a second snapshot on the same head before the conclusion comment is posted. No CI (`ci.provider: null`, D8) never spends A and ends `## Status: SKIPPED-NO-CI`; no AI reviewer (D7) makes the isolated review loop the comment source and spends B.
 
@@ -121,9 +122,11 @@ Every finish is blocked on the shared review gate (the `review-gate` skill and i
 
 - **Where.** `/rs-sdlc-finish-pr` runs it on the head that a second snapshot confirmed `READY`, before the conclusion comment and before `## Status: ALL-GREEN` or `## Status: SKIPPED-NO-CI`. `/rs-sdlc` proves it again before it records finish-pr `PASS`, prints the run report or reports `result: SUCCESS`. The `rs-sdlc-pr-until-green` workflow runs it before it returns `SUCCESS`, and `rs-sdlc-feature` refuses a finish whose result lacks the gate evidence. `/rs-sdlc-review-gate` runs it by hand.
 - **What.** Six reviewers (`fr-nfr`, `code`, `security`, `performance`, `architecture`, `qa-ops`), each in its own session or isolated subagent, receive only the repository, the base and head commits, the requirement source and the lens map. The record is JSON in the git directory (`$(git rev-parse --git-dir)/review-gate/<head-sha>.json`), never committed or pushed.
-- **Proof.** `python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"`: exit 0 passes, a non-zero exit is `BLOCKED` for the finish step.
-- **Fixes.** A failing finding or an open condition goes to `rust-implementer`; the command commits `fix(#<N>): address review gate round <g> findings` and pushes. The push changes the head, so the record of the old head no longer counts: the sensor loop runs again and the gate re-runs on the new head (failed reviewers in full mode, passed ones in delta mode).
-- **Bound.** Five rounds. The round is stored in the record, restated as `review-gate round <g>/5` and escalated as `iteration: 5/5 (review_gate)`; it is not part of the finish-pr state cell `A<n>.B<n>.C<n>.W<n>.R<n>`.
+- **Proof.** `python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"`: exit 0 passes, a non-zero exit is `BLOCKED` for the finish step. Exit 2 on an existing record, other than a transcription error (corrected and checked again in the same round), stops the run at the current round: no fix task, reviewer re-run or new round; `blocking_finding` is the command as written here, its exit code and the checker's single `REVIEW_GATE_ERROR` line; a human repairs the cause it names and runs the gate again, and the record is never edited to pass. Exit 2 of the reuse check while no record exists for the head only means no passing record: the round starts normally.
+- **Fixes.** On check exit 1, what needs no code change is closed first (a verified or owner-accepted condition), and an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head as the next round, with no fix. A failing finding or an open condition that remains goes to `rust-implementer`; the command commits `fix(#<N>): address review gate round <g> findings` and pushes. The push changes the head, so the record of the old head no longer counts: the sensor loop runs again and the gate re-runs on the new head (reviewers whose latest entry passed the check in delta mode, the others in full mode; all `full` in the first round after a rejected record).
+- **Failing record.** A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
+- **Stop.** When a finding or condition can be closed only by an owner decision that is not recorded (a code change cannot close it), nothing is routed. Then, or when the implementer changes nothing, there is no next round: the run ends as `ESCALATED` at the current round and names that decision or fix as the next action.
+- **Bound.** Five rounds. The round is stored in the record, restated as `review-gate round <g>/5` and escalated as `iteration: 5/5 (review_gate)` (a check exit 2 escalates at the current round, `iteration: <g>/5 (review_gate)`; a rejected record that a human sets aside stays spent); it is not part of the finish-pr state cell `A<n>.B<n>.C<n>.W<n>.R<n>`.
 - **Output.** The `render` table goes into the pull-request body (`## Review gate`) and the run report's output. A security reviewer's summary is counts only; vulnerability details are never posted.
 
 ## Durable state
@@ -372,7 +375,7 @@ recommended_action: <the human action: a label, a protected change with ALLOW_PR
 ```
 
 - `stage:` one of the 12 stage ids: `setup`, `setup-check`, `new-service`, `new-context`, `issue`, `branch`, `plan`, `implement`, `review`, `qa`, `finish-pr`, `review-gate`. `branch` covers a failed `git switch -c`, including one caused by a missing `origin/<default_branch>`; a failed `git fetch` alone is D24, a degrade note.
-- `iteration:` the stage guard as `<n>/5`, `1/1` for `setup-check` and `branch`, or the exhausted finish-pr counter with its label: `iteration: 5/5 (ci_fix)`, `iteration: 5/5 (comment_resolution)`, `iteration: 3/3 (fr_nfr_gate)`, `iteration: 6/6 (wait)` or `iteration: 3/3 (request)`; a failing review gate ends `iteration: 5/5 (review_gate)`.
+- `iteration:` the stage guard as `<n>/5`, `1/1` for `setup-check` and `branch`, or the exhausted finish-pr counter with its label: `iteration: 5/5 (ci_fix)`, `iteration: 5/5 (comment_resolution)`, `iteration: 3/3 (fr_nfr_gate)`, `iteration: 6/6 (wait)` or `iteration: 3/3 (request)`; a failing review gate ends `iteration: 5/5 (review_gate)`, and a check exit 2 ends at the current round, `iteration: <g>/5 (review_gate)`.
 - `exit_condition:` the stage's exit string from the stage table, byte for byte.
 - `blocking_finding:` one concrete finding: a `file:line`, a check name with its URL, or a command with its exit code.
 - `recommended_action:` the human action. A label is applied by a maintainer, never by the plugin; a protected change needs a session restarted with `ALLOW_PROTECTED_CONFIG_EDIT=1`.

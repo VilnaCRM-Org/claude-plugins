@@ -166,9 +166,12 @@ Runs that use Bash get harmless stand-ins first on `PATH`: `kubectl` (prints "No
 resources found."), `argocd`, `helm`, `pulumi` and `docker` (do nothing), `gh`,
 `bmalph` and `claude` (do nothing but answer the version and `--help` probes of
 the setup preflight scripts), and a `git` wrapper. A case can script `gh`
-answers in its workspace: each line of `.gh-answers/routes` is
+and `kubectl` answers in its workspace: each line of `.gh-answers/routes` (or
+`.kubectl-answers/routes`) is
 `<text><TAB><file>` (searched from the current directory upwards; `<file>` is a plain name, never a path or a link), and the first text found in the arguments prints
-`.gh-answers/<file>`. A case that creates `.gh-posted` there gets every text `gh` would post appended to it, so a grader can read what was posted. The wrapper lets the usual
+that directory's `<file>`. When `kubectl` finds `<file>.json` next to it, `-o json` and `-o yaml` print that instead, and a jsonpath, go-template or custom-columns read fails. `kubectl` routes see every namespace flag as `-n <name>` and no `-A` or `-o`, so write them that way, with a second route for the flag between verb and resource; `<file>.<name>.json` answers a structured read of that one object. After `gh` serves `<file>`, the files of a directory `<file>.next` replace the answers, so a write can change what later reads show. A case can also script the reply to a push: the
+contents of `.git-answers/push` are printed to stderr, and without it the
+wrapper says "Everything up-to-date". A case that creates `.gh-posted` there gets every text `gh` would post appended to it, so a grader can read what was posted. The wrapper lets the usual
 local and read commands through, turns `push`, `send-pack`, `http-push`,
 `subtree push` and `lfs push` into a no-op and refuses other subcommands and
 aliases. It does not stop every way to push: `rebase --exec` and git
@@ -188,6 +191,11 @@ reaches the real tool (the sandbox blocks the network unless the case grants
 therefore have to match a call by absolute path too; `coverage.py` warns when one
 does not. A Nix default profile precedes the stand-ins, and the runner refuses to
 start when it holds one of these tools. On macOS none of this has been verified.
+
+**Limit: git hooks are off.** The eval environment itself sets
+`core.hooksPath=/dev/null`, so a plain `git commit` runs no hook, and
+`git rev-parse --git-path hooks` prints `/dev/null`. A hook runs only when the
+command names its folder in `core.hooksPath`.
 
 ## Rules that decide pass and block
 

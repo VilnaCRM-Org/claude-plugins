@@ -413,6 +413,88 @@ run_wf() { # <workflow-file> <scenario-file>
   ! echo "$output" | jq -e '.result.escalation | contains("free text that is not")' >/dev/null
 }
 
+@test "pr-until-green and feature: only documented finding ids reach a report" {
+  local ids='["S1","security:S2","code:a.b_c-d",".hidden","_x","-rf","security:.x","code:-y","ABCDEFGHIJKLMNOPQRSTUVWXYZ012345","ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456"]'
+  local want="finding ids: S1,security:S2,code:a.b_c-d,ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+  jq --argjson ids "$ids" '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":1,"failing":[],"finding_ids":$ids}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/ids.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/ids.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e --arg want "$want" '.result.review_gate.failing == [$want]'
+  jq --argjson ids "$ids" '.workflows["react-frontend-sdlc:fe-sdlc-pr-until-green"].review_gate.finding_ids = $ids' "$FX/feat-happy.json" >"$BATS_TEST_TMPDIR/fids.json"
+  run node "$HARNESS" "$WF/fe-sdlc-feature.js" "$BATS_TEST_TMPDIR/fids.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e --arg want "$want" '.result.review_gate.failing == [$want]'
+}
+
+@test "pr-until-green: an exit 2 reply that ran no new round is not counted as one" {
+  jq '(.replies[] | select(.match == "^review-gate") | .reply) |= [(. + {"head":"bbbb111000000000000000000000000000000000"}), (. + {"result":"BLOCKED","check_exit":2,"rounds":1,"failing":["REVIEW_GATE_ERROR: x"]})]' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/no-round.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/no-round.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED" and .result.counters.review == 1'
+}
+
+@test "pr-until-green: a checker exit 2 escalates with only the first REVIEW_GATE_ERROR line and names the record" {
+  local br
+  for br in '\n' '\r' '\u2028' '\u2029'; do
+    jq --argjson err "\"REVIEW_GATE_ERROR: record is not valid JSON${br}SECRETDETAIL\"" '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":2,"failing":["SECRETDETAIL prose","REVIEW_GATE_FAIL: code: SECRETDETAIL",$err],"finding_ids":["security:S2"]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/exit2.json"
+    run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/exit2.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.result == "ESCALATED" and .result.review_gate.failing == ["REVIEW_GATE_ERROR: record is not valid JSON"] and (.result.escalation | contains("review gate check exit 2 on head aaaa111") and contains("REVIEW_GATE_ERROR: record is not valid JSON") and contains("unreadable or invalid record") and (contains("no result") or contains("failing reviewers") or contains("security:S2") | not))'
+    ! echo "$output" | jq -c .result | grep -q "SECRETDETAIL"
+  done
+  jq '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":2,"failing":["REVIEW_GATE_ERROR: \("x" * 400)"]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/long.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/long.json"
+  echo "$output" | jq -e '.result.review_gate.failing[0] | length == 300'
+  jq '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":2,"failing":[]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/noline.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/noline.json"
+  echo "$output" | jq -e '.result.escalation | contains("no REVIEW_GATE_ERROR line returned")'
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$FX/pug-ready.json"
+  echo "$output" | jq -e '[.calls[] | select(.label == "review-gate 1/5")][0].prompt | contains("check_exit 2") and contains("REVIEW_GATE_ERROR line") and contains("the reuse check included") and contains("while no record file exists") and contains("Any exit code") and contains("at least 1")'
+}
+
+@test "pr-until-green: a check exit code other than 0 and 1 escalates like exit 2" {
+  jq '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":127,"failing":["REVIEW_GATE_FAIL: code: verdict FAIL"],"finding_ids":["security:S2"]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/exit127.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/exit127.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED" and .result.review_gate.failing == [] and (.result.escalation | contains("review gate check exit 127 on head aaaa111") and contains("no REVIEW_GATE_ERROR line returned"))'
+}
+
+@test "pr-until-green: exit 2, BLOCKED and a PASS without a table name the gate's head when the gate moved it" {
+  local moved=bbbb222000000000000000000000000000000000 edit
+  for edit in '{"result":"BLOCKED","check_exit":2,"failing":["REVIEW_GATE_ERROR: record x.json is not valid JSON"]}' '{"result":"BLOCKED","check_exit":1}' '{"table":""}'; do
+    jq --arg h "$moved" --argjson e "$edit" '(.replies[] | select(.match == "^review-gate") | .reply) |= (. + $e + {head: $h})' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/movedhead.json"
+    run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/movedhead.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.result == "ESCALATED" and (.result.escalation | contains("on head bbbb222") and (contains("on head aaaa111") | not))'
+  done
+}
+
+@test "pr-until-green: an escalation falls back to the sensor's head when the gate's head is not a full sha" {
+  local head
+  for head in '"bbbb222"' '"BBBB222000000000000000000000000000000000"' '""'; do
+    jq --argjson h "$head" '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":2,"failing":[],"head":$h}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/badhead.json"
+    run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/badhead.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.escalation | contains("review gate check exit 2 on head aaaa111")'
+  done
+}
+
+@test "pr-until-green and feature: a REVIEW_GATE_FAIL entry with a line break never carries its trailing text" {
+  local br fails
+  for br in '\n' '\r' '\u2028' '\u2029'; do
+    fails="[\"REVIEW_GATE_FAIL: code: verdict FAIL\",\"REVIEW_GATE_FAIL: qa-ops: x${br}SECRETDETAIL\"]"
+    jq --argjson f "$fails" '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":"BLOCKED","check_exit":1,"failing":$f}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/br.json"
+    run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/br.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.review_gate.failing == ["REVIEW_GATE_FAIL: code: verdict FAIL"]'
+    ! echo "$output" | jq -c .result | grep -q "SECRETDETAIL"
+    jq --argjson f "$fails" '.workflows["react-frontend-sdlc:fe-sdlc-pr-until-green"].review_gate.failing = $f' "$FX/feat-happy.json" >"$BATS_TEST_TMPDIR/fbr.json"
+    run node "$HARNESS" "$WF/fe-sdlc-feature.js" "$BATS_TEST_TMPDIR/fbr.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.review_gate.failing == ["REVIEW_GATE_FAIL: code: verdict FAIL"]'
+  done
+}
+
 @test "pr-until-green: a PASS whose check exit is non-zero is still BLOCKED" {
   jq '(.replies[] | select(.match == "^review-gate") | .reply.check_exit) = 1' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/exit1.json"
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/exit1.json"
@@ -437,6 +519,10 @@ run_wf() { # <workflow-file> <scenario-file>
   echo "$output" | jq -e '.calls[1].prompt | contains("mode \"delta\" with reviewed_commit") and contains("failed or had an open condition") and contains("mode \"full\"")'
   echo "$output" | jq -e '.calls[1].prompt | contains("Rounds already used for this PR: 0/5") and contains("next record has round 1") and contains("Never start round 6") and contains("this workflow may be a re-run") and contains("highest record round")'
   echo "$output" | jq -e '.calls[1].prompt | contains("Never return, log or post a security finding text")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("exits 1 starts no round") and contains("run no reviewer first") and contains("before anything is routed") and contains("exit 0 then passes with no push")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("the reviewer could not run") and contains("with no fix and no push") and contains(".rejected files of the head or its ancestors")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("only to starting a round") and contains("latest entry passed the check") and contains("an entry that is missing") and contains("runs again on the new head in full mode")'
+  echo "$output" | jq -e '.calls[1].prompt | contains("at round 5 the run ends BLOCKED with no fix and no push") and contains("can be closed only by an owner decision that is not recorded") and contains("or when the implementer changes nothing")'
   echo "$output" | jq -e '.result.counters.review == 1'
 }
 

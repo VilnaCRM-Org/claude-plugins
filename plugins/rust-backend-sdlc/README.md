@@ -92,7 +92,7 @@ The commands delegate to thirteen agents, dispatched as `rust-backend-sdlc:<agen
 
 ## Review gate
 
-No finish step reports a result until the review gate passes on the head commit. The `review-gate` skill runs six independent reviewers, each in its own session or isolated subagent: FR/NFR, code, security, performance, architecture and QA/ops. Each reads the code fresh and receives only the repository, the base and head commits, the requirement source and [the lens map](skills/review-gate/references/plugin-lenses.md). The gate passes when every reviewer has `PASS` (or `PASS WITH CONDITIONS` with every condition resolved) on the current head, proven by `review_gate_check.py check` on the record in the git directory. A failing finding goes to `rust-implementer`, the fix is pushed, and the gate runs again on the new head, at most five rounds; the fifth failing round ends `BLOCKED`. /rs-sdlc-finish-pr runs it after the confirmed `READY` and before the conclusion comment, /rs-sdlc proves it before it reports `SUCCESS`, the `rs-sdlc-pr-until-green` workflow runs it before it returns, and /rs-sdlc-review-gate runs it by hand. The pull-request body carries the verdict table; a security reviewer's summary is counts only.
+No finish step reports a result until the review gate passes on the head commit. The `review-gate` skill runs six independent reviewers, each in its own session or isolated subagent: FR/NFR, code, security, performance, architecture and QA/ops. Each reads the code fresh and receives only the repository, the base and head commits, the requirement source and [the lens map](skills/review-gate/references/plugin-lenses.md). The gate passes when every reviewer has `PASS` (or `PASS WITH CONDITIONS` with every condition resolved) on the current head, proven by `review_gate_check.py check` on the record in the git directory. A failing finding goes to `rust-implementer`, the fix is pushed, and the gate runs again on the new head, at most five rounds; the fifth failing round ends `BLOCKED`. A check exit 2 on an existing record (not a transcription error) ends `BLOCKED` at the current round, with no fix task, reviewer re-run or new round, until a human repairs the cause the checker names; the record is never edited to pass. /rs-sdlc-finish-pr runs it after the confirmed `READY` and before the conclusion comment, /rs-sdlc proves it before it reports `SUCCESS`, the `rs-sdlc-pr-until-green` workflow runs it before it returns, and /rs-sdlc-review-gate runs it by hand. The pull-request body carries the verdict table; a security reviewer's summary is counts only.
 
 ## Workflows
 
@@ -123,6 +123,16 @@ Both /rs-sdlc-finish-pr and `rs-sdlc-pr-until-green` read the pull request throu
 - Every `claude -p` session the plugin starts runs with `acceptEdits`; setup writes its allowlist only to the git-ignored `.claude/settings.local.json` and never sets `bypassPermissions`. The full allow and deny tables are in [the permissions guide](docs/permissions.md).
 - A missing capability never fakes a pass: a target that did not run is reported `not run (<reason>)` with a degrade note from [the degrade matrix](docs/degrade-matrix.md).
 - Every issue body, pull request body, comment and reply the plugin publishes is redacted first and passed as a body file, never inline.
+
+## Safety rules
+
+A `SessionStart` hook adds short rules to every session where the plugin is
+enabled, also in repositories without the plugin's profile: what stays a
+person's decision, secrets, git hooks, protected files and test traffic. The rules are
+[the shared core](hooks/safety-core.md) and
+[this plugin's part](hooks/safety-plugin.md). They reach the main session and are
+added again after compaction; they are not documented to reach subagents. They
+guide the agent and are not an enforcement boundary.
 
 ## Documentation
 
