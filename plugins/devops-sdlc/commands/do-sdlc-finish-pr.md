@@ -192,7 +192,14 @@ and last the record (11).
    applicable threads, the flag ladder check of step 8 passed against the published body, the platform pull request of step 9 (when there is one) ready, marked by this command or by the maintainer, the review gate passing on this same SHA, and the review and QA evidence bound to this same SHA. The review gate is the last check before the ready mark and runs on that final head, after
    the last code change is pushed. Follow the [review-gate skill](../skills/review-gate/SKILL.md). First run the `check` command below on
    the record for the current head: on exit 0 reuse that record (render it, spend no round and make no new `attempts.json`
-   reservation); the five-round cap applies only when no passing record exists for the head. Otherwise reserve each round with the atomic
+   reservation); the five-round cap applies only when no passing record exists for the head.
+   A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that
+   record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5
+   applies when its round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push. Nothing is reserved before step 5 needs
+   the next round.
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
+   With no record for the head, reserve each round with the atomic
    reservation under the stage key `review-gate` (five rounds, never reset, ledger target always `branch <name>`, separate from A, B, C and R), run the six
    `gate-*-reviewer` roles in isolated sessions on the head, and write their replies with `Write` into the record
    `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`, the only file this step writes there: it sits
@@ -201,18 +208,37 @@ and last the record (11).
    `head_sha`, `round` equal to the count reserved under the key `review-gate` (1 to 5; a new head never resets it
    and no sixth round is started), and per reviewer `agent`, `model`, `session`, `commit`, `mode` (`full` or `delta`),
    `verdict`, `summary` and `evidence`; the `security` summary is counts only (`<n> open[, <n> blocking][, <n>
-   re-verified fixed]`). Check the record:
+   re-verified fixed]`). Check the record. Run it at once after the replies are collected, before anything is routed.
 
    ```bash
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Exit 0 passes the gate. A non-zero exit is BLOCKED and the pull request stays a draft: give every `FAIL` finding and
+   Exit 0 passes the gate. A non-zero exit is BLOCKED and the pull request stays a draft. Exit 2 on an existing record,
+   other than a transcription error, ends the run `ESCALATED` at the current round, owner the maintainer: no fix task,
+   reviewer re-run or new round; the blocking finding is the checker's single `REVIEW_GATE_ERROR` line, a human repairs
+   the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the reuse check
+   while no record exists for the head only means no passing record: the round starts normally.
+   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+   When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line as
+   evidence; the round stays spent. The later run starts with the reuse check: exit 0 reserves nothing, exit 1 reserves
+   nothing before step 5 of the skill's Loop needs the next round, no record needs the next round, and with five rounds spent none is reserved: the maintainer decides.
+   On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
+   Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record
+   format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in
+   the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push
+   (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full
+   mode).
+   Such a next round is reserved as above, below round 5 only. At round 5 the run ends `ESCALATED` with no fix and no push.
+   When a finding or condition can be closed only by an owner decision that is not recorded (a code change cannot
+   close it), nothing is routed. Then, or when the implementer changes nothing, there is no next round: the run ends
+   as `ESCALATED` at the current round and names that decision or fix as the next action.
+   Otherwise, below round 5, give every `FAIL` finding and
    open condition to the `platform-implementer` agent as one task, commit and push as step 4 does, and return to step 3
    on the new head. A new push invalidates the gate, so it runs again on the final head, in delta mode for the
-   reviewers that passed. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
+   reviewers whose latest entry passed the check, on an earlier head. The fifth failing round ends the run `ESCALATED`, owner the maintainer, with the
    `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding, never the text of a security
-   finding (the implementer reads that from the local record). Never edit the record to make it pass. After exit 0, render the table, append it under the heading `## Review gate` to `target/do-sdlc/pr-body.md`,
+   finding (the implementer reads that from the local record). Never edit the record to make it pass. A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round. After exit 0, render the table, append it under the heading `## Review gate` to `target/do-sdlc/pr-body.md`,
    update the body of the pull request from that file as in step 2 and fetch the published body again as in step 8, so that the soak note is still in it:
 
    ```bash
@@ -228,7 +254,7 @@ and last the record (11).
 
    The command never calls a merge endpoint, never enables auto-merge, never dispatches a workflow and never edits a release pull request; the merge belongs to a maintainer or the org GitHub App.
 11. Print the verdict, the final head SHA, the check conclusions, the thread disposition, the counters as `A
-   n/5 B n/5 C n/3 R n/3`, the gate evidence, the review gate table of step 10 with its rounds as `review-gate n/5`, and any blocker. Keep separate rows for the local work and the
+   n/5 B n/5 C n/3 R n/3`, the gate evidence, the review gate table of step 10 with its rounds as `review-gate n/5` (a failing check has no table; after an exit 2 stop, the `REVIEW_GATE_ERROR` line instead), and any blocker. Keep separate rows for the local work and the
    overall gate, and record `Local work: none observed; evidence unavailable` when there is no evidence of
    local completion. When the service pull request is ready and the platform pull request (if any) is
    ready with both statuses `success`, the run ends `SUCCESS` with the degrade note `handoff: service PR <link>
@@ -333,7 +359,7 @@ stage: do-sdlc-finish-pr
 iteration: <used>/5
 exit_condition: PR ready: CI green on head, comments resolved, FR/NFR status success
 status: NOT MET
-blocking_finding: <the unresolved condition, for example a check still failing after counter A or a gate still red after counter C>
+blocking_finding: <the unresolved condition, for example a check still failing after counter A, a gate still red after counter C or a review gate not passing (REVIEW_GATE_FAIL lines, or the REVIEW_GATE_ERROR line)>
 iteration_log: <attempts, counters, outputs of the helpers, log paths and the source SHA>
 recommended_action: owner: <the maintainer who can fix it>; <the concrete fix or the missing input>
 === END ===

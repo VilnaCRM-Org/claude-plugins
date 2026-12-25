@@ -40,18 +40,26 @@ and `--head "$(git rev-parse HEAD)"`.
   toward that branch's `PR #<n>` (next = highest across both + 1).
 - Reuse: before computing or reserving a round, run the checker command's
   `check` on the record for the current head; exit 0 → reuse that record
-  (render it, spend no round, write no record).
+  (render it, spend no round, write no record). On exit 2 while a record file
+  exists for the head, stop as the review-gate skill's exit 2 rule says, with no
+  new round.
 - `round` counts the records of this `target` only: the highest `round` among the
   records under the git-dir `review-gate/` directory whose `target` equals this
-  one (or its branch), plus one (1 without such a record). Records of another
-  target never count, a new head never resets it, and a run with no passing
-  record for the head whose highest round is already 5 ends `BLOCKED` without
-  starting round 6. The 5-round cap applies only when no passing record exists
-  for the head.
-- Every reviewer carries its `mode`: a reviewer that passed the previous head
-  (`PASS`, or `PASS WITH CONDITIONS` with every condition resolved) runs in
-  `delta` mode with `reviewed_commit` set to the commit it reviewed; a reviewer
-  that failed or has an open condition runs in `full` mode.
+  one (or its branch), and of the `.rejected` files of the head or its ancestors
+  (review-gate skill, Rounds), plus one (1 without such a record). Records of another
+  target never count, a new head never resets it, and a run with no record for
+  the head whose highest round is already 5 ends `BLOCKED` without starting
+  round 6. The 5-round cap applies only when no passing record exists for the
+  head, and only to starting a round.
+- A record of the head that exits 1 starts no round: go on at step 4 of the
+  review-gate skill's Loop with that record, before any round is computed or
+  reserved and before the cap is applied; if it still exits 1, step 5 applies when
+  its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
+- Every reviewer carries its `mode`: a reviewer whose latest entry passed the
+  check, on an earlier head (`PASS`, or `PASS WITH CONDITIONS` with every
+  condition resolved), runs in `delta` mode with `reviewed_commit` set to the
+  commit it reviewed; every other one runs in `full` mode, as does every
+  reviewer in the first round after a rejected record.
 - The `security` summary is counts-only (`<n> open[, <n> blocking][, <n>
   re-verified fixed]`).
 

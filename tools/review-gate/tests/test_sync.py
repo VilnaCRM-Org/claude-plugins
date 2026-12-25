@@ -359,6 +359,107 @@ class CheckTests(FakeRepo):
         self.assertNotIn("alpha/", out)
 
 
+class SafetyRulesTests(FakeRepo):
+    def setUp(self):
+        super().setUp()
+        self.source = self.root / "shared/safety-rules/hooks"
+        put(self.source / "hooks.json", "{}\n")
+        put(self.source / "safety-core.md", "core\n")
+        self.add_lenses(self.plugin)
+        self.own = put(self.plugin / sync.SAFETY_PLUGIN, "own rules\n")
+
+    def core(self, plugin: Path) -> Path:
+        return plugin / sync.SAFETY_CORE
+
+    def test_write_copies_to_a_plugin_with_its_own_part(self):
+        self.assertEqual(self.run_sync("--write")[0], 0)
+        for rel in sync.SAFETY_FILES:
+            self.assertEqual(
+                (self.plugin / rel).read_text(),
+                (self.root / "shared/safety-rules" / rel).read_text(),
+            )
+        self.assertEqual(self.own.read_text(), "own rules\n")
+        self.assertEqual(self.run_sync("--check")[0], 0)
+
+    def test_a_plugin_without_its_own_part_is_skipped(self):
+        beta = self.make_plugin("beta")
+        self.add_lenses(beta)
+        kept = put(beta / "hooks/hooks.json", "beta's own\n")
+        self.assertEqual(self.run_sync("--write")[0], 0)
+        self.assertEqual(kept.read_text(), "beta's own\n")
+        self.assertFalse(self.core(beta).exists())
+        self.assertEqual(self.run_sync("--check")[0], 0)
+
+    def test_drift_and_missing_copy_are_reported(self):
+        self.run_sync("--write")
+        put(self.core(self.plugin), "weaker\n")
+        (self.plugin / "hooks/hooks.json").unlink()
+        code, out = self.run_sync("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("alpha/hooks/safety-core.md: drifted", out)
+        self.assertIn("alpha/hooks/hooks.json: missing", out)
+
+    def test_core_left_without_the_plugin_part_is_reported(self):
+        self.run_sync("--write")
+        self.own.unlink()
+        for mode in ("--check", "--write"):
+            code, out = self.run_sync(mode)
+            self.assertEqual(code, 1)
+            self.assertIn("alpha/hooks/safety-plugin.md: missing", out)
+
+    def test_symlinked_plugin_part_is_refused(self):
+        target = put(self.root / "elsewhere.md")
+        self.own.unlink()
+        self.own.symlink_to(target)
+        for mode in ("--check", "--write"):
+            code, out = self.run_sync(mode)
+            self.assertEqual(code, 1)
+            self.assertIn("alpha/hooks/safety-plugin.md: symlinked path", out)
+
+    def test_another_hook_file_is_reported_and_kept(self):
+        self.run_sync("--write")
+        extra = put(self.plugin / "hooks/extra.sh")
+        for mode in ("--check", "--write"):
+            code, out = self.run_sync(mode)
+            self.assertEqual(code, 1)
+            self.assertIn("alpha/hooks/extra.sh: not part of the safety rules", out)
+        self.assertTrue(extra.exists())
+
+    def test_hooks_in_the_manifest_are_reported(self):
+        self.run_sync("--write")
+        manifest = self.plugin / sync.MANIFEST
+        for text in ('{"hooks": {}}', "[]", "not json"):
+            manifest.write_text(text)
+            code, out = self.run_sync("--check")
+            self.assertEqual(code, 1, text)
+            self.assertIn("declares hooks or is unreadable", out)
+
+    def test_incomplete_source_is_refused(self):
+        (self.source / "safety-core.md").unlink()
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.run_sync("--check")[0], 2)
+        self.assertIn("lacks hooks/safety-core.md", err.getvalue())
+
+    def test_symlinked_source_is_refused(self):
+        (self.source / "safety-core.md").unlink()
+        (self.source / "safety-core.md").symlink_to(put(self.root / "other.md"))
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.run_sync("--write")[0], 2)
+        self.assertIn("symlink: hooks/safety-core.md", err.getvalue())
+
+
+class RepositorySafetyRulesTests(unittest.TestCase):
+    PLUGINS = ("devops-sdlc", "php-backend-sdlc", "rust-backend-sdlc")
+
+    def test_each_text_stays_within_its_limit(self):
+        for name in self.PLUGINS:
+            plugin = sync.default_root() / "plugins" / name
+            own = (plugin / sync.SAFETY_PLUGIN).read_text(encoding="utf-8")
+            core = (plugin / sync.SAFETY_CORE).read_text(encoding="utf-8")
+            self.assertLessEqual(len(own), 800, name)
+            self.assertLessEqual(len(core + own), 2200, name)
+
+
 class CliTests(unittest.TestCase):
     def test_requires_a_mode(self):
         with contextlib.redirect_stderr(io.StringIO()):

@@ -230,47 +230,79 @@ other missing external capability degrades with a report instead of failing
 
 6. **Review gate — counter D** — the last blocking step, run after the last
    code change is pushed and before the PR is marked ready or reported
-   finished. Run the [review-gate skill](../skills/review-gate/SKILL.md)
+   finished. Reuse first: before computing or reserving a new round, run the
+   checker `check` on the record for the current
+   head (`--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
+   --head "$(git rev-parse HEAD)"`); on exit 0 reuse it: render the table, write
+   it to the PR body as below and spend no round.
+   A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
+   A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
+   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
+   The 5-round cap applies only when no passing record exists for the head, and only to starting a round.
+   With no record for the head, run the [review-gate skill](../skills/review-gate/SKILL.md)
    (lens map `skills/review-gate/references/plugin-lenses.md`; requirement
    source `specs/<slug>/`, else the PR description and its linked issues) on
    the current head. It is additional to the FR/NFR gate, the accessibility
-   gate and `/fe-sdlc-review`, which stay in force. Route every gate finding
-   to `react-implementer`; THE COMMAND commits and pushes the fixes. Then
-   verify the record on the current head:
+   gate and `/fe-sdlc-review`, which stay in force. Verify the record on the
+   current head before anything is routed; only on exit 1, in the order below,
+   route gate findings and open conditions to `react-implementer`, and THE
+   COMMAND commits and pushes the fixes:
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
+   A transcription error is corrected first, as the Corrections section of the
+   record format says, and checked again in the same round; then:
+
    - Exit 0 — the gate passed on this head. Render the table with the same
      script (`render --record ... --head "$(git rev-parse HEAD)"`) and write it
      as a `## Review gate` section of the PR description (`gh pr edit`). Only now
      is the PR finished.
-   - Non-zero — BLOCKED for this head: route the findings, push, and run the
-     gate again. A push after the gate (including the gate's own fixes)
+   - Exit 2 on an existing record, other than a transcription error — BLOCKED
+     at the current round: no fix task, reviewer re-run or new round.
+     `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
+     human repairs the cause it names and runs the gate again, and the record
+     is never edited to pass. The exit 2 of the reuse check above while no
+     record exists for the head only means no passing record: the round starts
+     normally.
+     An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+   - Exit 1 — BLOCKED for this head. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
+     Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full mode).
+     Otherwise, below round 5, route the findings, push,
+     and run the gate again; at round 5, escalate with no fix and no push.
+     When a finding or condition can be closed only by an owner decision that
+     is not recorded (a code change cannot close it), nothing is routed. Then,
+     or when the implementer changes nothing, there is no next round: the run
+     ends as `BLOCKED` at the current round and names that decision or fix as
+     the next action.
+     A push after the gate
+     (including the gate's own fixes)
      changes the head and invalidates the record, so re-run step 5 on the new
      head first (CI, the FR/NFR gate and comments can move), then step 6
-     again. Before computing or reserving a new round, run the checker `check`
-     on the record for the current head (`--record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json"
-     --head "$(git rev-parse HEAD)"`); on exit 0 reuse it: render the table and
-     spend no round. The 5-round cap applies only when no passing record exists
-     for the head. Counter D is the review-gate round budget of this PR: 5
+     again.
+     Counter D is the review-gate round budget of this PR: 5
      rounds in total, counted by the record's `round` for target `PR #<n>`
-     (`review_gate <d>/5`, `d` = the highest round written). The target is
+     (`review_gate <d>/5`, `d` = the highest round written, `.rejected` files of
+     the head or its ancestors included: review-gate skill, Rounds). The target is
      `PR #<n>` once the PR exists and `branch <name>` before; rounds recorded
      for `branch <name>` count toward that branch's `PR #<n>` (next = highest
      across both + 1). It is carried across every re-run of steps 5 and 6 and a
-     new head never resets it; round 6 is never started. Each record carries `plugin` `react-frontend-sdlc`, the `target`,
-     the `round`, a `mode` per reviewer and a counts-only security summary. A
-     reviewer that passed the previous head re-runs in `delta` mode with its
-     `reviewed_commit`; a reviewer that failed or had an open condition runs in
-     `full` mode. An exhausted counter, or a gate that ends
-     `## Review Gate: BLOCKED`, escalates with only the `REVIEW_GATE_FAIL`
-     lines and finding ids — the gate is never skipped, its record is never
-     edited to pass and security finding text never leaves the local record.
+     new head never resets it; round 6 is never started. Each record carries
+     `plugin` `react-frontend-sdlc`, the `target`, the `round`, a `mode` per
+     reviewer and a counts-only security summary. A reviewer whose latest entry passed the check, on an earlier head,
+     re-runs in `delta` mode with its `reviewed_commit`; every other one runs in
+     `full` mode, except in the first round after a rejected record (every reviewer `full`). An
+     exhausted counter, or a gate that ends `## Review Gate: BLOCKED`,
+     escalates with only the `REVIEW_GATE_FAIL` lines, the checker's single
+     `REVIEW_GATE_ERROR` line on exit 2 and finding ids — the gate is never
+     skipped, its record is never edited to pass and security finding text
+     never leaves the local record.
 
    Always print: PR URL, checks state, FR/NFR gate state, review gate state
-   with the rendered table, unresolved count, counters used (`A <a>/5`,
+   with the rendered table (a failing check has none; after an exit 2 stop, the
+   `REVIEW_GATE_ERROR` line instead), unresolved count, counters used (`A <a>/5`,
    `B <b>/5`, `C <c>/3`, `D <d>/5`), degrade notes.
 
 ## Loop & exit condition
@@ -308,7 +340,7 @@ reached (`A 0/5, B 0/5, C 0/3, D 0/5` for a pre-loop step-1/step-2 block):
 stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/3, D <d>/5
 exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved AI review comments + review gate PASS on the head
 status: NOT MET
-blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>", OR "review gate BLOCKED — <failing roles>">
+blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>", OR "review gate BLOCKED — <failing roles>", OR on review gate exit 2 the single REVIEW_GATE_ERROR line>
 iteration_log: <one line per iteration, all four counters>
 recommended_action: <human next step>
 === END ===

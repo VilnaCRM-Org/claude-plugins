@@ -24,8 +24,14 @@ so run it only after that reader returned `VERIFIED`; never use a bare `python3`
 
 Before computing or reserving a round, run the `check` command above on the record for
 the current head: on exit 0 reuse it (render it, spend no round, make no new
-`attempts.json` reservation). The five-round cap applies only when no passing record
-exists for the head.
+`attempts.json` reservation). On exit 2 while a record file exists for the head, stop
+as the review-gate skill's exit 2 rule says, with no reservation or round. The
+five-round cap applies only when no passing record exists for the head, and only to
+starting a round.
+A record of the head that exits 1 starts no round: go on at step 4 of the review-gate
+skill's Loop with that record, before any round is computed or reserved and before the
+cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at
+round 5 the run ends `ESCALATED` with no fix and no push. Nothing is reserved before step 5 needs the next round.
 
 The record this plugin writes carries `plugin` `devops-sdlc`, a `target` (`PR #<n>`
 once a pull request exists, else `branch <name>`; the `attempts.json` key of stage
@@ -38,7 +44,8 @@ record is written at `$(git rev-parse --git-dir)/review-gate/<head-sha>.json` by
 only. The [sdlc-orchestrator](../../../agents/sdlc-orchestrator.md) and
 `/do-sdlc` hold no `Write`: they delegate the gate loop and the record to those two
 stage files and write none. Escalation, `BLOCKED` and iteration
-text carries only `REVIEW_GATE_FAIL` lines and finding ids and roles.
+text carries only `REVIEW_GATE_FAIL` lines, or on exit 2 the single
+`REVIEW_GATE_ERROR` line, and finding ids and roles.
 
 ## Requirement source
 
