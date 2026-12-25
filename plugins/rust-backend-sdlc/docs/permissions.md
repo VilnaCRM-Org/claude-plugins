@@ -297,7 +297,7 @@ The implement stage runs `bmalph run --driver claude-code --no-dashboard`, and R
 
 ### The template's guard hooks keep firing
 
-The template's `PreToolUse` and `PostToolUse` hooks on `Edit|Write|MultiEdit|NotebookEdit` run `scripts/claude/guard-protected-files.sh` in every Claude Code session started in the checkout that has an edit tool: the commands, their agents and Ralph's sessions (the isolated gate session has no edit tool at all). The plugin adds no hook and removes none. A guard-hook denial is quoted verbatim in the report and never retried through Bash; an intended change to a protected file needs the `approved-config-change` label, applied by a maintainer, and a session restarted with `ALLOW_PROTECTED_CONFIG_EDIT=1`.
+The template's `PreToolUse` and `PostToolUse` hooks on `Edit|Write|MultiEdit|NotebookEdit` run `scripts/claude/guard-protected-files.sh` in every Claude Code session started in the checkout that has an edit tool: the commands, their agents and Ralph's sessions (the isolated gate session has no edit tool at all). The plugin adds no `PreToolUse` or `PostToolUse` hook and removes none; its one hook is the `SessionStart` reminder of the safety rules, which guides the agent and blocks nothing. A guard-hook denial is quoted verbatim in the report and never retried through Bash; an intended change to a protected file needs the `approved-config-change` label, applied by a maintainer, and a session restarted with `ALLOW_PROTECTED_CONFIG_EDIT=1`.
 
 ### `ask` rules in headless runs
 
