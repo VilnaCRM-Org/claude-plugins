@@ -1,6 +1,6 @@
 ---
 name: clean-architecture-llm
-description: "Use when deciding which layer of a Rust service something belongs to (a trait, client, adapter, prompt text or model-provider call), or when writing or reviewing code that spans layers. Load before answering: the service template fixes what the domain may import and where adapters are wired. Not for a failing boundary check (use architecture-boundary-fixer), aggregate design (use implementing-ddd-architecture) or file layout (use code-organization)."
+description: "Use when deciding which layer of a Rust service owns a type, interface, external client or third-party integration, model providers included, or when writing or reviewing code that spans layers. Load before answering: the service template fixes what the domain may import and where adapters are wired. Not for a failing boundary check (use architecture-boundary-fixer), aggregate design (use implementing-ddd-architecture) or file layout (use code-organization)."
 ---
 
 # Clean Architecture for AI-Written Rust

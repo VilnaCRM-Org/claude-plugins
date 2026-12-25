@@ -323,7 +323,7 @@ The orchestrator runs each stage's procedure itself, in the same session, so eve
 | --- | --- |
 | `validate-profile.sh` (stage 0) | 27 |
 | `grep -c '<!-- rust-backend-sdlc:begin -->' CLAUDE.md`, the same for `AGENTS.md` | no entry; when refused, the Grep tool answers the same question and a refused call is never read as a failed check |
-| `ls -d _bmad` | no entry; when refused, the Glob tool (`_bmad/*`) answers |
+| `ls -d _bmad/` | no entry; when refused, the Glob tool (`_bmad/*`) answers |
 | `git status --porcelain --untracked-files=no` | 5 |
 | `git branch --show-current` | 19 |
 | `common.sh derive_issue_number --branch <branch>` | 27 → `derive_issue_number` |

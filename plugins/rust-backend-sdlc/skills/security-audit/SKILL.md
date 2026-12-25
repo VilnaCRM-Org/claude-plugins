@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: "Use when someone asks to find security holes in your Rust service, say before a release or before outsiders get access: can one tenant reach the data of a different one, what could an attacker do. Load before reading any code: it sets the attack families, how each finding is proven and which probes are allowed. Not for one crate advisory (dependency-policy)."
+description: "Use when a security audit or hardening pass of a Rust service is wanted: injection, broken access control, mass assignment, data exposure, secrets, denial of service. Load before reading any code: it sets the attack families, how each finding is proven and which probes are allowed. Not for one crate advisory (dependency-policy)."
 ---
 
 # Security Audit

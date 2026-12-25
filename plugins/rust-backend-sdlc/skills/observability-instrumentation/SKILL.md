@@ -22,6 +22,8 @@ The template's observability model is logs and spans only:
 - **Layers.** Domain crates are framework-free and do not log; application services, event subscribers, handlers and infrastructure adapters do. The per-layer dependency allow-lists decide which crates may depend on `tracing` (see the [architecture-boundary-fixer](../architecture-boundary-fixer/SKILL.md) skill).
 - **No metrics backend selector.** The template ships only `tracing` and `tracing-subscriber` JSON logs. This skill chooses no metrics crate, exporter or collector, and no profile key selects one.
 
+Skip when the change touches no Rust source.
+
 ## Task
 
 Instrument the changed code so that every new or changed code path is traceable by `request_id`, every log line is a fixed message with structured fields and without sensitive data, the health probes at `service.liveness_path` and `service.readiness_path` keep their meaning, and unit tests run through `make.unit_tests` prove it.

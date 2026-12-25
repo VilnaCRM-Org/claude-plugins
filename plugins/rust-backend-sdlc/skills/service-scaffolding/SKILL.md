@@ -30,6 +30,8 @@ A new service starts as a copy of the Rust service template and changes very lit
 
 Before S12 the new repository has no `.claude/rust-sdlc.yml`. Until then each key is stood in for by what the command already knows: `project.name` by the `--name` value and the `CHECKOUT:` basename, `project.repo` by the `REPO:` handle (absent in local mode), `template.repository` by the `SOURCE:` handle, `template.sync_flavour` by `--sync-flavour`, `make.bootstrap`, `make.doctor` and `make.generate_openapi_spec` by the template's targets of the same purpose, and `capabilities.run_in_container` by the resolved `--exec` mode. From S12 on, the generated profile holds the same values and is the source.
 
+Skip when the repository is an existing service whose bootstrap pull request has merged and no example-context removal is planned.
+
 ## Task
 
 Take a service from nothing (or from an unmodified `--in-place` checkout) to a customized repository with active hooks, a valid profile and governance block, and a bootstrap pull request handed to PR finishing. Run S1–S14 in order, execute each step whose condition holds, print every other step as a `NEXT:` line with the exact command or decision, avoid the five traps, and keep the example context. When asked for the removal of the example context, plan it as a guided story instead of doing it inside the bootstrap change.

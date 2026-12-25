@@ -1,6 +1,6 @@
 ---
 name: architecture-boundary-fixer
-description: "Use when a boundary, crate-isolation or unused-dependency check fails in a Rust workspace (a forbidden edge between layers, a crate that fails to build alone) or code must move between layers or contexts. Load before touching any manifest: the fix is moving code, never widening architecture.toml. Not for third-party crate policy (use dependency-policy), workspace.dsl (use architecture-model-sync) or where new code goes (use clean-architecture-llm)."
+description: "Use when a boundary or crate-isolation check fails in a Rust workspace (a forbidden edge between layers, a crate that fails to build alone), an unused-dependency finding is an edge between layers or contexts, or code must move between them. Load before touching any manifest: the fix is moving code, never widening architecture.toml. Not for other crate findings (use dependency-policy), workspace.dsl (use architecture-model-sync) or where new code goes (use clean-architecture-llm)."
 ---
 
 # Architecture Boundary Fixer
@@ -27,7 +27,7 @@ Use this skill when one of these holds:
 
 - The target mapped by `make.architecture` fails: a crate matches no layer, matches two layers, depends on a forbidden layer, on another bounded context or on a third-party crate its layer may not use, or sits in the wrong directory.
 - The target mapped by `make.check_crate_isolation` fails: a crate does not compile on its own or with one of its features, because it relies on a dependency or a feature that only another crate declares.
-- The target mapped by `make.unused_dependencies` fails: a manifest declares a dependency that no code uses, or a test-only dependency under `[dependencies]`.
+- The target mapped by `make.unused_dependencies` reports an edge between layers or bounded contexts. Any other unused or misplaced dependency belongs to [dependency-policy](../dependency-policy/SKILL.md).
 - A story or a review finding asks for code to move between layers or between bounded contexts.
 
 Inputs: the log of the failing target, the list of changed files, the profile and the repository's boundary model in `architecture.toml` (its layer tables give each layer's crate patterns, the layers it may depend on, the third-party crates it may use and the crates it must not reach even transitively; its contexts table names the shared contexts every context may use).

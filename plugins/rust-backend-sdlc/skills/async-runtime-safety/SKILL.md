@@ -22,6 +22,8 @@ The service runs on the multi-threaded `tokio` runtime: axum handlers, the comma
 
 The rules apply to code reachable from an `async fn` or a future. Synchronous start-up code that runs before the runtime starts is outside them. The repository's own rules in `AGENTS.md` and its architecture document win where they are stricter.
 
+Skip when the change touches no async code, no shared state and no time or identifier source.
+
 ## Task
 
 Make every async path of the change non-blocking, guard-free across `.await`, cancellation-safe and time-bounded, with time and identifiers read only through ports, and prove it with the targets mapped by `make.static_analysis`, `make.unit_tests` and `make.integration_tests`.

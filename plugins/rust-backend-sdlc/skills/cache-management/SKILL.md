@@ -1,6 +1,6 @@
 ---
 name: cache-management
-description: "Use when the same data is read from the database over and over, an endpoint hammers Postgres, or someone wants a cache, a TTL or says slightly stale data is fine. Load before answering or writing it: the service template fixes where a cache lives, how it expires and what must invalidate it. Not for making the query itself faster, including N+1 (query-performance-analysis)."
+description: "Use when a read is too frequent or too costly to repeat and its data may be served somewhat old, or a cache, expiry or invalidation is wanted. Load before answering or writing it: the service template fixes where a cache lives, how it expires and what must invalidate it. Not for making the query itself faster, including N+1 (query-performance-analysis)."
 ---
 
 # Cache Management

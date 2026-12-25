@@ -362,10 +362,10 @@ function setupPrompt() {
     '  "$P/scripts/setup-preflight.sh" --report',
     `  grep -c '${BEGIN_MARKER}' CLAUDE.md`,
     `  grep -c '${BEGIN_MARKER}' AGENTS.md`,
-    '  ls -d _bmad',
-    'Each grep -c prints a count, and 0 is a missing marker even though the call is not reported as an error; ls -d prints _bmad when it exists. When the runtime refuses the grep or ls call, the Grep tool (fixed string, one file at a time) or the Glob tool (_bmad/*) answers the same question; a refused call is never read as a failed check.',
+    '  ls -d _bmad/',
+    'Each grep -c prints a count, and 0 is a missing marker even though the call is not reported as an error; ls -d prints _bmad/ when it exists. When the runtime refuses the grep or ls call, the Grep tool (fixed string, one file at a time) or the Glob tool (_bmad/*) answers the same question; a refused call is never read as a failed check.',
     'Then read .claude/rust-sdlc.yml with the Read tool for the four test keys make.unit_tests, make.integration_tests, make.tests_with_coverage and make.e2e_tests.',
-    'ok is true only when validate-profile.sh exits 0, setup-preflight.sh prints no FAIL: line, both markers are present and _bmad/ exists. message = the first failing line verbatim (a VIOLATION: or FAIL: line, "governance marker missing in <file>" or "_bmad/ absent (ls -d _bmad exit 2)"), else "ok"; failures = every failing line; warnings = every WARN: line of the preflight; null_test_keys = each of the four test keys whose value is null, [] when all four are mapped.',
+    'ok is true only when validate-profile.sh exits 0, setup-preflight.sh prints no FAIL: line, both markers are present and _bmad/ exists. message = the first failing line verbatim (a VIOLATION: or FAIL: line, "governance marker missing in <file>" or "_bmad/ absent (ls -d _bmad/ not found)"), else "ok"; failures = every failing line; warnings = every WARN: line of the preflight; null_test_keys = each of the four test keys whose value is null, [] when all four are mapped.',
     'Setup is a human decision on the default branch: never run /rs-sdlc-setup, generate-profile.sh, inject-governance.sh or merge-settings.sh, and never edit the profile or the managed block.',
   ].join('\n')
 }

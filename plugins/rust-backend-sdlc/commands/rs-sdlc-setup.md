@@ -91,6 +91,7 @@ The generator call carries `--refresh` when this run has it and translates `--ex
 In short `generate-profile.sh [--refresh] [--run-in-container true|false]`. An explicit `--run-in-container` takes effect on an existing profile without `--refresh` (ADR-24): only `capabilities.run_in_container` is rewritten.
 
 - `WROTE: .claude/rust-sdlc.yml` → `DONE: profile .claude/rust-sdlc.yml written`.
+- `WROTE:` followed by a unified diff (a `--refresh` that changed the profile) → the summary repeats the diff and names every gate it turns off: each `make.*` key that became `null` and each capability that became `false`, or `gates turned off: none`.
 - `UPDATED: .claude/rust-sdlc.yml (capabilities.run_in_container=<v>)` → `DONE: profile .claude/rust-sdlc.yml (capabilities.run_in_container=<v>)`.
 - `UNCHANGED: .claude/rust-sdlc.yml` → kept as it is.
 - `DIFF: .claude/rust-sdlc.yml (kept; re-run with --refresh to apply)` and its unified diff → the file is kept; the summary repeats the diff and prints `NEXT: run /rs-sdlc-setup --refresh to apply the detected profile changes`.

@@ -1185,6 +1185,25 @@ wf_same_as_child() {
   wf_expect 'r.result === "ESCALATED" && count(/^review-gate fix/) === 0 && has(field("blocking_finding"), "no REVIEW_GATE_ERROR line returned")'
 }
 
+@test "workflows: pug-review-gate-exit-code: only exit 0 passes, any other code than 0 and 1 escalates, a reply without the code keeps its status" {
+  local f="$BATS_TEST_TMPDIR/pug-gate-exit.json" st
+  for st in PASS FAIL; do
+    node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); Object.assign(s.replies[0].reply, { status: process.argv[3], check_exit: 127, table: "| role | verdict |", fail_lines: [] }); fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$f" "$st"
+    wf_scenario rs-sdlc-pr-until-green "$f"
+    wf_expect 'r.result === "ESCALATED" && !r.review_gate && count(/^review-gate fix/) === 0' \
+      'has(field("blocking_finding"), "review gate check exit 127 on a1b2c3d") && has(field("recommended_action"), "make the check command run")'
+  done
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); Object.assign(s.replies[0].reply, { status: "PASS", check_exit: 1, table: "| role | verdict |", fail_lines: [] }); fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$f"
+  wf_scenario rs-sdlc-pr-until-green "$f"
+  wf_expect 'r.result === "ESCALATED" && !r.review_gate && has(field("blocking_finding"), "but the check exited 1")'
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); Object.assign(s.replies[0].reply, { status: "PASS", table: "| role | verdict |", fail_lines: [] }); delete s.replies[0].reply.check_exit; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$f"
+  wf_scenario rs-sdlc-pr-until-green "$f"
+  wf_expect '(r.result === "SUCCESS" || r.result === "SUCCESS-WITH-REPORT") && r.review_gate.round === 1'
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); Object.assign(s.replies[0].reply, { status: "FAIL", round: 5, check_exit: 2, fail_lines: ["REVIEW_GATE_FAIL: record: cap reached"] }); fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$f"
+  wf_scenario rs-sdlc-pr-until-green "$f"
+  wf_expect 'r.result === "ESCALATED" && has(field("blocking_finding"), "review gate FAIL on a1b2c3d") && !has(field("blocking_finding"), "exit 2")'
+}
+
 @test "workflows: pug-review-gate-null: a gate agent that returns nothing escalates, never a pass" {
   wf_scenario rs-sdlc-pr-until-green pug-review-gate-null
   wf_expect 'r.result === "ESCALATED" && !r.review_gate' \

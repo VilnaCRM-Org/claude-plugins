@@ -910,10 +910,12 @@ function failLinesOf(g) {
     .slice(0, 20)
 }
 
+const NO_ERROR_LINE = 'no REVIEW_GATE_ERROR line returned'
+
 // The checker's exit 2 reason: the first line of its entry, nothing else.
 function errorLineOf(g) {
   const line = listOf(g?.fail_lines).map((l) => String(l).trim().split(/[\r\n\u2028\u2029]/)[0]).find((l) => ERROR_LINE.test(l))
-  return line ? clip(line, 300) : 'no REVIEW_GATE_ERROR line returned'
+  return line ? clip(line, 300) : NO_ERROR_LINE
 }
 
 function failingOf(g) {
@@ -977,9 +979,17 @@ const reviewStop = (seen, finding, action) =>
 
 const headMatches = (g, head7) => typeof g.head === 'string' && g.head.startsWith(head7)
 const hasTable = (g) => typeof g.table === 'string' && g.table.trim() !== ''
-const gatePassed = (g, head7) => g.status === 'PASS' && headMatches(g, head7) && hasTable(g)
+const exitCodeOf = (g) => (Number.isInteger(g.check_exit) ? g.check_exit : null)
+// Only 0 passes. A reply without the code is judged by its status and table.
+const exitAllowsPass = (g) => exitCodeOf(g) === null || exitCodeOf(g) === 0
+// Any code but 0 and 1 is a checker error, whatever the status says. The one
+// exception is FAIL with 2: the reuse check of a head without a record.
+const checkerError = (g) => g.status === 'ERROR' || (![null, 0, 1].includes(exitCodeOf(g)) && !(g.status === 'FAIL' && exitCodeOf(g) === 2))
+const gatePassed = (g, head7) => g.status === 'PASS' && exitAllowsPass(g) && headMatches(g, head7) && hasTable(g)
 const GATE_BY_HAND = 'run /rs-sdlc-review-gate by hand on the pull request head, then re-run'
 const GATE_ERROR_ACTION = 'repair the cause the checker names (an unreadable or invalid record), then re-run; the record is never edited to pass'
+const GATE_RUN_ACTION = 'make the check command run (python3 and review_gate_check.py of the plugin), then re-run; the record is never edited to pass'
+const errorActionOf = (g) => (ERROR_LINE.test(errorLineOf(g)) ? GATE_ERROR_ACTION : GATE_RUN_ACTION)
 const GATE_FIX_ACTION = 'fix the findings, or record the owner decision a PARTIAL requirement needs, then re-run; the record is never edited to pass'
 
 // The text of a failing round, built from the REVIEW_GATE_FAIL lines and the
@@ -997,7 +1007,8 @@ const checkExitOf = (g) => (Number.isInteger(g.check_exit) && g.check_exit > 1 ?
 function replyProblem(g, head7) {
   if (!g) return { finding: 'the review gate agent returned nothing', action: GATE_BY_HAND }
   if (roundOf(g) > GATE_CAP) return { finding: `the review gate reported round ${roundOf(g)} on ${head7}: a round above ${GATE_CAP} is never started`, action: 'a human decides how to go on; the record is never edited to get under the cap' }
-  if (g.status === 'ERROR') return { finding: `review gate check ${checkExitOf(g)} on ${head7}: ${errorLineOf(g)}`, action: GATE_ERROR_ACTION }
+  if (checkerError(g)) return { finding: `review gate check ${checkExitOf(g)} on ${head7}: ${errorLineOf(g)}`, action: errorActionOf(g) }
+  if (g.status === 'PASS' && !exitAllowsPass(g)) return { finding: `the review gate reported PASS on ${head7}, but the check exited ${exitCodeOf(g)}`, action: GATE_FIX_ACTION }
   if (g.status === 'PASS' && !gatePassed(g, head7)) return { finding: `the review gate reported PASS on head ${clip(g.head, 40) || 'unknown'} without a table for ${head7}`, action: GATE_FIX_ACTION }
   return null
 }
@@ -1037,7 +1048,7 @@ async function reviewGate(rc) {
   phase('Review gate')
   const g = await agent(reviewGatePrompt(head7), { label: `review-gate ${reviewRound + 1}/${GATE_CAP}`, phase: 'Review gate', schema: REVIEW_SCHEMA })
   // An exit 2 reply names the round it stopped at, also when it ran none.
-  reviewRound = g?.status === 'ERROR' && roundOf(g) ? Math.max(reviewRound, roundOf(g)) : Math.max(reviewRound + 1, roundOf(g))
+  reviewRound = g && checkerError(g) && roundOf(g) ? Math.max(reviewRound, roundOf(g)) : Math.max(reviewRound + 1, roundOf(g))
   const problem = replyProblem(g, head7)
   if (problem) return reviewStop(seen, problem.finding, problem.action)
   addNotes(g.degrade_notes)

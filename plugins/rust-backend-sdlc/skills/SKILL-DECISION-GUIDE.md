@@ -184,7 +184,7 @@ The overlays add only the skills this evidence names; they never change what a c
 
 ## Skill table
 
-One row per skill directory, 28 rows in directory order. "EXECUTE when" names the classes and evidence that mark the skill; "NOT APPLICABLE when" gives the condition the reason must state. The skill's own `description` holds the full trigger.
+One row per skill directory, 28 rows in directory order. "EXECUTE when" names the classes and evidence that mark the skill; "NOT APPLICABLE when" gives the condition the reason must state. The skill's own `description` says when to load it; the skip conditions are in this table and in the skill's body.
 
 | skill | EXECUTE when | NOT APPLICABLE when |
 | --- | --- | --- |
