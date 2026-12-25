@@ -166,14 +166,16 @@ other missing external capability degrades with a report instead of failing
    the working tree and its report flags `push required: yes`. When it
    returns with `push required: yes`, THE COMMAND commits the code fixes
    and pushes (replies are already posted by the agent via `gh` and need
-   no push), then waits for the checks on the pushed head
-   (`pr-state.sh --pr <n> --wait-seconds 540`; red checks go to the
-   step-2 loop) and re-dispatches, which re-fetches and resolves. One
+   no push), then polls `gh pr checks <n>` until none is
+   pending, for at most 540 s (red checks go to the step-2 loop), and
+   re-dispatches, which re-fetches and resolves. Checks still pending
+   after that are another such pass: at most 6 per head, then escalate. One
    exception: a required check that passes only once review threads are
    resolved is not waited for or sent to `ci-fixer` — with every other
    check green, the agent resolves and that check is then confirmed green.
    A dispatch that
-   only resolves threads whose fix is already pushed spends no iteration.
+   only resolves threads whose fix is already pushed, or finds their checks
+   still pending, spends no iteration.
    One command-owned
    resolve-commit-push-refetch cycle is one iteration of counter B
    (`comment_resolution iteration <b>/5`). Loop until the script reports

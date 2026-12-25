@@ -635,3 +635,33 @@ run_wf() { # <workflow-file> <scenario-file>
   echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1'
   echo "$output" | jq -e '[.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 1 and (.[0].prompt | contains("resolve pass after a push"))'
 }
+
+# pug-full-loop with the given snapshots ahead of its REQUEST/WAIT/READY tail; the
+# resolver pushes on its first pass only.
+PUG_ONE_PUSH='(.replies[] | select(.match == "^pr-comment-resolver") | .reply) |= [., (. + {push_required: false})]'
+pug_snapshots() {
+  jq --argjson s "$1" "$PUG_ONE_PUSH"' | .replies[0].reply |= ($s + .[1:])' "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/snap.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/snap.json"
+  [ "$status" -eq 0 ]
+}
+snap() {
+  jq -c --arg head "$1" --arg ci "$2" --argjson open "$3" '.replies[0].reply[0] | .head = $head | .unresolved.total = $open
+    | .ci = {status: $ci, failing: (if $ci == "red" then ["unit testing"] else [] end), pending: (if $ci == "pending" then ["e2e"] else [] end)}' "$FX/pug-full-loop.json"
+}
+
+@test "pr-until-green: checks pending over several resolve passes spend no fix round" {
+  pug_snapshots "[$(snap aaaa111 red 1),$(snap bbbb222 pending 1),$(snap bbbb222 pending 1),$(snap bbbb222 pending 1)]"
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1 and ([.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 3)'
+}
+
+@test "pr-until-green: a push with only a CI fix leaves the next resolve pass free" {
+  pug_snapshots "[$(snap aaaa111 red 0),$(snap bbbb222 pending 1)]"
+  echo "$output" | jq -e '.result.counters.fix == 1 and ([.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 1)'
+}
+
+@test "pr-until-green: checks that never finish end at the wait limit" {
+  jq --argjson s "[$(snap aaaa111 red 1),$(snap bbbb222 pending 1)]" "$PUG_ONE_PUSH"' | .replies[0].reply = $s' "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/stuck.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/stuck.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED" and .result.counters.fix == 1 and (.result.escalation | contains("wait budget exhausted with checks still pending: e2e"))'
+}

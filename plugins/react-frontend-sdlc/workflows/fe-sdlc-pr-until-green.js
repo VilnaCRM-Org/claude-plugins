@@ -556,8 +556,8 @@ while (true) {
         escalation: escalation(`fix budget exhausted with: ${state.next}`, 'inspect the remaining failing checks and threads by hand, then re-run'),
       })
     }
-    // A pass that only resolves threads whose fix the last round pushed spends
-    // no fix round. Each one follows a counted round, so it cannot repeat.
+    // A resolve pass (after a push, or while checks are still pending) spends no
+    // fix round. It is bounded: one per counted push, else one wait each.
     const resolveOnly = awaitingResolve && !(state.ci?.failing || []).length
     awaitingResolve = false
     if (!resolveOnly) counters.fix += 1
@@ -587,10 +587,7 @@ while (true) {
         schema: RESOLVER_SCHEMA,
       })
       if (!cr) return report('ESCALATED', { escalation: escalation('pr-comment-resolver returned nothing', 'inspect the unresolved threads by hand') })
-      if (cr.push_required) {
-        changes.push('review-thread fixes')
-        awaitingResolve = !resolveOnly
-      }
+      if (cr.push_required) changes.push('review-thread fixes')
       note(`resolver → remaining=${cr.remaining_unresolved} push=${cr.push_required} blocked=${cr.blocked_threads ?? 0}`)
     }
     if (changes.length) {
@@ -600,6 +597,17 @@ while (true) {
       note('nothing to publish; re-reading state')
     }
     state = await snapshot(0)
+    if (!(state.ci?.failing || []).length && (state.unresolved?.total || 0) > 0) {
+      if (changes.length) {
+        awaitingResolve = !resolveOnly
+      } else if (state.ci?.status === 'pending') {
+        counters.wait += 1
+        if (counters.wait > OPTS.maxWaitRounds) {
+          return report('ESCALATED', { escalation: escalation(`wait budget exhausted with checks still pending: ${(state.ci.pending || []).join(', ')}`, 'find out why the checks do not finish, then re-run') })
+        }
+        awaitingResolve = true
+      }
+    }
     continue
   }
 
