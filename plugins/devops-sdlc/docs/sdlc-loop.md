@@ -59,7 +59,7 @@ The gate is additional to the stage 4 review, the FR/NFR status and the QA gates
   a human repairs the cause it names and runs the gate again, and the record is never edited to pass. Without a
   `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action
   is to make the check command run. A `PASS` from a run that exits non-zero never counts. Exit 2 of the reuse check
-  while no record exists for the head only means no passing record: the round starts normally.
+  while no record exists for the head only means no passing record: the round starts normally. Any other non-zero exit of that check with no record starts no round: the run stops as on an existing record.
 - Reuse: run `review_gate_check.py check` on the record for the current head first; on exit 0 reuse it (render it,
   spend no round, no new `attempts.json` reservation). The five-round cap applies only when no passing record exists
   for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of

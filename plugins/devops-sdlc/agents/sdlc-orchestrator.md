@@ -44,7 +44,10 @@ Exit 2 (or any exit code other than 0 and 1) on an existing record, other than a
 ends the run `ESCALATED` at the current round, the maintainer as owner and the gate `review-gate` listed as `failed`:
 no fix task, reviewer re-run or new round; the blocking finding is the
 checker's single `REVIEW_GATE_ERROR` line, a human repairs the cause it names and runs the gate again, and the record is
-never edited to pass. Without a `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action is to make the check command run. A `PASS` from a run that exits non-zero never counts. Exit 2 while no record exists for the head only means no passing record: the round starts normally. The
+never edited to pass. Without a `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name
+the exit code; the next action is to make the check command run. A `PASS` from a run that exits non-zero never
+counts. Exit 2 while no record exists for the head only means no passing record: the round starts normally. Any
+other non-zero exit of that check with no record starts no round: the run stops as on an existing record. The
 gate record is owned by `do-sdlc-finish-pr` (step 10) and `do-sdlc-review-gate`, which hold `Write` for it; this
 agent (`sdlc-orchestrator`) holds no `Write` or `Edit`, so it delegates the gate loop and the writing of the record at
 `$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json` to those stage files and writes none itself. The record carries `plugin` `devops-sdlc`, `target`

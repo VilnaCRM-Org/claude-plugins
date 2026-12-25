@@ -166,7 +166,7 @@ seconds, so that no foreground call exceeds 600 seconds.
    with the stage `finish-pr` at the current round, owner the maintainer, and `gates` lists `review-gate` as `failed`:
    no return to stage 6, fix task, reviewer re-run or new round; the
    blocking finding is the checker's single `REVIEW_GATE_ERROR` line, a human repairs the cause it names and runs the
-   gate again, and the record is never edited to pass. Exit 1, exit 2 while no record exists for the head (the round
+   gate again, and the record is never edited to pass. Any other non-zero exit with no record for the head starts no round and ends the run as on an existing record. Exit 1, exit 2 while no record exists for the head (the round
    starts normally), or a head that changed since stage 6 ended, is BLOCKED: return to stage 6, whose step 10 owns the gate loop, the fixes of the
    `platform-implementer` agent and their commits, and run it again on the current head until the check exits 0, stage 6 escalates or the five
    rounds of the key `review-gate` are used. Without a `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action is to make the check command run. A `PASS` from a run that exits non-zero never counts. A record of the head that exits 1 starts no round: go on at step 4 of the

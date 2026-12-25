@@ -25,7 +25,9 @@ so run it only after that reader returned `VERIFIED`; never use a bare `python3`
 Before computing or reserving a round, run the `check` command above on the record for
 the current head: on exit 0 reuse it (render it, spend no round, make no new
 `attempts.json` reservation). On exit 2, or any exit code other than 0 and 1, while a record file exists for the head, stop
-as the review-gate skill's exit 2 rule says, with no reservation or round. The
+as the review-gate skill's exit 2 rule says, with no reservation or round. With no
+record for the head, only exit 2 starts a round: any other non-zero exit stops the
+run the same way. The
 five-round cap applies only when no passing record exists for the head, and only to
 starting a round.
 A record of the head that exits 1 starts no round: go on at step 4 of the review-gate

@@ -75,11 +75,13 @@ Triggers that a row text does not spell out. They count like the row text.
 | --- | --- |
 | cloudflare-edge | zones, `cloudflared`, the host-level admin tunnel, R2 tokens or bucket locks change |
 | edge-gateway | the DNS-01 solver changes |
-| gitops-promotion | a platform add-on pin changes, or a run ends with the release still pending |
+| environment-lifecycle | the local k3d and Tilt environment or an ephemeral namespace or cluster is in scope, or an environment is retired |
+| evidence-and-coverage | result provenance is validated, or automation coverage over the Kubernetes task families is measured against a frozen baseline |
+| gitops-promotion | the release write path of a pin changes, or a run ends with the release still pending |
 | incident-response | an outage is triaged, or a credential incident is found in a cluster |
 | local-stack | a run needs `make stack-test` |
 | python-pulumi | a preview artifact must be read |
-| security-iam | an image signature or privileged CI permission changes, or a resource type outside the allowed providers appears in a program or a preview |
+| security-iam | a privileged CI permission changes, or a resource type outside the allowed providers appears in a program or a preview |
 
 ## Companion rows
 

@@ -92,9 +92,9 @@ this command never commits a change of its own, only the fix of the implementer.
    Exit 2, or any exit code other than 0 and 1, on an existing record, other than a transcription error, stops the run `ESCALATED` at the current round: no
    fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line; a
    human repairs the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the
-   step 3 reuse check while no record exists for the head only means no passing record: the round starts normally.
+   step 3 reuse check while no record exists for the head only means no passing record: the round starts normally. Any other non-zero exit of that check with no record starts no round: the run stops as on an existing record.
    Without a `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action is to make the check command run. A `PASS` from a run that exits non-zero never counts.
-   When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line as
+   When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line (without one, the exit code) as
    evidence; the round stays spent. The later run starts with the reuse check: exit 0 reserves nothing, exit 1 reserves
    nothing before step 5 of the skill's Loop needs the next round, no record needs the next round, and with five rounds spent none is reserved: the maintainer decides.
 5. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
@@ -115,8 +115,8 @@ this command never commits a change of its own, only the fix of the implementer.
    names the head it is run on. A fifth failing round is never followed by a sixth: the run ends `ESCALATED`, owner
    the maintainer, with the `REVIEW_GATE_FAIL` lines and the finding ids and roles as the blocking finding, never the
    text of a security finding.
-6. Print the verdict, the head SHA, the table and the rounds (a failing check has no table; after an exit 2 stop,
-   print the `REVIEW_GATE_ERROR` line instead and run no render). Render the table for the pull request body or the
+6. Print the verdict, the head SHA, the table and the rounds (a failing check has no table; after a stop on any exit other than 0 and 1,
+   print the `REVIEW_GATE_ERROR` line instead, or the exit code when there is none, and run no render). Render the table for the pull request body or the
    close-out record:
 
    ```bash
@@ -156,8 +156,8 @@ stage: do-sdlc-review-gate
 iteration: <used>/5
 exit_condition: review gate passed: six reviewers PASS on the head SHA
 status: NOT MET
-blocking_finding: <the REVIEW_GATE_FAIL lines, or on exit 2 the single REVIEW_GATE_ERROR line, and the finding ids and roles, never security finding text, for example a FAIL verdict still open after round five or a head that is not pushed>
-iteration_log: <rounds as the record round, the REVIEW_GATE_FAIL and REVIEW_GATE_RERUN lines, the single REVIEW_GATE_ERROR line of exit 2, finding ids and roles only, log paths and the head SHA>
+blocking_finding: <the REVIEW_GATE_FAIL lines, or on any exit other than 0 and 1 the single REVIEW_GATE_ERROR line (the exit code when there is none), and the finding ids and roles, never security finding text, for example a FAIL verdict still open after round five or a head that is not pushed>
+iteration_log: <rounds as the record round, the REVIEW_GATE_FAIL and REVIEW_GATE_RERUN lines, the single REVIEW_GATE_ERROR line or, without one, the exit code of any exit other than 0 and 1, finding ids and roles only, log paths and the head SHA>
 recommended_action: owner: <the maintainer who can fix it>; <the concrete fix, owner decision or missing input>
 === END ===
 ```
