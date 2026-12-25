@@ -1,6 +1,6 @@
 ---
 name: bmad-autonomous-planning
-description: "Turning a short feature idea or GitHub issue into a full plan before any code: research, product brief, PRD with requirements, architecture, epics and stories and a readiness check, written under specs/ without interactive questions. Use when /sdlc-plan runs stage 2 of the SDLC loop or someone wants a feature planned, specified or broken into stories."
+description: "Use when turning a short feature idea or GitHub issue into a full plan before any code: research, product brief, PRD with requirements, architecture, epics and stories and a readiness check, written under specs/ without interactive questions, both for stage 2 of the SDLC loop (/sdlc-plan) and whenever someone wants a feature planned, specified or broken into stories."
 ---
 
 # BMAD Autonomous Planning

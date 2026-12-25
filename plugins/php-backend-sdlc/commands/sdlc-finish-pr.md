@@ -186,10 +186,10 @@ report instead of failing (NFR-4).
    Exit 2, or any exit code other than 0 and 1, on an existing
    record escalates at the current round of C, with no fix task,
    reviewer re-run or new round: `blocking_finding` is the checker's single
-   `REVIEW_GATE_ERROR` line; a human repairs the cause it names and runs the
-   gate again, and the record is never edited to pass. Such an exit of the reuse
+   `REVIEW_GATE_ERROR` line, or, when there is none, the exit code; a human repairs the cause named and runs the
+   gate again, and the record is never edited to pass. Exit 2 of the reuse
    check while no record exists for the head only means no passing record: the
-   round starts normally. Escalation text carries only `REVIEW_GATE_FAIL`
+   round starts normally; any other code apart from 0 and 1 stops at once: make the check command run. Escalation text carries only `REVIEW_GATE_FAIL`
    lines, that `REVIEW_GATE_ERROR` line and finding ids and roles, never
    security finding text.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
@@ -212,8 +212,8 @@ report instead of failing (NFR-4).
    degrade path was taken, the status is SUCCESS-WITH-REPORT and the
    summary lists every degrade note. Always print: PR URL, checks
    state, unresolved count, counters used (`A <a>/5`, `B <b>/5`, `C <c>/5`),
-   the review-gate table (a failing check has none; after an exit 2 stop, the
-   `REVIEW_GATE_ERROR` line instead), degrade notes.
+   the review-gate table (a failing check has none; after a stop on any exit other than 0 and 1, the
+   `REVIEW_GATE_ERROR` line instead, or, when there is none, the exit code), degrade notes.
 
 ## Loop & exit condition
 

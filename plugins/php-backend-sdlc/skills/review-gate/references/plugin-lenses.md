@@ -25,7 +25,8 @@ a counts-only `security` summary.
   `check` on the record for the current head. On exit 0, reuse it: render it
   and spend no round. On exit 2, or any exit code other than 0 and 1, while a
   record file exists for the head, stop as the review-gate skill's exit 2 rule
-  says, with no new round. A `PASS` from a run with a non-zero exit never
+  says, with no new round. With no record for the head, only exit 2 starts a
+  round; any other code apart from 0 and 1 stops at once: make the check command run. A `PASS` from a run with a non-zero exit never
   counts. After a crash without a `REVIEW_GATE_ERROR` line, name the exit code
   and make the check command run before running the gate again. The 5-round cap
   applies only when no passing record exists for the head, and only to starting a
