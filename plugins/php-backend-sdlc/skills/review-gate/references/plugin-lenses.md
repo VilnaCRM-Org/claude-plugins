@@ -47,7 +47,8 @@ a counts-only `security` summary.
 
 ## Implementer agent
 
-Every `FAIL` finding and open condition goes to
+Every `FAIL` finding and open condition that remains after step 4 of the
+review-gate skill's Loop, and that a code change can close, goes to
 [php-implementer](../../../agents/php-implementer.md). It edits the working
 tree only and runs no git; the dispatching command commits and pushes the
 fix, which changes the head and requires a rerun of the gate.
