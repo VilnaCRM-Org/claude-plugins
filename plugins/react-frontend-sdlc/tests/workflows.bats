@@ -687,3 +687,11 @@ snap() {
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1 and ([.calls[] | select(.label | startswith("ci-fixer"))] | length == 1) and ([.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 1)'
 }
+
+@test "pr-until-green: the resolver is told which checks count" {
+  jq --argjson s "[$(snap aaaa111 red 1),$(snap bbbb222 pending 1)]" "$PUG_ONE_PUSH"' | .args = {pr: "7", requiredChecks: "unit testing,e2e"} | .replies[0].reply |= ($s + .[1:])' \
+    "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/required.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/required.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '[.calls[] | select(.label | startswith("pr-comment-resolver"))] | (.[0].prompt | contains("resolving a fixed thread: unit testing,e2e,") and contains("failing: unit testing; pending: none")) and (.[1].prompt | contains("failing: none; pending: e2e"))'
+}

@@ -80,7 +80,9 @@ re-measured by script output, never by memory of what was handled.
   reply was pushed by the dispatcher before this dispatch. Read
   `gh pr checks <n>` on the current head, waiting at most 540 s while
   checks are pending: all green → resolve it; red or still pending →
-  leave it unresolved and say so in the report. One exception, or the
+  leave it unresolved and say so in the report. When the dispatch names
+  the checks that count, only they decide; the `BMAD FR/NFR Review Gate`
+  status never counts here, as it is judged on its own. One exception, or the
   loop could never finish: a required check that passes only once review
   threads are resolved is not waited for — when every other check is
   green, resolve, then confirm that check turns green.
@@ -206,7 +208,7 @@ Degrades report and continue; they never loop and never hard-fail
   restarting at 1 on a re-dispatch. One iteration = one full fetch →
   disposition-every-thread → re-fetch cycle; a pass that only resolves
   threads whose fix is already pushed, or waits for their checks, spends
-  none. Restate the counter at the
+  none, at most 6 such passes per head, then escalate. Restate the counter at the
   start of every pass (`comment_resolution iteration <b>/5`).
 - Done when the post-pass re-fetch reports zero unresolved threads
   (degraded mode: the AI review loop verdict is PASS) — return the

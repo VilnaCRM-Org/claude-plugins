@@ -211,6 +211,7 @@ function resolverPrompt(state, iteration, resolveOnly) {
     'Comment source: the PR\'s own review threads (get-pr-comments.sh --unresolved-only --json; resolve the plugin root as your contract describes).',
     `Default branch: read it with \`gh repo view --json defaultBranchRef --jq .defaultBranchRef.name\`.`,
     `Unresolved threads at dispatch: ${state.unresolved?.total ?? 'unknown'}.`,
+    `Checks that count for resolving a fixed thread: ${OPTS.requiredChecks || 'every check'}, never the BMAD FR/NFR Review Gate status. The sensor reports failing: ${(state.ci?.failing || []).join(', ') || 'none'}; pending: ${(state.ci?.pending || []).join(', ') || 'none'}. Ignore any other red or pending check.`,
     'For EVERY unresolved thread: fix the code in the working tree (with local verification) or post a reasoned reply via gh. Do not resolve a thread you fix now: it is resolved on the next pass, after the push and green checks on that head, as your contract describes. Never dismiss silently. Run no git.',
     ...(resolveOnly ? ['This is the resolve pass after a push: resolve the threads whose fix is pushed, change no code and leave any new thread for the next round.'] : []),
     'Return remaining_unresolved (from a fresh re-fetch), push_required, blocked_threads and a summary as the structured output.',
@@ -243,7 +244,7 @@ const REVIEW_GATE_SCHEMA = {
     table: { type: 'string' },
     body_updated: { type: 'boolean' },
     // Private detail rule: only REVIEW_GATE_FAIL lines, the single
-    // REVIEW_GATE_ERROR line of exit 2 and finding ids with roles.
+    // REVIEW_GATE_ERROR line of an error exit (not 0 or 1) and finding ids with roles.
     // Never a security finding's text.
     failing: { type: 'array', items: { type: 'string' } },
     finding_ids: { type: 'array', items: { type: 'string' } },
