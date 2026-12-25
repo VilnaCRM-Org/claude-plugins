@@ -78,7 +78,7 @@ not ready until it passes on the current head commit.
    never edited to pass. Exit 2 of the step 2 reuse check while no record
    exists for the head only means no passing record: the round starts normally;
    any other code apart from 0 and 1 stops at once: make the check command run.
-   An exit code other than 0, 1 and 2 is handled like exit 2. A `PASS` printed by a run with a non-zero exit never counts. Without a `REVIEW_GATE_ERROR` line (a crash), name the exit code and make the check command run before running the gate again.
+   A `PASS` printed by a run with a non-zero exit never counts. Without a `REVIEW_GATE_ERROR` line (a crash), name the exit code and make the check command run before running the gate again.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
 4. Print the result table (a failing check has none; after a stop on any exit other than 0 and 1,
    print the `REVIEW_GATE_ERROR` line instead, or, when there is none, the exit code):

@@ -193,7 +193,7 @@ report instead of failing (NFR-4).
    lines, that `REVIEW_GATE_ERROR` line and finding ids and roles, never
    security finding text.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
-   An exit code other than 0, 1 and 2 is handled like exit 2. A `PASS` printed by a run with a non-zero exit never counts. Without a `REVIEW_GATE_ERROR` line (a crash), name the exit code and make the check command run before running the gate again.
+   A `PASS` printed by a run with a non-zero exit never counts. Without a `REVIEW_GATE_ERROR` line (a crash), name the exit code and make the check command run before running the gate again.
    A push after
    the gate invalidates it (the head changed), so any later push reruns
    the gate. On exit 0, refresh the PR description with `gh pr edit`,
