@@ -47,12 +47,25 @@ The gate is additional to the stage 4 review, the FR/NFR status and the QA gates
 - Where it runs: inside stage 6, after the last code change is pushed and every other condition of the ready mark holds on the head, and before `gh pr ready`. The team lead checks the record again on the reported head before it writes a `SUCCESS` record.
 - What blocks: `review_gate_check.py check` with a non-zero exit. The pull request stays a draft, no `SUCCESS` record is written, and on exit 1 the `REVIEW_GATE_FAIL` lines with the finding ids and roles are the blocking finding;
   escalation, `BLOCKED` and iteration text never carries security finding text. A new push changes the head and invalidates the pass, so the gate runs again on the new head.
+- Exit 1: what needs no code change is closed first (a verified or owner-accepted condition) and checked again. An
+  entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer
+  could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that
+  reviewer run again on the same head as the next round, with no fix and no push;
+  other failures go to `platform-implementer`, below round 5 only.
+  When a finding or condition can be closed only by an owner decision that is not recorded (a code change cannot close
+  it), nothing is routed. Then, or when the implementer changes nothing, there is no next round: the run ends as
+  `ESCALATED` at the current round and names that decision or fix as the next action.
 - Exit 2: on an existing record, other than a transcription error (corrected and checked again in the same round), the run ends `ESCALATED` at the current round, with no fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line;
   a human repairs the cause it names and runs the gate again, and the record is never edited to pass. Exit 2 of the reuse check while no record exists for the head only means no passing record: the round starts normally.
-- Reuse: run `review_gate_check.py check` on the record for the current head first; on exit 0 reuse it (render it, spend no round, no new `attempts.json` reservation). The five-round cap applies only when no passing record exists for the head.
+- Reuse: run `review_gate_check.py check` on the record for the current head first; on exit 0 reuse it (render it,
+  spend no round, no new `attempts.json` reservation). The five-round cap applies only when no passing record exists
+  for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of
+  the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is
+  applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push.
+  Nothing is reserved before step 5 needs the next round.
 - Target: the record `target` is `PR #<n>` once a pull request exists, `branch <name>` before it; the `attempts.json` key of stage `review-gate` is always `branch <name>` (the head branch), so opening the pull request restarts nothing and no counts are merged.
 - Rounds: five per branch, counted under the stage key `review-gate` in `attempts.json` and equal to the `round` of the record (1 to 5), never reset by a new head and never followed by a sixth.
-- Round counter: separate from the counters A, B, C, W, R and P. Every finding goes to `platform-implementer`, the command commits and pushes the fix, and the next round starts on the new head. A fifth failing round ends the run `ESCALATED` with the maintainer as owner.
+- Round counter: separate from the counters A, B, C, W, R and P. A finding that is left for a code change, as the Exit 1 rule above says, goes to `platform-implementer`, the command commits and pushes the fix, and the next round starts on the new head. A fifth failing round ends the run `ESCALATED` with the maintainer as owner.
 - Record: `do-sdlc-finish-pr` and `do-sdlc-review-gate` write it (`do-sdlc` and `sdlc-orchestrator` hold no `Write` and delegate it) with `plugin` `devops-sdlc`, `target` `PR #<n>` (or `branch <name>` before a pull request), the `round`, a `mode` per reviewer and a counts-only security summary; `render` always takes `--head "$(git rev-parse HEAD)"`.
 - Output: the table of `review_gate_check.py render` goes into the pull request body under `## Review gate` and into the close-out. The security row carries counts only; the details stay in the local record `$(git rev-parse --git-dir)/review-gate/<head-sha>.json`, which is never committed or pushed.
 - Record: a `SUCCESS` result record lists the gate `review-gate` with outcome `passed`, and `result_record.py validate` rejects one without it.

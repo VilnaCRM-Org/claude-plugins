@@ -57,8 +57,10 @@ text carries only `REVIEW_GATE_FAIL` lines, or on exit 2 the single
 
 ## Implementer agent
 
-Every `FAIL` finding and open condition goes to
-[platform-implementer](../../../agents/platform-implementer.md). It edits
+A `FAIL` finding or open condition goes to
+[platform-implementer](../../../agents/platform-implementer.md) only when it
+remains after step 4 of the review-gate skill's Loop and a code change can close
+it. The implementer edits
 the working tree only; the dispatching command commits and pushes the fix,
 which changes the head and requires a rerun of the gate.
 
