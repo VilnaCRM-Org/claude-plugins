@@ -352,7 +352,7 @@ while :; do
   cursor="$(printf '%s\n' "$page_json" | jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.endCursor')"
   test -n "$cursor" && test "$cursor" != "null"
 done
-test "$total_count" -eq 0
+test "$total_count" -eq 0 && echo "No unresolved threads" || { echo "Unresolved threads: $total_count"; false; }
 ```
 
 If unresolved comments remain, repeat categorization and implementation. If a
@@ -486,8 +486,8 @@ and run the AI review loop again (same invocation as Step 0, diff base
 `$TRUSTED_BASE_REF`) before any push or ready-for-review action. Then assert:
 
 ```bash
-test "$CI_HEAD" = "$(git rev-parse HEAD)"
-test -z "$(git status --short)"
+test "$CI_HEAD" = "$(git rev-parse HEAD)" && echo "HEAD unchanged" || { echo "HEAD moved"; false; }
+test -z "$(git status --short)" && echo "Tree clean" || { echo "Tree dirty"; false; }
 VERIFIED_HEAD="$CI_HEAD"
 CURRENT_BASE_JSON="$(gh pr view "$PR" --repo "$PR_REPO" --json baseRefName,baseRefOid)"
 test "$BASE_OID" = "$(printf '%s\n' "$CURRENT_BASE_JSON" | jq -r .baseRefOid)"

@@ -1,6 +1,6 @@
 ---
 name: code-organization
-description: "Use when deciding where a PHP class or value belongs and what to call it: choosing the directory or namespace for a new class, moving, renaming or splitting classes, helper or util classes, factories, arrays that should be typed objects, hardcoded values that belong in .env, or a structural review. Load it before deciding: each directory holds one kind of class and names follow fixed DDD patterns."
+description: "Use when deciding where a PHP class or value belongs and what to call it: choosing the directory or namespace for a new class, moving, renaming or splitting classes that sit in the wrong place, helper or util classes, factories, arrays that should be typed objects, hardcoded values that belong in .env, or a structural review. Load it before deciding: each directory holds one kind of class and names follow fixed DDD patterns."
 ---
 
 # Code Organization Skill

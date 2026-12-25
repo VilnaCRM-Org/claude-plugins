@@ -156,7 +156,7 @@ report instead of failing (NFR-4).
    and do not touch C).
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
    A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
-   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   On exit 2, or any exit code other than 0 and 1, while a record file exists for the head, stop as the exit 2 rule
    below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    The 5-round cap applies only when no passing
    record exists for the head, and only to starting a round. C is never reset by a new head
@@ -183,17 +183,17 @@ report instead of failing (NFR-4).
    when the implementer changes nothing, there is no next round: the run ends
    as `BLOCKED` at the current round and names that decision or fix as the
    next action.
-   Exit 2 on an existing
+   Exit 2, or any exit code other than 0 and 1, on an existing
    record escalates at the current round of C, with no fix task,
    reviewer re-run or new round: `blocking_finding` is the checker's single
    `REVIEW_GATE_ERROR` line; a human repairs the cause it names and runs the
-   gate again, and the record is never edited to pass. The exit 2 of the reuse
+   gate again, and the record is never edited to pass. Such an exit of the reuse
    check while no record exists for the head only means no passing record: the
    round starts normally. Escalation text carries only `REVIEW_GATE_FAIL`
    lines, that `REVIEW_GATE_ERROR` line and finding ids and roles, never
    security finding text.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
-   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+   An exit code other than 0, 1 and 2 is handled like exit 2. A `PASS` printed by a run with a non-zero exit never counts. Without a `REVIEW_GATE_ERROR` line (a crash), name the exit code and make the check command run before running the gate again.
    A push after
    the gate invalidates it (the head changed), so any later push reruns
    the gate. On exit 0, refresh the PR description with `gh pr edit`,
@@ -239,7 +239,7 @@ for this PR, so a rerun resumes it.
 
 Escalate — emit the canonical report and stop — on ANY of: any
 counter breaching (A, B or C); an exit 1 of `review_gate_check.py check`
-at the end of counter C, or an exit 2 of it on an existing record at any
+at the end of counter C, or any exit code other than 0 and 1 of it on an existing record at any
 round (both after any transcription correction); a step-1 PR-state/create blocking finding (merged,
 closed, or `gh pr create` failure); or a `ci-fixer` `BLOCKED` return in
 step 2. The escalation is identical in form for every case; the
@@ -252,7 +252,7 @@ pre-loop step-1/step-2 block):
 stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/5
 exit_condition: CI green + 0 unresolved AI review comments + review gate PASS
 status: NOT MET
-blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "review-gate BLOCKED — <failing roles>", OR on review-gate exit 2 the single REVIEW_GATE_ERROR line>
+blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "review-gate BLOCKED — <failing roles>", OR on any review-gate exit other than 0 and 1 the single REVIEW_GATE_ERROR line, or the exit code when there is none>
 iteration_log: <one line per iteration, all counters>
 recommended_action: <human next step>
 === END ===

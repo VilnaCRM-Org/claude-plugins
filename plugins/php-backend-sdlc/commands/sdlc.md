@@ -111,7 +111,7 @@ counts-only `security` summary; see the
 [lens map](../skills/review-gate/references/plugin-lenses.md#checker-command).
 
 A non-zero exit is not SUCCESS. On exit 1 re-enter stage 6, which goes on with that record as said
-below, also at round 5. On exit 2 while no record exists for the head,
+below, also at round 5. On exit 2, or any exit code other than 0 and 1, while no record exists for the head,
 re-enter stage 6 when a gate round is left. When stage 6 ends without a
 passing record, the run ends ESCALATED with `blocking_finding:
 review-gate BLOCKED — <failing roles>`. Exit 2 (or any exit code other than 0 and 1) on an existing
@@ -119,15 +119,15 @@ record, other than a transcription error (corrected and checked
 again in the same round), ends the run ESCALATED at the current round: no
 stage 6 re-entry, fix task, reviewer re-run or new round. `blocking_finding`
 is the checker's single `REVIEW_GATE_ERROR` line; a human repairs the cause it
-names and runs the gate again, and the record is never edited to pass. Gate rounds are
+names and runs the gate again, and the record is never edited to pass. A `PASS` printed by a run with a non-zero exit never counts. Without a `REVIEW_GATE_ERROR` line (a crash), name the exit code and make the check command run before running the gate again. Gate rounds are
 counted per PR by the record's `round`, never reset by a new head or a new
 invocation (`.rejected` files count too: review-gate skill, Rounds), and a failing round 5 ends the run BLOCKED (never a round 6).
 Reuse first: before computing or reserving a round, run the `check` command
 above on the record for the current head; on exit 0 reuse it (render it,
 spend no round); the 5-round cap applies only when no passing record exists
-for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push. (Exit 2 of that check while no record exists for the head only
+for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push. (Exit 2, or any exit code other than 0 and 1, of that check while no record exists for the head only
 means no passing record: the round starts normally).
-On exit 2 while a record file exists for the head, stop as the exit 2 rule
+On exit 2, or any exit code other than 0 and 1, while a record file exists for the head, stop as the exit 2 rule
 above says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
 The `target` is `PR #<n>` once the PR exists, else
 `branch <name>`; rounds recorded for `branch <name>` count toward that
