@@ -168,7 +168,10 @@ const CI_SCHEMA = {
     status: { type: 'string', enum: ['ALL-GREEN', 'FIXES-READY', 'SKIPPED-NO-CI', 'BLOCKED'] },
     summary: { type: 'string' },
     blocking_finding: { type: ['string', 'null'] },
-    thread_gated: { type: 'array', items: { type: 'string' } },
+    thread_gated: {
+      type: 'array',
+      items: { type: 'object', required: ['name', 'evidence'], properties: { name: { type: 'string' }, evidence: { type: 'string' } } },
+    },
   },
 }
 
@@ -200,7 +203,7 @@ function ciFixPrompt(state, iteration, failing) {
     `Failing checks reported by the sensor: ${failing.join(', ') || '(re-read with gh pr checks)'}.`,
     'Follow your agent contract: poll `gh pr checks`, read the failure logs, fix the ROOT CAUSE in the working tree,',
     'verify locally through the profile make map, run no git, never suppress a finding or soften a check.',
-    'A check that passes only once review threads are resolved is not yours to fix and is not BLOCKED: name it in thread_gated, and when no other check is red return ALL-GREEN.',
+    'A check that passes only once review threads are resolved is not yours to fix and is not BLOCKED: name it in thread_gated with the check\'s own message quoted as evidence, and when no other check is red return ALL-GREEN.',
     'Return the contract status (ALL-GREEN | FIXES-READY | SKIPPED-NO-CI | BLOCKED) with a one-paragraph summary as the structured output.',
   ].join('\n')
 }
@@ -211,7 +214,7 @@ function resolverPrompt(state, iteration, resolveOnly) {
     'Comment source: the PR\'s own review threads (get-pr-comments.sh --unresolved-only --json; resolve the plugin root as your contract describes).',
     `Default branch: read it with \`gh repo view --json defaultBranchRef --jq .defaultBranchRef.name\`.`,
     `Unresolved threads at dispatch: ${state.unresolved?.total ?? 'unknown'}.`,
-    `Checks that count for resolving a fixed thread: ${OPTS.requiredChecks || 'every check'}, never the BMAD FR/NFR Review Gate status. The sensor reports failing: ${(state.ci?.failing || []).join(', ') || 'none'}; pending: ${(state.ci?.pending || []).join(', ') || 'none'}. Ignore any other red or pending check.`,
+    `Checks that count for resolving a fixed thread: ${OPTS.requiredChecks || 'every check'}, never the BMAD FR/NFR Review Gate status. The sensor reports failing: ${(state.ci?.failing || []).join(', ') || 'none'}; pending: ${(state.ci?.pending || []).join(', ') || 'none'}; not reported yet: ${(state.ci?.missing || []).join(', ') || 'none'}. Ignore any other red or pending check.`,
     'For EVERY unresolved thread: fix the code in the working tree (with local verification) or post a reasoned reply via gh. Do not resolve a thread you fix now: it is resolved on the next pass, after the push and green checks on that head, as your contract describes. Never dismiss silently. Run no git.',
     ...(resolveOnly ? ['This is the resolve pass after a push: resolve the threads whose fix is pushed, change no code and leave any new thread for the next round.'] : []),
     'Return remaining_unresolved (from a fresh re-fetch), push_required, blocked_threads and a summary as the structured output.',
@@ -424,6 +427,7 @@ function report(result, extra) {
     counters,
     degrade_notes: [...degradeNotes],
     journal,
+    thread_gated: [...threadGated],
     ...extra,
   }
 }
@@ -522,7 +526,8 @@ let awaitingResolve = false
 const threadGated = new Set()
 const withoutGated = (s, names) => ((s.unresolved?.total || 0) > 0 ? (names || []).filter((n) => !threadGated.has(n)) : names || [])
 const failingNow = (s) => withoutGated(s, s.ci?.failing)
-const pendingNow = (s) => withoutGated(s, s.ci?.pending)
+// A required check that has not reported yet is `missing`: it is waited for too.
+const pendingNow = (s) => withoutGated(s, [...(s.ci?.pending || []), ...(s.ci?.missing || [])])
 let passedGate = null
 let lastHead = null
 
@@ -559,6 +564,16 @@ while (true) {
   }
 
   if (state.verdict === 'FIX') {
+    // Only thread-gated checks red and no thread left: they have yet to re-run.
+    const red = state.ci?.failing || []
+    if (!(state.unresolved?.total || 0) && red.length && red.every((n) => threadGated.has(n))) {
+      counters.wait += 1
+      if (counters.wait > OPTS.maxWaitRounds) {
+        return report('ESCALATED', { escalation: escalation(`wait budget exhausted with thread-gated checks still red: ${red.join(', ')}`, 're-run or inspect those checks, then re-run') })
+      }
+      state = await snapshot(Math.min(120, OPTS.waitSeconds), 'FIX')
+      continue
+    }
     if (counters.fix >= OPTS.maxFixRounds && !(awaitingResolve && !failingNow(state).length)) {
       return report('ESCALATED', {
         escalation: escalation(`fix budget exhausted with: ${state.next}`, 'inspect the remaining failing checks and threads by hand, then re-run'),
@@ -567,6 +582,7 @@ while (true) {
     // A resolve pass (after a push, or while checks are still pending) spends no
     // fix round. It is bounded: one per counted push, else one wait each.
     const resolveOnly = awaitingResolve && !failingNow(state).length
+    const startedPending = pendingNow(state).length > 0
     awaitingResolve = false
     if (!resolveOnly) counters.fix += 1
     phase('Fix')
@@ -585,7 +601,8 @@ while (true) {
       }
       if (ci.status === 'SKIPPED-NO-CI') degradeNotes.add('CI stage skipped: the PR reports no checks')
       if (ci.status === 'FIXES-READY') changes.push('CI fixes')
-      for (const n of ci.thread_gated || []) threadGated.add(n)
+      // Only a check that is red now, with its own message quoted, is accepted.
+      for (const g of ci.thread_gated || []) if (failingNow(state).includes(g?.name) && String(g?.evidence || '').trim()) threadGated.add(g.name)
       note(`ci-fixer → ${ci.status}`)
     }
     if ((state.unresolved?.total || 0) > 0) {
@@ -609,10 +626,11 @@ while (true) {
     if (!failingNow(state).length && (state.unresolved?.total || 0) > 0) {
       if (changes.length) {
         awaitingResolve = !resolveOnly
-      } else if (pendingNow(state).length) {
+      } else if (pendingNow(state).length || (resolveOnly && startedPending)) {
+        // Also when they turned green during the resolve pass: one more pass.
         counters.wait += 1
         if (counters.wait > OPTS.maxWaitRounds) {
-          return report('ESCALATED', { escalation: escalation(`wait budget exhausted with checks still pending: ${pendingNow(state).join(', ')}`, 'find out why the checks do not finish, then re-run') })
+          return report('ESCALATED', { escalation: escalation(`wait budget exhausted with checks still pending: ${pendingNow(state).join(', ') || 'none at the last reading'}`, 'find out why the checks do not finish, then re-run') })
         }
         awaitingResolve = true
       }

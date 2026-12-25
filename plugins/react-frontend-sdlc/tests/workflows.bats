@@ -681,7 +681,7 @@ snap() {
   local gate
   gate="$(snap bbbb222 red 1 | jq -c '.ci.failing = ["threads resolved"]')"
   jq --argjson g "$gate" "$PUG_ONE_PUSH"' | .replies[0].reply |= ([($g | .head = "aaaa111"), $g] + .[1:])
-    | (.replies[] | select(.match == "^ci-fixer") | .reply) = {status: "ALL-GREEN", thread_gated: ["threads resolved"]}' \
+    | (.replies[] | select(.match == "^ci-fixer") | .reply) = {status: "ALL-GREEN", thread_gated: [{name: "threads resolved", evidence: "waiting for resolved conversations"}]}' \
     "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/gated.json"
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/gated.json"
   [ "$status" -eq 0 ]
@@ -694,4 +694,29 @@ snap() {
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/required.json"
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '[.calls[] | select(.label | startswith("pr-comment-resolver"))] | (.[0].prompt | contains("resolving a fixed thread: unit testing,e2e,") and contains("failing: unit testing; pending: none")) and (.[1].prompt | contains("failing: none; pending: e2e"))'
+}
+
+@test "pr-until-green: a required check that has not reported yet is waited for" {
+  local missing
+  missing="$(snap bbbb222 pending 1 | jq -c '.ci.pending = [] | .ci.missing = ["e2e"]')"
+  pug_snapshots "[$(snap aaaa111 red 1),$missing,$missing,$missing]"
+  echo "$output" | jq -e '.result.counters.fix == 1 and ([.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 3 and (.[0].prompt | contains("not reported yet: e2e")))'
+}
+
+@test "pr-until-green: checks turning green during a resolve pass give one more pass in the last round" {
+  local red; red="$(snap aaaa111 red 1)"
+  pug_snapshots "[$red,$red,$red,$red,$red,$(snap bbbb222 pending 1),$(snap bbbb222 green 1)]"
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 5 and ([.calls[] | select(.label == "pr-comment-resolver resolve 5/5")] | length == 2)'
+}
+
+@test "pr-until-green: thread_gated takes only red checks with evidence, and a gate still red waits" {
+  local gate open done_
+  open="$(snap bbbb222 red 1 | jq -c '.ci.failing = ["threads resolved"]')"
+  done_="$(jq -c '.unresolved.total = 0' <<<"$open")"
+  jq --argjson s "[$(jq -c '.head = "aaaa111"' <<<"$open"),$done_]" "$PUG_ONE_PUSH"' | .replies[0].reply |= ($s + .[1:])
+    | (.replies[] | select(.match == "^ci-fixer") | .reply) = {status: "ALL-GREEN", thread_gated: [{name: "threads resolved", evidence: "unresolved conversations"}, {name: "unit testing", evidence: "x"}, {name: "other", evidence: ""}]}' \
+    "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/gate2.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/gate2.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.counters.fix == 1 and .result.thread_gated == ["threads resolved"] and ([.calls[] | select(.label | startswith("ci-fixer"))] | length == 1)'
 }

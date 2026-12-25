@@ -93,7 +93,9 @@ agent never runs git.
   escalate — not a reason to move or mute the check.
 - A check that passes only once review threads are resolved is not yours
   to fix and is not `BLOCKED`: list it as thread-gated (`thread_gated` in
-  structured output), and when nothing else is red return `ALL-GREEN`.
+  structured output, with its name and the check's own message as
+  evidence; without that message treat it as an ordinary red check), and
+  when nothing else is red return `ALL-GREEN`.
 - Verify each fix locally before reporting it: resolve the failing
   check to its mirror in the profile `make` map (e.g. a type-check
   check runs `make <make.lint_tsc target>`, an ESLint check runs
