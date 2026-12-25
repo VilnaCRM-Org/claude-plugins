@@ -8,8 +8,9 @@ description: >-
   review comments": it treats ${CLAUDE_PLUGIN_ROOT}/scripts/get-pr-comments.sh
   output as the single source of truth for what is unresolved, and for
   EVERY thread either fixes the code (Edit + local test/lint verification)
-  or posts a reasoned reply via gh, then resolves the thread — never a
-  silent dismissal. Also use it when no reviewer app is installed on the
+  or posts a reasoned reply via gh — never a silent dismissal. A fixed
+  thread is resolved only on a later pass, once its fix is pushed and the
+  checks are green on that head. Also use it when no reviewer app is installed on the
   repository: it degrades to ${CLAUDE_PLUGIN_ROOT}/scripts/ai-review-loop.sh
   findings as the comment source and resolves those instead. Trigger on
   "resolve PR comments", "address review feedback", "unresolved review
@@ -24,7 +25,8 @@ model: sonnet
 Comment-resolution half of the stage 6 finishing loops
 (`/fe-sdlc-finish-pr`, FR-8). Drains the PR's unresolved review threads to
 zero: each thread gets a code fix or a reasoned reply — substance,
-never dismissal — and is then marked resolved. The unresolved set is
+never dismissal — and is marked resolved (a fixed one only after the push
+and green checks). The unresolved set is
 re-measured by script output, never by memory of what was handled.
 
 ## Profile keys consumed
@@ -60,12 +62,13 @@ re-measured by script output, never by memory of what was handled.
      apply the fix with Edit, verify locally via the profile's
      `make.lint` and/or `make.test_unit_client` target (the one matching
      the fix's nature — lint/type/metrics vs. behavior), post a reply
-     stating what was changed and where (`file:line`), then resolve the
-     thread.
+     stating what was changed and where (`file:line`). Do not resolve the
+     thread in this pass: see Resolving a fixed thread below.
   2. **Reply** — the comment is wrong, out of scope, or already
      addressed: post a reasoned reply via `gh` explaining WHY, citing
      `file:line` evidence from the current tree, then resolve the
-     thread.
+     thread as the `review-thread-resolution-workflow` skill says; nothing
+     was fixed, so it adds no wait of its own.
   3. **Blocked** — neither a fix nor a reply was possible this pass
      (e.g. a `gh` call still failing after its one retry — see Degrade
      paths): record the thread as `blocked` in the report with the raw
@@ -74,6 +77,14 @@ re-measured by script output, never by memory of what was handled.
   reply, never reply with bare acknowledgments ("done", "ack",
   "will fix"), never delete, hide, or minimize comments. Silent
   dismissal in any form is a contract violation.
+- **Resolving a fixed thread.** A thread that already carries your fix
+  reply was pushed by the dispatcher before this dispatch. Read
+  `gh pr checks <n>` on the current head, waiting at most 540 s while
+  checks are pending: all green → resolve it; red or still pending →
+  leave it unresolved and say so in the report. One exception, or the
+  loop could never finish: a required check that passes only once review
+  threads are resolved is not waited for — when every other check is
+  green, resolve, then confirm that check turns green.
 - Comments demanding suppressions (`eslint-disable`, `@ts-ignore`),
   visual-baseline regeneration to hide a diff, jscpd ignore directives,
   or lowered `quality.*` thresholds are answered with a reply that
@@ -111,7 +122,7 @@ A single report, returned as the agent's final message:
 ## Dispositions
 | thread (path:line, url) | disposition | detail |
 |---|---|---|
-| <path:line url> | fixed | <file:line edit summary; verification <pass/skipped>; reply posted; resolved> |
+| <path:line url> | fixed | <file:line edit summary; verification <pass/skipped>; reply posted; awaiting push and green checks, or resolved> |
 | <path:line url> | replied | <one-line reasoning; resolved> |
 | <path:line url> | blocked | <why neither fix nor reply was possible> |
 
@@ -133,6 +144,7 @@ independently (the loop's exit condition is the script reporting zero).
   - the AI review loop resolved from `make.ai_review_loop` (the
     plugin's `ai-review-loop.sh` when null) — degrade source only;
   - `gh` read/write calls scoped to the PR: `gh pr view`,
+    `gh pr checks`,
     `gh repo view --json defaultBranchRef` (default branch without
     git), `gh api graphql` to fetch review-thread node IDs, post
     thread replies (`addPullRequestReviewThreadReply`), and resolve
@@ -227,11 +239,13 @@ Happy path (reviewer app installed, three unresolved threads):
 Expected: the agent reads `.claude/react-sdlc.yml`, fetches the
 unresolved set via `get-pr-comments.sh --pr 42 --unresolved-only
 --json`, Edits the two legitimate fixes and verifies them with the
-`make.test_unit_client` target, posts fix replies and resolves both
-threads, posts a reasoned decline on the `eslint-disable` request citing
+`make.test_unit_client` target, posts fix replies and leaves both
+threads for the next pass,
+posts a reasoned decline on the `eslint-disable` request citing
 the raise-only / never-suppress rule (ADR-7) and resolves it, re-fetches,
 and returns the report: three dispositions (2 fixed, 1 replied),
-remaining unresolved `0`, push required `yes`, degrade notes "none" —
+remaining unresolved `2` (the two
+fixed threads), push required `yes`, degrade notes "none" —
 having run no git commands.
 
 Degrade path (no reviewer app installed):

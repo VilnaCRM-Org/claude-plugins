@@ -158,12 +158,21 @@ other missing external capability degrades with a report instead of failing
    ```
 
    For every unresolved thread the agent applies a working-tree code fix
-   OR posts a reasoned reply (via `gh`) — never a silent dismissal — then
-   marks the thread resolved. The agent runs NO git: code fixes land in
+   OR posts a reasoned reply (via `gh`) — never a silent dismissal. A
+   fixed thread stays unresolved until its fix is pushed and the checks are
+   green on that head; the next pass of this same loop resolves it. An
+   answered or declined thread follows the
+   `review-thread-resolution-workflow` skill. The agent runs NO git: code fixes land in
    the working tree and its report flags `push required: yes`. When it
    returns with `push required: yes`, THE COMMAND commits the code fixes
    and pushes (replies are already posted by the agent via `gh` and need
-   no push), then re-fetches. One command-owned
+   no push), then waits for the checks on the pushed head
+   (`pr-state.sh --pr <n> --wait-seconds 540`; red checks go to the
+   step-2 loop) and re-dispatches, which re-fetches and resolves. One
+   exception: a required check that passes only once review threads are
+   resolved is not waited for or sent to `ci-fixer` — with every other
+   check green, the agent resolves and that check is then confirmed green.
+   One command-owned
    resolve-commit-push-refetch cycle is one iteration of counter B
    (`comment_resolution iteration <b>/5`). Loop until the script reports
    zero unresolved threads (degraded source: the agent reports

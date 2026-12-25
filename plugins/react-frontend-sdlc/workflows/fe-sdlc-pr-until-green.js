@@ -199,6 +199,7 @@ function ciFixPrompt(state, iteration) {
     `Failing checks reported by the sensor: ${(state.ci?.failing || []).join(', ') || '(re-read with gh pr checks)'}.`,
     'Follow your agent contract: poll `gh pr checks`, read the failure logs, fix the ROOT CAUSE in the working tree,',
     'verify locally through the profile make map, run no git, never suppress a finding or soften a check.',
+    'A check that passes only once review threads are resolved is not yours to fix: do not return BLOCKED for it.',
     'Return the contract status (ALL-GREEN | FIXES-READY | SKIPPED-NO-CI | BLOCKED) with a one-paragraph summary as the structured output.',
   ].join('\n')
 }
@@ -209,7 +210,7 @@ function resolverPrompt(state, iteration) {
     'Comment source: the PR\'s own review threads (get-pr-comments.sh --unresolved-only --json; resolve the plugin root as your contract describes).',
     `Default branch: read it with \`gh repo view --json defaultBranchRef --jq .defaultBranchRef.name\`.`,
     `Unresolved threads at dispatch: ${state.unresolved?.total ?? 'unknown'}.`,
-    'For EVERY unresolved thread: fix the code in the working tree (with local verification) or post a reasoned reply via gh, then resolve the thread. Never dismiss silently. Run no git.',
+    'For EVERY unresolved thread: fix the code in the working tree (with local verification) or post a reasoned reply via gh. Do not resolve a thread you fix now: it is resolved on the next pass, after the push and green checks on that head, as your contract describes. Never dismiss silently. Run no git.',
     'Return remaining_unresolved (from a fresh re-fetch), push_required, blocked_threads and a summary as the structured output.',
   ].join('\n')
 }

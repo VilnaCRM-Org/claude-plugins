@@ -22,6 +22,9 @@ verified. A deadline or a wish for a clean-looking PR does not change this. Unti
 or hand over anything that resolves threads, with or without a caveat. Listing threads and drafting
 replies can happen meanwhile; the resolve step follows once the checks are green.
 
+One exception: a required check that passes only once review threads are resolved cannot go green
+first. With every other check green on the pushed head, resolve, then confirm that check turns green.
+
 ## Overview
 
 A resolved thread is a claim: the concern is addressed and the fix is verified. That claim only
