@@ -1,6 +1,6 @@
 ---
 name: environment-lifecycle
-description: "Use when someone wants to spin up, reset, tear down or decommission an environment, clean up leftover clusters or namespaces, add a new service to the platform, or upgrade a template or provider. Load it before answering: what may be deleted, and by whom, is fixed here. Use local-stack for the stack targets, k8s-qa for runtime gates and gitops-platform for platform changes."
+description: "Use when someone wants to spin up, reset, tear down or decommission an environment, clean up leftover clusters or namespaces, onboard a service to the platform repository, or upgrade a repository template. Load it before answering: what may be deleted, and by whom, is fixed here. Use local-stack for the stack targets, k8s-qa for runtime gates and gitops-platform for platform changes."
 ---
 
 # Environment Lifecycle
@@ -19,7 +19,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 
 ## Applicability gate
 
-Apply when the requested action matches this skill's description above. Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate. Every skill receives a verdict; no silent skips.
+Apply when the requested action matches this skill's description above or its line under [Further triggers](../SKILL-DECISION-GUIDE.md#further-triggers). Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate. Every skill receives a verdict; no silent skips.
 
 ## Local: k3d and Tilt
 

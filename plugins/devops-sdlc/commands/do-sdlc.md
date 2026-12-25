@@ -169,7 +169,7 @@ seconds, so that no foreground call exceeds 600 seconds.
    gate again, and the record is never edited to pass. Exit 1, exit 2 while no record exists for the head (the round
    starts normally), or a head that changed since stage 6 ended, is BLOCKED: return to stage 6, whose step 10 owns the gate loop, the fixes of the
    `platform-implementer` agent and their commits, and run it again on the current head until the check exits 0, stage 6 escalates or the five
-   rounds of the key `review-gate` are used. A record of the head that exits 1 starts no round: go on at step 4 of the
+   rounds of the key `review-gate` are used. Without a `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action is to make the check command run. A `PASS` from a run that exits non-zero never counts. A record of the head that exits 1 starts no round: go on at step 4 of the
    review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied;
    if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push. Nothing is
    reserved before step 5 needs the next round. A run that still has no passing record ends `ESCALATED` with the

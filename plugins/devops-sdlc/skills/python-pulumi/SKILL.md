@@ -18,7 +18,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 
 ## Applicability gate
 
-Apply when the requested action matches this skill's description above. Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). A target whose engine is not `pulumi` is `BLOCKED`. Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate.
+Apply when the requested action matches this skill's description above or its line under [Further triggers](../SKILL-DECISION-GUIDE.md#further-triggers). Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). A target whose engine is not `pulumi` is `BLOCKED`. Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate.
 Every skill receives a verdict; no silent skips.
 
 ## Agent operations

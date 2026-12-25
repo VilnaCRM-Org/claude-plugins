@@ -32,7 +32,7 @@ Its exit string is `review gate passed: six reviewers PASS on the head SHA`.
 4 review finding -> one remediation task           -> 3 implement
 6 counter C      -> gate findings                   -> 3 implement
 6 review gate    -> failing role findings           -> platform-implementer -> push -> 6 again on the new head
-6 review gate    -> check exit 2 on the record      -> ESCALATED record at the current round
+6 review gate    -> check not 0 or 1 on the record  -> ESCALATED record at the current round
 any stage        -> guard exhausted, blocker, invalid profile or 4 hour timeout -> ESCALATED record
 ```
 
@@ -55,8 +55,11 @@ The gate is additional to the stage 4 review, the FR/NFR status and the QA gates
   When a finding or condition can be closed only by an owner decision that is not recorded (a code change cannot close
   it), nothing is routed. Then, or when the implementer changes nothing, there is no next round: the run ends as
   `ESCALATED` at the current round and names that decision or fix as the next action.
-- Exit 2: on an existing record, other than a transcription error (corrected and checked again in the same round), the run ends `ESCALATED` at the current round, with no fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line;
-  a human repairs the cause it names and runs the gate again, and the record is never edited to pass. Exit 2 of the reuse check while no record exists for the head only means no passing record: the round starts normally.
+- Exit 2, or any exit code other than 0 and 1: on an existing record, other than a transcription error (corrected and checked again in the same round), the run ends `ESCALATED` at the current round, with no fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line;
+  a human repairs the cause it names and runs the gate again, and the record is never edited to pass. Without a
+  `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action
+  is to make the check command run. A `PASS` from a run that exits non-zero never counts. Exit 2 of the reuse check
+  while no record exists for the head only means no passing record: the round starts normally.
 - Reuse: run `review_gate_check.py check` on the record for the current head first; on exit 0 reuse it (render it,
   spend no round, no new `attempts.json` reservation). The five-round cap applies only when no passing record exists
   for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of

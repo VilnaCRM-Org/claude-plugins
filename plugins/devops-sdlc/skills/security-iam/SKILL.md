@@ -1,6 +1,6 @@
 ---
 name: security-iam
-description: "Use when a permission, secret or exposure is written, asked about or reviewed, even as a few lines of YAML: an RBAC Role or binding, ServiceAccount, NetworkPolicy, Pod Security, admission policy, secret, IAM or OIDC trust, CI permissions, ingress, or a provider outside the hosting scope. Use supply-chain for images and signatures in depth and python-pulumi for the program itself."
+description: "Use when a permission, secret or exposure is written, asked about or reviewed, even as a few lines of YAML: an RBAC Role or binding, ServiceAccount, NetworkPolicy, Pod Security, admission policy, secret, IAM or OIDC trust, CI permissions, in-cluster ingress, or a provider outside the hosting scope. NOT for image signatures or sealed Secret files (use supply-chain) or Cloudflare hosts (use cloudflare-edge)."
 ---
 
 # Security and IAM
@@ -18,7 +18,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 
 ## Applicability gate
 
-Apply when the requested action matches this skill's description above. Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate. Every skill receives a verdict; no silent skips.
+Apply when the requested action matches this skill's description above or its line under [Further triggers](../SKILL-DECISION-GUIDE.md#further-triggers). Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate. Every skill receives a verdict; no silent skips.
 
 ## Hosting scope
 

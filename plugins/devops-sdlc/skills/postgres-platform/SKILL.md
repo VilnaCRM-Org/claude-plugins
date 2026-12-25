@@ -1,6 +1,6 @@
 ---
 name: postgres-platform
-description: "Use when PostgreSQL misbehaves or changes: connections run out or are refused, max_connections, the PgBouncer Pooler, replica lag, failover, a full disk, the CloudNativePG cluster pg, pgBackRest to R2, point-in-time recovery or restore drills (C-29, C-30, C-31). NOT for a schema migration or zero-downtime column change (use zero-downtime-database), nor for backup policy and RPO review (use backup-recovery)."
+description: "Use when PostgreSQL misbehaves or changes: connections and pooling, replication, failover, storage, the CloudNativePG cluster pg, pgBackRest to R2, point-in-time recovery or restore drills (C-29, C-30, C-31). NOT for a schema migration or zero-downtime column change (use zero-downtime-database), nor for backup policy and RPO review (use backup-recovery)."
 ---
 
 # Postgres platform

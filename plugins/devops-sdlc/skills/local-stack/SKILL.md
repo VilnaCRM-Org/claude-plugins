@@ -1,6 +1,6 @@
 ---
 name: local-stack
-description: "Use when the local cluster, the stack-* make targets, the Tiltfile or values-local.yaml change, or when a stack target such as make stack-test is run, fails or cannot run and its result has to be written down. Use platform-contract for the contract entry and helm-chart-conventions for the chart."
+description: "Use when the local cluster, the stack-* make targets, the Tiltfile or values-local.yaml change, or when a stack target such as make stack-up or stack-test fails or cannot run. Use platform-contract for the contract entry and helm-chart-conventions for the chart."
 ---
 
 # Local stack

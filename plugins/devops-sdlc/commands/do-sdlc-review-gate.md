@@ -61,7 +61,7 @@ this command never commits a change of its own, only the fix of the implementer.
    record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5
    applies when its round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push. Nothing is reserved before step 5 needs
    the next round.
-   On exit 2 while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
+   On exit 2, or any exit code other than 0 and 1, while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    With no record for the head, reserve the next round with the
    [atomic reservation](../skills/AI-AGENT-GUIDE.md#atomic-attempt-reservation)
    of the agent guide, keyed by task, stage `review-gate`, agent, target and environment, where the ledger target is always
@@ -89,11 +89,11 @@ this command never commits a change of its own, only the fix of the implementer.
    Exit 0 passes the gate. A non-zero exit is BLOCKED for every finish step. On exit 1 the lines `REVIEW_GATE_FAIL:`
    name the failures, the line `REVIEW_GATE_RERUN:` names the reviewers to run again and step 5 gives the order. Never
    edit the record to make it pass. A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
-   Exit 2 on an existing record, other than a transcription error, stops the run `ESCALATED` at the current round: no
+   Exit 2, or any exit code other than 0 and 1, on an existing record, other than a transcription error, stops the run `ESCALATED` at the current round: no
    fix task, reviewer re-run or new round. The blocking finding is the checker's single `REVIEW_GATE_ERROR` line; a
    human repairs the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the
    step 3 reuse check while no record exists for the head only means no passing record: the round starts normally.
-   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+   Without a `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action is to make the check command run. A `PASS` from a run that exits non-zero never counts.
    When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line as
    evidence; the round stays spent. The later run starts with the reuse check: exit 0 reserves nothing, exit 1 reserves
    nothing before step 5 of the skill's Loop needs the next round, no record needs the next round, and with five rounds spent none is reserved: the maintainer decides.

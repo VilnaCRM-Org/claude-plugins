@@ -24,7 +24,7 @@ so run it only after that reader returned `VERIFIED`; never use a bare `python3`
 
 Before computing or reserving a round, run the `check` command above on the record for
 the current head: on exit 0 reuse it (render it, spend no round, make no new
-`attempts.json` reservation). On exit 2 while a record file exists for the head, stop
+`attempts.json` reservation). On exit 2, or any exit code other than 0 and 1, while a record file exists for the head, stop
 as the review-gate skill's exit 2 rule says, with no reservation or round. The
 five-round cap applies only when no passing record exists for the head, and only to
 starting a round.
@@ -44,8 +44,9 @@ record is written at `$(git rev-parse --git-dir)/review-gate/<head-sha>.json` by
 only. The [sdlc-orchestrator](../../../agents/sdlc-orchestrator.md) and
 `/do-sdlc` hold no `Write`: they delegate the gate loop and the record to those two
 stage files and write none. Escalation, `BLOCKED` and iteration
-text carries only `REVIEW_GATE_FAIL` lines, or on exit 2 the single
-`REVIEW_GATE_ERROR` line, and finding ids and roles.
+text carries only `REVIEW_GATE_FAIL` lines, or on exit 2 (or any exit code other
+than 0 and 1) the single `REVIEW_GATE_ERROR` line, and finding ids and roles.
+Without a `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action is to make the check command run. A `PASS` from a run that exits non-zero never counts.
 
 ## Requirement source
 

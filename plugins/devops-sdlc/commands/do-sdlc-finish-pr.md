@@ -144,7 +144,7 @@ and last the record (11).
    which every flag is new). The empty file is written only when `git cat-file -e BASE:P` shows the path missing at a base commit that resolves; a base ref that does not resolve or is not fetched is BLOCKED, never a new file:
 
    ```bash
-   git rev-parse --verify --quiet BASE^{commit} >/dev/null
+   git rev-parse --verify BASE^{commit}
    if git cat-file -e BASE:P; then git show BASE:P > BASE_FLAG_FILE; else : > BASE_FLAG_FILE; fi
    ```
 
@@ -198,7 +198,7 @@ and last the record (11).
    record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5
    applies when its round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push. Nothing is reserved before step 5 needs
    the next round.
-   On exit 2 while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
+   On exit 2, or any exit code other than 0 and 1, while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    With no record for the head, reserve each round with the atomic
    reservation under the stage key `review-gate` (five rounds, never reset, ledger target always `branch <name>`, separate from A, B, C and R), run the six
    `gate-*-reviewer` roles in isolated sessions on the head, and write their replies with `Write` into the record
@@ -214,12 +214,12 @@ and last the record (11).
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Exit 0 passes the gate. A non-zero exit is BLOCKED and the pull request stays a draft. Exit 2 on an existing record,
+   Exit 0 passes the gate. A non-zero exit is BLOCKED and the pull request stays a draft. Exit 2, or any exit code other than 0 and 1, on an existing record,
    other than a transcription error, ends the run `ESCALATED` at the current round, owner the maintainer: no fix task,
    reviewer re-run or new round; the blocking finding is the checker's single `REVIEW_GATE_ERROR` line, a human repairs
    the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the reuse check
    while no record exists for the head only means no passing record: the round starts normally.
-   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+   Without a `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action is to make the check command run. A `PASS` from a run that exits non-zero never counts.
    When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line as
    evidence; the round stays spent. The later run starts with the reuse check: exit 0 reserves nothing, exit 1 reserves
    nothing before step 5 of the skill's Loop needs the next round, no record needs the next round, and with five rounds spent none is reserved: the maintainer decides.

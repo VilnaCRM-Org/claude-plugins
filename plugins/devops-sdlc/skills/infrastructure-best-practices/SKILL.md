@@ -1,6 +1,6 @@
 ---
 name: infrastructure-best-practices
-description: "Use when a diff, values file or manifest is to be reviewed against the platform rules or best practices, when rule verdicts are recorded, or to decide who owns a rule or how to record covered. Load it first for such a review: it fixes the verdicts and the closing status line. NOT for gate runs or lint and test targets (use k8s-static-gates)."
+description: "Use when a diff, values file or manifest is to be judged against the best-practice catalog or house rules, when rule verdicts are recorded, or to decide who owns a rule or how to record covered. Load it first for such a review: it fixes the verdicts and the closing status line. NOT for gate runs or lint and test targets (use k8s-static-gates)."
 ---
 
 # Infrastructure best practices

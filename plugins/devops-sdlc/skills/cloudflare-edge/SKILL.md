@@ -1,6 +1,6 @@
 ---
 name: cloudflare-edge
-description: "Use when anything at Cloudflare is wanted: opening or closing public access to a host, login in front of an admin page, DNS, caching, the Tunnel or R2 storage (C-10, C-11, C-12, C-13). Load it even for a how-to: changes go through code, not the dashboard. NOT for the hosting pipeline (use contabo-hosting) or certificates (use edge-gateway)."
+description: "Use when anything at Cloudflare is wanted: who may reach a hostname and how they sign in, DNS, caching, the Tunnel or R2 storage (C-10, C-11, C-12, C-13). Load it even for a how-to: changes go through code, not the dashboard. NOT for the hosting pipeline (use contabo-hosting) or certificates (use edge-gateway)."
 ---
 
 # Cloudflare edge

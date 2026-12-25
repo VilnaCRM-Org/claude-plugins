@@ -1,6 +1,6 @@
 ---
 name: edge-gateway
-description: "Use when HTTPS or routing at the cluster entrance is in question: certificates, their issue and renewal, cert-manager, Gateway API routes, timeouts, or a request blocked by the Coraza firewall (C-14, C-15). Load it before answering, how-to questions too. NOT for Cloudflare DNS, Tunnel and Access (use cloudflare-edge), nor for Argo CD applications (use gitops-platform)."
+description: "Use when HTTPS or routing at the cluster entrance is in question: certificates and their issuers, cert-manager, Gateway API routes, timeouts, or a request blocked by the Coraza firewall (C-14, C-15). Load it before answering, how-to questions too. NOT for Cloudflare DNS, Tunnel and Access (use cloudflare-edge), nor for Argo CD applications (use gitops-platform)."
 ---
 
 # Edge gateway and certificates

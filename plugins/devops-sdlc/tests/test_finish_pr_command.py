@@ -425,7 +425,7 @@ class PlatformAndHandoff(unittest.TestCase):
     def test_empty_base_flag_file_when_absent_at_base(self) -> None:
         raw = _raw_step(8)
         self.assertIn(
-            "git rev-parse --verify --quiet BASE^{commit} >/dev/null\n"
+            "git rev-parse --verify BASE^{commit}\n"
             "   if git cat-file -e BASE:P; then git show BASE:P > BASE_FLAG_FILE;"
             " else : > BASE_FLAG_FILE; fi",
             raw,
