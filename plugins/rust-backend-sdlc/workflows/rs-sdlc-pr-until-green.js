@@ -875,6 +875,7 @@ const REVIEW_SCHEMA = {
     table: { type: ['string', 'null'] },
     failing: { type: 'array', items: { type: 'object', properties: { role: { type: 'string' }, finding_ids: { type: 'array', items: { type: 'string' } } } } },
     fail_lines: { type: 'array', items: { type: 'string' } },
+    check_exit: { type: ['integer', 'null'] },
     reviewers: { type: 'array', items: { type: 'object', properties: { role: { type: 'string' }, verdict: { type: 'string' }, commit: { type: 'string' }, open_conditions: { type: 'integer' } } } },
     degrade_notes: { type: 'array', items: { type: 'string' } },
   },
@@ -944,7 +945,7 @@ function reviewGatePrompt(head7) {
     'Run the checker with $P expanded to the absolute plugin root in the command text (python3 "<absolute plugin root>/skills/review-gate/scripts/review_gate_check.py" …), never a shell variable, so the call matches the path-scoped allow rule.',
     BACKGROUND,
     CONTAINER,
-    'Return the structured output: status, round (the record\'s round), head (git rev-parse HEAD), table, failing, fail_lines, reviewers (one {role, verdict, commit (full sha), open_conditions (the count of unresolved conditions)} per reviewer of the record, empty when no record was written), degrade_notes.',
+    'Return the structured output: status, round (the record\'s round), head (git rev-parse HEAD), table, failing, fail_lines, check_exit (the exit code the last check command really returned, null when none ran), reviewers (one {role, verdict, commit (full sha), open_conditions (the count of unresolved conditions)} per reviewer of the record, empty when no record was written), degrade_notes.',
   ].join('\n')
 }
 
@@ -988,12 +989,15 @@ function failFinding(g, head7) {
   return `review gate FAIL on ${head7}: ${roles.join(', ') || 'no role named'} — ${failLinesOf(g)[0] || 'no REVIEW_GATE_FAIL line returned'}`
 }
 
+// The code the check really returned: any code but 0 and 1 stops like exit 2.
+const checkExitOf = (g) => (Number.isInteger(g.check_exit) && g.check_exit > 1 ? `exit ${g.check_exit}` : 'stopped with an exit code that was not returned,')
+
 // A reply the run cannot act on: nothing, a round past the cap, or a PASS
-// without the table for this head, or a checker exit 2. null for a PASS and for an ordinary FAIL.
+// without the table for this head, or a checker error exit. null for a PASS and for an ordinary FAIL.
 function replyProblem(g, head7) {
   if (!g) return { finding: 'the review gate agent returned nothing', action: GATE_BY_HAND }
   if (roundOf(g) > GATE_CAP) return { finding: `the review gate reported round ${roundOf(g)} on ${head7}: a round above ${GATE_CAP} is never started`, action: 'a human decides how to go on; the record is never edited to get under the cap' }
-  if (g.status === 'ERROR') return { finding: `review gate check exit 2 on ${head7}: ${errorLineOf(g)}`, action: GATE_ERROR_ACTION }
+  if (g.status === 'ERROR') return { finding: `review gate check ${checkExitOf(g)} on ${head7}: ${errorLineOf(g)}`, action: GATE_ERROR_ACTION }
   if (g.status === 'PASS' && !gatePassed(g, head7)) return { finding: `the review gate reported PASS on head ${clip(g.head, 40) || 'unknown'} without a table for ${head7}`, action: GATE_FIX_ACTION }
   return null
 }

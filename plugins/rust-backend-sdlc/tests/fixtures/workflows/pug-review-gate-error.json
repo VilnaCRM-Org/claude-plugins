@@ -8,6 +8,7 @@
         "round": 1,
         "head": "a1b2c3d000000000000000000000000000000000",
         "table": null,
+        "check_exit": 2,
         "failing": [],
         "degrade_notes": [],
         "fail_lines": [

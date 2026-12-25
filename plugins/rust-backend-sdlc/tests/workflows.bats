@@ -1163,7 +1163,12 @@ wf_same_as_child() {
     'seq("pr-state", "pr-state confirm", "review-gate 1/5")' \
     'field("iteration") === "1/5 (review_gate)" && has(field("blocking_finding"), "review gate check exit 2 on a1b2c3d", "REVIEW_GATE_ERROR: record", "is not valid JSON")' \
     '!has(field("blocking_finding"), "no role named") && has(field("recommended_action"), "never edited to pass")' \
-    'has(call("review-gate 1/5").prompt, "Exit 2", "status ERROR", "REVIEW_GATE_ERROR line", "the reuse check included", "while no record file exists", "any exit code", "at least 1", "Exit 1 → status FAIL", "transcription error")'
+    'has(call("review-gate 1/5").prompt, "Exit 2", "status ERROR", "REVIEW_GATE_ERROR line", "the reuse check included", "while no record file exists", "any exit code", "at least 1", "Exit 1 → status FAIL", "transcription error", "check_exit")'
+  local crash="$BATS_TEST_TMPDIR/pug-gate-crash.json"
+  node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); Object.assign(s.replies[0].reply, { check_exit: 127, fail_lines: [] }); fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$crash"
+  wf_scenario rs-sdlc-pr-until-green "$crash"
+  wf_expect 'r.result === "ESCALATED" && count(/^review-gate fix/) === 0 && has(field("blocking_finding"), "review gate check exit 127 on a1b2c3d", "no REVIEW_GATE_ERROR line returned")' \
+    '!has(field("blocking_finding"), "exit 2")'
   local leaky="$BATS_TEST_TMPDIR/pug-gate-error-leaky.json"
   node -e 'const fs = require("fs"); const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const g = s.replies[0].reply; g.round = 5; g.fail_lines = ["SECRETDETAIL prose", "REVIEW_GATE_FAIL: code: SECRETDETAIL", "REVIEW_GATE_ERROR: " + "x".repeat(300) + "SECRETDETAIL"]; fs.writeFileSync(process.argv[2], JSON.stringify(s))' "$FX/pug-review-gate-error.json" "$leaky"
   wf_scenario rs-sdlc-pr-until-green "$leaky"
