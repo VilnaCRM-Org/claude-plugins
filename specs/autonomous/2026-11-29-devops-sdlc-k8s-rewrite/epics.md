@@ -102,7 +102,7 @@ This document decomposes the PRD (40 FRs, 21 NFRs) and the architecture (the imp
 > Integration of the delta bundle (A14 and A16 superseded, IR-82; ADR-46 of the delta, PRD AM-59 and AM-67): the figures above are the original 0.2.0 baseline. `MAX_CONTEXT = 890_000` bounds the whole-corpus read of the judge snapshot; the additive ceiling is 746,000, the peak ceiling of Epics 5 and 6 is 878,000 and the final ceiling of Epic 7 is 816,000; the per-session ceiling
 > is 540,000 bytes (60 percent of 300,000 tokens at 3.0 bytes per token, the `budget` subcommand). `MAX_SNAPSHOT_BYTES = 6_500_000` and `MAX_FILES = 810`, and `expected_artifacts()` is 51 at the end (Stories 8.1 and 8.2). Stories 1.14 and 1.15 keep their text and carry a note that their values are superseded by Stories 8.1 and 8.2.
 >
-> Assumptions A17 to A24 of the delta `epics.md` apply to this plan by reference and are not repeated: A17 Epic 8 is additive; A18 the epoch order 1, 2, 3, 4, 8, 5, 6, 7; A19 single writer and files that do not exist yet; A20 size of a story; A21 adapting outside content; A22 offline unit tests; A23 open items of the PRD answered; A24 no hook file in the plugin tree.
+> Assumptions A17 to A24 of the delta `epics.md` apply to this plan by reference and are not repeated: A17 Epic 8 is additive; A18 the epoch order 1, 2, 3, 4, 8, 5, 6, 7; A19 single writer and files that do not exist yet; A20 size of a story; A21 adapting outside content; A22 offline unit tests; A23 open items of the PRD answered; A24 no hook file in the plugin tree (since 2026-12-24 except the safety rules hook, ADR-60 amendment).
 
 ## Verification Kit
 

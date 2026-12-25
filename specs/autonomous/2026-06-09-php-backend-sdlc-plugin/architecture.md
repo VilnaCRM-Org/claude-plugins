@@ -256,6 +256,21 @@ Codex `--output-last-message` dependency is gone: claude's `--output-format json
 | `profile-keys-check` | bash + grep | greps each skill's `## Profile keys consumed` header against the canonical schema keys in `docs/profile-schema.md`; any undeclared key = fail (FR-17 AC) |
 | `generalization-audit` | grep -riE | NFR-2 denylist (`VilnaCRM` outside manifests, `user-service`, `Mongo[A-Z]\w*Repository`, `AppRunner`, `src/User`, `src/OAuth`, workspace.dsl container names) excluding `# profile-example` fenced blocks; plus NFR-7 no `_bmad/`/`.ralph/` files in plugin tree |
 
+**Amendment 2026-12-23:** `ci.yml` has two more jobs. `review-gate` checks that
+every plugin's copy of the shared reviewer gate matches `shared/review-gate/`, that
+the safety rules match `shared/safety-rules/`, and
+lints, type-checks and tests the checker and its tooling (`python-quality.yml`
+scans them with bandit).
+`eval-record` runs the free plugin-eval checks (coverage, case loading and the
+committed record). `eval-record` is advisory, not a required check, until story
+3.3 of the [plugin evals plan](../2026-12-22-plugin-evals/plan.md).
+
+**Amendment 2026-12-24:** the plugin ships one hook, `hooks/hooks.json`: a
+`SessionStart` entry that prints `hooks/safety-core.md` and
+`hooks/safety-plugin.md`. `hooks.json` and `safety-core.md` are synced from
+`shared/safety-rules/`; `safety-plugin.md` belongs to this plugin. The hook guides
+the session and decides no tool call.
+
 **Release policy (resolves OQ-3):** v1 ships with relative `source: ./plugins/php-backend-sdlc` on `main` — installers track main. Switch the marketplace entry to `{"source": "git-subdir", "url": …, "path": "plugins/php-backend-sdlc", "ref": "php-backend-sdlc-vX.Y.Z", "sha": "<pin>"}` at the **first external consumer or v1.0.0, whichever comes first**. Tags: `php-backend-sdlc-vX.Y.Z`, semver (MAJOR = profile `schema_version` or command-contract break; MINOR = new skill/command/profile key; PATCH = fixes). Every release bumps `plugin.json` version (manifest-validate asserts tag == version on tag builds) and appends `docs/release-process.md` changelog.
 
 ## 7. Data Flow — SDLC Loop

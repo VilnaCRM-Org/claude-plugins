@@ -22,15 +22,22 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py"
 Append `check` or `render`, then `--record` and `--head "$(git rev-parse HEAD)"`.
 Round rule: before computing or reserving a new round, run `check` on the record
 for the current head (`$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`);
-on exit 0 reuse it (render the table, spend no round). The 5-round cap applies
-only when no passing record exists for the head.
+on exit 0 reuse it (render the table, spend no round). On exit 2 while a record
+file exists for the head, stop as the review-gate skill's exit 2 rule says, with
+no new round. The 5-round cap applies
+only when no passing record exists for the head, and only to starting a round.
+A record of the head that exits 1 starts no round: go on at step 4 of the
+review-gate skill's Loop with that record, before any round is computed or
+reserved and before the cap is applied; if it still exits 1, step 5 applies when
+its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
 Records written by this plugin carry `plugin` `react-frontend-sdlc`, the `target`
 (`PR #<n>` once a pull request exists, else `branch <name>`; rounds recorded
 for `branch <name>` count toward that branch's `PR #<n>`, next = highest across
-both + 1), the `round` (1 to 5 per target, carried across
-heads), a `mode` per reviewer (`full`, or `delta` with `reviewed_commit` for a
-reviewer that passed the previous head) and a counts-only security summary such
-as `0 open, 3 re-verified fixed`.
+both + 1, `.rejected` files counted too: review-gate skill, Rounds), the `round`
+(1 to 5 per target, carried across heads), a `mode` per reviewer (`full`, or `delta` with `reviewed_commit` for a reviewer whose latest entry passed the check,
+on an earlier head; all `full` in the first round after a
+rejected record) and a counts-only security summary such as `0 open, 3
+re-verified fixed`.
 
 ## Requirement source
 
