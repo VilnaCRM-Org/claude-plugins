@@ -43,30 +43,25 @@ never a habit.
 | ------------------------------- | ---------------- | --------------------------- |
 | Linter stderr plus a stack      | Real crash       | Fix the cause (pin runtime) |
 | Findings listed                 | Real findings    | Fix the code                |
-| No tool output, pipeline aborts | Candidate outage | One retry, then escalate    |
+| No tool output, pipeline aborts | Candidate outage | One re-run, then escalate   |
 | Log unavailable                 | Unknown          | Get the log; do not guess   |
 
 Never infer the verdict from the status text alone: it is byte-identical across all four rows.
 
 ## Re-triggering once
 
-The cloud analysis is driven by a push, so a fresh commit is the trigger. The commit header must
-still satisfy commitlint, which requires `type(#N): subject` with a real task number in all three
-shapes — a bare "retrigger" header is rejected by the commit-msg hook, and the fix is to write a
-conforming header, not to bypass the hook.
+Do not push an empty commit to start the analysis again. Where the failing check is a job of a
+workflow run, re-run it once with `gh run rerun <run-id> --failed`. Where it is not, the analysis
+runs again with the next real push, or a person starts it on the service's page: say which, and who
+has to act.
 
-```bash
-git commit --allow-empty -m 'ci(#N): re-run the cloud analysis build'
-git push
-```
-
-Cap this at one attempt. If the second run reports the same status, the cause is not transient: read
-the log, and treat what it shows as the defect.
+One attempt only. If the second run reports the same status, the cause is not transient: read the
+log, and treat what it shows as the defect.
 
 ## Common mistakes
 
 - Reading a red status as broken code before opening the inline comment and the log.
 - Writing code changes to "fix" an aborted pipeline — there is nothing in the diff to fix.
-- Repeating the empty-commit retry — a repeated identical failure is evidence against the outage
-  hypothesis, not a reason to push again.
-- Waiting indefinitely for self-correction — a genuinely aborted run needs a new trigger.
+- Retrying again after the one attempt — a repeated identical failure is evidence against the outage
+  hypothesis.
+- Waiting indefinitely for self-correction — say that the run needs a new trigger and who gives it.

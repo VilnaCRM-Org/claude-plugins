@@ -55,7 +55,7 @@ reviewers no mention can reach.
 | CodeRabbit | `@coderabbitai full review` | re-reviews already-reviewed commits          |
 | cubic      | `@cubic-dev-ai review`      | replies "I have started the AI code review"  |
 | Qodo       | none while paused           | lapsed subscription; report and skip         |
-| qlty       | none                        | auto-comments a summary; re-run by pushing   |
+| qlty       | none                        | auto-comments a summary; runs on real pushes |
 | SonarCloud | none                        | component-library shape; comment per push    |
 
 Request reviews only. A comment that asks a bot to approve is an approval step: a person posts it.
