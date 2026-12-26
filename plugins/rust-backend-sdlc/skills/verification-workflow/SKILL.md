@@ -1,6 +1,6 @@
 ---
 name: verification-workflow
-description: Use when a change of a Rust service must be proven by the repository's gates before it is called complete, or when a gate stage fails and its owning skill must be found - runs the six CI stage targets one per call in the order the repository prints (never the aggregate make ci in one call), each in the background with a log polled by wait_log, in container mode when capabilities.run_in_container is true, and classifies a Docker-less target as not run (no Docker) with the doctor output instead of remediating it. Skip a stage whose stage target the profile maps to null, recorded as not run (capability absent). Not for writing or debugging a single test (use testing-workflow), not for the meaning and measurement of each quality bar (use quality-standards) and not for fixing a specific finding (use the owning skill this one routes to).
+description: "Use when someone asks whether work on a Rust service is really done, wants everything CI runs to be run, or a CI gate stage is red and the right fix is unclear. Load before answering or running anything: the gates run one stage at a time in a set order. Not for one failing test (testing-workflow) or for what the quality limits are (quality-standards)."
 ---
 
 # Verification Workflow

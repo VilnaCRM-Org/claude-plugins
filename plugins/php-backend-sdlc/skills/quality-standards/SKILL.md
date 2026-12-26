@@ -1,6 +1,6 @@
 ---
 name: quality-standards
-description: Overview of the protected quality thresholds and a quick-reference router that maps every failing quality check to its command and specialized fixing skill. Use when you need to understand quality metrics, run comprehensive quality checks, or learn which specialized skill to use. For specific issues, use dedicated skills (deptrac-fixer for Deptrac, complexity-management for PHPInsights, testing-workflow for coverage and mutation).
+description: Overview of the protected quality thresholds and a quick-reference router that maps every failing quality check to its command and specialized fixing skill. Use when you need to understand quality metrics and thresholds, or learn which specialized skill handles a check. Running all checks until they pass belongs to ci-workflow. For specific issues, use dedicated skills (deptrac-fixer for Deptrac, complexity-management for PHPInsights, testing-workflow for coverage and mutation).
 ---
 
 # Quality Standards Skill

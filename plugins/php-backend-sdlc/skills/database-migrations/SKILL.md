@@ -1,6 +1,6 @@
 ---
 name: database-migrations
-description: Create, manage, and apply database schema changes with Doctrine — versioned migrations when the profile's persistence.mapper is doctrine-orm, mapping-driven schema/index sync when it is doctrine-odm. Use when modifying entities or documents, adding fields, managing database schema changes, creating repositories, or troubleshooting schema/mapping issues.
+description: "Use when the persisted model of a PHP service changes or its mapping misbehaves: entity or document classes, fields, collections and tables, Doctrine mappings, or schema validation and sync errors. Load this before answering: Doctrine ORM needs a versioned migration, Doctrine ODM needs XML mapping and schema sync instead, and generic advice picks the wrong one. Doctrine in PHP only, not the migration tools of other languages. Not for slow queries (use query-performance-analysis)."
 ---
 
 # Database Migrations & Schema Management

@@ -112,28 +112,28 @@ counts-only `security` summary; see the
 
 A non-zero exit is not SUCCESS. On exit 1 re-enter stage 6, which goes on with that record as said
 below, also at round 5. On exit 2 while no record exists for the head,
-re-enter stage 6 when a gate round is left. When stage 6 ends without a
+re-enter stage 6 when a gate round is left; without a record any other code apart from 0 and 1 stops at once: make the check command run. When stage 6 ends without a
 passing record, the run ends ESCALATED with `blocking_finding:
 review-gate BLOCKED — <failing roles>`. Exit 2 (or any exit code other than 0 and 1) on an existing
 record, other than a transcription error (corrected and checked
 again in the same round), ends the run ESCALATED at the current round: no
 stage 6 re-entry, fix task, reviewer re-run or new round. `blocking_finding`
-is the checker's single `REVIEW_GATE_ERROR` line; a human repairs the cause it
-names and runs the gate again, and the record is never edited to pass. Gate rounds are
+is the checker's single `REVIEW_GATE_ERROR` line, or, when there is none, the exit code; a human repairs the cause
+named and runs the gate again, and the record is never edited to pass. A `PASS` printed by a run with a non-zero exit never counts. Without a `REVIEW_GATE_ERROR` line (a crash), name the exit code and make the check command run before running the gate again. Gate rounds are
 counted per PR by the record's `round`, never reset by a new head or a new
 invocation (`.rejected` files count too: review-gate skill, Rounds), and a failing round 5 ends the run BLOCKED (never a round 6).
 Reuse first: before computing or reserving a round, run the `check` command
 above on the record for the current head; on exit 0 reuse it (render it,
 spend no round); the 5-round cap applies only when no passing record exists
 for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push. (Exit 2 of that check while no record exists for the head only
-means no passing record: the round starts normally).
-On exit 2 while a record file exists for the head, stop as the exit 2 rule
+means no passing record: the round starts normally; any other code apart from 0 and 1 stops at once: make the check command run.)
+On exit 2, or any exit code other than 0 and 1, while a record file exists for the head, stop as the exit 2 rule
 above says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
 The `target` is `PR #<n>` once the PR exists, else
 `branch <name>`; rounds recorded for `branch <name>` count toward that
 branch's `PR #<n>` (next round = highest across both, plus one).
 Escalation text carries only `REVIEW_GATE_FAIL` lines, the checker's single
-`REVIEW_GATE_ERROR` line on exit 2 and finding ids and roles, never security
+`REVIEW_GATE_ERROR` line on any exit other than 0 and 1 (or, when there is none, the exit code) and finding ids and roles, never security
 finding text. A push after the gate (a later fix, a loop-back to stage 3)
 changes the head and invalidates the record, so the gate reruns. The run
 report carries the gate's `render` table
@@ -192,7 +192,7 @@ stages:
 | review | <n>/5 | zero new findings in last gate iteration | yes/no |
 | qa | <n>/5 (loop-backs: <k>) | QA verdict PASS | yes/no |
 | finish-pr | A <a>/5, B <b>/5, C <c>/5 | CI green + 0 unresolved AI review comments + review gate PASS | yes/no |
-review_gate: <rendered review_gate_check.py table, "BLOCKED: <failing roles>", or on exit 2 "BLOCKED: <the REVIEW_GATE_ERROR line>">
+review_gate: <rendered review_gate_check.py table, "BLOCKED: <failing roles>", or on any exit other than 0 and 1 "BLOCKED: <the REVIEW_GATE_ERROR line, or the exit code when there is none>">
 artifacts: <issue URL> | <SPECS_DIR> | <PR URL>
 degrade_notes: <every NFR-4 note collected across stages, or none>
 escalation: <the failing stage's === SDLC ESCALATION === block, when ESCALATED>

@@ -1,6 +1,6 @@
 ---
 name: dependency-policy
-description: Use when a change adds, upgrades, removes or moves a third-party crate, edits a `Cargo.toml` dependency table or `Cargo.lock`, or when the target mapped by `make.check_security` (cargo-deny lanes advisories, licences, bans, sources) or by `make.unused_dependencies` (cargo-shear) reports a finding, including a RUSTSEC advisory. Covers the per-layer allow-lists of `architecture.toml` and the domain dependency whitelist (a needed change escalates, never edited), workspace inheritance through `[workspace.dependencies]`, diagnosis with `cargo tree -i <crate>` and the two dependency ceilings, both fixed at 0. Skip when neither target is mapped and the diff touches no manifest or lock file. Not for moving code between layers or contexts to satisfy the boundary check (use architecture-boundary-fixer), not for an OWASP audit of the service (use security-audit).
+description: "Use when a crate is added, upgraded, removed or moved, Cargo.toml or Cargo.lock changes, or cargo-deny or cargo-shear reports an advisory, licence, ban, source or unused crate. Load before answering: the service template has per-layer allow-lists, workspace inheritance and escalation rules that forbid silencing a finding. Not for moving code to fix a layer edge (use architecture-boundary-fixer) or auditing the service's own code (use security-audit)."
 ---
 
 # Dependency Policy

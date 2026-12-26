@@ -1,6 +1,6 @@
 ---
 name: architecture-model-sync
-description: Use when a workspace crate or bounded context is added, renamed or removed, or a crate-to-crate dependency or an external system appears or disappears, so `workspace.dsl` keeps exactly one component per crate and one relationship per dependency edge, proven by the model check mapped by `make.validate_architecture_model`. Skip when `capabilities.structurizr` is false (the repository keeps no Structurizr model; never create one). Not for fixing a boundary, crate-isolation or unused-dependency finding (use architecture-boundary-fixer), not for scaffolding a whole new context (use bounded-context-scaffolding).
+description: "Use when a crate or bounded context is added, renamed or removed, a dependency between crates or on an external system changes, or model validation of workspace.dsl fails. Load before editing workspace.dsl: the service template checks one component per crate and one relationship per edge. Not for layer violations in code (use architecture-boundary-fixer) or creating a context (use bounded-context-scaffolding)."
 ---
 
 # Architecture Model Sync

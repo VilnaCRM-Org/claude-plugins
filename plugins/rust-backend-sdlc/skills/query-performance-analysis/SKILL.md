@@ -1,6 +1,6 @@
 ---
 name: query-performance-analysis
-description: Use when a sqlx query of a Rust service on PostgreSQL is slow, is cancelled by the configured statement timeout, runs once per item of a list (N+1), or a new query needs an index - read EXPLAIN (ANALYZE, BUFFERS) plans, choose indexes, batch reads into one statement, bound result sets, keep compile-time-checked query! macros and their offline metadata current, and prove the plan with integration tests. Skip when persistence.engine is null (SKIPPED). Not for writing the migration that creates the index (use database-migrations) and not for caching a read that is already efficient (use cache-management).
+description: "Use when a SQL query or database-backed endpoint is slow, times out, pages badly, runs once per item (N+1) or needs an index. Load before answering, even with the SQL pasted in: the service template's compile-checked sqlx queries and proof steps shape the fix. Not for writing the migration (database-migrations) or for caching (cache-management)."
 ---
 
 # Query Performance Analysis
