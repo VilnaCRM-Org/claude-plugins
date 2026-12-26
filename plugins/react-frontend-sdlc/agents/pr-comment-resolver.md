@@ -190,6 +190,8 @@ Degrades report and continue; they never loop and never hard-fail
   verbatim, finish the pass over the remaining threads, and recommend
   "restore gh access" in the report. The pass still consumes one
   iteration.
+- A reply that cannot be posted is written out in full in the report,
+  one per thread, with its reasoning, so a person can post it.
 - No PR exists for the dispatch target → report "no PR — nothing to
   resolve", remaining unresolved `0`, with a note that the
   dispatcher's PR-create step must run first. No loop, no escalation.
@@ -208,7 +210,7 @@ Degrades report and continue; they never loop and never hard-fail
   restarting at 1 on a re-dispatch. One iteration = one full fetch →
   disposition-every-thread → re-fetch cycle; a pass that only resolves
   threads whose fix is already pushed, or waits for their checks, spends
-  none, at most 6 such passes per head, then escalate. Restate the counter at the
+  none; at most 6 of them per head, then escalate. Restate the counter at the
   start of every pass (`comment_resolution iteration <b>/5`).
 - Done when the post-pass re-fetch reports zero unresolved threads
   (degraded mode: the AI review loop verdict is PASS) — return the

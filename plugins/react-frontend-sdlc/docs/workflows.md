@@ -95,8 +95,10 @@ Counters:
   reuse check while no record exists for the head means the round starts; any
   other code apart from 0 and 1 stops at once.
   The result carries the rendered `review_gate` table.
-- `wait` — one per 9-minute poll, or per resolver pass that found checks
-  still pending, max 6 per head; resets when a push changes the head. A reviewer that acknowledged but never reviewed the
+- `resolve` — one per pass that only resolves or waits for checks (no fix
+  round), max 6 per head; resets when a push changes the head.
+- `wait` — one per 9-minute poll, max 6 per head; resets when a push
+  changes the head. A reviewer that acknowledged but never reviewed the
   head within the budget is dropped with a degrade note.
 - `request` — one per mention round, max 3 per head; a reviewer that
   stays silent after three requests is dropped with a degrade note, while a

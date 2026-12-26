@@ -168,7 +168,8 @@ other missing external capability degrades with a report instead of failing
    no push), then polls `gh pr checks <n>` until none is
    pending, for at most 540 s (red checks go to the step-2 loop), and
    re-dispatches, which re-fetches and resolves. Checks still pending
-   after that are another such pass: at most 6 per head, then escalate. One
+   after that are another such pass. At most 6 passes per head only
+   resolve or wait; then escalate. One
    exception: a required check that passes only once review threads are
    resolved is not waited for or sent to `ci-fixer` — with every other
    check green, the agent resolves and that check is then confirmed green.

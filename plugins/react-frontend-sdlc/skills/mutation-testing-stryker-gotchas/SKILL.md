@@ -1,6 +1,6 @@
 ---
 name: mutation-testing-stryker-gotchas
-description: "Use when a Stryker result makes no sense: survivor with no tests run, disable comment ignored, merged score below every shard, or flaky survivors."
+description: "Use when a Stryker result makes no sense: survivor with no tests run, disable comment ignored, merged score below every shard, or flaky survivors. Load before answering, even a one-line question about a Stryker comment."
 ---
 
 # Stryker gotchas in sharded pipelines
@@ -47,6 +47,14 @@ from a shard which no longer owns the file. Each has a deterministic fix.
 
 Whatever the shape, `quality.mutation_msi` is the floor the merged report must clear, and it is
 raise-only.
+
+## A survivor with zero tests run
+
+`Survived` with `testsCompleted: 0` and an empty `killedBy` means no test ran against the mutant. It
+is a test-mapping or merge-ownership problem, not a missing assertion, so do not strengthen
+assertions for it. Confirm it: look at the mutant's `coveredBy` in the JSON report, check that the
+test you expect is found for the source file (`jest --findRelatedTests <file>`), and, where the
+result moves when another file is edited, check which shard owns the file (below).
 
 ## Equivalent mutants
 

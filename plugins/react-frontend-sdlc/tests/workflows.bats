@@ -88,7 +88,7 @@ run_wf() { # <workflow-file> <scenario-file>
 }
 
 @test "pr-until-green: a sensor payload without fr_nfr is malformed and blocks" {
-  echo '{"args":"7","replies":[{"match":"^pr-state$","reply":{"verdict":"READY","next":"x","pr":7,"head":"aaaa111","ci":{"status":"green","failing":[],"pending":[]},"unresolved":{"total":0},"reviewers":[],"notes":[]}}]}' >"$BATS_TEST_TMPDIR/no-gate-field.json"
+  echo '{"args":"7","replies":[{"match":"^pr-state$","reply":{"verdict":"READY","next":"x","pr":7,"head":"aaaa111","ci":{"status":"green","failing":[],"pending":[], "missing": []},"unresolved":{"total":0},"reviewers":[],"notes":[]}}]}' >"$BATS_TEST_TMPDIR/no-gate-field.json"
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/no-gate-field.json"
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.result == "ESCALATED" and (.result.escalation | contains("malformed sensor payload") and contains("fr_nfr.status"))'
@@ -629,7 +629,7 @@ run_wf() { # <workflow-file> <scenario-file>
 }
 
 @test "pr-until-green: the pass that only resolves pushed fixes spends no fix round" {
-  jq '.replies[0].reply |= [.[0], (.[0] | .head = "bbbb222" | .ci = {"status":"pending","failing":[],"pending":["unit testing"]})] + .[1:]' "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/resolve.json"
+  jq '.replies[0].reply |= [.[0], (.[0] | .head = "bbbb222" | .ci = {"status":"pending","failing":[],"pending":["unit testing"], "missing": []})] + .[1:]' "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/resolve.json"
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/resolve.json"
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1'
@@ -719,4 +719,22 @@ snap() {
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/gate2.json"
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.counters.fix == 1 and .result.thread_gated == ["threads resolved"] and ([.calls[] | select(.label | startswith("ci-fixer"))] | length == 1)'
+}
+
+@test "pr-until-green: resolve passes and reviewer polls count apart" {
+  pug_snapshots "[$(snap aaaa111 red 1),$(snap bbbb222 pending 1),$(snap bbbb222 pending 1)]"
+  echo "$output" | jq -e '.result.counters.resolve == 2 and .result.counters.wait == 1'
+}
+
+@test "pr-until-green: a gated check first red after the last push still gets its resolve pass" {
+  local red gate
+  red="$(snap aaaa111 red 1)"
+  gate="$(snap bbbb222 red 1 | jq -c '.ci.failing = ["threads resolved"]')"
+  jq --argjson s "[$red,$red,$red,$red,$red,$gate]" "$PUG_ONE_PUSH"' | .replies[0].reply |= ($s + .[1:])
+    | (.replies[] | select(.match == "^ci-fixer") | .reply) = [{status: "FIXES-READY"},{status: "FIXES-READY"},{status: "FIXES-READY"},{status: "FIXES-READY"},{status: "FIXES-READY"},
+        {status: "ALL-GREEN", thread_gated: [{name: "threads resolved", evidence: "unresolved conversations"}]}]' \
+    "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/late.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/late.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 5 and ([.calls[] | select(.label == "ci-fixer gated-check")] | length == 1 and (.[0].prompt | contains("Change no file")))'
 }
