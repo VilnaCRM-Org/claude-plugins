@@ -51,11 +51,11 @@ The command runs the following in order, aborting on the first hard failure.
 5. **Inject governance blocks** — runs `scripts/inject-governance.sh`, which
    maintains the managed `<!-- react-frontend-sdlc:begin/end -->` block in
    `CLAUDE.md` and `AGENTS.md`. Content outside the markers is never modified.
-6. **Permissions allowlist** — merges the six allowlist entries into
+6. **Permissions allowlist** — merges the listed allowlist entries into
    `.claude/settings.json` so plugin-spawned
    `claude -p … --permission-mode acceptEdits` sessions run the container-only
-   workflow without interactive prompts. Existing settings are preserved
-   (merge, never clobber).
+   gates without interactive prompts. Existing settings are preserved
+   (merge, never clobber); pushes, merges and `gh api` still ask.
 7. **Install companion skills (optional)** — runs
    `scripts/install-companion-skills.sh`, which installs the optional
    ui-skills.com design / motion / accessibility companions the review and QA
@@ -93,8 +93,45 @@ package-manager entry):
       "Bash(make:*)",
       "Bash(bun:*)",
       "Bash(docker compose exec dev:*)",
-      "Bash(git:*)",
-      "Bash(gh:*)"
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git ls-remote:*)",
+      "Bash(git merge-base:*)",
+      "Bash(git blame:*)",
+      "Bash(git check-ignore:*)",
+      "Bash(git fetch:*)",
+      "Bash(git branch --list:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git switch -c:*)",
+      "Bash(git checkout -b:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr status:*)",
+      "Bash(gh issue view:*)",
+      "Bash(gh issue list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run watch:*)",
+      "Bash(gh repo view:*)",
+      "Bash(gh label list:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr edit:*)",
+      "Bash(gh pr comment:*)",
+      "Bash(gh issue create:*)",
+      "Bash(gh issue edit:*)",
+      "Bash(gh issue comment:*)",
+      "Bash(gh label create:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(git branch --show-current)",
+      "Bash(git remote -v)",
+      "Bash(gh auth status)"
     ]
   }
 }
@@ -195,7 +232,7 @@ degrades to a warning, is never retried, and never counts against
 
 Setup is complete when `setup-preflight.sh` exits 0, `validate-profile.sh`
 exits 0, the governance block exists in `CLAUDE.md` and `AGENTS.md`, and
-`.claude/settings.json` carries the six allowlist entries (and
+`.claude/settings.json` carries the listed allowlist entries (and
 `.claude/settings.local.json` the two review-gate checker entries). The
 companion-skills install is best-effort and intentionally outside the exit condition — its
 failure degrades to a warning and never blocks setup. After that the repository

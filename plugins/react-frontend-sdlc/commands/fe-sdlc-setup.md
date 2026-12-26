@@ -95,7 +95,7 @@ never overwritten unless the user passed `--refresh` (NFR-3).
 6. **Permissions allowlist (ADR-6)** — ensure `.claude/settings.json`
    in the target repository carries the allowlist that lets
    plugin-spawned `claude -p … --permission-mode acceptEdits` sessions
-   run the container-only workflow without interactive prompts:
+   run the container-only gates without interactive prompts:
 
    ```json
    {
@@ -105,8 +105,45 @@ never overwritten unless the user passed `--refresh` (NFR-3).
          "Bash(make:*)",
          "Bash(bun:*)",
          "Bash(docker compose exec dev:*)",
-         "Bash(git:*)",
-         "Bash(gh:*)"
+         "Bash(git status:*)",
+         "Bash(git diff:*)",
+         "Bash(git log:*)",
+         "Bash(git show:*)",
+         "Bash(git rev-parse:*)",
+         "Bash(git ls-files:*)",
+         "Bash(git ls-remote:*)",
+         "Bash(git merge-base:*)",
+         "Bash(git blame:*)",
+         "Bash(git check-ignore:*)",
+         "Bash(git fetch:*)",
+         "Bash(git branch --list:*)",
+         "Bash(git add:*)",
+         "Bash(git commit:*)",
+         "Bash(git switch -c:*)",
+         "Bash(git checkout -b:*)",
+         "Bash(gh pr view:*)",
+         "Bash(gh pr list:*)",
+         "Bash(gh pr diff:*)",
+         "Bash(gh pr checks:*)",
+         "Bash(gh pr status:*)",
+         "Bash(gh issue view:*)",
+         "Bash(gh issue list:*)",
+         "Bash(gh run view:*)",
+         "Bash(gh run list:*)",
+         "Bash(gh run watch:*)",
+         "Bash(gh repo view:*)",
+         "Bash(gh label list:*)",
+         "Bash(gh pr create:*)",
+         "Bash(gh pr edit:*)",
+         "Bash(gh pr comment:*)",
+         "Bash(gh issue create:*)",
+         "Bash(gh issue edit:*)",
+         "Bash(gh issue comment:*)",
+         "Bash(gh label create:*)",
+         "Bash(gh run rerun:*)",
+         "Bash(git branch --show-current)",
+         "Bash(git remote -v)",
+         "Bash(gh auth status)"
        ]
      }
    }
@@ -114,11 +151,18 @@ never overwritten unless the user passed `--refresh` (NFR-3).
 
    Merge, do not clobber: if the file exists, add only the missing
    entries to `permissions.allow` and leave every other setting intact.
+   Never remove or rewrite an entry that is already there. When the file
+   holds a broad one (`Bash(*)`, `Bash(git:*)`, `Bash(gh:*)`,
+   `Bash(git push:*)` or `Bash(gh api:*)`), name it in your summary, say
+   that it lets merges, force pushes and API writes run unprompted, and
+   propose the list above in its place for the user to apply.
    These cover the container-only toolchain — `bmalph` drives the
    bootstrap (step 2) and the stage-3 Ralph loop, Make drives every
    gate, `bun` manages dependencies, `docker compose exec dev` reaches
-   into the dev container for single-test inner loops, and `git`/`gh`
-   drive the PR. The package-manager entry tracks
+   into the dev container for single-test inner loops, and the listed
+   `git`/`gh` commands read the repository and drive the PR. Pushing,
+   merging and `gh api` are left out on purpose, so Claude Code asks for
+   them (docs/permissions.md). The package-manager entry tracks
    `framework.package_manager`: on a repo whose profile says `pnpm` or
    `npm`, write `Bash(pnpm:*)` / `Bash(npm:*)` instead of `Bash(bun:*)`
    (docs/permissions.md). Document in your summary that
@@ -196,7 +240,7 @@ overwrite the invalid profile — without it the retry is a no-op) and
 re-validate. Exit condition (measurable):
 `setup-preflight.sh` exits 0 AND `validate-profile.sh` exits 0 AND the
 governance block exists in `CLAUDE.md`/`AGENTS.md` AND
-`.claude/settings.json` contains the six allowlist entries and
+`.claude/settings.json` contains the listed allowlist entries and
 `.claude/settings.local.json` the two review-gate checker entries. The
 companion-skills install is best-effort and is intentionally outside the
 exit condition — its failure degrades to a warning and never blocks

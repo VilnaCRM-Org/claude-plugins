@@ -78,7 +78,7 @@ maintainer token on a workstation.
 
 `/fe-sdlc-setup` writes (merge, never clobber) this allowlist into the
 target repository's `.claude/settings.json` so the container-only
-workflow runs unprompted:
+gates run unprompted:
 
 ```json
 {
@@ -88,14 +88,51 @@ workflow runs unprompted:
       "Bash(make:*)",
       "Bash(bun:*)",
       "Bash(docker compose exec dev:*)",
-      "Bash(git:*)",
-      "Bash(gh:*)"
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git ls-remote:*)",
+      "Bash(git merge-base:*)",
+      "Bash(git blame:*)",
+      "Bash(git check-ignore:*)",
+      "Bash(git fetch:*)",
+      "Bash(git branch --list:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git switch -c:*)",
+      "Bash(git checkout -b:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr status:*)",
+      "Bash(gh issue view:*)",
+      "Bash(gh issue list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run watch:*)",
+      "Bash(gh repo view:*)",
+      "Bash(gh label list:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr edit:*)",
+      "Bash(gh pr comment:*)",
+      "Bash(gh issue create:*)",
+      "Bash(gh issue edit:*)",
+      "Bash(gh issue comment:*)",
+      "Bash(gh label create:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(git branch --show-current)",
+      "Bash(git remote -v)",
+      "Bash(gh auth status)"
     ]
   }
 }
 ```
 
-Six entries, matching how the plugin works:
+What the entries are for:
 
 - `Bash(bmalph:*)` — the BMAD runner: `/fe-sdlc-setup` step 2 runs
   `bmalph init`, and `/fe-sdlc-implement` drives the stage-3 Ralph loop
@@ -111,8 +148,24 @@ Six entries, matching how the plugin works:
 - `Bash(docker compose exec dev:*)` — the container-only escape hatch: a
   single Jest test, a scoped Playwright spec, or an ad-hoc command run
   inside the repo's dev compose service without a dedicated `make` target.
-- `Bash(git:*)` and `Bash(gh:*)` — the SDLC stages drive branch, commit,
-  push, and PR/issue operations through `git` and the GitHub CLI.
+- The `git` and `gh` entries — reading the repository, the PR, its
+  checks and issues, and the ordinary writes the stages make: a new
+  branch, `add`, `commit`, opening and editing a PR or an issue,
+  commenting, creating the plugin's label, re-running a failed job.
+
+### What stays outside, and what that costs
+
+Nothing here allows `git push`, `git merge`, `gh pr merge`, `gh api`,
+repository settings, secrets or releases, so Claude Code asks before
+each. A headless session cannot be asked: its push or `gh api` thread
+resolution is denied and the stage reports it as blocked. Run the loop
+in a session you can answer, or add an exact rule yourself for one
+feature branch, such as `Bash(git push origin feat/my-change)`.
+
+Prefix rules cannot exclude flags or arguments. `git commit:*` also
+matches `git commit --no-verify`, and `gh pr edit:*` also matches adding
+a label. The plugin's safety rules forbid both, but the allowlist does
+not enforce them: branch protection does that on GitHub's side.
 
 ### Merge, never clobber
 
@@ -139,10 +192,9 @@ Playwright (E2E + visual), Stryker, Lighthouse, k6, memlab — run inside
 Docker, reached through `make` targets or a direct `docker compose exec`
 into the dev service. The package manager, `git`, and `gh` run host-side
 (the dependency operations and the VCS/PR flow described above). The
-allowlist grants exactly those two container surfaces plus the three
-host commands; it never grants a broad `Bash(*)`. So a non-interactive
-session can drive the full container toolchain and the VCS/PR flow, but
-cannot run arbitrary host binaries.
+allowlist grants those two container surfaces, `bmalph` and the listed
+`git` and `gh` commands; it never grants a broad `Bash(*)`. It is not a
+sandbox: a `make` target or a package script runs whatever it says.
 
 ## `bypassPermissions`: Ralph-only opt-in
 
