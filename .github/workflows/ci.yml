@@ -8,10 +8,9 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
     tags: ['php-backend-sdlc-v*', 'react-frontend-sdlc-v*', 'devops-sdlc-v*', 'rust-backend-sdlc-v*']
   # nightly.yml calls this workflow to run the bats suites on main; they also
-  # run on a release tag. Pull requests and pushes to main do not run them.
+  # run on a release tag. Pull requests do not run them.
   workflow_call:
     inputs:
       nightly:

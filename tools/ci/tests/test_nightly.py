@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from pathlib import Path
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
+RUN_URL = "https://example.test/o/r/actions/runs/7"
 # Logs every call. The issue list and the last green run print what the case sets.
 STUB = """#!/bin/sh
 echo "$*" >> "$GH_LOG"
@@ -83,10 +85,12 @@ class TestFailureIssue(unittest.TestCase):
             with self.subTest(results=results):
                 [call, *_] = writes(*results)
                 self.assertIn("api repos/o/r/issues -f title=", call)
+                self.assertIn(RUN_URL, call)
 
     def test_a_second_failure_comments_on_the_open_issue(self):
         [call, *_] = writes("success", "failure", OPEN_ISSUE="5")
         self.assertIn("repos/o/r/issues/5/comments", call)
+        self.assertIn(RUN_URL, call)
 
     def test_a_green_run_on_main_closes_the_open_issue(self):
         calls = writes("success", "success", OPEN_ISSUE="5")
@@ -97,6 +101,84 @@ class TestFailureIssue(unittest.TestCase):
         self.assertEqual(writes("success", "success"), [])
         self.assertEqual(writes("success", "skipped", OPEN_ISSUE="5"), [])
         self.assertEqual(writes("success", "success", **branch), [])
+
+
+def triggers(workflow: dict) -> dict:
+    return workflow[True]  # PyYAML reads the "on" key as a boolean
+
+
+# Check names a branch rule requires, or may require, before and after #951.
+REQUIRED = {
+    "manifest-validate",
+    "markdown-lint",
+    "shellcheck",
+    "bats",
+    "frontmatter-check",
+    "profile-keys-check",
+    "generalization-audit",
+    "prompt-lint",
+    "lint-selftest",
+    "static-checks",
+    "prompt-lint-and-selftest",
+    "Static detection (semgrep TP/TN)",
+    "plugin-validate-cli",
+    "prompt-judge",
+    "Seed judge (LLM, skip-clean)",
+    "Python checks",
+    "Security-audit Python checks",
+}
+RELEASE_TAGS = [
+    "php-backend-sdlc-v*",
+    "react-frontend-sdlc-v*",
+    "devops-sdlc-v*",
+    "rust-backend-sdlc-v*",
+]
+
+
+class TestTriggersAndConcurrency(unittest.TestCase):
+    def setUp(self):
+        self.found = {p.name: read(p.name) for p in WORKFLOWS.glob("*.y*ml")}
+
+    def test_the_trigger_set_has_no_push_to_main(self):
+        expected = {name: {"pull_request"} for name in self.found}
+        expected["ci.yml"] |= {"push", "workflow_call"}
+        expected["devops-k8s-fixtures.yml"] |= {"workflow_dispatch"}
+        expected["nightly.yml"] = {"schedule", "workflow_dispatch"}
+        actual = {name: set(triggers(w)) for name, w in self.found.items()}
+        self.assertEqual(actual, expected)
+        self.assertEqual(triggers(self.found["ci.yml"])["push"], {"tags": RELEASE_TAGS})
+
+    def test_only_replaced_pull_request_runs_are_cancelled(self):
+        group = re.compile(
+            r"\$\{\{ github\.workflow \}\}-(\$\{\{ github\.event_name \}\}-)?"
+            r"\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}"
+        )
+        for name, workflow in self.found.items():
+            if "pull_request" not in triggers(workflow):
+                continue
+            with self.subTest(workflow=name):
+                concurrency = workflow["concurrency"]
+                self.assertRegex(concurrency["group"], group)
+                self.assertEqual(
+                    concurrency["cancel-in-progress"],
+                    "${{ github.event_name == 'pull_request' }}",
+                )
+
+    def test_no_nightly_check_carries_a_required_name(self):
+        def names(workflow):
+            jobs = self.found[workflow]["jobs"]
+            return {job.get("name", key) for key, job in jobs.items()}
+
+        checks = names("nightly.yml")
+        checks |= {f"nightly-bats / {name}" for name in names("ci.yml")}
+        self.assertIn("nightly-bats", checks)
+        self.assertEqual(checks & REQUIRED, set())
+
+    def test_one_failure_report_runs_at_a_time(self):
+        self.assertEqual(
+            self.found["nightly.yml"]["jobs"]["report"]["concurrency"],
+            {"group": "nightly-report", "cancel-in-progress": False},
+        )
 
 
 class TestBatsRunsAtNight(unittest.TestCase):

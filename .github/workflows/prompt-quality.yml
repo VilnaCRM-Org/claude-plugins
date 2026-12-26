@@ -14,8 +14,6 @@ name: Prompt Quality
 
 on:
   pull_request:
-  push:
-    branches: [main]
 
 # Least-privilege: jobs only read repo contents.
 permissions:
