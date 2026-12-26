@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import re
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from unittest import mock
+
+import yaml
 
 RUNNER_DIR = Path(__file__).resolve().parents[3] / "plugins" / "devops-sdlc" / "tests"
 sys.path.insert(0, str(RUNNER_DIR))
@@ -17,8 +19,6 @@ import fixtures_runner  # noqa: E402
 # group needs a stored schema.
 CUSTOM = {"argoproj.io", "kafka.strimzi.io", "monitoring.coreos.com"}
 CUSTOM |= {"policy.sigstore.dev"}
-API_VERSION = re.compile(r"""(?m)^apiVersion:\s*['"]?([^\s'"]+)""")
-KIND = re.compile(r"""(?m)^kind:\s*['"]?([^\s'"]+)""")
 
 
 def schema_name(api_version: str, kind: str) -> str:
@@ -28,35 +28,57 @@ def schema_name(api_version: str, kind: str) -> str:
     return "-".join(part for part in parts if part) + ".json"
 
 
-def needed_schemas(text: str) -> set[str]:
-    """Return the schema files that the manifests of one YAML stream need."""
-    found = set()
-    for doc in re.split(r"(?m)^---", text):
-        api, kind = API_VERSION.search(doc), KIND.search(doc)
-        if api and kind and api[1].rpartition("/")[0] not in CUSTOM:
-            found.add(schema_name(api[1], kind[1]))
+def resources(document: object) -> Iterator[tuple[str, str]]:
+    """Yield ``(apiVersion, kind)``; a ``List`` stands for its items (kubeconform)."""
+    if not isinstance(document, dict):
+        return
+    if document.get("kind") == "List" and isinstance(document.get("items"), list):
+        for item in document["items"]:
+            yield from resources(item)
+    elif "apiVersion" in document and "kind" in document:
+        yield str(document["apiVersion"]), str(document["kind"])
+
+
+def parsed(text: str, source: str = "manifest") -> list[tuple[str, str]]:
+    """Return the resources of one YAML stream; a stream that does not parse fails."""
+    try:
+        return [r for doc in yaml.safe_load_all(text) for r in resources(doc)]
+    except yaml.YAMLError as error:
+        raise AssertionError(f"{source} does not parse as YAML: {error}") from error
+
+
+def fixture_resources() -> list[tuple[str, str]]:
+    root = fixtures_runner.FIXTURES
+    paths = [*root.glob("charts/render/**/*.y*ml"), *root.glob("policies/**/*.y*ml")]
+    found = []
+    for path in paths:
+        found += parsed(path.read_text(encoding="utf-8"), str(path))
     return found
 
 
-def missing_schemas(text: str) -> set[str]:
+def needed_schemas(found: list[tuple[str, str]]) -> set[str]:
+    """Return the schema files that resources outside the custom groups need."""
+    return {
+        schema_name(api_version, kind)
+        for api_version, kind in found
+        if api_version.rpartition("/")[0] not in CUSTOM
+    }
+
+
+def missing_schemas(found: list[tuple[str, str]]) -> set[str]:
     stored = {path.name for path in fixtures_runner.K8S_SCHEMAS.glob("*.json")}
-    return needed_schemas(text) - stored
-
-
-def fixture_manifests() -> str:
-    root = fixtures_runner.FIXTURES
-    paths = [*root.glob("charts/render/**/*.y*ml"), *root.glob("policies/**/*.y*ml")]
-    return "\n---\n".join(path.read_text(encoding="utf-8") for path in paths)
+    return needed_schemas(found) - stored
 
 
 class StoredSchemaTests(unittest.TestCase):
     def test_every_built_in_fixture_kind_has_a_stored_schema(self) -> None:
-        self.assertTrue(needed_schemas(fixture_manifests()))
-        self.assertEqual(missing_schemas(fixture_manifests()), set())
+        found = fixture_resources()
+        self.assertTrue(needed_schemas(found))
+        self.assertEqual(missing_schemas(found), set())
 
     def test_every_listed_custom_group_is_used_by_a_fixture(self) -> None:
-        used = API_VERSION.findall(fixture_manifests())
-        self.assertEqual(CUSTOM - {api.rpartition("/")[0] for api in used}, set())
+        used = {api.rpartition("/")[0] for api, _ in fixture_resources()}
+        self.assertEqual(CUSTOM - used, set())
 
     def test_a_kind_without_a_schema_is_reported_whatever_its_group(self) -> None:
         for api_version, kind in (
@@ -68,11 +90,30 @@ class StoredSchemaTests(unittest.TestCase):
         ):
             manifest = f"apiVersion: {api_version}\nkind: {kind}\n"
             with self.subTest(kind=kind):
-                self.assertEqual(len(missing_schemas(manifest)), 1)
+                self.assertEqual(len(missing_schemas(parsed(manifest))), 1)
 
     def test_a_listed_custom_resource_needs_no_schema(self) -> None:
         manifest = "apiVersion: argoproj.io/v1alpha1\nkind: Rollout\n"
-        self.assertEqual(needed_schemas(manifest), set())
+        self.assertEqual(needed_schemas(parsed(manifest)), set())
+
+    def test_every_yaml_form_of_a_resource_is_read(self) -> None:
+        for name, manifest in (
+            ("flow style", "{apiVersion: v1, kind: ConfigMap}\n"),
+            ("quoted keys", '"apiVersion": v1\n"kind": ConfigMap\n'),
+            (
+                "list items",
+                "apiVersion: v1\nkind: List\nitems:\n"
+                "- {apiVersion: v1, kind: ConfigMap}\n",
+            ),
+        ):
+            with self.subTest(name):
+                self.assertEqual(
+                    missing_schemas(parsed(manifest)), {"configmap-v1.json"}
+                )
+
+    def test_a_file_that_does_not_parse_fails_with_its_name(self) -> None:
+        with self.assertRaisesRegex(AssertionError, "broken.yaml does not parse"):
+            parsed("kind: [", "broken.yaml")
 
     def test_stored_schemas_match_their_checksums(self) -> None:
         self.assertEqual(fixtures_runner.schema_problems(), [])
