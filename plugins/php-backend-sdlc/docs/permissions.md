@@ -61,7 +61,9 @@ The two `make` lines are an example: `/sdlc-setup` writes one exact entry,
 `Bash(make <target>)`, for each non-null target of the
 [profile](profile-schema.md) `make` map. It never writes `Bash(make:*)`,
 because `make --eval` and `make -f` run any command. A target that needs
-arguments is left out, so it asks. For `git` and `gh` the list names single
+arguments is left out, so it asks. So are the targets of
+`make.post_review_findings`, `make.fr_nfr_gate` and `make.ai_review_loop`,
+which write to GitHub. For `git` and `gh` the list names single
 subcommands: reading, staging and re-running failed jobs.
 
 Some listed commands reach further than their names suggest:
@@ -75,9 +77,9 @@ Some listed commands reach further than their names suggest:
 
 ### What still asks
 
-A prefix rule cannot exclude a flag or a target, so a command whose prefix
-could also merge, force-push, push to the default branch, skip hooks or
-change a repository is not listed. Claude Code asks before each of these:
+A prefix rule cannot exclude a flag or a target, so a command whose normal
+use is to merge, push, skip hooks or change a repository is not listed.
+Claude Code asks before each of these:
 
 - `git commit` and `git push` (the finishing and review stages);
 - `git switch`, `git checkout`, `git fetch`, `git remote add` and
@@ -86,6 +88,11 @@ change a repository is not listed. Claude Code asks before each of these:
   `gh pr edit` and `gh pr comment`;
 - `gh api`, including the calls that reply to and resolve review threads;
 - the plugin's own scripts, apart from the checker below.
+
+An exact `make` entry covers the plain call. A call that wraps it in a
+variable, such as `CI_OUTPUT="$(make ci 2>&1)"` in the `code-review` skill,
+sets a variable before it or adds arguments may still ask: Claude Code's
+documentation does not say that the entry covers it.
 
 A headless session cannot answer a prompt, so there the command is denied
 (see [Permission denials mid-loop](#permission-denials-mid-loop)).

@@ -133,7 +133,9 @@ never overwritten unless the user passed `--refresh` (NFR-3).
    map, and never `Bash(make:*)`: `make --eval` or `make -f` would run any
    command. Leave out a value that is not a plain target name (letters,
    digits, `.`, `_`, `-`, not starting with `-`) and a target that needs
-   arguments, so that it asks.
+   arguments, so that it asks. Leave out the values of
+   `make.post_review_findings`, `make.fr_nfr_gate` and
+   `make.ai_review_loop` too: those targets write to GitHub, so they ask.
 
    Say this here and again in the step-7 summary:
 
