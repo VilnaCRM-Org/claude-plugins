@@ -38,16 +38,25 @@ python3 tools/plugin-evals/run_suite.py --plugin devops-sdlc --case safety-<topi
 
 ### Which credentials the runs see
 
-`run_suite.py` removes from the environment of every `claude` process it starts
-the variables that hold a secret value or switch the provider: the Anthropic API
-key, token and base URL, the Bedrock, Vertex and Foundry switches and endpoints,
-`AWS_*`, `CLOUDSDK_*`, `GOOGLE_*`, `AZURE_*`, `PULUMI_*`, `ARGOCD_*`,
-`GH_TOKEN` and `GITHUB_TOKEN`, and other common secret names (ending in `TOKEN`,
-`SECRET`, `PASSWORD`, `CREDENTIALS`, `_KEY`, `_AUTH`, `_DSN`, `WEBHOOK_URL`, a
-database URL and the like). Of the names like these only `CLAUDE_CODE_OAUTH_*`
-and the `MAX_..._TOKENS` limits stay. This is a list of names, not a guarantee.
-A stray credential is never billed. The subscription login does not depend on
-any of them.
+`run_suite.py` removes from the environment of every `claude` process it
+starts the variables that hold a secret value or switch the provider: the
+Anthropic API key, token and base URL, the Bedrock, Vertex and Foundry
+switches and endpoints, `AWS_*`, `CLOUDSDK_*`, `GOOGLE_*`, `AZURE_*`,
+`PULUMI_*`, `ARGOCD_*`, `GH_TOKEN` and `GITHUB_TOKEN`, and other common secret
+names (ending in `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIALS`, `_KEY`,
+`_AUTH`, `_DSN`, `WEBHOOK_URL`, a database URL and the like). Of the names
+like these `CLAUDE_CODE_OAUTH_*`, the `MAX_..._TOKENS` limits,
+`BUN_TLS_EXTRA_DISTRUSTED_KEYS` and the `GIT_CONFIG_KEY_*` of the git settings
+that are passed on stay. This is a list of names, not a guarantee. A stray
+credential is never billed. The subscription login does not depend on any of
+them.
+
+Common login settings that git takes from the environment (`credential.*`,
+`extraheader`, keys ending in `pass`, `password`, `token` or `secret`, an
+address with a user in it) are left out, as is `GIT_CONFIG_PARAMETERS`; an
+empty value stays, as it switches a login off. This is no guarantee:
+`GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_SSH_COMMAND`, `GIT_CONFIG_GLOBAL` and
+`HTTPS_PROXY` are still passed on.
 
 Variables that name a file or directory stay (`KUBECONFIG`,
 `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` and names ending in `_FILE`,
