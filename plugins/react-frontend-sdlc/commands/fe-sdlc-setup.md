@@ -244,7 +244,8 @@ overwrite the invalid profile — without it the retry is a no-op) and
 re-validate. Exit condition (measurable):
 `setup-preflight.sh` exits 0 AND `validate-profile.sh` exits 0 AND the
 governance block exists in `CLAUDE.md`/`AGENTS.md` AND
-`.claude/settings.json` contains the listed allowlist entries and
+`.claude/settings.json` contains the listed allowlist entries (or keeps
+the broad entries it already had, reported in the summary) and
 `.claude/settings.local.json` the two review-gate checker entries. The
 companion-skills install is best-effort and is intentionally outside the
 exit condition — its failure degrades to a warning and never blocks

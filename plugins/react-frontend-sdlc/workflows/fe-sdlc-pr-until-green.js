@@ -449,6 +449,7 @@ const SENSOR_FIELDS = {
   head: (s) => typeof s.head === 'string',
   'ci.failing': (s) => Array.isArray(s.ci?.failing),
   'ci.pending': (s) => Array.isArray(s.ci?.pending),
+  'ci.missing': (s) => Array.isArray(s.ci?.missing),
   'fr_nfr.status': (s) => typeof s.fr_nfr?.status === 'string',
   'unresolved.total': (s) => Number.isInteger(s.unresolved?.total),
   reviewers: (s) => Array.isArray(s.reviewers),

@@ -646,7 +646,7 @@ pug_snapshots() {
 }
 snap() {
   jq -c --arg head "$1" --arg ci "$2" --argjson open "$3" '.replies[0].reply[0] | .head = $head | .unresolved.total = $open
-    | .ci = {status: $ci, failing: (if $ci == "red" then ["unit testing"] else [] end), pending: (if $ci == "pending" then ["e2e"] else [] end)}' "$FX/pug-full-loop.json"
+    | .ci = {status: $ci, failing: (if $ci == "red" then ["unit testing"] else [] end), pending: (if $ci == "pending" then ["e2e"] else [] end), missing: []}' "$FX/pug-full-loop.json"
 }
 
 @test "pr-until-green: checks pending over several resolve passes spend no fix round" {

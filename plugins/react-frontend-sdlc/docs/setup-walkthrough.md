@@ -215,7 +215,8 @@ degrades to a warning, is never retried, and never counts against
 
 Setup is complete when `setup-preflight.sh` exits 0, `validate-profile.sh`
 exits 0, the governance block exists in `CLAUDE.md` and `AGENTS.md`, and
-`.claude/settings.json` carries the listed allowlist entries (and
+`.claude/settings.json` carries the listed allowlist entries (or keeps the
+broad entries it already had, reported in the summary; and
 `.claude/settings.local.json` the two review-gate checker entries). The
 companion-skills install is best-effort and intentionally outside the exit condition — its
 failure degrades to a warning and never blocks setup. After that the repository
