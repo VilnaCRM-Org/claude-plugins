@@ -50,8 +50,8 @@ BUDGETS = {"changed": 12.0, "core": 12.0}
 FULL_FLOOR = 5.0
 # A layer's cap follows its estimate, so above this it asks first.
 LAYER_ASKS_ABOVE = 12.0
-# Measured list-price averages per run from the committed records, judge
-# included; an outcome run has both arms.
+# Measured list-price averages per run from the committed records, for sonnet
+# with haiku as judge; an outcome run has both arms.
 RUN_COST = {
     "trigger": 0.10,
     "commands": 0.17,
@@ -61,6 +61,9 @@ RUN_COST = {
     "e2e": 0.22,
 }
 FULL_COMMAND_COST = 0.54
+FULL_REVIEW_COST = 1.40
+# No recorded price counts for more per run; the dearest measured is $1.99.
+MAX_RUN_PRICE = 5.0
 # A baseline arm asked for on a case of another layer.
 COST_WITHOUT = 0.05
 ERROR_RETRIES = 2
@@ -345,20 +348,13 @@ def write_record(suite: Suite, outcomes: list[Outcome]) -> None:
     _record.write(suite.plugin.record_path, record)
 
 
-def _case_errors(attempts: list[dict]) -> int:
-    """The runs that failed with an error of their own. A usage limit stops the
-    suite with its own message and says nothing about the case."""
-    errors = [a.get("errors") for a in attempts]
-    return sum("usage-limit" not in e for e in errors if e)
-
-
 def _report(suite: Suite, outcome: Outcome) -> None:
     if outcome.error:
         print(f"ERROR: {outcome.error}", file=sys.stderr)
         return
     judged = _record.judged(outcome.state["attempts"])
     passes = sum(bool(a["passed"]) for a in judged)
-    errors = _case_errors(outcome.state["attempts"])
+    errors = _record.case_errors(outcome.state["attempts"])
     note = f", {errors} run(s) with errors" if errors else ""
     if suite.exploratory:
         verdict = f"exploratory: {passes}/{len(judged)} passed{note}"
@@ -523,19 +519,38 @@ def pending(
     return left, failing
 
 
-def _price(case: Case, ablation: str, entry: dict | None) -> float:
+def _recorded_price(settings: _runner.Settings, case: Case, entry: dict) -> float:
+    """What a run cost in the latest result, made as this one would be; else 0."""
+    result = _record.latest(entry)
+    wanted = {
+        "ablation": settings.ablation_for(case),
+        "worker_model": settings.model,
+        "judge_model": settings.judge_model,
+    }
+    # Runs stopped by a usage limit cost next to nothing.
+    attempts = len(_record.clean(result["attempts"]))
+    if any(result.get(k) != v for k, v in wanted.items()) or not attempts:
+        return 0.0
+    return min(result.get("cost_usd", 0) / attempts, MAX_RUN_PRICE)
+
+
+def _layer_price(case: Case) -> float:
+    if case.name.endswith("review--full"):
+        return FULL_REVIEW_COST
+    if case.name.endswith("--full"):
+        return FULL_COMMAND_COST
+    return RUN_COST[case.layer]
+
+
+def _price(settings: _runner.Settings, case: Case, entry: dict | None) -> float:
     """What one run costs: as in the case's latest recorded result, else the
     average of its layer."""
-    if entry:
-        result = _record.latest(entry)
-        cost, attempts = result.get("cost_usd"), len(result["attempts"])
-        if result.get("ablation") == ablation and cost and attempts:
-            return cost / attempts
-    full = case.name.endswith("--full")
-    price = FULL_COMMAND_COST if full else RUN_COST[case.layer]
-    if ablation == "with-without" and case.layer != "outcome":
-        price += COST_WITHOUT
-    return price
+    own = _recorded_price(settings, case, entry) if entry else 0.0
+    if own:
+        return own
+    baseline = settings.ablation_for(case) == "with-without"
+    extra = COST_WITHOUT if baseline and case.layer != "outcome" else 0.0
+    return _layer_price(case) + extra
 
 
 def _missing_runs(state: dict | None, ablation: str, runs: int) -> int:
@@ -556,9 +571,9 @@ def estimate(selected: list, settings: _runner.Settings, runs: int) -> float:
         entries = (_record.load(plugin.record_path) or _record.empty_record())["cases"]
         for case in cases:
             state = _saved(progress, case, _fingerprint(plugin, settings, case))
-            ablation = settings.ablation_for(case)
-            price = _price(case, ablation, entries.get(case.name))
-            total += _missing_runs(state, ablation, runs) * price
+            price = _price(settings, case, entries.get(case.name))
+            missing = _missing_runs(state, settings.ablation_for(case), runs)
+            total += missing * price
     return total
 
 
@@ -691,9 +706,15 @@ def _confirm(args: argparse.Namespace, selected: list, total: float) -> float:
 
 
 def _ask(args: argparse.Namespace, total: float) -> None:
-    if args.yes or not (args.full or (args.layer and total > LAYER_ASKS_ABOVE)):
+    dear = (args.layer or args.case) and total > LAYER_ASKS_ABOVE
+    if args.yes or not (args.full or dear):
         return
-    what = f"every {args.layer} case" if args.layer else "the full suite"
+    if args.full:
+        what = "the full suite"
+    elif args.layer:
+        what = f"every {args.layer} case"
+    else:
+        what = ", ".join(args.case)
     if input(f"Run {what}? [y/N] ").strip().lower() != "y":
         raise EvalError("not confirmed")
 

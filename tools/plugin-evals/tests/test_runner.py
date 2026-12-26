@@ -154,10 +154,31 @@ class ParseTest(unittest.TestCase):
                 "OPENROUTER_API_KEY",
                 "GPG_PASSPHRASE",
                 "CR_PAT",
+                "X_CREDENTIALS",
+                "MYSQL_PASSWD",
+                "STORAGE_ACCESS_KEY",
+                "SIGNING_PRIVATE_KEY",
+                "DATABASE_URL",
+                "SENTRY_DSN",
+                "SLACK_WEBHOOK_URL",
+                "OPENAI_KEY",
+                "SSH_KEY",
+                "DB_PASS",
+                "DB_PWD",
+                "NPM_AUTH",
+                "DOCKER_AUTH_CONFIG",
+                "ANTHROPIC_CUSTOM_HEADERS",
+                "CI_JWT",
+                "API_TOKENS",
+                "SECRET_KEY_2",
+                "CLAUDE_API_KEY",
+                "CLAUDE_CODE_MESSAGING_TOKEN",
             )
         }
         kept = {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "t"} | paths
         kept |= {"SSH_AUTH_SOCK": "s", "TOKENIZERS_PARALLELISM": "false"}
+        kept |= {"CLAUDE_CODE_OAUTH_REFRESH_TOKEN": "r", "OLDPWD": "/"}
+        kept |= {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "1", "MAX_THINKING_TOKENS": "1"}
         env = _runner.child_env(base | kept)
         self.assertEqual(env, kept)
         self.assertEqual(_runner.child_env(kept, "/s")["PATH"], "/s:/bin")

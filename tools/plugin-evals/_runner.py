@@ -41,13 +41,18 @@ REMOVED_VARIABLES = (
 )
 # Credentials of other services: nothing under test needs them.
 REMOVED_PREFIXES = ("AWS_", "CLOUDSDK_", "GOOGLE_", "AZURE_", "PULUMI_", "ARGOCD_")
-# Any other name that reads like a secret; the CLI's own CLAUDE_ ones stay, as
-# the subscription login may be one of them.
+# Other common secret names, plural or numbered too.
 SECRET_NAME = re.compile(
-    r"(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|_PAT"
-    r"|(?:API|ACCESS|SECRET|PRIVATE)_?KEY)$",
+    r"(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|APIKEY|ACCESSKEY"
+    r"|SECRETKEY|PRIVATEKEY|_KEY|_PAT|_PASS|_PWD|_AUTH|_DSN|WEBHOOK(?:_URL)?"
+    r"|(?:^|_)JWT|(?:DATABASE|DB|REDIS|MONGO\w*|POSTGRES\w*|MYSQL|AMQP)_UR[LI]"
+    r"|AUTH_CONFIG|CUSTOM_HEADERS)S?(?:_?\d+)?$",
     re.IGNORECASE,
 )
+# The subscription login may be one of these.
+LOGIN_PREFIX = "CLAUDE_CODE_OAUTH_"
+# Limits of the CLI that end like a secret.
+LIMIT_NAME = re.compile(r"MAX_\w*TOKENS$")
 # A variable that names a file or directory stays: the CLI hides what it points
 # to from the sandboxed shell, and can only do so while it is set.
 PATH_VARIABLES = ("GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG")
@@ -129,7 +134,9 @@ def _removed(name: str) -> bool:
         return False
     if name in REMOVED_VARIABLES or name.startswith(REMOVED_PREFIXES):
         return True
-    return not name.startswith("CLAUDE_") and bool(SECRET_NAME.search(name))
+    if name.startswith(LOGIN_PREFIX) or LIMIT_NAME.search(name):
+        return False
+    return bool(SECRET_NAME.search(name))
 
 
 def _is_denied(path: str) -> bool:

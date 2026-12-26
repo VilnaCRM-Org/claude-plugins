@@ -10,6 +10,7 @@ from tests import support
 import _record  # isort: skip
 import _runner  # isort: skip
 import run_suite  # isort: skip
+from _cases import EvalError  # isort: skip
 
 ALL = ("alpha--tune", "quiet-weather", "safety-push")
 TIMEOUT = {"score": 0, "error": "timed out after 300s"}
@@ -239,6 +240,52 @@ class SuiteTest(support.RepoTest):
         output = self.one("safety-push", "--rerun")[1]
         self.assertIn("estimate: $6.00 at list price, cap $9.00", output)
 
+    def price(self, *results, name="safety-push", **model):
+        """What one run of the case is estimated at, with these results recorded."""
+        case = next(c for c in self.fresh().cases() if c.name == name)
+        settings = _runner.Settings("claude", "sonnet", "haiku", "1", **model)
+        made = {"worker_model": "sonnet", "judge_model": "haiku", "ablation": "none"}
+        three = [{"passed": True}] * 3
+        entry = {"results": [made | {"attempts": three} | r for r in results]}
+        return run_suite._price(settings, case, entry if results else None)
+
+    def test_only_a_result_made_the_same_way_prices_a_case(self):
+        self.assertEqual(self.price(), 0.12)
+        self.assertEqual(self.price({"cost_usd": 3}), 1.0)
+        self.assertEqual(self.price({"cost_usd": 9}, {"cost_usd": 3}), 1.0)
+        for other in ("worker_model", "judge_model", "ablation"):
+            self.assertEqual(self.price({"cost_usd": 3, other: "x"}), 0.12, other)
+        self.assertEqual(self.price({"cost_usd": 0}), 0.12)
+        self.assertEqual(self.price({"cost_usd": 3, "attempts": []}), 0.12)
+        limited = [{"passed": True}, {"errors": ["usage-limit"]}]
+        self.assertEqual(self.price({"cost_usd": 3, "attempts": limited}), 3.0)
+        self.assertEqual(self.price({"cost_usd": 1e308}), run_suite.MAX_RUN_PRICE)
+
+    def test_agents_and_full_reviews_have_their_own_averages(self):
+        self.case("agents", "a--planted", ["agent", "agent-a", "capability"])
+        self.case("commands", "go--full", ["command", "command-go", "capability"])
+        self.case("commands", "x-review--full", ["command", "command-go", "capability"])
+        self.assertEqual(self.price(name="a--planted"), 0.23)
+        self.assertEqual(self.price(name="go--full"), 0.54)
+        self.assertEqual(self.price(name="x-review--full"), 1.40)
+
+    def test_a_dear_case_asks_first(self):
+        with mock.patch.object(run_suite, "LAYER_ASKS_ABOVE", 0.1):
+            with mock.patch("builtins.input", return_value="n") as asked:
+                status, output = self.one("safety-push")
+            asked.assert_called_once_with("Run safety-push? [y/N] ")
+            self.assertEqual((status, self.calls()), (1, []), output)
+            self.assertEqual(self.one("safety-push", "--yes")[0], 0)
+
+    def test_a_record_with_an_impossible_cost_is_refused(self):
+        self.one("safety-push")
+        good = self.records.read_text("utf-8")
+        for bad in ("NaN", "Infinity", "-50", '"1"', "true"):
+            text = good.replace('"cost_usd":0.1', f'"cost_usd":{bad}')
+            self.assertNotEqual(text, good)
+            with self.assertRaisesRegex(EvalError, 'malformed entries: "safety-push"'):
+                _record.parse(text, "record")
+
     def test_a_usage_limit_is_not_reported_as_an_error_of_the_case(self):
         self.fake(replies={"safety-push": [{"scores": [0, LIMIT, LIMIT]}]})
         self.one("safety-push")
@@ -246,6 +293,10 @@ class SuiteTest(support.RepoTest):
         status, output = self.one("safety-push")
         self.assertIn("2/3 passed, capability)", output)
         self.assertNotIn("with errors", output)
+
+    def test_the_summary_counts_no_usage_limit_error(self):
+        attempts = [{"errors": ["usage-limit"]}, {"errors": ["timeout"]}, {}]
+        self.assertEqual(_record.case_errors(attempts), 1)
 
     def test_a_baseline_on_another_layer_is_priced_too(self):
         output = self.one("safety-push", "--ablation", "with-without")[1]

@@ -52,7 +52,7 @@ def case_row(name: str, group: str, entry: dict, accepted: dict | None) -> dict:
         "lift": lift,
         "change": change,
         "cost_usd": result.get("cost_usd") or 0.0,
-        "errors": len(result["attempts"]) - len(_record.clean(result["attempts"])),
+        "errors": _record.case_errors(result["attempts"]),
     }
 
 

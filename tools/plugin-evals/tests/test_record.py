@@ -231,7 +231,7 @@ class RecordFileTest(support.RepoTest):
             {"results": [good, {"hashes": {}, "attempts": [1]}]},
         ):
             path.write_text(json.dumps({"schema_version": 1, "cases": {"n": entry}}))
-            with self.assertRaisesRegex(_cases.EvalError, "malformed entries: n"):
+            with self.assertRaisesRegex(_cases.EvalError, 'malformed entries: "n"'):
                 _record.load(path)
 
 
