@@ -50,6 +50,7 @@ BUDGETS = {"changed": 12.0, "core": 12.0}
 FULL_FLOOR = 5.0
 # A layer's cap follows its estimate, so above this it asks first.
 LAYER_ASKS_ABOVE = 12.0
+NAMES_ASKED = 5
 # Measured list-price averages per run from the committed records, for sonnet
 # with haiku as judge; an outcome run has both arms.
 RUN_COST = {
@@ -713,6 +714,8 @@ def _ask(args: argparse.Namespace, total: float) -> None:
         what = "the full suite"
     elif args.layer:
         what = f"every {args.layer} case"
+    elif len(args.case) > NAMES_ASKED:
+        what = f"{len(args.case)} cases"
     else:
         what = ", ".join(args.case)
     if input(f"Run {what}? [y/N] ").strip().lower() != "y":

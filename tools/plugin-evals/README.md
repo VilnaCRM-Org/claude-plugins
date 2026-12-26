@@ -119,15 +119,15 @@ python3 tools/plugin-evals/run_suite.py --validate                  # free load 
 | `--judge-model` | `haiku` (or `PLUGIN_EVAL_JUDGE_MODEL`) | the grader; another model family |
 | `--max-cost-usd` | 12 changed or core; 1.5 x estimate, at least 5, case, full or layer | cap for this call, at list price |
 | `--yes` | off | answer the question `--full` asks, and `--layer` or `--case` above an estimate of $12 |
-
-The estimate prices a case by its own latest recorded result when that used the
-same models and ablation, else by its layer's measured average (sonnet with
-haiku as judge).
 | `--rerun` | off | also run cases whose recorded result is current |
 | `--trust-branch` | off | you have read a branch with commits by others |
 | `--runs 1` or `2` | 3 | exploratory: nothing is read from or saved to progress or records |
 | `--ablation` | with-without for `outcome/`, none elsewhere | baseline arm, for lift |
 | `--jobs` | 3 | processes at a time (1 to 8) |
+
+The estimate prices a case by its own latest recorded result when that used the
+same models and ablation, else by its layer's measured average (sonnet with
+haiku as judge).
 
 **What is selected.** `--changed` looks at the plugins with a changed file. It
 takes the cases whose recorded result no longer matches the hashes of what they

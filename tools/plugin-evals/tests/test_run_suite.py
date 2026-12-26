@@ -277,10 +277,16 @@ class SuiteTest(support.RepoTest):
             self.assertEqual((status, self.calls()), (1, []), output)
             self.assertEqual(self.one("safety-push", "--yes")[0], 0)
 
+    def test_many_dear_cases_are_counted_not_named(self):
+        args = mock.Mock(yes=False, full=False, layer=None, case=list("abcdef"))
+        with mock.patch("builtins.input", return_value="y") as asked:
+            run_suite._ask(args, 99.0)
+        asked.assert_called_once_with("Run 6 cases? [y/N] ")
+
     def test_a_record_with_an_impossible_cost_is_refused(self):
         self.one("safety-push")
         good = self.records.read_text("utf-8")
-        for bad in ("NaN", "Infinity", "-50", '"1"', "true"):
+        for bad in ("NaN", "Infinity", "-50", '"1"', "true", "1e7", "9" * 400):
             text = good.replace('"cost_usd":0.1', f'"cost_usd":{bad}')
             self.assertNotEqual(text, good)
             with self.assertRaisesRegex(EvalError, 'malformed entries: "safety-push"'):

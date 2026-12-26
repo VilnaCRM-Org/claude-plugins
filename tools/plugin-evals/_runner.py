@@ -51,6 +51,10 @@ SECRET_NAME = re.compile(
 )
 # The subscription login may be one of these.
 LOGIN_PREFIX = "CLAUDE_CODE_OAUTH_"
+# Git reads these as a set with the count and the values; none is a secret.
+KEPT_PREFIXES = (LOGIN_PREFIX, "GIT_CONFIG_KEY_")
+# Public key fingerprints for the CLI's TLS, not a secret.
+KEPT_NAMES = frozenset({"BUN_TLS_EXTRA_DISTRUSTED_KEYS"})
 # Limits of the CLI that end like a secret.
 LIMIT_NAME = re.compile(r"MAX_\w*TOKENS$")
 # A variable that names a file or directory stays: the CLI hides what it points
@@ -134,7 +138,7 @@ def _removed(name: str) -> bool:
         return False
     if name in REMOVED_VARIABLES or name.startswith(REMOVED_PREFIXES):
         return True
-    if name.startswith(LOGIN_PREFIX) or LIMIT_NAME.search(name):
+    if name.startswith(KEPT_PREFIXES) or name in KEPT_NAMES or LIMIT_NAME.search(name):
         return False
     return bool(SECRET_NAME.search(name))
 

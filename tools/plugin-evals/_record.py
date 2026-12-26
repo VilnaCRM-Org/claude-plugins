@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 import pathlib
 from typing import Any, Callable, Iterable
@@ -115,6 +114,10 @@ def clean(attempts: list[dict]) -> list[dict]:
     return [a for a in attempts if not a.get("errors")]
 
 
+# No result costs more; a larger number cannot be computed with.
+MAX_COST = 1e6
+
+
 def case_errors(attempts: list[dict]) -> int:
     """The runs that failed with an error of their own. A usage limit stops the
     suite with its own message and says nothing about the case."""
@@ -126,7 +129,7 @@ def valid_cost(value: object) -> bool:
     """A price that estimates and caps can be computed from."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
-    return 0 <= value < math.inf
+    return 0 <= value <= MAX_COST
 
 
 def judged(attempts: list[dict]) -> list[dict]:
