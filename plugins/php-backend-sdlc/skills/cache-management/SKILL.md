@@ -1,6 +1,6 @@
 ---
 name: cache-management
-description: Implement production-grade caching with cache keys/TTLs/consistency classes per query, SWR (stale-while-revalidate), event-driven invalidation, HTTP cache headers, and comprehensive testing for stale reads and cache warmup. Use when adding caching to queries or repositories, implementing cache invalidation, configuring HTTP caching, or ensuring cache consistency and performance.
+description: "Use when adding or fixing caching in a PHP backend: cached repository reads, Redis pools, TTLs and consistency needs, invalidation after writes, stale-while-revalidate, or HTTP cache headers such as Cache-Control and ETag. Load it before recommending a design: this backend caches through a repository decorator, invalidates from domain events and never lets a cache failure break a request. Making a query itself faster belongs to query-performance-analysis."
 ---
 
 # Cache Management Skill

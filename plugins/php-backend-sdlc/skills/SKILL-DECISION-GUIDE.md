@@ -34,6 +34,20 @@ If you created or modified a **NEW feature**, you MUST evaluate **every** skill 
 5. Provide evidence in your response: commands run and outcomes. If you cannot run a command, stop and explain why.
 6. Do not claim the feature is complete until this gate is finished.
 
+**Change-based triggers** (read with each description when deciding a
+verdict; a matching change means EXECUTE unless a capability gate skips it):
+
+| Skill | The change contains |
+| ----- | ------------------- |
+| `observability-instrumentation` | new endpoints, command handlers or domain events |
+| `database-migrations` | new or changed entities, documents, fields or repositories |
+| `documentation-sync` | new behaviour, API, configuration, security or architecture changes |
+| `security-audit` | a new or changed attack surface; also the security lens of `/sdlc-review` |
+| `implementing-ddd-architecture` | new domain objects, bounded contexts or repository interfaces |
+| `clean-architecture-llm` | model clients, prompts, tool orchestration or agent skills |
+| `load-testing` | endpoints whose performance has to be measured or monitored |
+| `bmad-fr-nfr-review-gate` | work built from a spec bundle, with its manual test evidence and whole-codebase impact |
+
 **Skills to evaluate for every new feature:**
 
 - `api-platform-crud`

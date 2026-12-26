@@ -23,8 +23,12 @@ a counts-only `security` summary.
 
 - Reuse first: before computing or reserving a new round, run this checker's
   `check` on the record for the current head. On exit 0, reuse it: render it
-  and spend no round. On exit 2 while a record file exists for the head, stop as
-  the review-gate skill's exit 2 rule says, with no new round. The 5-round cap
+  and spend no round. On exit 2, or any exit code other than 0 and 1, while a
+  record file exists for the head, stop as the review-gate skill's exit 2 rule
+  says, with no new round. With no record for the head, only exit 2 starts a
+  round; any other code apart from 0 and 1 stops at once: make the check command run. A `PASS` from a run with a non-zero exit never
+  counts. After a crash without a `REVIEW_GATE_ERROR` line, name the exit code
+  and make the check command run before running the gate again. The 5-round cap
   applies only when no passing record exists for the head, and only to starting a
   round.
 - A record of the head that exits 1 starts no round: go on at step 4 of the
@@ -47,7 +51,8 @@ a counts-only `security` summary.
 
 ## Implementer agent
 
-Every `FAIL` finding and open condition goes to
+Every `FAIL` finding and open condition that remains after step 4 of the
+review-gate skill's Loop, and that a code change can close, goes to
 [php-implementer](../../../agents/php-implementer.md). It edits the working
 tree only and runs no git; the dispatching command commits and pushes the
 fix, which changes the head and requires a rerun of the gate.
