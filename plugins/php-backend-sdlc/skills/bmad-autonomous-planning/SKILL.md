@@ -1,6 +1,6 @@
 ---
 name: bmad-autonomous-planning
-description: Creates the full BMAD planning artifact chain (research, brief, PRD, architecture, epics/stories, readiness) autonomously from a short task description or GitHub issue, delegating each planning phase to a focused subagent and orchestrating the handoffs without human interaction. Use when /sdlc-plan runs stage 2 of the SDLC loop, or when the user wants BMAD-style planning from a short prompt without walking through interactive menus.
+description: "Use when turning a short feature idea or GitHub issue into a full plan before any code: research, product brief, PRD with requirements, architecture, epics and stories and a readiness check, written under specs/ without interactive questions, both for stage 2 of the SDLC loop (/sdlc-plan) and whenever someone wants a feature planned, specified or broken into stories."
 ---
 
 # BMAD Autonomous Planning

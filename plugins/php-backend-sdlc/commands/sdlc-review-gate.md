@@ -41,7 +41,7 @@ not ready until it passes on the current head commit.
    exists for the head, and only to starting a round.
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
    A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
-   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   On exit 2, or any exit code other than 0 and 1, while a record file exists for the head, stop as the exit 2 rule
    below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    With no record for the head, follow the review-gate skill: run the six
    gate reviewers that need a verdict in isolated sessions, collect the verdicts into the record under
@@ -70,17 +70,18 @@ not ready until it passes on the current head commit.
    when the implementer changes nothing, there is no next round: the run ends
    as `BLOCKED` at the current round and names that decision or fix as the
    next action.
-   Exit 2
+   Exit 2, or any exit code other than 0 and 1,
    on an existing record stops the run as
    BLOCKED at the current round: no fix task, reviewer re-run or new round.
-   `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
-   human repairs the cause it names and runs the gate again, and the record is
-   never edited to pass. The exit 2 of the step 2 reuse check while no record
-   exists for the head only means no passing record: the round starts normally.
-   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+   `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line, or, when there is none, the exit code; a
+   human repairs the cause named and runs the gate again, and the record is
+   never edited to pass. Exit 2 of the step 2 reuse check while no record
+   exists for the head only means no passing record: the round starts normally;
+   any other code apart from 0 and 1 stops at once: make the check command run.
+   A `PASS` printed by a run with a non-zero exit never counts. Without a `REVIEW_GATE_ERROR` line (a crash), name the exit code and make the check command run before running the gate again.
    A transcription error is corrected instead, as the Corrections section of the record format says, and checked again in the same round.
-4. Print the result table (a failing check has none; after an exit 2 stop,
-   print the `REVIEW_GATE_ERROR` line instead):
+4. Print the result table (a failing check has none; after a stop on any exit other than 0 and 1,
+   print the `REVIEW_GATE_ERROR` line instead, or, when there is none, the exit code):
 
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" render --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
@@ -106,7 +107,7 @@ turn. A failing round 5 ends the run as BLOCKED; never start round 6, edit
 
 ## Failure escalation
 
-On a failing round 5, an exit 2 of the check on an existing record (step 3),
+On a failing round 5, any exit code other than 0 and 1 of the check on an existing record (step 3),
 or a missing requirement source, emit the
 canonical report and stop:
 
@@ -115,7 +116,7 @@ canonical report and stop:
 stage: review-gate       iteration: <n>/5
 exit_condition: review_gate_check.py exits 0 on the current head
 status: NOT MET
-blocking_finding: <first failing role and its REVIEW_GATE_FAIL reason; on exit 2 the single REVIEW_GATE_ERROR line>
+blocking_finding: <first failing role and its REVIEW_GATE_FAIL reason; on any exit other than 0 and 1 the single REVIEW_GATE_ERROR line, or the exit code when there is none>
 iteration_log: <one line per round: failing roles + finding ids>
 recommended_action: <human next step, e.g. owner decision for a PARTIAL requirement>
 === END ===
@@ -123,4 +124,4 @@ recommended_action: <human next step, e.g. owner decision for a PARTIAL requirem
 
 The report, `iteration_log` and any progress comment carry only
 `REVIEW_GATE_FAIL` lines, the checker's single `REVIEW_GATE_ERROR` line on
-exit 2 and finding ids and roles, never security finding text.
+any exit other than 0 and 1 (or, when there is none, the exit code) and finding ids and roles, never security finding text.
