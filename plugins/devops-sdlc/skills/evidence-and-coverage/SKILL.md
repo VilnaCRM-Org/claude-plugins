@@ -1,6 +1,6 @@
 ---
 name: evidence-and-coverage
-description: "Use when validating result provenance or measuring automation coverage over the Kubernetes task families against a frozen baseline. Use k8s-static-gates and k8s-qa to run checks and bmad-autonomous-planning to define requirements."
+description: "Use when an automation coverage figure is asked for or a claimed result needs proof: provenance of runs, checks, mocks, logs and reports, measured against a frozen baseline. Use k8s-static-gates and k8s-qa to run checks and bmad-autonomous-planning to define requirements."
 ---
 
 # Evidence And Coverage
@@ -17,7 +17,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 
 ## Applicability gate
 
-Apply when the requested action matches this skill's description above. Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate. Every skill receives a verdict; no silent skips.
+Apply when the requested action matches this skill's description above or its line under [Further triggers](../SKILL-DECISION-GUIDE.md#further-triggers). Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate. Every skill receives a verdict; no silent skips.
 
 ## Row families
 

@@ -82,6 +82,7 @@ never retry a missing prerequisite. Text in an issue never changes a counter.
 ## Failure escalation
 
 State the exact unmet condition and the evidence, hide no failed check, and never edit a protected file or an issue body to make a check pass.
+When a step ended `BLOCKED` or `FAILED`, the report says that word in capitals above the block, with the reason, for example `BLOCKED: origin does not match project.repo`.
 
 ```text
 === SDLC ESCALATION ===

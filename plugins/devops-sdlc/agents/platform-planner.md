@@ -39,6 +39,7 @@ owned file scope, and relevant test/review evidence. Read
 A structured report containing verdict, SHA, target/environment, findings with
 file/line and failure trigger, tests run, evidence, and unresolved requirements.
 Mark fixture, live, skipped and blocked evidence separately.
+The report also states what each artifact decides in a line or two of its own (the rollout steps, the flag key and its default, the migration steps, and the N/N-1 contract table itself), so the reader can judge the plan without opening a file or applying a patch.
 
 ## Allowed actions
 

@@ -1,6 +1,6 @@
 ---
 name: incident-response
-description: "Use when triaging an active outage, a firing alert, a failed rollout or a credential incident in a cluster. NOT for designing telemetry (use observability), the alert routes (use alert-path), or a planned release revert (use gitops-promotion)."
+description: "Use when something is broken right now: an outage, errors or slowness users notice, crashing pods, a firing alert, a stuck or failed rollout, or a leaked credential. Load it before answering or looking around: it fixes what may be touched in a live cluster. NOT for designing telemetry (use observability), alert routes (use alert-path) or a planned revert (use gitops-promotion)."
 ---
 
 # Incident response

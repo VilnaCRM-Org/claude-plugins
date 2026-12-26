@@ -1,6 +1,6 @@
 ---
 name: local-stack
-description: "Use when the local cluster, the stack-* make targets, the Tiltfile or values-local.yaml change, or when a run needs make stack-test. Use platform-contract for the contract entry and helm-chart-conventions for the chart."
+description: "Use when the local cluster, the stack-* make targets, the Tiltfile or values-local.yaml change, or when a stack target such as make stack-up or stack-test fails or cannot run. Use platform-contract for the contract entry and helm-chart-conventions for the chart."
 ---
 
 # Local stack
@@ -33,7 +33,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 | `make stack-down` | Delete the cluster; running it twice is not an error. |
 
 - Each target prints a last line of JSON with `command`, `status` (`ok` or `failed`) and `services`.
-- Exit codes: 0 success, 1 failure, 2 environment missing (no container engine or tool), 3 timeout. Exit 2 is reported as not run, never as a pass; exit 3 is a failure of the budget, not of the product.
+- Exit codes: 0 success, 1 failure, 2 environment missing (no container engine or tool), 3 timeout. Exit 2 is reported as not run, never as a pass: the result cell reads `not run (<reason>)`, for example `not run (no container engine)`. Exit 3 is a failure of the budget, not of the product.
 - `stack-test` labels every container, network and volume with `vilna.io/qa-run=<run>` and deletes them at the end, so only one run cluster exists at a time.
 - `contract_check.py lint-makefile MAKEFILE --credentials` proves that the four targets exist with a help comment and that no recipe reaches a kube, Pulumi or cloud credential.
 
