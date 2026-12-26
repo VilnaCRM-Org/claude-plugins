@@ -733,6 +733,8 @@ class ToolRouteTests(Base):
         setpriv = shutil.which("setpriv")
         if setpriv is None or os.geteuid() != 0:
             self.skipTest("needs root and setpriv to run git as another user")
+        if any(not d.stat().st_mode & 0o001 for d in Path(self.temp.name).parents):
+            self.skipTest("another user cannot enter a parent of TMPDIR")
         base = Path(self.temp.name) / "own"
         work = base / "work"
         work.mkdir(parents=True)

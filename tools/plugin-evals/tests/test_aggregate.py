@@ -46,6 +46,15 @@ class AggregateTest(support.RepoTest):
         self.assertEqual(summary["cost_usd"], 1.0)
         self.assertEqual(summary["rows"][0]["errors"], 1)
 
+    def test_a_usage_limit_run_is_no_error_of_the_case(self):
+        found = entry(True, True, errors=1)
+        limited = {"passed": False, "errors": ["usage-limit"]}
+        found["results"][0]["attempts"].append(limited)
+        self.cases(tune=found)
+        plugin = _cases.load_plugins(self.root)[0]
+        summary = aggregate.summarize(plugin, _record.load(self.records))
+        self.assertEqual(summary["rows"][0]["errors"], 1)
+
     def test_no_trigger_rate_under_older_descriptions(self):
         self.cases(tune=entry(True, True, True))
         self.skill("alpha", "Other words.")

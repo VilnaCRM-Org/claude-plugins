@@ -90,23 +90,73 @@ never overwritten unless the user passed `--refresh` (NFR-3).
 6. **Permissions allowlist (ADR-6)** — ensure `.claude/settings.json`
    in the target repository carries the allowlist that lets
    plugin-spawned `claude -p … --permission-mode acceptEdits` sessions
-   run the container-only workflow without interactive prompts:
+   run the container-only workflow's reading and routine steps without
+   interactive prompts:
 
    ```json
    {
      "permissions": {
        "allow": [
-         "Bash(make:*)",
+         "Bash(make ci)",
+         "Bash(make tests)",
          "Bash(docker compose exec php:*)",
-         "Bash(git:*)",
-         "Bash(gh:*)"
+         "Bash(git status:*)",
+         "Bash(git diff:*)",
+         "Bash(git log:*)",
+         "Bash(git show:*)",
+         "Bash(git rev-parse:*)",
+         "Bash(git merge-base:*)",
+         "Bash(git ls-files:*)",
+         "Bash(git check-ignore:*)",
+         "Bash(git remote get-url:*)",
+         "Bash(git branch --show-current)",
+         "Bash(git add:*)",
+         "Bash(gh auth status)",
+         "Bash(gh repo view:*)",
+         "Bash(gh pr view:*)",
+         "Bash(gh pr list:*)",
+         "Bash(gh pr checks:*)",
+         "Bash(gh pr diff:*)",
+         "Bash(gh issue view:*)",
+         "Bash(gh issue list:*)",
+         "Bash(gh label list:*)",
+         "Bash(gh run list:*)",
+         "Bash(gh run view:*)",
+         "Bash(gh run rerun --failed:*)"
        ]
      }
    }
    ```
 
+   The two `make` lines are an example. Write one exact entry,
+   `Bash(make <target>)`, for each non-null value of the profile's `make`
+   map, and never `Bash(make:*)`: `make --eval` or `make -f` would run any
+   command. Leave out a value that is not a plain target name (letters,
+   digits, `.`, `_`, `-`, not starting with `-`) and a target that needs
+   arguments, so that it asks. Leave out the values of
+   `make.post_review_findings`, `make.fr_nfr_gate` and
+   `make.ai_review_loop` too: those targets write to GitHub, so they ask.
+
+   Say this here and again in the step-7 summary:
+
+   > This list prevents accidents; it is not a security boundary. The Makefile can
+   > run any command on this machine, `docker compose exec php` any command in the
+   > container, and `git diff`, `git log` and `git show` can write files with
+   > `--output`. Protect the default branch in any case.
+
    Merge, do not clobber: if the file exists, add only the missing
    entries to `permissions.allow` and leave every other setting intact.
+   If `permissions.allow` already holds `Bash(make:*)`, `Bash(git:*)` or
+   `Bash(gh:*)` (or the `Bash(make *)` spelling and so on), do not rewrite
+   it and add no entry for that program beside it: name the broad entry,
+   say that it lets any such command run without asking (`make --eval`,
+   merges, force pushes, `gh api` writes), and propose the list above as
+   its replacement. The user decides.
+
+   Do not add `gh issue create`, `git commit`, `git push`,
+   `gh pr create`, `gh pr edit`, `gh pr comment`, `gh pr merge` or
+   `gh api`: a prefix rule cannot exclude a flag or a target, so these are
+   left for Claude Code to ask about.
    Document in your summary that `bypassPermissions` is a Ralph-driver
    opt-in only — `/sdlc-setup` never writes it and nothing in this
    plugin defaults to it.
@@ -141,6 +191,11 @@ never overwritten unless the user passed `--refresh` (NFR-3).
    to refresh the entries. Without them a headless run ends `BLOCKED` at
    the finish step.
 
+   In the step-7 summary, say that commits, pushes, pull-request writes
+   and `gh api` calls will prompt (a headless run is denied there), and
+   point to "Unattended runs" in the plugin's `docs/permissions.md`. Add
+   none of the entries that section lists.
+
 7. **Diff summary** — finish by listing exactly what changed this run:
    `git status --short`, the profile diff from step 3, and the
    governance change from step 5 — reported as the script's own change
@@ -159,7 +214,8 @@ overwrite the invalid profile — without it the retry is a no-op) and
 re-validate. Exit condition (measurable):
 `setup-preflight.sh` exits 0 AND `validate-profile.sh` exits 0 AND the
 governance block exists in `CLAUDE.md`/`AGENTS.md` AND
-`.claude/settings.json` contains the four allowlist entries and
+`.claude/settings.json` contains the step-6 allowlist entries (or keeps
+the broad `make`/`git`/`gh` entries it already had, reported in the summary) and
 `.claude/settings.local.json` the two review-gate checker entries.
 
 ## Iteration guard

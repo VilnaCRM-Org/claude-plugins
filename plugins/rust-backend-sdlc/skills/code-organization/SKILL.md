@@ -1,6 +1,6 @@
 ---
 name: code-organization
-description: "Use when splitting a large Rust file, or adding, moving or renaming a crate, module, source or test file, or a review flags the layout. Load before proposing a structure: the service template has set crate names, foo.rs plus foo/ instead of mod.rs, sibling tests.rs and one type kind per directory. Not for creating a bounded context (use bounded-context-scaffolding) or which layer owns logic (use clean-architecture-llm)."
+description: "Use when splitting a large Rust file, or adding, moving or renaming a crate, module, source or test file, or a review flags the layout. Load before proposing a structure: the service template has set crate names, foo.rs plus foo/ instead of mod.rs, sibling tests.rs, integration tests under tests/integration/ and one type kind per directory. Not for creating a bounded context (use bounded-context-scaffolding) or which layer owns logic (use clean-architecture-llm)."
 ---
 
 # Code Organization for Rust Workspaces

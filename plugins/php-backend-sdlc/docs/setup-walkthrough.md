@@ -37,10 +37,12 @@ The command runs the following in order, aborting on the first hard failure.
 5. **Inject governance blocks** — runs `scripts/inject-governance.sh`, which
    maintains the managed `<!-- php-backend-sdlc:begin/end -->` block in
    `CLAUDE.md` and `AGENTS.md`. Content outside the markers is never modified.
-6. **Permissions allowlist** — merges the four allowlist entries into
+6. **Permissions allowlist** — merges the allowlist entries into
    `.claude/settings.json` so plugin-spawned `claude -p … acceptEdits`
-   sessions run the container-only workflow without interactive prompts.
-   Existing settings are preserved (merge, never clobber).
+   sessions read and run the profile's `make` targets without prompts; commits, pushes and
+   pull-request writes still ask ([permissions](permissions.md)). Existing
+   settings are preserved (merge, never clobber), and broad
+   `make`/`git`/`gh` entries are reported, not rewritten.
 
 A final **diff summary** step then lists exactly what changed this run
 (`git status --short`, the profile detection diff, the `inject-governance.sh`
@@ -64,10 +66,32 @@ The allowlist written in step 6 is:
 {
   "permissions": {
     "allow": [
-      "Bash(make:*)",
+      "Bash(make ci)",
+      "Bash(make tests)",
       "Bash(docker compose exec php:*)",
-      "Bash(git:*)",
-      "Bash(gh:*)"
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git merge-base:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git check-ignore:*)",
+      "Bash(git remote get-url:*)",
+      "Bash(git branch --show-current)",
+      "Bash(git add:*)",
+      "Bash(gh auth status)",
+      "Bash(gh repo view:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh issue view:*)",
+      "Bash(gh issue list:*)",
+      "Bash(gh label list:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run rerun --failed:*)"
     ]
   }
 }
@@ -125,6 +149,6 @@ action.
 
 Setup is complete when `setup-preflight.sh` exits 0, `validate-profile.sh`
 exits 0, the governance block exists in `CLAUDE.md` and `AGENTS.md`, and
-`.claude/settings.json` carries the four allowlist entries (and
+`.claude/settings.json` carries the step-6 allowlist entries (and
 `.claude/settings.local.json` the two review-gate checker entries). After that the
 repository is ready for `/sdlc` and the per-stage commands.

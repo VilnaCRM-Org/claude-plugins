@@ -144,7 +144,7 @@ and last the record (11).
    which every flag is new). The empty file is written only when `git cat-file -e BASE:P` shows the path missing at a base commit that resolves; a base ref that does not resolve or is not fetched is BLOCKED, never a new file:
 
    ```bash
-   git rev-parse --verify --quiet BASE^{commit} >/dev/null
+   git rev-parse --verify BASE^{commit} || exit 1
    if git cat-file -e BASE:P; then git show BASE:P > BASE_FLAG_FILE; else : > BASE_FLAG_FILE; fi
    ```
 
@@ -198,7 +198,7 @@ and last the record (11).
    record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5
    applies when its round is below 5, and at round 5 the run ends `ESCALATED` with no fix and no push. Nothing is reserved before step 5 needs
    the next round.
-   On exit 2 while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
+   On exit 2, or any exit code other than 0 and 1, while a record file exists for the head, stop as the exit 2 rule below says, with no reservation or round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    With no record for the head, reserve each round with the atomic
    reservation under the stage key `review-gate` (five rounds, never reset, ledger target always `branch <name>`, separate from A, B, C and R), run the six
    `gate-*-reviewer` roles in isolated sessions on the head, and write their replies with `Write` into the record
@@ -214,13 +214,13 @@ and last the record (11).
    "$TRUSTED_PYTHON" -I "$DEVOPS_PLUGIN_ROOT/skills/review-gate/scripts/review_gate_check.py" check --record "$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json" --head "$(git rev-parse HEAD)"
    ```
 
-   Exit 0 passes the gate. A non-zero exit is BLOCKED and the pull request stays a draft. Exit 2 on an existing record,
+   Exit 0 passes the gate. A non-zero exit is BLOCKED and the pull request stays a draft. Exit 2, or any exit code other than 0 and 1, on an existing record,
    other than a transcription error, ends the run `ESCALATED` at the current round, owner the maintainer: no fix task,
    reviewer re-run or new round; the blocking finding is the checker's single `REVIEW_GATE_ERROR` line, a human repairs
    the cause it names and runs the gate again, and the record is never edited to pass. The exit 2 of the reuse check
-   while no record exists for the head only means no passing record: the round starts normally.
-   An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
-   When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line as
+   while no record exists for the head only means no passing record: the round starts normally. Any other non-zero exit of that check with no record starts no round: the run stops as on an existing record.
+   Without a `REVIEW_GATE_ERROR` line (the checker crashed, was killed or did not start), name the exit code; the next action is to make the check command run. A `PASS` from a run that exits non-zero never counts.
+   When this round was reserved, `finish` its reservation with the outcome BLOCKED and the `REVIEW_GATE_ERROR` line (without one, the exit code) as
    evidence; the round stays spent. The later run starts with the reuse check: exit 0 reserves nothing, exit 1 reserves
    nothing before step 5 of the skill's Loop needs the next round, no record needs the next round, and with five rounds spent none is reserved: the maintainer decides.
    On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
@@ -254,7 +254,7 @@ and last the record (11).
 
    The command never calls a merge endpoint, never enables auto-merge, never dispatches a workflow and never edits a release pull request; the merge belongs to a maintainer or the org GitHub App.
 11. Print the verdict, the final head SHA, the check conclusions, the thread disposition, the counters as `A
-   n/5 B n/5 C n/3 R n/3`, the gate evidence, the review gate table of step 10 with its rounds as `review-gate n/5` (a failing check has no table; after an exit 2 stop, the `REVIEW_GATE_ERROR` line instead), and any blocker. Keep separate rows for the local work and the
+   n/5 B n/5 C n/3 R n/3`, the gate evidence, the review gate table of step 10 with its rounds as `review-gate n/5` (a failing check has no table; after a stop on any exit other than 0 and 1, the `REVIEW_GATE_ERROR` line instead, or the exit code when there is none), and any blocker. Keep separate rows for the local work and the
    overall gate, and record `Local work: none observed; evidence unavailable` when there is no evidence of
    local completion. When the service pull request is ready and the platform pull request (if any) is
    ready with both statuses `success`, the run ends `SUCCESS` with the degrade note `handoff: service PR <link>
@@ -359,7 +359,7 @@ stage: do-sdlc-finish-pr
 iteration: <used>/5
 exit_condition: PR ready: CI green on head, comments resolved, FR/NFR status success
 status: NOT MET
-blocking_finding: <the unresolved condition, for example a check still failing after counter A, a gate still red after counter C or a review gate not passing (REVIEW_GATE_FAIL lines, or the REVIEW_GATE_ERROR line)>
+blocking_finding: <the unresolved condition, for example a check still failing after counter A, a gate still red after counter C or a review gate not passing (REVIEW_GATE_FAIL lines, or the REVIEW_GATE_ERROR line or, without one, the exit code)>
 iteration_log: <attempts, counters, outputs of the helpers, log paths and the source SHA>
 recommended_action: owner: <the maintainer who can fix it>; <the concrete fix or the missing input>
 === END ===

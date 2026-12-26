@@ -114,6 +114,24 @@ def clean(attempts: list[dict]) -> list[dict]:
     return [a for a in attempts if not a.get("errors")]
 
 
+# No result costs more; a larger number cannot be computed with.
+MAX_COST = 1e6
+
+
+def case_errors(attempts: list[dict]) -> int:
+    """The runs that failed with an error of their own. A usage limit stops the
+    suite with its own message and says nothing about the case."""
+    errors = [a.get("errors") for a in attempts]
+    return sum("usage-limit" not in e for e in errors if e)
+
+
+def valid_cost(value: object) -> bool:
+    """A price that estimates and caps can be computed from."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return 0 <= value <= MAX_COST
+
+
 def judged(attempts: list[dict]) -> list[dict]:
     """The clean attempts a verdict reads: the first RUNS, or the first
     REGRESSION_RUNS when those were needed. A surplus changes nothing."""
@@ -154,6 +172,8 @@ def empty_record() -> dict:
 def _valid_result(result: Any) -> bool:
     if not isinstance(result, dict) or not isinstance(result.get("hashes"), dict):
         return False
+    if not valid_cost(result.get("cost_usd", 0)):
+        return False
     attempts = result.get("attempts")
     return isinstance(attempts, list) and all(isinstance(a, dict) for a in attempts)
 
@@ -190,7 +210,9 @@ def parse(text: str, where: str) -> dict:
         raise EvalError(f"{where}: 'cases' must be an object")
     broken = sorted(n for n, entry in cases.items() if not _valid_entry(entry))
     if broken:
-        raise EvalError(f"{where}: malformed entries: {', '.join(broken)}")
+        raise EvalError(
+            f"{where}: malformed entries: {', '.join(map(json.dumps, broken))}"
+        )
     return data
 
 
