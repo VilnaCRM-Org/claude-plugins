@@ -43,30 +43,29 @@ never a habit.
 | ------------------------------- | ---------------- | --------------------------- |
 | Linter stderr plus a stack      | Real crash       | Fix the cause (pin runtime) |
 | Findings listed                 | Real findings    | Fix the code                |
-| No tool output, pipeline aborts | Candidate outage | One retry, then escalate    |
+| No tool output, pipeline aborts | Candidate outage | Retry once or report        |
 | Log unavailable                 | Unknown          | Get the log; do not guess   |
 
 Never infer the verdict from the status text alone: it is byte-identical across all four rows.
 
-## Re-triggering once
+## Retrying once
 
-The cloud analysis is driven by a push, so a fresh commit is the trigger. The commit header must
-still satisfy commitlint, which requires `type(#N): subject` with a real task number in all three
-shapes — a bare "retrigger" header is rejected by the commit-msg hook, and the fix is to write a
-conforming header, not to bypass the hook.
+Qlty reports on the pull request with commit statuses, and its documentation describes no button,
+comment or write API that rebuilds a failed analysis. GitHub lets only the app that owns a check
+run ask for it again. Never push an empty commit, or close and reopen the pull request, to force a
+build.
 
-```bash
-git commit --allow-empty -m 'ci(#N): re-run the cloud analysis build'
-git push
-```
+1. If the failed check or its build page offers a re-run control, use it, once at most.
+2. Otherwise the next real push starts a new analysis. Say so, and carry on with real work.
+3. With nothing left to push, report `BLOCKED`: the check's name, its URL, and what a maintainer
+   has to do (re-run the build in Qlty or ask Qlty support to).
 
-Cap this at one attempt. If the second run reports the same status, the cause is not transient: read
-the log, and treat what it shows as the defect.
+If a second run reports the same status, the cause is not transient: read the log, and treat what
+it shows as the defect.
 
 ## Common mistakes
 
 - Reading a red status as broken code before opening the inline comment and the log.
 - Writing code changes to "fix" an aborted pipeline — there is nothing in the diff to fix.
-- Repeating the empty-commit retry — a repeated identical failure is evidence against the outage
-  hypothesis, not a reason to push again.
-- Waiting indefinitely for self-correction — a genuinely aborted run needs a new trigger.
+- Making a commit only to start a build — it adds history and proves nothing about the change.
+- Waiting indefinitely for self-correction — with no re-run and nothing to push, report it.
