@@ -5,7 +5,7 @@ description: "Use when Python Pulumi code is written, fixed, tested or reviewed,
 
 # Python Pulumi
 
-Pulumi (Python) is the only infrastructure engine of this plugin. The agent writes the program change and its tests in a pull request, proves them offline and reads the preview that CI produced. It holds no Pulumi Cloud credential and no provider credential (org ADR-49), so it never previews, applies or refreshes anything itself.
+Pulumi (Python) is the only infrastructure engine of this plugin. The agent writes the program change and its tests in a pull request, proves them offline and reads the preview that CI produced. It holds no state backend credential, no passphrase and no provider credential (org ADR-49), so it never previews, applies or refreshes anything itself.
 
 ## Profile keys consumed
 
@@ -28,7 +28,7 @@ Exactly two operations belong to the agent:
 1. Offline validation through make.pulumi_validate, the `pulumi_validate` target of the profile `make` mapping. It needs no credential and no `pulumi` CLI.
 2. Fetching the CI preview artifact of the head commit with `hosting_scope.py fetch --repo R --sha S --profile F --out DIR --allow-network`, then checking it with `hosting_scope.py check DIR --profile F`.
 
-Refused for the agent, everything else: never run `pulumi preview`, `pulumi up`, `pulumi refresh`, `pulumi import` or `pulumi destroy`, never read or print a Pulumi Cloud token or a provider credential, never use `--show-secrets` or a raw state export, and never dispatch a workflow.
+Refused for the agent, everything else: never run `pulumi preview`, `pulumi up`, `pulumi refresh`, `pulumi import` or `pulumi destroy`, never read or print the state passphrase, the state bucket key or a provider credential, never use `--show-secrets` or a raw state export, and never dispatch a workflow.
 
 ## Where a preview runs
 

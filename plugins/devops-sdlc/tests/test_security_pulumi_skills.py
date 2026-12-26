@@ -54,7 +54,8 @@ SECURITY_AREAS = (
 
 PULUMI = (
     "Pulumi (Python) is the only infrastructure engine",
-    "holds no Pulumi Cloud credential and no provider credential (org ADR-49)",
+    "holds no state backend credential, no passphrase and no provider credential "
+    "(org ADR-49)",
     "make.pulumi_validate",
     "credential-free and runs no `pulumi` CLI",
     "`hosting_scope.py fetch",

@@ -8,9 +8,9 @@ Skill: [ci-operations](../skills/ci-operations/SKILL.md).
 
 ### Read the state correctly
 
-- One check name can have many results on one head: old draft runs, cancelled runs, reruns. Keep the newest result per workflow and name; an older red one is history.
-- A green list is not a full list. Compare it with the checks that this kind of change must run: a check that is skipped on a draft or by a path filter, or that never started, proves nothing.
-- A run without a single job (`startup_failure`) was refused before it began. Read the workflow syntax and the Actions policy of the repository and the organization; a policy can block a trigger such as `pull_request_target` or an action outside the allowed list.
+- One check name can have many results on one head: old draft runs, cancelled runs, reruns. Keep the newest result per workflow, event and name; an older red one is history.
+- A green list is not a full list. Compare it with the checks that this kind of change must run: a check that is skipped on a draft or by a path filter, or that never started, proves nothing. A job skipped with `if:` even reports success to a required check.
+- A run without a single job (`startup_failure`) was refused before it began. Read the workflow syntax and the Actions policy of the repository and the organization; a policy can block an action outside the allowed list, and public repositories can have `pull_request_target` blocked by default.
 - The time in the queue and the time at work are different numbers. Read `created_at`, `started_at` and `completed_at` of the jobs before you call a job slow.
 - Read the log of the failed job, not the last lines of the run. A job that was cancelled has no verdict.
 
@@ -23,10 +23,10 @@ Call a failure external only with the line of the log that shows it, and only wh
 | 429, 5xx or a timeout of a registry, a mirror or a download | Rerun the failed jobs once. When it comes back, cache or mirror the file in a pull request |
 | "not found" for an artifact that the same run has just pushed | The registry lags. Read back with a bounded retry and compare the digest; never push again blindly |
 | A time limit was reached | Compare with the last good runs. A slow mirror is external, a slow test is not. Never raise the limit first |
-| The plan, the approval or the token is too old | The run waited too long in the queue. Start a new run; a rerun keeps the old input |
+| The plan, the approval or the token is too old | The run waited too long in the queue. A maintainer or a new push starts a new run; a rerun keeps the commit and the artifacts of the first one |
 | A flaky test | It is a defect of the test or of the product. Repeat it with and without the change before you call it flaky, and record the cause |
 
-- A rerun uses the commit and the workflow file of the first run. After a fix or a changed setting a new run is needed.
+- A rerun uses the commit and the workflow file of the first run. After a fix in the code or the workflow a new run is needed.
 - A second external failure of the same job is a finding with an owner, not a reason for a third rerun.
 
 ### Capacity
@@ -42,8 +42,8 @@ Call a failure external only with the line of the log that shows it, and only wh
 
 1. Measure first: jobs per push, runner minutes, and the time from push to verdict, over several runs.
 2. Join jobs that repeat the same setup. Many short jobs cost more in setup and queue than they save.
-3. Run the cheap checks on a draft and the heavy ones when the pull request is ready. A required heavy check on a draft fails or stays pending; it never reports success.
-4. Mutation, soak and full end-to-end suites may run at night when the owner agrees. The nightly run needs an alert that opens an issue, an owner, and one run started by hand right after the merge.
+3. Run the cheap checks on a draft and the heavy ones when the pull request is ready. Make the heavy check fail explicitly on a draft and run it on `ready_for_review`: a job that is only skipped with `if:` counts as passed.
+4. Mutation, soak and full end-to-end suites may run at night when the owner agrees. The nightly run needs an alert that opens an issue, an owner, and one run that a maintainer starts right after the merge.
 5. Security scans, the contract lints and the tests of the changed code stay on the pull request.
 6. Scheduled workflows start late or not at all under load. Nothing that a release needs depends on the exact minute of a schedule; check when the last run was.
 
@@ -126,7 +126,7 @@ A site with few visitors aborts good versions and passes bad ones by chance, so 
 - A gap in the metrics store looks like missing traffic or like a fault. Do not restart or upgrade the metrics store, its agents, the gateway or the rollout controller while a canary or a soak runs.
 - Errors of an aborted version stay in the rate window. Start the next version after that window, or its analysis inherits them.
 - The first version of a service has nothing to compare with and nothing to fall back to. Plan its launch as a separate step with a way back that does not need the canary.
-- During a canary the old and the new version answer side by side. Every page of one version must find its hashed files on a pod of the other one, so an image carries the static files of its predecessor.
+- During a canary the old and the new version answer side by side. A page of one version asks a pod of the other one for its hashed files. An image that carries the files of its predecessor serves old pages; new pages on an old pod need session affinity, routing by version or shared file storage.
 - After an abort save the AnalysisRun with its measured values before it expires. Without it name the cause as not proven.
 - A new switch, such as an add-on or an environment, is live only when the default branch turns it on; list in the pull request which switches stay off.
 
@@ -146,9 +146,9 @@ Skill: [cloudflare-edge](../skills/cloudflare-edge/SKILL.md).
 
 Skill: [contabo-hosting](../skills/contabo-hosting/SKILL.md).
 
-- An apply uses the plan of one commit. When the head moves while the run waits, the run is refused or skipped: hold pushes until it ends, and start a new preview for the new head. A rerun keeps the old commit.
+- An apply uses the plan of one commit. When the head moves while the run waits, the run is refused or skipped: hold pushes until it ends, and let a maintainer start a new preview for the new head. A rerun keeps the old commit.
 - Read the destructive block first. A node reinstall names exactly the expected node, and a prod change runs one node at a time with a health report between two nodes.
-- The apply comes before the merge when a preview must show the result, so the nightly drift check of the default branch reports a difference until the merge. Name this window in the pull request.
+- The apply follows the merge. Where the runbook of the platform repository lets a maintainer apply an approved plan from an open pull request, the drift check of the default branch reports that difference until the merge. Name the pull request and compare the steps with its approved preview; anything else is drift.
 - Guards read the preview as text, so a redaction step can hide a harmless value and an unknown output can have another marker than expected. Fix the guard with a test for that shape, never widen what it lets through.
 - Each stack commits its encryption salt. Without it every job makes its own and the saved plan cannot be decrypted.
 - An import can bring attributes that the program does not manage. The first preview after an import shows only the fields that were meant to change.

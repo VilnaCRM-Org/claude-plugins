@@ -116,6 +116,7 @@ class OperationsSkillTests(unittest.TestCase):
             skill("ci-operations"),
             (
                 "A rerun keeps the old commit and workflow file",
+                "When the helper refuses the rerun",
                 "Never cancel an apply, a promotion or a publish",
                 "a maintainer makes it",
                 "Never remove a check, lower a threshold",
@@ -135,7 +136,7 @@ class OperationsSkillTests(unittest.TestCase):
         self.assert_all(
             self.notes(),
             (
-                "Keep the newest result per workflow and name",
+                "Keep the newest result per workflow, event and name",
                 "Rerun the failed jobs once",
                 "The limit counts jobs at the same time for the whole organization",
                 "never gets a self-hosted runner on a cluster node",
