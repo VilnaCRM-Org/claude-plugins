@@ -18,7 +18,7 @@ The review gate runs its reviewers as isolated subagents or fresh `claude -p`
 sessions and writes its record under `$(git rev-parse --git-dir)/review-gate/`,
 so it never publishes a commit status and needs no extra token. The checker
 (`skills/review-gate/scripts/review_gate_check.py`) is run with `python3` and
-reads only that record. It is a plain `python3` call outside the six-entry
+reads only that record. It is a plain `python3` call outside the
 allowlist below. The workflows expand `$P` to the absolute plugin root in
 the command text (never a shell variable), so the call matches the path-scoped
 rule. `/fe-sdlc-setup` allows exactly that script, so a headless
