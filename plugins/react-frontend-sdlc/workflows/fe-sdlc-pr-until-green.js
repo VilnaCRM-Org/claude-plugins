@@ -86,11 +86,12 @@ const STATE_SCHEMA = {
     next: { type: 'string' },
     ci: {
       type: 'object',
-      required: ['status', 'failing', 'pending'],
+      required: ['status', 'failing', 'pending', 'missing'],
       properties: {
         status: { type: 'string', enum: ['green', 'red', 'pending', 'none'] },
         failing: { type: 'array', items: { type: 'string' } },
         pending: { type: 'array', items: { type: 'string' } },
+        missing: { type: 'array', items: { type: 'string' } },
       },
     },
     fr_nfr: {
@@ -131,7 +132,7 @@ function snapshotPrompt(waitSeconds, waitVerdicts) {
       ? `The script polls for up to ${waitSeconds} seconds; run it with a ${Math.min(waitSeconds + 60, 600)}-second tool timeout and do not poll yourself.`
       : 'Run it exactly once.',
     'Do not edit anything, post anything, or interpret the verdict — the workflow decides. If the script exits non-zero, return',
-    '{"verdict":"BLOCKED","next":"<the script\'s error line>","pr":0,"head":"","ci":{"status":"none","failing":[],"pending":[]},"fr_nfr":{"status":"missing"},"unresolved":{"total":0},"reviewers":[],"notes":[]}.',
+    '{"verdict":"BLOCKED","next":"<the script\'s error line>","pr":0,"head":"","ci":{"status":"none","failing":[],"pending":[],"missing":[]},"fr_nfr":{"status":"missing"},"unresolved":{"total":0},"reviewers":[],"notes":[]}.',
   ].join('\n')
 }
 
@@ -197,12 +198,15 @@ const PUBLISH_SCHEMA = {
   },
 }
 
-function ciFixPrompt(state, iteration, failing) {
+function ciFixPrompt(state, iteration, failing, reportOnly) {
   return [
+    ...(reportOnly ? ['Change no file in this dispatch: only report which of the failing checks are thread-gated.'] : []),
     `ci_fix iteration ${iteration}/${OPTS.maxFixRounds} on PR #${state.pr} (${state.url || ''}).`,
     `Failing checks reported by the sensor: ${failing.join(', ') || '(re-read with gh pr checks)'}.`,
-    'Follow your agent contract: poll `gh pr checks`, read the failure logs, fix the ROOT CAUSE in the working tree,',
-    'verify locally through the profile make map, run no git, never suppress a finding or soften a check.',
+    ...(reportOnly
+      ? ['Poll `gh pr checks` and read the failure logs. Run no git.']
+      : ['Follow your agent contract: poll `gh pr checks`, read the failure logs, fix the ROOT CAUSE in the working tree,',
+         'verify locally through the profile make map, run no git, never suppress a finding or soften a check.']),
     'A check that passes only once review threads are resolved is not yours to fix and is not BLOCKED: name it in thread_gated with the check\'s own message quoted as evidence, and when no other check is red return ALL-GREEN.',
     'Return the contract status (ALL-GREEN | FIXES-READY | SKIPPED-NO-CI | BLOCKED) with a one-paragraph summary as the structured output.',
   ].join('\n')
@@ -395,7 +399,7 @@ async function runReviewGate() {
 // ---------------------------------------------------------------------------
 // The loop.
 // ---------------------------------------------------------------------------
-const counters = { fix: 0, wait: 0, request: 0, gate: 0, review: 0 }
+const counters = { fix: 0, resolve: 0, wait: 0, request: 0, gate: 0, review: 0 }
 const journal = []
 const degradeNotes = new Set()
 let unreachable = new Set()
@@ -406,7 +410,7 @@ function note(line) { journal.push(line); log(line) }
 function escalation(finding, action) {
   return [
     '=== SDLC ESCALATION ===',
-    `stage: pr-until-green   iteration: fix ${counters.fix}/${OPTS.maxFixRounds}, gate ${counters.gate}/${OPTS.maxGateRounds}, wait ${counters.wait}/${OPTS.maxWaitRounds}, request ${counters.request}/${OPTS.maxRequestRounds}, review_gate ${counters.review}/${REVIEW_GATE_MAX_ROUNDS}`,
+    `stage: pr-until-green   iteration: fix ${counters.fix}/${OPTS.maxFixRounds}, gate ${counters.gate}/${OPTS.maxGateRounds}, resolve ${counters.resolve}/${OPTS.maxWaitRounds}, wait ${counters.wait}/${OPTS.maxWaitRounds}, request ${counters.request}/${OPTS.maxRequestRounds}, review_gate ${counters.review}/${REVIEW_GATE_MAX_ROUNDS}`,
     'exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved review threads + every reachable AI reviewer approves the head + review gate PASS on the head',
     'status: NOT MET',
     `blocking_finding: ${finding}`,
@@ -445,6 +449,7 @@ const SENSOR_FIELDS = {
   head: (s) => typeof s.head === 'string',
   'ci.failing': (s) => Array.isArray(s.ci?.failing),
   'ci.pending': (s) => Array.isArray(s.ci?.pending),
+  'ci.missing': (s) => Array.isArray(s.ci?.missing),
   'fr_nfr.status': (s) => typeof s.fr_nfr?.status === 'string',
   'unresolved.total': (s) => Number.isInteger(s.unresolved?.total),
   reviewers: (s) => Array.isArray(s.reviewers),
@@ -462,7 +467,7 @@ async function snapshot(waitSeconds, waitVerdicts) {
   if (!s) throw new Error('snapshot agent returned nothing')
   const missing = missingSensorFields(s)
   if (missing.length && s.verdict !== 'BLOCKED') {
-    return { verdict: 'BLOCKED', next: `malformed sensor payload — missing ${missing.join(',')}`, pr: s.pr || 0, head: '', ci: { status: 'none', failing: [], pending: [] }, fr_nfr: { status: 'missing' }, unresolved: { total: 0 }, reviewers: [], notes: [] }
+    return { verdict: 'BLOCKED', next: `malformed sensor payload — missing ${missing.join(',')}`, pr: s.pr || 0, head: '', ci: { status: 'none', failing: [], pending: [], missing: [] }, fr_nfr: { status: 'missing' }, unresolved: { total: 0 }, reviewers: [], notes: [] }
   }
   if (!OPTS.pr && s.pr) OPTS.pr = String(s.pr)
   for (const n of s.notes || []) degradeNotes.add(n)
@@ -528,6 +533,11 @@ const withoutGated = (s, names) => ((s.unresolved?.total || 0) > 0 ? (names || [
 const failingNow = (s) => withoutGated(s, s.ci?.failing)
 // A required check that has not reported yet is `missing`: it is waited for too.
 const pendingNow = (s) => withoutGated(s, [...(s.ci?.pending || []), ...(s.ci?.missing || [])])
+let askedGatedHead = null
+// Only a check that is red now, with its own message quoted, is accepted.
+const acceptGated = (s, ci) => {
+  for (const g of ci?.thread_gated || []) if (failingNow(s).includes(g?.name) && String(g?.evidence || '').trim()) threadGated.add(g.name)
+}
 let passedGate = null
 let lastHead = null
 
@@ -537,6 +547,7 @@ while (true) {
     lastHead = state.head
     requestsForHead = 0
     counters.wait = 0
+    counters.resolve = 0
   }
   note(`head=${(state.head || '').slice(0, 7)} verdict=${state.verdict} next=${state.next}`)
 
@@ -567,24 +578,38 @@ while (true) {
     // Only thread-gated checks red and no thread left: they have yet to re-run.
     const red = state.ci?.failing || []
     if (!(state.unresolved?.total || 0) && red.length && red.every((n) => threadGated.has(n))) {
-      counters.wait += 1
-      if (counters.wait > OPTS.maxWaitRounds) {
-        return report('ESCALATED', { escalation: escalation(`wait budget exhausted with thread-gated checks still red: ${red.join(', ')}`, 're-run or inspect those checks, then re-run') })
+      counters.resolve += 1
+      if (counters.resolve > OPTS.maxWaitRounds) {
+        return report('ESCALATED', { escalation: escalation(`resolve budget exhausted with thread-gated checks still red: ${red.join(', ')}`, 're-run or inspect those checks, then re-run') })
       }
       state = await snapshot(Math.min(120, OPTS.waitSeconds), 'FIX')
       continue
     }
     if (counters.fix >= OPTS.maxFixRounds && !(awaitingResolve && !failingNow(state).length)) {
+      // A check that waits for the threads may turn red only after the last
+      // push: ask once per head, changing nothing, before giving up.
+      if (awaitingResolve && (state.unresolved?.total || 0) > 0 && askedGatedHead !== state.head) {
+        askedGatedHead = state.head
+        const ci = await agent(ciFixPrompt(state, counters.fix, failingNow(state), true), { label: 'ci-fixer gated-check', phase: 'Fix', agentType: 'react-frontend-sdlc:ci-fixer', schema: CI_SCHEMA })
+        // Anything but ALL-GREEN means work remains: nothing more is allowed.
+        if (ci?.status === 'ALL-GREEN') {
+          acceptGated(state, ci)
+          if (!failingNow(state).length) continue
+        }
+      }
       return report('ESCALATED', {
         escalation: escalation(`fix budget exhausted with: ${state.next}`, 'inspect the remaining failing checks and threads by hand, then re-run'),
       })
     }
     // A resolve pass (after a push, or while checks are still pending) spends no
-    // fix round. It is bounded: one per counted push, else one wait each.
+    // fix round. There are at most maxWaitRounds of them per head.
     const resolveOnly = awaitingResolve && !failingNow(state).length
     const startedPending = pendingNow(state).length > 0
     awaitingResolve = false
     if (!resolveOnly) counters.fix += 1
+    else if ((counters.resolve += 1) > OPTS.maxWaitRounds) {
+      return report('ESCALATED', { escalation: escalation(`resolve budget exhausted with checks still pending: ${pendingNow(state).join(', ') || 'none at the last reading'}`, 'find out why the checks do not finish, then re-run') })
+    }
     phase('Fix')
     const changes = []
     if (failingNow(state).length) {
@@ -601,8 +626,7 @@ while (true) {
       }
       if (ci.status === 'SKIPPED-NO-CI') degradeNotes.add('CI stage skipped: the PR reports no checks')
       if (ci.status === 'FIXES-READY') changes.push('CI fixes')
-      // Only a check that is red now, with its own message quoted, is accepted.
-      for (const g of ci.thread_gated || []) if (failingNow(state).includes(g?.name) && String(g?.evidence || '').trim()) threadGated.add(g.name)
+      acceptGated(state, ci)
       note(`ci-fixer → ${ci.status}`)
     }
     if ((state.unresolved?.total || 0) > 0) {
@@ -623,15 +647,13 @@ while (true) {
       note('nothing to publish; re-reading state')
     }
     state = await snapshot(0)
-    if (!failingNow(state).length && (state.unresolved?.total || 0) > 0) {
+    // Marked after any push; a check that is still red keeps the next round
+    // a counted fix round.
+    if ((state.unresolved?.total || 0) > 0) {
       if (changes.length) {
         awaitingResolve = !resolveOnly
-      } else if (pendingNow(state).length || (resolveOnly && startedPending)) {
+      } else if (!failingNow(state).length && (pendingNow(state).length || (resolveOnly && startedPending))) {
         // Also when they turned green during the resolve pass: one more pass.
-        counters.wait += 1
-        if (counters.wait > OPTS.maxWaitRounds) {
-          return report('ESCALATED', { escalation: escalation(`wait budget exhausted with checks still pending: ${pendingNow(state).join(', ') || 'none at the last reading'}`, 'find out why the checks do not finish, then re-run') })
-        }
         awaitingResolve = true
       }
     }

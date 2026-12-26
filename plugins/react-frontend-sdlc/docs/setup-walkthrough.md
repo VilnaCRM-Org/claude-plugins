@@ -51,11 +51,11 @@ The command runs the following in order, aborting on the first hard failure.
 5. **Inject governance blocks** — runs `scripts/inject-governance.sh`, which
    maintains the managed `<!-- react-frontend-sdlc:begin/end -->` block in
    `CLAUDE.md` and `AGENTS.md`. Content outside the markers is never modified.
-6. **Permissions allowlist** — merges the six allowlist entries into
+6. **Permissions allowlist** — merges the listed allowlist entries into
    `.claude/settings.json` so plugin-spawned
    `claude -p … --permission-mode acceptEdits` sessions run the container-only
-   workflow without interactive prompts. Existing settings are preserved
-   (merge, never clobber).
+   gates without interactive prompts. Existing settings are preserved
+   (merge, never clobber); commits, pushes, pull-request writes and `gh api` still ask.
 7. **Install companion skills (optional)** — runs
    `scripts/install-companion-skills.sh`, which installs the optional
    ui-skills.com design / motion / accessibility companions the review and QA
@@ -82,32 +82,52 @@ unchanged re-run it reports a no-op.
 | 6 Permissions | Allowlist entries merged into `.claude/settings.json` |
 | 7 Companion skills | Optional companions under the user config dir (never the repo tree) |
 
-The allowlist written in step 6 is (shown with the `bun` form of the
-package-manager entry):
+The allowlist written in step 6 is (the two `make` entries are examples):
 
 ```json
 {
   "permissions": {
     "allow": [
-      "Bash(bmalph:*)",
-      "Bash(make:*)",
-      "Bash(bun:*)",
+      "Bash(make ci)",
+      "Bash(make lint)",
+      "Bash(bmalph init:*)",
+      "Bash(bmalph implement:*)",
+      "Bash(bmalph run --driver claude-code)",
       "Bash(docker compose exec dev:*)",
-      "Bash(git:*)",
-      "Bash(gh:*)"
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git merge-base:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git check-ignore:*)",
+      "Bash(git remote get-url:*)",
+      "Bash(git add:*)",
+      "Bash(git branch --show-current)",
+      "Bash(gh auth status)",
+      "Bash(gh repo view:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh issue view:*)",
+      "Bash(gh issue list:*)",
+      "Bash(gh label list:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run rerun --failed:*)"
     ]
   }
 }
 ```
 
-These cover the container-only toolchain: `bmalph` runs the BMAD planning and
-Ralph loop (step 2 and `/fe-sdlc-implement`), Make drives every gate, the
-package manager manages dependencies, `docker compose exec dev` reaches into the
-dev container for single-test inner loops, and `git`/`gh` drive the PR. The
-package-manager entry is filled from the profile's
-`framework.package_manager` — the block above shows the `bun` form; on a
-`pnpm` or `npm` repo `/fe-sdlc-setup` writes `Bash(pnpm:*)` / `Bash(npm:*)`
-instead. `bypassPermissions` is a Ralph-driver opt-in only —
+The two `make` lines are an example: setup writes one exact entry for each
+mapped target, leaving out the targets that write to GitHub. The list prevents
+accidents and is no security boundary. Commits, pushes, pull-request writes,
+`gh api` and the package manager still ask; see
+[Permissions](permissions.md) for what a project may add, and protect the
+default branch. `bypassPermissions` is a Ralph-driver opt-in only —
 `/fe-sdlc-setup` never writes it and nothing in this plugin defaults to it.
 
 Step 6 also merges the review-gate checker into the git-ignored
@@ -195,7 +215,8 @@ degrades to a warning, is never retried, and never counts against
 
 Setup is complete when `setup-preflight.sh` exits 0, `validate-profile.sh`
 exits 0, the governance block exists in `CLAUDE.md` and `AGENTS.md`, and
-`.claude/settings.json` carries the six allowlist entries (and
+`.claude/settings.json` carries the listed allowlist entries (or keeps the
+broad entries it already had, reported in the summary; and
 `.claude/settings.local.json` the two review-gate checker entries). The
 companion-skills install is best-effort and intentionally outside the exit condition — its
 failure degrades to a warning and never blocks setup. After that the repository

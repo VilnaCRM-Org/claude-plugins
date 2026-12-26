@@ -18,7 +18,7 @@ The review gate runs its reviewers as isolated subagents or fresh `claude -p`
 sessions and writes its record under `$(git rev-parse --git-dir)/review-gate/`,
 so it never publishes a commit status and needs no extra token. The checker
 (`skills/review-gate/scripts/review_gate_check.py`) is run with `python3` and
-reads only that record. It is a plain `python3` call outside the six-entry
+reads only that record. It is a plain `python3` call outside the
 allowlist below. The workflows expand `$P` to the absolute plugin root in
 the command text (never a shell variable), so the call matches the path-scoped
 rule. `/fe-sdlc-setup` allows exactly that script, so a headless
@@ -78,71 +78,132 @@ maintainer token on a workstation.
 
 `/fe-sdlc-setup` writes (merge, never clobber) this allowlist into the
 target repository's `.claude/settings.json` so the container-only
-workflow runs unprompted:
+gates run unprompted:
 
 ```json
 {
   "permissions": {
     "allow": [
-      "Bash(bmalph:*)",
-      "Bash(make:*)",
-      "Bash(bun:*)",
+      "Bash(make ci)",
+      "Bash(make lint)",
+      "Bash(bmalph init:*)",
+      "Bash(bmalph implement:*)",
+      "Bash(bmalph run --driver claude-code)",
       "Bash(docker compose exec dev:*)",
-      "Bash(git:*)",
-      "Bash(gh:*)"
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git merge-base:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git check-ignore:*)",
+      "Bash(git remote get-url:*)",
+      "Bash(git add:*)",
+      "Bash(git branch --show-current)",
+      "Bash(gh auth status)",
+      "Bash(gh repo view:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh issue view:*)",
+      "Bash(gh issue list:*)",
+      "Bash(gh label list:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run rerun --failed:*)"
     ]
   }
 }
 ```
 
-Six entries, matching how the plugin works:
+This list prevents accidents; it is not a security boundary. The Makefile can
+run any command on this machine, `docker compose exec dev` any command in the
+container, and `git diff`, `git log` and `git show` can write files with
+`--output`. Protect the default branch in any case.
 
-- `Bash(bmalph:*)` — the BMAD runner: `/fe-sdlc-setup` step 2 runs
-  `bmalph init`, and `/fe-sdlc-implement` drives the stage-3 Ralph loop
-  through `bmalph implement` and `bmalph run --driver claude-code`.
-- `Bash(make:*)` — every build/lint/test lane runs through a `make`
-  target from the [profile](profile-schema.md) `make` map (the logical
-  targets mapped by `make.lint_eslint`, `make.build`, `make.test_e2e`,
-  and the rest of the map). The plugin never invents a raw host command
-  for a lane the profile maps.
-- `Bash(bun:*)` — the package manager from `framework.package_manager`,
-  for the dependency operations the SDLC stages occasionally run directly
-  (installing a new dependency, refreshing the lockfile).
-- `Bash(docker compose exec dev:*)` — the container-only escape hatch: a
-  single Jest test, a scoped Playwright spec, or an ad-hoc command run
-  inside the repo's dev compose service without a dedicated `make` target.
-- `Bash(git:*)` and `Bash(gh:*)` — the SDLC stages drive branch, commit,
-  push, and PR/issue operations through `git` and the GitHub CLI.
+The two `make` lines are an example: `/fe-sdlc-setup` writes one exact entry,
+`Bash(make <target>)`, for each non-null target of the
+[profile](profile-schema.md) `make` map. It never writes `Bash(make:*)`,
+because `make --eval` and `make -f` run any command. `ai_review_loop`,
+`fr_nfr_gate` and `post_review_findings` are left out because they write to
+GitHub, and so is a target that needs arguments. The `docker compose exec`
+entry names the repo's own dev service. The `bmalph` entries cover the
+bootstrap and the stage-3 Ralph loop. The package manager has no entry:
+`bun`, `pnpm` and `npm` can each run any code, so they ask. For `git` and
+`gh` the list names single subcommands: reading, staging and re-running
+failed jobs.
+
+Some listed commands reach further than their names suggest:
+
+- `git diff`, `git log` and `git show` write any file with `--output`,
+  hooks and `.git/config` included;
+- `git diff --no-index` prints any readable file;
+- `git remote get-url` prints a token that is part of the URL;
+- `git add -f` stages ignored files such as `.env`;
+- `docker compose exec dev` can print the container's environment.
+
+### What still asks
+
+A prefix rule cannot exclude a flag or a target, so a command whose normal
+use is to merge, push, skip hooks or change a repository is not listed.
+Claude Code asks before each of these:
+
+- `git commit` and `git push`;
+- `git switch`, `git checkout`, `git merge` and `git fetch`;
+- `gh issue create`, `gh issue edit`, `gh label create`, `gh pr create`,
+  `gh pr edit` and `gh pr comment`;
+- `gh api`, including the calls that reply to and resolve review threads;
+- the package manager;
+- the plugin's own scripts, apart from the checker above.
+
+An exact `make` entry covers the plain call. A call that wraps it in a
+variable, such as `CI_OUTPUT="$(make ci 2>&1)"` in the `code-review` skill,
+sets a variable before it or adds arguments may still ask: Claude Code's
+documentation does not say that the entry covers it.
+
+A headless session cannot answer a prompt, so there the command is denied.
 
 ### Merge, never clobber
 
 `/fe-sdlc-setup` never overwrites `.claude/settings.json`. It reads any
-existing file, unions these entries into `permissions.allow`
-(deduplicating), and writes it back. A repo that already allowlists other
-commands keeps every one of them — the plugin only adds its own entries,
-it never replaces the array or the surrounding settings.
+existing file, adds the missing entries to `permissions.allow` and leaves
+everything else as it is. Earlier versions wrote `Bash(make:*)`,
+`Bash(git:*)`, `Bash(gh:*)` and a package-manager prefix. Setup does not
+remove or rewrite them; it names them and proposes the list above. Replace
+them by hand, or ask it to, to get the prompts.
 
-### The allowlist is adapted per repo
+## Protect the default branch
 
-The block above is the SPA / component-library reference (bun). The
-package-manager entry tracks `framework.package_manager`: on a repo whose
-`framework.package_manager` is `pnpm` (a Next.js app) or `npm`,
-`/fe-sdlc-setup` writes `Bash(pnpm:*)` / `Bash(npm:*)` instead of
-`Bash(bun:*)`. The `docker compose exec` entry likewise names the repo's
-own dev compose service. The shape stays the same; only the two
-stack-specific tokens are filled from the profile.
+Do this whatever the allowlist holds. Require pull requests with approving
+reviews, apply the rule to administrators, and block force pushes and
+deletion. That protection, not the allowlist, holds the merge boundary. It
+only holds if the token the session uses cannot change or bypass it, so give
+`gh` a token without repository administration rights. The plugin's
+[safety rules](../hooks/safety-core.md) still apply, but they guide the agent
+and are not an enforcement boundary.
 
-### Why container-only
+## Unattended runs
 
-The container-backed lanes — the bundler (RSBuild / Next / Vite), Jest,
-Playwright (E2E + visual), Stryker, Lighthouse, k6, memlab — run inside
-Docker, reached through `make` targets or a direct `docker compose exec`
-into the dev service. The package manager, `git`, and `gh` run host-side
-(the dependency operations and the VCS/PR flow described above). The
-allowlist grants exactly those two container surfaces plus the three
-host commands; it never grants a broad `Bash(*)`. So a non-interactive
-session can drive the full container toolchain and the VCS/PR flow, but
-cannot run arbitrary host binaries.
+To run the loop without prompts at the commit, push and pull-request
+steps, a project may add the entries below itself. `/fe-sdlc-setup` never
+adds them. Each also permits more than the step needs, because a prefix
+rule cannot exclude a flag or a target:
+
+| Entry | The loop needs it to | It also permits |
+| --- | --- | --- |
+| `Bash(git commit:*)` | commit fixes | `--no-verify` (skips git hooks), `--amend` |
+| `Bash(git push:*)` | push the branch | `--force`, deleting remote branches, pushing to the default branch, `--no-verify`, any remote URL, tags, `--receive-pack=<command>` |
+| `Bash(gh pr create:*)` | open the pull request | any base branch, labels (approval labels included) and reviewers, any repository (`--repo`), any local file as the body (`--body-file`) |
+| `Bash(gh pr edit:*)` | refresh its description | changing the base branch, labels and reviewers, on any pull request of any repository (`--repo`), any local file as the body (`--body-file`) |
+| `Bash(gh api graphql:*)` | read, answer and resolve review threads | every GraphQL mutation the token allows, in every repository it reaches: merging, approving, changing branch protection and other repository settings |
+
+With these entries Claude Code no longer asks before the actions in the
+last column, so set up [branch protection](#protect-the-default-branch)
+first. Branches, fetches, the package manager and the other commands under
+[What still asks](#what-still-asks) are not covered by these entries, so a
+headless run can still stop there.
 
 ## `bypassPermissions`: Ralph-only opt-in
 

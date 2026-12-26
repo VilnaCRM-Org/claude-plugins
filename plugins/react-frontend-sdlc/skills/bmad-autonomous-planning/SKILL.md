@@ -1,6 +1,6 @@
 ---
 name: bmad-autonomous-planning
-description: "Use when a feature idea or issue needs planning before code: writes the BMAD brief, PRD, architecture, epics and stories on its own, without interactive menus."
+description: "Use when a feature idea or issue needs a plan before any code is written: produces the BMAD brief, PRD, architecture, epics and stories autonomously. Load before planning."
 ---
 
 # BMAD Autonomous Planning
