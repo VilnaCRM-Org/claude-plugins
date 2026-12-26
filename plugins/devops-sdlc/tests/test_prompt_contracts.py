@@ -1167,10 +1167,12 @@ SKILL_NAMES = {
     "alert-path",
     "backup-recovery",
     "bmad-autonomous-planning",
+    "ci-operations",
     "cloudflare-edge",
     "cluster-operations",
     "contabo-hosting",
     "cost-optimization",
+    "delivery-coordination",
     "drift-management",
     "edge-gateway",
     "environment-lifecycle",
@@ -1795,12 +1797,12 @@ class SkillSetTests(unittest.TestCase):
     def folders(self):
         return {path.parent.name for path in SKILLS.glob("*/SKILL.md")}
 
-    def test_the_folders_are_the_32_skills_plus_the_four_retiring(self):
+    def test_the_folders_are_the_34_skills_plus_the_four_retiring(self):
         expected = set(SKILL_NAMES)
         if retiring_present():
             expected |= retiring_names("skill")
         self.assertEqual(self.folders(), expected)
-        self.assertEqual(len(SKILL_NAMES), 32)
+        self.assertEqual(len(SKILL_NAMES), 34)
         self.assertEqual(len(retiring_names("skill")), 4)
         self.assertLessEqual(EPIC8_SKILLS, self.folders())
 

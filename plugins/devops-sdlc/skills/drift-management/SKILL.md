@@ -31,9 +31,9 @@ Apply when the task compares deployed state with declared state or plans a recon
 
 ## Signal 2: Pulumi drift result
 
-- Never hold a Pulumi Cloud or provider credential: the agent never runs `pulumi refresh` or `pulumi preview`.
+- Never hold a state backend or provider credential: the agent never runs `pulumi refresh` or `pulumi preview`.
 - The drift result is the preview artifact that the platform repository CI produced for the head commit. Fetch it with `hosting_scope.py fetch --repo R --sha S --profile F --out DIR --allow-network`, then check it offline with `hosting_scope.py check DIR --profile F`.
-- A missing artifact is `not run (preview artifact missing)` and the run ends `ESCALATED`. A preview that shows a change on an unchanged commit is a drift finding; a resource outside the allowed hosting scope is a blocking finding.
+- A missing artifact is `not run (preview artifact missing)` and the run ends `ESCALATED`. A preview that shows a change on an unchanged commit is a drift finding, except in the named window between an apply from a pull request and its merge; a resource outside the allowed hosting scope is a blocking finding.
 - The second run with `--expect-no-changes` happens only in the protected environments and its record is read, never started.
 
 ## Reconciling

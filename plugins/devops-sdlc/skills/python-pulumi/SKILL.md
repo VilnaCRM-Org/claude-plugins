@@ -32,7 +32,7 @@ Refused for the agent, everything else: never run `pulumi preview`, `pulumi up`,
 
 ## Where a preview runs
 
-State lives in Pulumi Cloud Free; the platform repository needs that state to preview and to apply. Previews run in platform-repository CI only:
+State lives in the backend that the state runbook of the platform repository names: a Cloudflare R2 bucket with a passphrase, which replaced the Pulumi Cloud plan of org ADR-49. The platform repository needs that state to preview and to apply. Previews run in platform-repository CI only:
 
 - The PR-head Pulumi preview runs only in the GitHub environment `infra-preview`, after a maintainer approves it. The environment has a required maintainer reviewer, and the agent identity can never satisfy that review. Until it is approved, the G7 gate records `not run (preview artifact missing)` and the run ends `ESCALATED`.
 - The post-merge preview and the second run with `--expect-no-changes` happen only in `infra-rehearsal` or `infra-main`. Any step of the second run that is not `same` or `read` is drift.

@@ -558,6 +558,8 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(by_epic[8], ["skill"] * 11)
         # Epic 9: the review gate of 0.3.0 is one skill, six agents and one command.
         self.assertEqual(sorted(by_epic[9]), ["agent"] * 6 + ["command", "skill"])
+        # Epic 10: CI operations and delivery coordination.
+        self.assertEqual(by_epic[10], ["skill"] * 2)
         self.assertEqual(len(manifest["retiring"]), 7)
         self.assertEqual({e["epic"] for e in manifest["retiring"]}, {7})
         self.assertIn(
@@ -566,7 +568,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_unknown_epic_and_duplicate_entries_are_rejected(self):
         for data in (
-            {"additions": [{"path": "a", "epic": 10}], "retiring": []},
+            {"additions": [{"path": "a", "epic": 11}], "retiring": []},
             {
                 "additions": [{"path": "a", "epic": 4}],
                 "retiring": [{"path": "a", "epic": 7}],
@@ -583,7 +585,7 @@ class RequiredTests(unittest.TestCase):
     def test_required_sets_follow_the_epic_rank_on_the_real_base(self):
         sizes = {epic: len(subject.required(epic)) for epic in range(1, 9)}
         self.assertEqual(
-            sizes, {1: 31, 2: 31, 3: 31, 4: 41, 5: 66, 6: 66, 7: 59, 8: 60}
+            sizes, {1: 31, 2: 31, 3: 31, 4: 41, 5: 68, 6: 68, 7: 61, 8: 62}
         )
         self.assertEqual(subject.required(5), subject.required(6))
         seven = subject.required(7)
@@ -594,7 +596,7 @@ class RequiredTests(unittest.TestCase):
                 sum(p.count("/") == 2 for p in seven if p.startswith("skills/")),
                 sum(p.count("/") == 1 for p in seven if p.startswith("skills/")),
             ),
-            (9, 16, 32, 2),
+            (9, 16, 34, 2),
         )
 
     def test_epic_outside_one_to_eight_is_rejected(self):
@@ -1312,6 +1314,11 @@ class Epic8ManifestTests(unittest.TestCase):
             e["path"] for e in subject.load_manifest()["additions"] if e["epic"] == 9
         }
         self.assertEqual(len(gate), 8)
+        lessons = {
+            e["path"] for e in subject.load_manifest()["additions"] if e["epic"] == 10
+        }
+        self.assertEqual(len(lessons), 2)
+        gate |= lessons
         self.assertEqual(set(eight), set(four) | eleven | gate)
         for epic in (5, 6, 7):
             self.assertTrue(eleven | gate <= set(subject.required(epic)))
@@ -1319,7 +1326,7 @@ class Epic8ManifestTests(unittest.TestCase):
 
     def test_the_epoch_order_ranks_eight_between_four_and_five(self):
         self.assertEqual(
-            sorted(subject.RANK, key=subject.RANK.get), [1, 2, 3, 4, 8, 9, 5, 6, 7]
+            sorted(subject.RANK, key=subject.RANK.get), [1, 2, 3, 4, 8, 9, 10, 5, 6, 7]
         )
 
 
@@ -1446,13 +1453,13 @@ class Epic8CheckTests(unittest.TestCase):
 class LandingTests(unittest.TestCase):
     """Story 8.53: the landing counts of ``check --epic 8`` (FR-72, FR-42, NFR-22)."""
 
-    def test_the_real_tree_lands_with_31_skills_and_37_of_37_components(self):
+    def test_the_real_tree_lands_with_34_skills_and_37_of_37_components(self):
         data = subject.load_manifest()
         line, found = subject.landing_report(subject.PLUGIN, data)
         self.assertEqual(found, [])
         self.assertEqual(
             line,
-            "LANDING: 32 skill folders, 37 of 37 components covered, "
+            "LANDING: 34 skill folders, 37 of 37 components covered, "
             "10 scripts and 14 test modules of Epic 8",
         )
         code = subprocess.run(
@@ -1519,7 +1526,7 @@ class LandingTests(unittest.TestCase):
             self.assertEqual(
                 found,
                 [
-                    "landing: 31 skill folders counted for total, expected 32",
+                    "landing: 33 skill folders counted for total, expected 34",
                     "landing: 10 skill folders counted for epic8, expected 11",
                 ],
             )

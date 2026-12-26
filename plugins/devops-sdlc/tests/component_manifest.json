@@ -175,6 +175,18 @@
       "epic": 9
     },
     {
+      "path": "skills/ci-operations/SKILL.md",
+      "kind": "skill",
+      "story": "10.1",
+      "epic": 10
+    },
+    {
+      "path": "skills/delivery-coordination/SKILL.md",
+      "kind": "skill",
+      "story": "10.1",
+      "epic": 10
+    },
+    {
       "path": "agents/k8s-quality-reviewer.md",
       "kind": "agent",
       "story": "5.7",
