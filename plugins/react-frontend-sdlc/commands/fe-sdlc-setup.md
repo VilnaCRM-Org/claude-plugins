@@ -95,35 +95,83 @@ never overwritten unless the user passed `--refresh` (NFR-3).
 6. **Permissions allowlist (ADR-6)** — ensure `.claude/settings.json`
    in the target repository carries the allowlist that lets
    plugin-spawned `claude -p … --permission-mode acceptEdits` sessions
-   run the container-only workflow without interactive prompts:
+   run the container-only gates without interactive prompts:
 
    ```json
    {
      "permissions": {
        "allow": [
-         "Bash(bmalph:*)",
-         "Bash(make:*)",
-         "Bash(bun:*)",
+         "Bash(make ci)",
+         "Bash(make lint)",
+         "Bash(bmalph init:*)",
+         "Bash(bmalph implement:*)",
+         "Bash(bmalph run --driver claude-code)",
          "Bash(docker compose exec dev:*)",
-         "Bash(git:*)",
-         "Bash(gh:*)"
+         "Bash(git status:*)",
+         "Bash(git diff:*)",
+         "Bash(git log:*)",
+         "Bash(git show:*)",
+         "Bash(git rev-parse:*)",
+         "Bash(git merge-base:*)",
+         "Bash(git ls-files:*)",
+         "Bash(git check-ignore:*)",
+         "Bash(git remote get-url:*)",
+         "Bash(git add:*)",
+         "Bash(git branch --show-current)",
+         "Bash(gh auth status)",
+         "Bash(gh repo view:*)",
+         "Bash(gh pr view:*)",
+         "Bash(gh pr list:*)",
+         "Bash(gh pr checks:*)",
+         "Bash(gh pr diff:*)",
+         "Bash(gh issue view:*)",
+         "Bash(gh issue list:*)",
+         "Bash(gh label list:*)",
+         "Bash(gh run list:*)",
+         "Bash(gh run view:*)",
+         "Bash(gh run rerun --failed:*)"
        ]
      }
    }
    ```
 
+   The two `make` lines are an example. Write one exact entry,
+   `Bash(make <target>)`, for each non-null value of the profile's `make`
+   map, and never `Bash(make:*)`: `make --eval` or `make -f` would run any
+   command. Leave out `ai_review_loop`, `fr_nfr_gate` and
+   `post_review_findings` (they write to GitHub), a value that is not a
+   plain target name (letters, digits, `.`, `_`, `-`, not starting with
+   `-`) and a target that needs arguments, so that each asks.
+
+   Say this here and again in your summary:
+
+   > This list prevents accidents; it is not a security boundary. The
+   > Makefile can run any command on this machine, `docker compose exec dev`
+   > any command in the container, and `git diff`, `git log` and `git show`
+   > can write files with `--output`. Protect the default branch in any case.
+
    Merge, do not clobber: if the file exists, add only the missing
    entries to `permissions.allow` and leave every other setting intact.
-   These cover the container-only toolchain — `bmalph` drives the
-   bootstrap (step 2) and the stage-3 Ralph loop, Make drives every
-   gate, `bun` manages dependencies, `docker compose exec dev` reaches
-   into the dev container for single-test inner loops, and `git`/`gh`
-   drive the PR. The package-manager entry tracks
-   `framework.package_manager`: on a repo whose profile says `pnpm` or
-   `npm`, write `Bash(pnpm:*)` / `Bash(npm:*)` instead of `Bash(bun:*)`
-   (docs/permissions.md). Document in your summary that
-   `bypassPermissions` is a Ralph-driver opt-in only — `/fe-sdlc-setup`
-   never writes it and nothing in this plugin defaults to it.
+   If `permissions.allow` already holds `Bash(make:*)`, `Bash(git:*)`,
+   `Bash(gh:*)` or a package-manager entry such as `Bash(bun:*)` (or the
+   `Bash(git *)` spelling and so on), do not rewrite it and add no entry
+   for that program beside it: name the broad entry, say that it lets any
+   such command run without asking (`make --eval`, merges, force pushes,
+   `gh api` writes, any script), and propose the list above as its
+   replacement. The user decides.
+
+   Do not add `gh issue create`, `gh issue edit`, `git commit`,
+   `git push`, `git fetch`, `gh pr create`, `gh pr edit`, `gh pr comment`,
+   `gh pr merge`, `gh api` or a package-manager entry: a prefix rule cannot
+   exclude a flag or a target, so these are left for Claude Code to ask
+   about. In your summary, say that those steps will prompt (a headless
+   run is denied there) and point to "Unattended runs" in the plugin's
+   `docs/permissions.md`. Add none of the entries that section lists.
+
+   `bmalph` drives the bootstrap (step 2) and the stage-3 Ralph loop.
+   Document in your summary that `bypassPermissions` is a Ralph-driver
+   opt-in only — `/fe-sdlc-setup` never writes it and nothing in this
+   plugin defaults to it.
 
    The review gate's finish step also runs the bundled checker. Allow
    exactly that script, and nothing broader than it, in the git-ignored
@@ -196,7 +244,8 @@ overwrite the invalid profile — without it the retry is a no-op) and
 re-validate. Exit condition (measurable):
 `setup-preflight.sh` exits 0 AND `validate-profile.sh` exits 0 AND the
 governance block exists in `CLAUDE.md`/`AGENTS.md` AND
-`.claude/settings.json` contains the six allowlist entries and
+`.claude/settings.json` contains the listed allowlist entries (or keeps
+the broad entries it already had, reported in the summary) and
 `.claude/settings.local.json` the two review-gate checker entries. The
 companion-skills install is best-effort and is intentionally outside the
 exit condition — its failure degrades to a warning and never blocks

@@ -20,7 +20,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 
 ## Applicability gate
 
-Apply when the task changes an exposed metric, a log field, a recording rule, an alert rule, a dashboard or an SLO, or when a task needs telemetry as evidence. Otherwise record `SKIPPED` with the unmatched trigger. An active alert or outage goes to `incident-response`; the stack charts go to `observability-stack`. If both apply, use both.
+Apply when the task changes an exposed metric, a log field, a recording rule, an alert rule or its threshold or test, a dashboard or an SLO, when such a rule misfires, or when a task needs telemetry as evidence. Otherwise record `SKIPPED` with the unmatched trigger. An active alert or outage goes to `incident-response`; the stack charts go to `observability-stack`. If both apply, use both.
 Every skill of [the decision guide](../SKILL-DECISION-GUIDE.md) receives a verdict, so there is no silent skip.
 
 ## The stack

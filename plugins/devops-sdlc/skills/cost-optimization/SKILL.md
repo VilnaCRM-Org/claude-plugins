@@ -1,6 +1,6 @@
 ---
 name: cost-optimization
-description: "Use when a change adds or resizes servers, nodes, requests, limits or replica counts, or when a cost, quota or capacity proposal must be checked against the monthly cap. Use observability for non-cost telemetry and environment-lifecycle for ephemeral cleanup."
+description: "Use when a change adds or resizes servers, nodes, requests, limits or replica counts, or when someone asks whether such growth is allowed or affordable, or a cost, quota or capacity proposal is checked: the monthly cap and the node plan are fixed here. Load it before answering, beside cluster-operations where that applies. Use observability for non-cost telemetry and environment-lifecycle for ephemeral cleanup."
 ---
 
 # Cost Optimization

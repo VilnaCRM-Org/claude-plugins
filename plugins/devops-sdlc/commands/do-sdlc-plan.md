@@ -43,7 +43,7 @@ checkout. The planning agents write only inside `specs/<N>-<slug>/` and never co
    It must print `VALID`. Any other result is BLOCKED and nothing is written.
 2. Check the model before any session starts. Read `models.plan` from the validated profile. It must start
    with `claude-sonnet-`. A `--model ID` value on the command line (see the argument hint), or a profile value, that does not match is
-   refused: the run ends `ESCALATED` before bmalph or any planning agent starts, and the refusal is recorded.
+   refused: the run ends `ESCALATED` before bmalph or any planning agent starts, and the refusal is recorded in the report and its escalation block, not in a file: at this step no task record or bundle exists, and no `specs/` directory is created.
    The accepted id is passed explicitly to every planning session that this command launches, bmalph, the
    phase sessions and `platform-planner` alike; the host default model is never inherited.
 3. Resume or start the task record: reuse `specs/<N>-<slug>/run-summary.md` when it exists, otherwise follow

@@ -39,7 +39,7 @@ owned file scope, and relevant test/review evidence. Read
 A structured report containing verdict, SHA, target/environment, findings with
 file/line and failure trigger, tests run, evidence, and unresolved requirements.
 Mark fixture, live, skipped and blocked evidence separately.
-The report also states what each artifact decides in a line or two of its own (the rollout steps, the flag key and its default, the migration steps, and the N/N-1 contract table itself), so the reader can judge the plan without opening a file or applying a patch.
+The report is the delivery: the reader judges the plan without opening a file or applying a patch. It gives the full text of every plan the change needs (rollout, flag, migration, and the N/N-1 contract table with its old and new columns), never only a summary or a file name, and for a user-facing service change it always names the shadow e2e step with its target. It asks the caller to pass these on unchanged.
 
 ## Allowed actions
 

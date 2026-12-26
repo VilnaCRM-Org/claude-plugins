@@ -49,7 +49,7 @@ function reply(label, prompt) {
 
 const api = {
   agent: async (prompt, opts = {}) => {
-    calls.push({ label: opts.label || null, phase: opts.phase || null, agentType: opts.agentType || null, prompt })
+    calls.push({ label: opts.label || null, phase: opts.phase || null, agentType: opts.agentType || null, prompt, schema: opts.schema || null })
     return reply(opts.label, prompt)
   },
   parallel: async (thunks) => Promise.all(thunks.map((t) => t().catch(() => null))),

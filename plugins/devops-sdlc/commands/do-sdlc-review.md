@@ -102,7 +102,7 @@ makes every fix, and this command never commits.
    a gate that still reports findings at the guard ends `ESCALATED`. Run the plugin lint and the live judges
    with the `make.*` entries of the profile when the diff changes this plugin. Run each target in the
    background, with the log under `target/do-sdlc/logs/`, and poll the log at most every 30 seconds.
-7. Print the verdict, the triage table, the findings with their state and the gate result. Publish review
+7. Print the verdict, the triage table, the findings with their state and the gate result. Mark each open finding as blocking or non-blocking in the reply itself, and say of each blocking one that it must be fixed before merging. Publish review
    comments only inside the publication scope the user authorized.
 
 ## Loop & exit condition
