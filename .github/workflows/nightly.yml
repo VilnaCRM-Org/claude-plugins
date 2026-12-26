@@ -1,0 +1,79 @@
+# The bats suites, off pull requests and main pushes: they run here each night
+# when main changed since the last green scheduled run, and on manual dispatch.
+# A failed run opens or updates one issue; the next green run on main closes it.
+name: Nightly
+
+on:
+  schedule:
+    - cron: '10 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.compare.outputs.run }}
+    steps:
+      - name: Compare main with the last green scheduled run
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            echo "main has not changed since the last green run ($last)"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  bats:
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    uses: ./.github/workflows/ci.yml
+    with:
+      nightly: true
+
+  report:
+    needs: [changed, bats]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED_RESULT: ${{ needs.changed.result }}
+          BATS_RESULT: ${{ needs.bats.result }}
+        run: |
+          set -euo pipefail
+          title='Nightly run is failing'
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq ".[] | select(.title == \"$title\") | .number")
+          issue=${issue%%$'\n'*}
+          if [ "$CHANGED_RESULT" = failure ] || [ "$BATS_RESULT" = failure ]; then
+            body="The nightly run failed on $GITHUB_REF_NAME at $GITHUB_SHA: $url"
+            if [ -n "$issue" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/issues/$issue/comments" -f body="$body"
+            else
+              gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body"
+            fi
+          elif [ "$BATS_RESULT" = success ] && [ "$GITHUB_REF" = refs/heads/main ] && [ -n "$issue" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$issue/comments" -f body="The nightly run is green again: $url"
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$issue" -f state=closed
+          fi

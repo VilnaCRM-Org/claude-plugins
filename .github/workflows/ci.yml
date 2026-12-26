@@ -1,5 +1,6 @@
-# Repo CI — seven parallel jobs per architecture §6 (Story 1.2, FR-20), plus
-# eval-record for the plugin evals and review-gate for the shared reviewer gate.
+# Repo CI — the checks of architecture §6 (Story 1.2, FR-20), plus eval-record
+# for the plugin evals and review-gate for the shared reviewer gate. The short
+# file checks share the static-checks job; bats runs at night (nightly.yml).
 # Jobs guard for not-yet-existing files so the E1 tree passes while later
 # epics fill in commands/agents/skills/scripts/tests.
 name: CI
@@ -9,15 +10,32 @@ on:
   push:
     branches: [main]
     tags: ['php-backend-sdlc-v*', 'react-frontend-sdlc-v*', 'devops-sdlc-v*', 'rust-backend-sdlc-v*']
+  # nightly.yml calls this workflow to run the bats suites on main; they also
+  # run on a release tag. Pull requests and pushes to main do not run them.
+  workflow_call:
+    inputs:
+      nightly:
+        description: Run the bats job only
+        type: boolean
+        default: false
 
 # Least-privilege default token: jobs only read repo contents (checkout).
 # Any job needing more must opt in explicitly with its own permissions block.
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  manifest-validate:
+  # One job for the short file checks, one step each; every step runs after a
+  # failure. profile-keys-check and generalization-audit stay separate jobs:
+  # the rust-backend-sdlc suite (CC-24) reads them by name.
+  static-checks:
+    if: ${{ !inputs.nightly }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -62,7 +80,7 @@ jobs:
       # builds the tag version must equal the plugin manifest version.
       # Tag namespace is <plugin-name>-vX.Y.Z, one plugin per namespace.
       - name: Assert tag version equals plugin.json version (tag builds)
-        if: github.ref_type == 'tag'
+        if: ${{ !cancelled() && github.ref_type == 'tag' }}
         run: |
           set -euo pipefail
           plugin="${GITHUB_REF_NAME%-v*}"
@@ -76,14 +94,8 @@ jobs:
             exit 1
           fi
           echo "OK: tag '$GITHUB_REF_NAME' matches $pj version $manifest_version"
-
-  markdown-lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
       - name: markdownlint-cli2 over plugins/**/*.md
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           # Eval prompts and graders are case data: a prompt is sent as written
@@ -94,44 +106,8 @@ jobs:
             exit 0
           fi
           npx --yes markdownlint-cli2@0.24.0 "${files[@]}"
-
-  # Plugin evals run locally under a subscription; CI only proves that the
-  # committed record is current and passing. No model call and no credential.
-  eval-record:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Case names, tags and coverage
-        run: python3 tools/plugin-evals/coverage.py
-      - name: Install Claude Code (pinned) for the free load check
-        run: |
-          set -euo pipefail
-          version="$(cat tools/plugin-evals/claude-version)"
-          npm install --prefix "$RUNNER_TEMP/claude" "@anthropic-ai/claude-code@$version"
-          echo "$RUNNER_TEMP/claude/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Load every case (--max-cost-usd 0, no run starts)
-        run: python3 tools/plugin-evals/run_suite.py --validate
-      - name: Check record.json
-        env:
-          BASE_BRANCH: ${{ github.base_ref || 'main' }}
-        run: python3 tools/plugin-evals/check_record.py --base "origin/$BASE_BRANCH"
-      - name: A release needs a full trigger pass (tag builds)
-        if: github.ref_type == 'tag'
-        run: |
-          set -euo pipefail
-          python3 tools/plugin-evals/check_record.py --release "${GITHUB_REF_NAME%-v*}"
-
-  shellcheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
       - name: shellcheck plugin scripts
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           mapfile -t files < <(find plugins -type f -path '*/scripts/*.sh')
@@ -141,60 +117,8 @@ jobs:
           fi
           # -x follows source'd files (scripts source lib/common.sh)
           shellcheck -x "${files[@]}"
-
-  bats:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - name: Install template-compatibility linters (rust-backend-sdlc K7 cases)
-        run: |
-          set -euo pipefail
-          # A private pipx home under RUNNER_TEMP: the hosted image already
-          # ships yamllint in the root-owned /opt/pipx, which the runner user
-          # can neither reuse at the pinned version nor replace.
-          export PIPX_HOME="$RUNNER_TEMP/k7-pipx"
-          export PIPX_BIN_DIR="$RUNNER_TEMP/k7-pipx/bin"
-          pipx install yamllint==1.38.0
-          pipx install typos==1.52.0
-          pipx_bin="$PIPX_BIN_DIR"
-          npm install --prefix "$RUNNER_TEMP/k7" prettier@3.9.10 markdownlint-cli2@0.24.0
-          echo "$pipx_bin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/k7/node_modules/.bin" >> "$GITHUB_PATH"
-          "$pipx_bin/yamllint" --version
-          "$pipx_bin/typos" --version
-          "$RUNNER_TEMP/k7/node_modules/.bin/prettier" --version
-          # markdownlint-cli2 --help exits 2 by design; print the installed version instead.
-          npm ls --prefix "$RUNNER_TEMP/k7" markdownlint-cli2
-      - name: Run bats suites (other plugins)
-        run: |
-          set -euo pipefail
-          # The rust-backend-sdlc suites run in the next step, under their own budget.
-          mapfile -t files < <(find plugins -type f -path '*/tests/*.bats' -not -path 'plugins/rust-backend-sdlc/*')
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "No bats tests yet — pass"
-            exit 0
-          fi
-          npx --yes bats@1.13.0 "${files[@]}"
-      - name: Run the eval fixture suite
-        run: npx --yes bats@1.13.0 tools/plugin-evals/tests/eval-fixtures.bats
-      # NFR-14: the rust-backend-sdlc suites finish in 10 minutes or less in
-      # this job (component-counts CC-24 pins the step and its timeout). The
-      # suites run one after another; each runs its cases four at a time.
-      - name: Run rust-backend-sdlc bats suites (NFR-14 budget)
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          npx --yes bats@1.13.0 --jobs 4 --no-parallelize-across-files plugins/rust-backend-sdlc/tests/*.bats
-
-  frontmatter-check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
       - name: Check component frontmatter (ADR-11 skill glob)
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           fail=0
@@ -270,7 +194,86 @@ jobs:
           done
           exit "$fail"
 
+  # Plugin evals run locally under a subscription; CI only proves that the
+  # committed record is current and passing. No model call and no credential.
+  eval-record:
+    if: ${{ !inputs.nightly }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Case names, tags and coverage
+        run: python3 tools/plugin-evals/coverage.py
+      - name: Install Claude Code (pinned) for the free load check
+        run: |
+          set -euo pipefail
+          version="$(cat tools/plugin-evals/claude-version)"
+          npm install --prefix "$RUNNER_TEMP/claude" "@anthropic-ai/claude-code@$version"
+          echo "$RUNNER_TEMP/claude/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Load every case (--max-cost-usd 0, no run starts)
+        run: python3 tools/plugin-evals/run_suite.py --validate
+      - name: Check record.json
+        env:
+          BASE_BRANCH: ${{ github.base_ref || 'main' }}
+        run: python3 tools/plugin-evals/check_record.py --base "origin/$BASE_BRANCH"
+      - name: A release needs a full trigger pass (tag builds)
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          python3 tools/plugin-evals/check_record.py --release "${GITHUB_REF_NAME%-v*}"
+
+  bats:
+    if: ${{ inputs.nightly || github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install template-compatibility linters (rust-backend-sdlc K7 cases)
+        run: |
+          set -euo pipefail
+          # A private pipx home under RUNNER_TEMP: the hosted image already
+          # ships yamllint in the root-owned /opt/pipx, which the runner user
+          # can neither reuse at the pinned version nor replace.
+          export PIPX_HOME="$RUNNER_TEMP/k7-pipx"
+          export PIPX_BIN_DIR="$RUNNER_TEMP/k7-pipx/bin"
+          pipx install yamllint==1.38.0
+          pipx install typos==1.52.0
+          pipx_bin="$PIPX_BIN_DIR"
+          npm install --prefix "$RUNNER_TEMP/k7" prettier@3.9.10 markdownlint-cli2@0.24.0
+          echo "$pipx_bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/k7/node_modules/.bin" >> "$GITHUB_PATH"
+          "$pipx_bin/yamllint" --version
+          "$pipx_bin/typos" --version
+          "$RUNNER_TEMP/k7/node_modules/.bin/prettier" --version
+          # markdownlint-cli2 --help exits 2 by design; print the installed version instead.
+          npm ls --prefix "$RUNNER_TEMP/k7" markdownlint-cli2
+      - name: Run bats suites (other plugins)
+        run: |
+          set -euo pipefail
+          # The rust-backend-sdlc suites run in the next step, under their own budget.
+          mapfile -t files < <(find plugins -type f -path '*/tests/*.bats' -not -path 'plugins/rust-backend-sdlc/*')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No bats tests yet — pass"
+            exit 0
+          fi
+          npx --yes bats@1.13.0 "${files[@]}"
+      - name: Run the eval fixture suite
+        run: npx --yes bats@1.13.0 tools/plugin-evals/tests/eval-fixtures.bats
+      # NFR-14: the rust-backend-sdlc suites finish in 10 minutes or less in
+      # this job (component-counts CC-24 pins the step and its timeout). The
+      # suites run one after another; each runs its cases four at a time.
+      - name: Run rust-backend-sdlc bats suites (NFR-14 budget)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          npx --yes bats@1.13.0 --jobs 4 --no-parallelize-across-files plugins/rust-backend-sdlc/tests/*.bats
+
   profile-keys-check:
+    if: ${{ !inputs.nightly }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -316,6 +319,7 @@ jobs:
           exit "$fail"
 
   generalization-audit:
+    if: ${{ !inputs.nightly }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -384,6 +388,7 @@ jobs:
           exit "$fail"
 
   review-gate:
+    if: ${{ !inputs.nightly }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
