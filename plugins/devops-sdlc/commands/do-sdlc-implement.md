@@ -57,7 +57,7 @@ every commit and every push, and the git hooks are never bypassed (no `--no-veri
    Every later sync in this stage, including the `BLOCKED_STAGE` record of step 6, passes the same recorded `--gate1-approved-by LOGIN`, so the line never falls back to `GATE1: pending`.
 3. Check the model before any session starts. Read `models.implement` from the validated profile. It must
    start with `claude-sonnet-`. A `--model ID` value on the command line (see the argument hint), or a profile value, that does not
-   match is refused: the run ends `ESCALATED` before bmalph starts, and the refusal is recorded. The accepted
+   match is refused: the run ends `ESCALATED` before bmalph starts, and the refusal is recorded in the report and its escalation block, not in a file: the task record is not opened yet. The accepted
    id applies to the claude-code driver and is set as `ANTHROPIC_MODEL` in the environment of every bmalph and Ralph process this command
    starts, and the same id is passed to every agent task it launches; the host default model is never
    inherited. The way the pinned bmalph reads a model is confirmed against its `--help` before the first start.

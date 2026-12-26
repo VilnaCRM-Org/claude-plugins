@@ -1,6 +1,6 @@
 ---
 name: gitops-promotion
-description: "Use when work has to get to test or prod or come back from there: releasing, deploying, promoting, reverting, or the state of a release, and pull requests touching deploy files, values or flag files. Load it before answering: only git reaches these clusters. NOT for a live outage (use incident-response); use progressive-delivery for the canary."
+description: "Use when work has to get to test or prod or come back from there: releasing, deploying, promoting, reverting, release state, and pull requests on deploy, values or flag files. Load it before answering: only git reaches these clusters. NOT for outage triage (use incident-response), though a rollback through Git still loads this; use progressive-delivery for the canary."
 ---
 
 # GitOps promotion
