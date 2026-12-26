@@ -93,39 +93,24 @@ gates run unprompted:
       "Bash(git log:*)",
       "Bash(git show:*)",
       "Bash(git rev-parse:*)",
-      "Bash(git ls-files:*)",
-      "Bash(git ls-remote:*)",
       "Bash(git merge-base:*)",
-      "Bash(git blame:*)",
+      "Bash(git ls-files:*)",
       "Bash(git check-ignore:*)",
-      "Bash(git fetch:*)",
-      "Bash(git branch --list:*)",
+      "Bash(git remote get-url:*)",
       "Bash(git add:*)",
-      "Bash(git commit:*)",
-      "Bash(git switch -c:*)",
-      "Bash(git checkout -b:*)",
+      "Bash(gh repo view:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr list:*)",
-      "Bash(gh pr diff:*)",
       "Bash(gh pr checks:*)",
-      "Bash(gh pr status:*)",
+      "Bash(gh pr diff:*)",
       "Bash(gh issue view:*)",
       "Bash(gh issue list:*)",
-      "Bash(gh run view:*)",
-      "Bash(gh run list:*)",
-      "Bash(gh run watch:*)",
-      "Bash(gh repo view:*)",
-      "Bash(gh label list:*)",
-      "Bash(gh pr create:*)",
-      "Bash(gh pr edit:*)",
-      "Bash(gh pr comment:*)",
       "Bash(gh issue create:*)",
-      "Bash(gh issue edit:*)",
-      "Bash(gh issue comment:*)",
-      "Bash(gh label create:*)",
-      "Bash(gh run rerun:*)",
+      "Bash(gh label list:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run rerun --failed:*)",
       "Bash(git branch --show-current)",
-      "Bash(git remote -v)",
       "Bash(gh auth status)"
     ]
   }
@@ -149,23 +134,30 @@ What the entries are for:
   single Jest test, a scoped Playwright spec, or an ad-hoc command run
   inside the repo's dev compose service without a dedicated `make` target.
 - The `git` and `gh` entries — reading the repository, the PR, its
-  checks and issues, and the ordinary writes the stages make: a new
-  branch, `add`, `commit`, opening and editing a PR or an issue,
-  commenting, creating the plugin's label, re-running a failed job.
+  checks and issues, staging, opening an issue and re-running failed
+  jobs.
 
-### What stays outside, and what that costs
+### What still asks
 
-Nothing here allows `git push`, `git merge`, `gh pr merge`, `gh api`,
-repository settings, secrets or releases, so Claude Code asks before
-each. A headless session cannot be asked: its push or `gh api` thread
-resolution is denied and the stage reports it as blocked. Run the loop
-in a session you can answer, or add an exact rule yourself for one
-feature branch, such as `Bash(git push origin feat/my-change)`.
+A prefix rule cannot exclude a flag or a target, so a command whose
+prefix could also merge, force-push, push to the default branch, skip
+hooks or change a repository is not listed. Claude Code asks before each
+of these:
 
-Prefix rules cannot exclude flags or arguments. `git commit:*` also
-matches `git commit --no-verify`, and `gh pr edit:*` also matches adding
-a label. The plugin's safety rules forbid both, but the allowlist does
-not enforce them: branch protection does that on GitHub's side.
+- `git commit` and `git push`;
+- `git switch`, `git checkout`, `git merge` and `git fetch`;
+- `gh pr create`, `gh pr edit`, `gh pr comment`, `gh issue edit` and
+  `gh label create`;
+- `gh api`, including the calls that reply to and resolve review threads;
+- the plugin's own scripts, apart from the checker below.
+
+A headless session cannot answer a prompt, so there the command is denied.
+
+### A project that already has `Bash(git:*)` or `Bash(gh:*)`
+
+Earlier versions wrote these two entries. `/fe-sdlc-setup` does not remove
+or rewrite them; it names them and proposes the list above. Replace them
+by hand, or ask it to, to get the prompts.
 
 ### Merge, never clobber
 
@@ -195,6 +187,28 @@ into the dev service. The package manager, `git`, and `gh` run host-side
 allowlist grants those two container surfaces, `bmalph` and the listed
 `git` and `gh` commands; it never grants a broad `Bash(*)`. It is not a
 sandbox: a `make` target or a package script runs whatever it says.
+
+## Unattended runs
+
+To run the loop without prompts at the commit, push and pull-request
+steps, a project may add the entries below itself. `/fe-sdlc-setup` never
+adds them. Each also permits more than the step needs:
+
+| Entry | The loop needs it to | It also permits |
+| --- | --- | --- |
+| `Bash(git commit:*)` | commit fixes | `--no-verify` (skips git hooks), `--amend` |
+| `Bash(git push:*)` | push the branch | `--force`, deleting remote branches, pushing to the default branch, `--no-verify` |
+| `Bash(gh pr create:*)` | open the pull request | any base branch, labels (approval labels included) and reviewers |
+| `Bash(gh pr edit:*)` | refresh its description | changing the base branch, labels and reviewers, on any pull request |
+| `Bash(gh api graphql:*)` | read, answer and resolve review threads | every GraphQL mutation the token allows: merging, approving, changing repository settings |
+
+With these entries Claude Code no longer asks before the actions in the
+last column. Protect the default branch first: require pull requests with
+approving reviews, apply the rule to administrators, and block force
+pushes and deletion. That protection, not the allowlist, then holds the
+merge boundary, and only if the token the session uses cannot change or
+bypass it. Branches, fetches and the other commands above are not covered
+by these entries, so a headless run can still stop there.
 
 ## `bypassPermissions`: Ralph-only opt-in
 

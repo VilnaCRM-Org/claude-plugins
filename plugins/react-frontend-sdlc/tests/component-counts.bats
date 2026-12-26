@@ -299,7 +299,7 @@ assert_frontmatter_keys() {
   for f in commands/fe-sdlc-setup.md docs/permissions.md docs/setup-walkthrough.md; do
     block="$(awk '/"Bash\(bmalph:\*\)"/{p=1} p&&/\]/{exit} p{gsub(/^[ \t]+/,""); print}' "$root/$f")"
     [ -n "$block" ]
-    ! grep -qE 'Bash\((\*|git:|gh:|git push|git merge[: )]|git merge:|gh pr merge|gh api|gh repo (edit|delete)|gh secret|gh release)' <<<"$block"
+    ! grep -qE 'Bash\((\*|git:|gh:|git commit|git fetch|gh pr create|gh pr edit|git push|git merge[: )]|git merge:|gh pr merge|gh api|gh repo (edit|delete)|gh secret|gh release)' <<<"$block"
     [ -z "$first" ] && first="$block"
     [ "$block" = "$first" ]
   done

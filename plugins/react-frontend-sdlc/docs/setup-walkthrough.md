@@ -55,7 +55,7 @@ The command runs the following in order, aborting on the first hard failure.
    `.claude/settings.json` so plugin-spawned
    `claude -p … --permission-mode acceptEdits` sessions run the container-only
    gates without interactive prompts. Existing settings are preserved
-   (merge, never clobber); pushes, merges and `gh api` still ask.
+   (merge, never clobber); commits, pushes, pull-request writes and `gh api` still ask.
 7. **Install companion skills (optional)** — runs
    `scripts/install-companion-skills.sh`, which installs the optional
    ui-skills.com design / motion / accessibility companions the review and QA
@@ -98,39 +98,24 @@ package-manager entry):
       "Bash(git log:*)",
       "Bash(git show:*)",
       "Bash(git rev-parse:*)",
-      "Bash(git ls-files:*)",
-      "Bash(git ls-remote:*)",
       "Bash(git merge-base:*)",
-      "Bash(git blame:*)",
+      "Bash(git ls-files:*)",
       "Bash(git check-ignore:*)",
-      "Bash(git fetch:*)",
-      "Bash(git branch --list:*)",
+      "Bash(git remote get-url:*)",
       "Bash(git add:*)",
-      "Bash(git commit:*)",
-      "Bash(git switch -c:*)",
-      "Bash(git checkout -b:*)",
+      "Bash(gh repo view:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr list:*)",
-      "Bash(gh pr diff:*)",
       "Bash(gh pr checks:*)",
-      "Bash(gh pr status:*)",
+      "Bash(gh pr diff:*)",
       "Bash(gh issue view:*)",
       "Bash(gh issue list:*)",
-      "Bash(gh run view:*)",
-      "Bash(gh run list:*)",
-      "Bash(gh run watch:*)",
-      "Bash(gh repo view:*)",
-      "Bash(gh label list:*)",
-      "Bash(gh pr create:*)",
-      "Bash(gh pr edit:*)",
-      "Bash(gh pr comment:*)",
       "Bash(gh issue create:*)",
-      "Bash(gh issue edit:*)",
-      "Bash(gh issue comment:*)",
-      "Bash(gh label create:*)",
-      "Bash(gh run rerun:*)",
+      "Bash(gh label list:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run rerun --failed:*)",
       "Bash(git branch --show-current)",
-      "Bash(git remote -v)",
       "Bash(gh auth status)"
     ]
   }
@@ -140,7 +125,9 @@ package-manager entry):
 These cover the container-only toolchain: `bmalph` runs the BMAD planning and
 Ralph loop (step 2 and `/fe-sdlc-implement`), Make drives every gate, the
 package manager manages dependencies, `docker compose exec dev` reaches into the
-dev container for single-test inner loops, and `git`/`gh` drive the PR. The
+dev container for single-test inner loops, and the `git`/`gh` entries read the
+repository and the PR, stage files, open an issue and re-run failed jobs.
+Commits, pushes and pull-request writes still ask. The
 package-manager entry is filled from the profile's
 `framework.package_manager` — the block above shows the `bun` form; on a
 `pnpm` or `npm` repo `/fe-sdlc-setup` writes `Bash(pnpm:*)` / `Bash(npm:*)`

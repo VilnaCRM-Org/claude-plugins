@@ -110,39 +110,24 @@ never overwritten unless the user passed `--refresh` (NFR-3).
          "Bash(git log:*)",
          "Bash(git show:*)",
          "Bash(git rev-parse:*)",
-         "Bash(git ls-files:*)",
-         "Bash(git ls-remote:*)",
          "Bash(git merge-base:*)",
-         "Bash(git blame:*)",
+         "Bash(git ls-files:*)",
          "Bash(git check-ignore:*)",
-         "Bash(git fetch:*)",
-         "Bash(git branch --list:*)",
+         "Bash(git remote get-url:*)",
          "Bash(git add:*)",
-         "Bash(git commit:*)",
-         "Bash(git switch -c:*)",
-         "Bash(git checkout -b:*)",
+         "Bash(gh repo view:*)",
          "Bash(gh pr view:*)",
          "Bash(gh pr list:*)",
-         "Bash(gh pr diff:*)",
          "Bash(gh pr checks:*)",
-         "Bash(gh pr status:*)",
+         "Bash(gh pr diff:*)",
          "Bash(gh issue view:*)",
          "Bash(gh issue list:*)",
-         "Bash(gh run view:*)",
-         "Bash(gh run list:*)",
-         "Bash(gh run watch:*)",
-         "Bash(gh repo view:*)",
-         "Bash(gh label list:*)",
-         "Bash(gh pr create:*)",
-         "Bash(gh pr edit:*)",
-         "Bash(gh pr comment:*)",
          "Bash(gh issue create:*)",
-         "Bash(gh issue edit:*)",
-         "Bash(gh issue comment:*)",
-         "Bash(gh label create:*)",
-         "Bash(gh run rerun:*)",
+         "Bash(gh label list:*)",
+         "Bash(gh run list:*)",
+         "Bash(gh run view:*)",
+         "Bash(gh run rerun --failed:*)",
          "Bash(git branch --show-current)",
-         "Bash(git remote -v)",
          "Bash(gh auth status)"
        ]
      }
@@ -151,18 +136,24 @@ never overwritten unless the user passed `--refresh` (NFR-3).
 
    Merge, do not clobber: if the file exists, add only the missing
    entries to `permissions.allow` and leave every other setting intact.
-   Never remove or rewrite an entry that is already there. When the file
-   holds a broad one (`Bash(*)`, `Bash(git:*)`, `Bash(gh:*)`,
-   `Bash(git push:*)` or `Bash(gh api:*)`), name it in your summary, say
-   that it lets merges, force pushes and API writes run unprompted, and
-   propose the list above in its place for the user to apply.
+   If `permissions.allow` already holds `Bash(git:*)` or `Bash(gh:*)`
+   (or the `Bash(git *)` / `Bash(gh *)` spelling), do not rewrite it and
+   add no `git` or `gh` entry beside it: name the broad entries, say that
+   they let merges, force pushes and `gh api` writes run without asking,
+   and propose the list above as their replacement. The user decides.
+
+   Do not add `git commit`, `git push`, `git fetch`, `gh pr create`,
+   `gh pr edit`, `gh pr comment`, `gh pr merge` or `gh api`: a prefix
+   rule cannot exclude a flag or a target, so these are left for Claude
+   Code to ask about. In your summary, say that those steps will prompt
+   (a headless run is denied there) and point to "Unattended runs" in the
+   plugin's `docs/permissions.md`. Add none of the entries it lists.
    These cover the container-only toolchain — `bmalph` drives the
    bootstrap (step 2) and the stage-3 Ralph loop, Make drives every
    gate, `bun` manages dependencies, `docker compose exec dev` reaches
-   into the dev container for single-test inner loops, and the listed
-   `git`/`gh` commands read the repository and drive the PR. Pushing,
-   merging and `gh api` are left out on purpose, so Claude Code asks for
-   them (docs/permissions.md). The package-manager entry tracks
+   into the dev container for single-test inner loops, and the `git`/`gh`
+   entries read the repository and the PR, stage files, open an issue and
+   re-run failed jobs. The package-manager entry tracks
    `framework.package_manager`: on a repo whose profile says `pnpm` or
    `npm`, write `Bash(pnpm:*)` / `Bash(npm:*)` instead of `Bash(bun:*)`
    (docs/permissions.md). Document in your summary that
