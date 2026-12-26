@@ -46,7 +46,9 @@ key, token and base URL, the Bedrock, Vertex and Foundry switches and endpoints,
 `SECRET`, `PASSWORD`, `CREDENTIALS`, `_KEY`, `_AUTH`, `_DSN`, `WEBHOOK_URL`, a
 database URL and the like). Of the names like these only `CLAUDE_CODE_OAUTH_*`
 and the `MAX_..._TOKENS` limits stay. This is a list of names, not a guarantee.
-A stray credential is never billed. The subscription login does not depend on
+Git settings from the environment that carry a login
+(`credential.*`, `extraheader`, an address with a user in it) are left out, as is
+`GIT_CONFIG_PARAMETERS`. A stray credential is never billed. The subscription login does not depend on
 any of them.
 
 Variables that name a file or directory stay (`KUBECONFIG`,

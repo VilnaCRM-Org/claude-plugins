@@ -184,11 +184,35 @@ class ParseTest(unittest.TestCase):
         kept |= {"SSH_AUTH_SOCK": "s", "TOKENIZERS_PARALLELISM": "false"}
         kept |= {"CLAUDE_CODE_OAUTH_REFRESH_TOKEN": "r", "OLDPWD": "/"}
         kept |= {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "1", "MAX_THINKING_TOKENS": "1"}
-        kept |= {"GIT_CONFIG_KEY_0": "k", "BUN_TLS_EXTRA_DISTRUSTED_KEYS": "f"}
+        kept |= {"BUN_TLS_EXTRA_DISTRUSTED_KEYS": "f"}
         env = _runner.child_env(base | kept)
         self.assertEqual(env, kept)
         self.assertEqual(_runner.child_env(kept, "/s")["PATH"], "/s:/bin")
         self.assertTrue(_runner.child_env({}, "/s")["PATH"].startswith("/s:"))
+
+    def test_git_settings_that_carry_a_login_are_left_out(self):
+        settings = [
+            ("credential.helper", "store"),
+            ("user.name", "kept one"),
+            ("http.https://example.test/.extraHeader", "Authorization: x"),
+            ("url.https://u@example.test/.insteadOf", "git@example.test:"),
+            ("http.proxy", "http://u:p@proxy.test:1"),
+            ("init.defaultBranch", "trunk"),
+        ]
+        base = {"GIT_CONFIG_COUNT": str(len(settings) + 1)}
+        base |= {"GIT_CONFIG_PARAMETERS": "'a.b'='c'", "GIT_CONFIG_GLOBAL": "/g"}
+        for index, (key, value) in enumerate(settings):
+            base |= {f"GIT_CONFIG_KEY_{index}": key}
+            base |= {f"GIT_CONFIG_VALUE_{index}": value}
+        expected = {"GIT_CONFIG_GLOBAL": "/g", "GIT_CONFIG_COUNT": "2"}
+        expected |= {"GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "kept one"}
+        expected |= {"GIT_CONFIG_KEY_1": "init.defaultBranch"}
+        expected |= {"GIT_CONFIG_VALUE_1": "trunk"}
+        self.assertEqual(_runner.child_env(base), expected)
+        for count in ("", "x", "-1"):
+            self.assertEqual(_runner.child_env({"GIT_CONFIG_COUNT": count}), {})
+        huge = _runner.child_env({"GIT_CONFIG_COUNT": "9" * 30})
+        self.assertEqual(huge, {"GIT_CONFIG_COUNT": "0"})
 
     def test_git_still_reads_configuration_from_the_environment(self):
         with tempfile.TemporaryDirectory() as home:
