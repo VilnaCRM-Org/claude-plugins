@@ -11,6 +11,7 @@ one differs. Each line printed is ``ok|DIFF <what>: <outcome>``.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -26,6 +27,10 @@ import crd_cases  # noqa: E402  (the G2 manifests of Story 8.14)
 PLUGIN = FIXTURES.parents[1]
 CHARTS = FIXTURES / "charts"
 SCHEMA_VERSION = "1.32.0"
+# The strict schemas of the built-in kinds at SCHEMA_VERSION, stored so that no run
+# downloads them (tools/ci/k8s-schemas/README.md). kubeconform reads only these.
+K8S_SCHEMAS = FIXTURES.parents[3] / "tools" / "ci" / "k8s-schemas"
+K8S_SCHEMA_LOCATION = str(K8S_SCHEMAS / "{{.ResourceKind}}{{.KindSuffix}}.json")
 # kube-linter has no model of an Argo Rollout, so it lints the Rollout rewritten as a
 # Deployment, with only the checks that expected.json is about (kube-linter.yaml).
 KUBE_LINTER_CONFIG = CHARTS / "kube-linter.yaml"
@@ -44,6 +49,8 @@ CHART_TOOLS = {
         "kubeconform",
         "-strict",
         "-ignore-missing-schemas",
+        "-schema-location",
+        K8S_SCHEMA_LOCATION,
         "-kubernetes-version",
     ),
     "kube_linter": ("kube-linter", "lint", "--config", str(KUBE_LINTER_CONFIG)),
@@ -56,6 +63,21 @@ CHART_TOOLS = {
         "HIGH,CRITICAL",
     ),
 }
+
+
+def schema_problems() -> list[str]:
+    """Return what differs between the stored schemas and ``SHA256SUMS``."""
+    listed = {}
+    for line in (K8S_SCHEMAS / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+        digest, name = line.split()
+        listed[name] = digest
+    stored = {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in K8S_SCHEMAS.glob("*.json")
+    }
+    return sorted(
+        name for name in {*listed, *stored} if listed.get(name) != stored.get(name)
+    )
 
 
 class ToolMissing(Exception):
@@ -246,6 +268,8 @@ def check_policies() -> list[bool]:
             argv = [
                 "kubeconform",
                 "-strict",
+                "-schema-location",
+                K8S_SCHEMA_LOCATION,
                 "-kubernetes-version",
                 SCHEMA_VERSION,
                 policy,
@@ -325,6 +349,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "admission":
             checks = check_admission()
         else:
+            problems = schema_problems()
+            if problems:
+                print(f"DIFF stored schemas do not match SHA256SUMS: {problems}")
+                return 1
             checks = [
                 *check_charts(),
                 *check_promtool(),
