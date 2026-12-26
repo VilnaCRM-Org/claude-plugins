@@ -58,7 +58,7 @@ build.
 1. If the failed check or its build page offers a re-run control, use it, once at most.
 2. Otherwise the next real push starts a new analysis. Say so, and carry on with real work.
 3. With nothing left to push, report `BLOCKED`: the check's name, its URL, and what a maintainer
-   has to do (re-run the build in Qlty or ask Qlty support to).
+   has to do (re-run the build if Qlty offers it to them, or ask Qlty support).
 
 If a second run reports the same status, the cause is not transient: read the log, and treat what
 it shows as the defect.
