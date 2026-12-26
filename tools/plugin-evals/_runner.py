@@ -65,8 +65,6 @@ USER_IN_PROXY = re.compile(r":.*@")
 # The settings git takes from the environment: the pairs, their count, and the
 # one string that holds several.
 GIT_PAIRS = re.compile(r"GIT_CONFIG_(KEY_|VALUE_|COUNT$|PARAMETERS$)")
-# No environment holds more pairs than a number of this length counts.
-COUNT_DIGITS = 6
 # Limits of the CLI that end like a secret.
 LIMIT_NAME = re.compile(r"MAX_\w*TOKENS$")
 # A variable that names a file or directory stays: the CLI hides what it points
@@ -225,11 +223,11 @@ def _git_config(env: dict) -> dict:
     a gap, so the pairs that stay are numbered again."""
     rest = {k: v for k, v in env.items() if not GIT_PAIRS.match(k)}
     count = env.get("GIT_CONFIG_COUNT", "")
-    if len(count) > COUNT_DIGITS or not count.isdecimal():
+    if not count.isdecimal():
         return rest
     kept = []
     # Bounded by the environment, whatever the count claims.
-    for index in range(min(int(count), len(env))):
+    for index in range(min(int(count[:9]), len(env))):
         key = env.get(f"GIT_CONFIG_KEY_{index}")
         value = env.get(f"GIT_CONFIG_VALUE_{index}")
         if key is None or value is None or _carries_login(key, value):

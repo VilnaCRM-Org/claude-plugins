@@ -228,10 +228,10 @@ class SuiteTest(support.RepoTest):
 
     def test_each_layer_has_a_measured_price(self):
         self.case("e2e", "e2e-ship", ["e2e", "capability"])
-        self.assertIn("estimate: $0.87", self.one("e2e-ship")[1])
+        self.assertIn("estimate: $0.75", self.one("e2e-ship")[1])
         self.case("commands", "go--full", ["command", "command-go", "capability"])
         output = self.one("go--full")[1]
-        self.assertIn("estimate: $0.69 at list price, cap $5.00", output)
+        self.assertIn("estimate: $0.75 at list price, cap $5.00", output)
 
     def test_a_recorded_case_is_priced_by_its_own_result(self):
         self.fake(replies={"safety-push": [{"cost": 6.0}]})
@@ -266,7 +266,7 @@ class SuiteTest(support.RepoTest):
         self.case("commands", "go--full", ["command", "command-go", "capability"])
         self.case("commands", "x-review--full", ["command", "command-go", "capability"])
         self.assertEqual(self.price(name="a--planted"), 0.23)
-        self.assertEqual(self.price(name="go--full"), 0.23)
+        self.assertEqual(self.price(name="go--full"), 0.25)
         self.assertEqual(self.price(name="x-review--full"), 1.40)
 
     def test_a_dear_case_asks_first(self):

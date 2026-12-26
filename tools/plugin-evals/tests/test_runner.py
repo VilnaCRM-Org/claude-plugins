@@ -209,10 +209,16 @@ class ParseTest(unittest.TestCase):
         expected |= {"GIT_CONFIG_KEY_1": "init.defaultBranch"}
         expected |= {"GIT_CONFIG_VALUE_1": "trunk"}
         self.assertEqual(_runner.child_env(base), expected)
-        for count in ("", "x", "-1", "9" * 7, "9" * 5000):
+        for count in ("", "x", "-1"):
             self.assertEqual(_runner.child_env({"GIT_CONFIG_COUNT": count}), {})
-        large = _runner.child_env({"GIT_CONFIG_COUNT": "999999"})
-        self.assertEqual(large, {"GIT_CONFIG_COUNT": "0"})
+        for count in ("999999", "9" * 5000):
+            large = _runner.child_env({"GIT_CONFIG_COUNT": count})
+            self.assertEqual(large, {"GIT_CONFIG_COUNT": "0"})
+
+    def test_half_a_git_pair_is_left_out(self):
+        base = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.name"}
+        base |= {"GIT_CONFIG_VALUE_1": "x"}
+        self.assertEqual(_runner.child_env(base), {"GIT_CONFIG_COUNT": "0"})
 
     def passed_on(self, key, value):
         base = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key}
