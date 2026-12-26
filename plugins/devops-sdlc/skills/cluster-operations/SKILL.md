@@ -130,7 +130,7 @@ Proof: G7-host, R5-cluster, DE etcd-restore
 
 N1 (H): files `platform/addons/quotas/**`, `platform/addons/priority-classes/**` and `pulumi/clusters/capacity*`; the agent writes the quota, priority class and capacity change in a pull request and Argo CD applies the add-on files from git after the merge; a size change in the capacity stack values passes the cost cap first; evidence is the G2 gate.
 N2 (Y): files `platform/addons/quotas/**` and `platform/addons/priority-classes/**`; rule: every namespace of a service has a resource quota and a limit range, the platform classes outrank the service classes and the batch classes come last, no service uses the system classes, and the values are read from the stack values of the environment; evidence is the G2 gate.
-N3 (Y): files `pulumi/clusters/capacity*`; rule: with one node assumed down, the requests of the remaining nodes stay within the memory and CPU limits and the disk limit that `cost_check.py capacity` reads, and the grow rule fires when they are exceeded for a week; the step is a larger plan or a fourth node by one stack change,
+N3 (Y): files `pulumi/clusters/capacity*`; rule: with one node assumed down, the requests of the remaining nodes stay within the memory and CPU limits and the disk limit that `cost_check.py capacity` reads, and the grow rule fires when they are exceeded for a week; the step is a larger plan by one stack change, or a fourth main node only by owner decision (see `cost-optimization`),
 checked against the cap first with `cost_check.py money`; evidence is the capacity check record.
 N4 (H): files `platform/addons/quotas/**`; the Argo CD application state and health, the quota use through `kubectl get resourcequota` and the read-only node state through `kubectl get nodes`; Argo CD applies and the agent only reads; evidence is the preview artifact of the head commit.
 N5 (Y): files `platform/versions.yaml` and `platform/addons/quotas/**`; rule: a quota or class value changes in its own pull request from the previous value, test first and prod in a later pull request, and a quota that goes below the current use is refused; the revert path is a revert pull request of the value; evidence is the G8 gate record.
@@ -143,7 +143,7 @@ N9 (Y): runbook in `skills/cluster-operations/SKILL.md` for node loss (recovery 
 
 | Step | Owner role | Evidence |
 | --- | --- | --- |
-| order a larger plan or a fourth node after the cap check | account holder | order record |
+| order a larger plan after the cap check, or a fourth main node only by owner decision | account holder | order record |
 
 N10 (Y): files `platform/addons/quotas/**`, `platform/addons/priority-classes/**` and `pulumi/clusters/capacity*`; rule: the G2 gates pass and `cost_check.py capacity` and `cost_check.py money` report no finding; evidence is the records run through the make targets.
 Apply owner: N1=argo-cd, N4=argo-cd
@@ -160,7 +160,7 @@ An issue that asks for one of these steps ends in a pull request plus the human 
 | C-08 | run the cluster-reset restore from a snapshot | key custodian | restore record | read the ledger and the drill record |
 | C-08 | dispatch and review the `etcd-restore` drill | key custodian | drill record | read the record with `drill_evidence.py check` |
 | C-08 | approve a change of the snapshot flags | platform owner | environment review record | read the ledger row of the merge commit |
-| C-09 | order a larger plan or a fourth node after the cap check | account holder | order record | open the stack change pull request |
+| C-09 | order a larger plan after the cap check, or a fourth main node only by owner decision | account holder | order record | open the stack change pull request |
 
 ## Adapted source record
 
