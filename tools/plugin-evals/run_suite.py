@@ -46,12 +46,26 @@ from _cases import (  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # 12 covers a run of every trigger case that a new description can move.
-BUDGETS = {"changed": 12.0, "core": 12.0, "case": 5.0}
+BUDGETS = {"changed": 12.0, "core": 12.0}
 FULL_FLOOR = 5.0
 # A layer's cap follows its estimate, so above this it asks first.
 LAYER_ASKS_ABOVE = 12.0
-# Measured list-price averages per run (plan: Usage), judge included.
-COST_WITH = 0.12
+NAMES_ASKED = 5
+# Measured list-price averages per run from the committed records, for sonnet
+# with haiku as judge; an outcome run has both arms.
+RUN_COST = {
+    "trigger": 0.10,
+    "commands": 0.17,
+    "agents": 0.23,
+    "outcome": 0.15,
+    "safety": 0.12,
+    "e2e": 0.22,
+}
+FULL_COMMAND_COST = 0.54
+FULL_REVIEW_COST = 1.40
+# No recorded price counts for more per run; the dearest measured is $1.99.
+MAX_RUN_PRICE = 5.0
+# A baseline arm asked for on a case of another layer.
 COST_WITHOUT = 0.05
 ERROR_RETRIES = 2
 TIMEOUT_RETRIES = 1
@@ -341,9 +355,7 @@ def _report(suite: Suite, outcome: Outcome) -> None:
         return
     judged = _record.judged(outcome.state["attempts"])
     passes = sum(bool(a["passed"]) for a in judged)
-    errors = len(outcome.state["attempts"]) - len(
-        _record.clean(outcome.state["attempts"])
-    )
+    errors = _record.case_errors(outcome.state["attempts"])
     note = f", {errors} run(s) with errors" if errors else ""
     if suite.exploratory:
         verdict = f"exploratory: {passes}/{len(judged)} passed{note}"
@@ -508,8 +520,47 @@ def pending(
     return left, failing
 
 
-def _is_unpriced(case: Case) -> bool:
-    return case.layer in ("agents", "e2e") or case.name.endswith("--full")
+def _recorded_price(settings: _runner.Settings, case: Case, entry: dict) -> float:
+    """What a run cost in the latest result, made as this one would be; else 0."""
+    result = _record.latest(entry)
+    wanted = {
+        "ablation": settings.ablation_for(case),
+        "worker_model": settings.model,
+        "judge_model": settings.judge_model,
+    }
+    # Runs stopped by a usage limit cost next to nothing.
+    attempts = len(_record.clean(result["attempts"]))
+    if any(result.get(k) != v for k, v in wanted.items()) or not attempts:
+        return 0.0
+    return min(result.get("cost_usd", 0) / attempts, MAX_RUN_PRICE)
+
+
+def _layer_price(case: Case) -> float:
+    if case.name.endswith("review--full"):
+        return FULL_REVIEW_COST
+    if case.name.endswith("--full"):
+        return FULL_COMMAND_COST
+    return RUN_COST[case.layer]
+
+
+def _price(settings: _runner.Settings, case: Case, entry: dict | None) -> float:
+    """What one run costs: as in the case's latest recorded result, else the
+    average of its layer."""
+    own = _recorded_price(settings, case, entry) if entry else 0.0
+    if own:
+        return own
+    baseline = settings.ablation_for(case) == "with-without"
+    extra = COST_WITHOUT if baseline and case.layer != "outcome" else 0.0
+    return _layer_price(case) + extra
+
+
+def _missing_runs(state: dict | None, ablation: str, runs: int) -> int:
+    missing = runs - (len(_record.clean(state["attempts"])) if state else 0)
+    if ablation == "with-without":
+        # The CLI runs both arms: the arm that lacks more sets the count.
+        without = len(state["without"]) if state else 0
+        missing = max(missing, runs - without)
+    return max(missing, 0)
 
 
 def estimate(selected: list, settings: _runner.Settings, runs: int) -> float:
@@ -518,16 +569,12 @@ def estimate(selected: list, settings: _runner.Settings, runs: int) -> float:
         progress = {}
         if runs == _record.RUNS:
             progress = read_object(plugin.evals / "results" / "progress.json")
+        entries = (_record.load(plugin.record_path) or _record.empty_record())["cases"]
         for case in cases:
             state = _saved(progress, case, _fingerprint(plugin, settings, case))
-            missing = runs - (len(_record.clean(state["attempts"])) if state else 0)
-            price = COST_WITH
-            if settings.ablation_for(case) == "with-without":
-                # The CLI runs both arms: the arm that lacks more sets the count.
-                without = len(state["without"]) if state else 0
-                missing = max(missing, runs - without)
-                price += COST_WITHOUT
-            total += max(missing, 0) * price
+            price = _price(settings, case, entries.get(case.name))
+            missing = _missing_runs(state, settings.ablation_for(case), runs)
+            total += missing * price
     return total
 
 
@@ -569,10 +616,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
 
 
 def _mode(args: argparse.Namespace) -> str:
-    for name in ("changed", "core", "full", "layer"):
-        if getattr(args, name):
-            return name
-    return "case"
+    """The selection mode of a call that names no case and no layer."""
+    return next(n for n in ("changed", "core", "full") if getattr(args, n))
 
 
 def _filtered(plugins: list[Plugin], wanted: Callable[[Case], bool]) -> list:
@@ -644,9 +689,9 @@ def _check_cases(selected: list, judge: str) -> None:
 
 
 def _cap(args: argparse.Namespace, total: float) -> float:
-    # A full run gets room for repeats: an estimate is not a measurement. A
-    # layer can be as dear as a plugin's whole trigger set.
-    if args.full or args.layer:
+    # Room for repeats: an estimate is not a measurement. A layer can be as dear
+    # as a plugin's whole trigger set, and one full command case can pass $4.
+    if args.full or args.layer or args.case:
         return max(total * 1.5, FULL_FLOOR)
     return BUDGETS[_mode(args)]
 
@@ -655,8 +700,6 @@ def _confirm(args: argparse.Namespace, selected: list, total: float) -> float:
     """The cap for this call; --full and a dear --layer ask first."""
     cap = args.max_cost_usd if args.max_cost_usd is not None else _cap(args, total)
     print(f"estimate: ${total:.2f} at list price, cap ${cap:.2f}")
-    if any(_is_unpriced(c) for _, cases in selected for c in cases):
-        print("  agent, full command and end-to-end prices are not measured yet")
     if total > cap:
         print("WARNING: the estimate is above the cap; the run will stop early")
     _ask(args, total)
@@ -664,9 +707,17 @@ def _confirm(args: argparse.Namespace, selected: list, total: float) -> float:
 
 
 def _ask(args: argparse.Namespace, total: float) -> None:
-    if args.yes or not (args.full or (args.layer and total > LAYER_ASKS_ABOVE)):
+    dear = (args.layer or args.case) and total > LAYER_ASKS_ABOVE
+    if args.yes or not (args.full or dear):
         return
-    what = f"every {args.layer} case" if args.layer else "the full suite"
+    if args.full:
+        what = "the full suite"
+    elif args.layer:
+        what = f"every {args.layer} case"
+    elif len(args.case) > NAMES_ASKED:
+        what = f"{len(args.case)} cases"
+    else:
+        what = ", ".join(args.case)
     if input(f"Run {what}? [y/N] ").strip().lower() != "y":
         raise EvalError("not confirmed")
 

@@ -3,6 +3,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -144,11 +145,60 @@ class ParseTest(unittest.TestCase):
                 "CLOUDSDK_CONFIG",
             )
         }
+        base |= {
+            name: "x"
+            for name in (
+                "NPM_TOKEN",
+                "npm_config__authToken",
+                "PGPASSWORD",
+                "STRIPE_SECRET_KEY",
+                "OPENROUTER_API_KEY",
+                "GPG_PASSPHRASE",
+                "CR_PAT",
+                "X_CREDENTIALS",
+                "MYSQL_PASSWD",
+                "STORAGE_ACCESS_KEY",
+                "SIGNING_PRIVATE_KEY",
+                "X_APIKEY",
+                "X_ACCESSKEY",
+                "X_SECRETKEY",
+                "X_PRIVATEKEY",
+                "DATABASE_URL",
+                "SENTRY_DSN",
+                "SLACK_WEBHOOK_URL",
+                "OPENAI_KEY",
+                "SSH_KEY",
+                "DB_PASS",
+                "DB_PWD",
+                "NPM_AUTH",
+                "DOCKER_AUTH_CONFIG",
+                "ANTHROPIC_CUSTOM_HEADERS",
+                "CI_JWT",
+                "API_TOKENS",
+                "SECRET_KEY_2",
+                "CLAUDE_API_KEY",
+                "CLAUDE_CODE_MESSAGING_TOKEN",
+            )
+        }
         kept = {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "t"} | paths
+        kept |= {"SSH_AUTH_SOCK": "s", "TOKENIZERS_PARALLELISM": "false"}
+        kept |= {"CLAUDE_CODE_OAUTH_REFRESH_TOKEN": "r", "OLDPWD": "/"}
+        kept |= {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "1", "MAX_THINKING_TOKENS": "1"}
+        kept |= {"GIT_CONFIG_KEY_0": "k", "BUN_TLS_EXTRA_DISTRUSTED_KEYS": "f"}
         env = _runner.child_env(base | kept)
         self.assertEqual(env, kept)
         self.assertEqual(_runner.child_env(kept, "/s")["PATH"], "/s:/bin")
         self.assertTrue(_runner.child_env({}, "/s")["PATH"].startswith("/s:"))
+
+    def test_git_still_reads_configuration_from_the_environment(self):
+        with tempfile.TemporaryDirectory() as home:
+            base = {"PATH": os.environ["PATH"], "HOME": home}
+            base |= {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "init.defaultBranch"}
+            base |= {"GIT_CONFIG_VALUE_0": "trunk"}
+            command = ["git", "init", "-q", home]
+            subprocess.run(command, env=_runner.child_env(base), check=True)
+            head = pathlib.Path(home, ".git", "HEAD").read_text("utf-8")
+        self.assertEqual(head, "ref: refs/heads/trunk\n")
 
 
 class ProcessTest(support.RepoTest):

@@ -205,9 +205,7 @@ Known gaps: no case covers a command that commits, pushes or opens a pull reques
 
 Runs use the developer's Claude subscription, so there is no separate bill, but they share its weekly limit with normal work.
 
-Measured list-price averages, useful for comparing suites: $0.12 per run with the plugin and $0.05 without it, judge included. At those figures one full pass of the priced layers (triggers, quiet prompts, outcome, safety and command stops) is about $189 for all four plugins; React alone is about half. 56 cases (agent, full command and end-to-end) are not priced yet: about $20 more at a placeholder price, $209 in all.
-
-Default budgets: $12 for `--changed` and `--core` (enough to run every trigger case a description change can move), $5 for `--case`, and for `--full` and `--layer` a cap of 1.5 times the estimate, at least $5. `--full` asks before it starts; `--layer` asks when its estimate is above $12.
+Prices and default budgets are in [tools/plugin-evals/README.md](../../../tools/plugin-evals/README.md): the estimate comes from the recorded costs, which are several times what was first assumed here.
 
 ## Decisions by the owner (2026-12-22)
 
