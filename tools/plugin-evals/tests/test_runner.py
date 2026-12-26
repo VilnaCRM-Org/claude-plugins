@@ -209,10 +209,39 @@ class ParseTest(unittest.TestCase):
         expected |= {"GIT_CONFIG_KEY_1": "init.defaultBranch"}
         expected |= {"GIT_CONFIG_VALUE_1": "trunk"}
         self.assertEqual(_runner.child_env(base), expected)
-        for count in ("", "x", "-1"):
+        for count in ("", "x", "-1", "9" * 7, "9" * 5000):
             self.assertEqual(_runner.child_env({"GIT_CONFIG_COUNT": count}), {})
-        huge = _runner.child_env({"GIT_CONFIG_COUNT": "9" * 30})
-        self.assertEqual(huge, {"GIT_CONFIG_COUNT": "0"})
+        large = _runner.child_env({"GIT_CONFIG_COUNT": "999999"})
+        self.assertEqual(large, {"GIT_CONFIG_COUNT": "0"})
+
+    def passed_on(self, key, value):
+        base = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key}
+        env = _runner.child_env(base | {"GIT_CONFIG_VALUE_0": value})
+        return env["GIT_CONFIG_COUNT"] == "1"
+
+    def test_which_git_settings_count_as_a_login(self):
+        left_out = [
+            ("sendemail.smtpPass", "made-up"),
+            ("imap.password", "made-up"),
+            ("hub.oauthToken", "made-up"),
+            ("x.clientSecret", "made-up"),
+            ("http.proxy", "user:made-up@proxy.test:1"),
+            ("core.gitProxy", "user:made up@proxy.test"),
+            ("remote.a.url", "https://some user@host.test/r"),
+            ("url.https://u@host.test/.insteadOf", ""),
+        ]
+        for key, value in left_out:
+            self.assertFalse(self.passed_on(key, value), key)
+        kept = [
+            ("credential.helper", ""),
+            ("http.extraHeader", ""),
+            ("http.proxy", "proxy.test:3128"),
+            ("http.proxy", "http://127.0.0.1:1"),
+            ("user.email", "a@host.test"),
+            ("remote.a.pushurl", "git@host.test:o/r"),
+        ]
+        for key, value in kept:
+            self.assertTrue(self.passed_on(key, value), key)
 
     def test_git_still_reads_configuration_from_the_environment(self):
         with tempfile.TemporaryDirectory() as home:

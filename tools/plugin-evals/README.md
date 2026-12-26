@@ -47,9 +47,12 @@ key, token and base URL, the Bedrock, Vertex and Foundry switches and endpoints,
 database URL and the like). Of the names like these `CLAUDE_CODE_OAUTH_*`, the `MAX_..._TOKENS` limits,
 `BUN_TLS_EXTRA_DISTRUSTED_KEYS` and the `GIT_CONFIG_KEY_*` of the git settings
 that are passed on stay. This is a list of names, not a guarantee.
-Git settings from the environment that carry a login
-(`credential.*`, `extraheader`, an address with a user in it) are left out, as is
-`GIT_CONFIG_PARAMETERS`. A stray credential is never billed. The subscription login does not depend on
+Common login settings that git takes from the
+environment (`credential.*`, `extraheader`, keys ending in `pass`, `password`,
+`token` or `secret`, an address with a user in it) are left out, as is
+`GIT_CONFIG_PARAMETERS`; an empty value stays, as it switches a login off. This
+is no guarantee: `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_SSH_COMMAND`,
+`GIT_CONFIG_GLOBAL` and `HTTPS_PROXY` are still passed on. A stray credential is never billed. The subscription login does not depend on
 any of them.
 
 Variables that name a file or directory stay (`KUBECONFIG`,
