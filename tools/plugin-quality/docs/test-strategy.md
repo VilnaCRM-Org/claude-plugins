@@ -68,8 +68,8 @@ no `pytest` dependency. The validators are tested as code, not just trusted.
 `claude plugin validate <plugin> --strict` when the `claude` binary is
 available, plus a self-contained Python manifest validator (`plugin.json` /
 `marketplace.json` field + semver + source-path checks) as the portable
-fallback that always runs. This overlaps the existing `manifest-validate`
-ci.yml job intentionally — the Python version is unit-tested and generic over
+fallback that always runs. This overlaps the manifest step of the
+`static-checks` job of `ci.yml` intentionally — the Python version is unit-tested and generic over
 all `plugins/*`, so it stays correct as plugins are added.
 
 ### Tier 3 — LLM-as-judge (non-deterministic, gated, advisory-to-blocking)
