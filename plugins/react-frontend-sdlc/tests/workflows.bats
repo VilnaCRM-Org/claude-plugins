@@ -738,3 +738,16 @@ snap() {
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 5 and ([.calls[] | select(.label == "ci-fixer gated-check")] | length == 1 and (.[0].prompt | contains("Change no file")))'
 }
+
+@test "pr-until-green: the gated-check dispatch only reports, and unfixed work escalates" {
+  local red gate
+  red="$(snap aaaa111 red 1)"
+  gate="$(snap bbbb222 red 1 | jq -c '.ci.failing = ["threads resolved"]')"
+  jq --argjson s "[$red,$red,$red,$red,$red,$gate]" "$PUG_ONE_PUSH"' | .replies[0].reply |= ($s + .[1:])
+    | (.replies[] | select(.match == "^ci-fixer") | .reply) = [{status: "FIXES-READY"},{status: "FIXES-READY"},{status: "FIXES-READY"},{status: "FIXES-READY"},{status: "FIXES-READY"},
+        {status: "FIXES-READY", thread_gated: [{name: "threads resolved", evidence: "unresolved conversations"}]}]' \
+    "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/late.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/late.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED" and ([.calls[] | select(.label == "ci-fixer gated-check")] | length == 1 and (.[0].prompt | contains("fix the ROOT CAUSE") | not))'
+}

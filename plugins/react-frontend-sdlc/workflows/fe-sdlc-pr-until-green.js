@@ -203,8 +203,10 @@ function ciFixPrompt(state, iteration, failing, reportOnly) {
     ...(reportOnly ? ['Change no file in this dispatch: only report which of the failing checks are thread-gated.'] : []),
     `ci_fix iteration ${iteration}/${OPTS.maxFixRounds} on PR #${state.pr} (${state.url || ''}).`,
     `Failing checks reported by the sensor: ${failing.join(', ') || '(re-read with gh pr checks)'}.`,
-    'Follow your agent contract: poll `gh pr checks`, read the failure logs, fix the ROOT CAUSE in the working tree,',
-    'verify locally through the profile make map, run no git, never suppress a finding or soften a check.',
+    ...(reportOnly
+      ? ['Poll `gh pr checks` and read the failure logs. Run no git.']
+      : ['Follow your agent contract: poll `gh pr checks`, read the failure logs, fix the ROOT CAUSE in the working tree,',
+         'verify locally through the profile make map, run no git, never suppress a finding or soften a check.']),
     'A check that passes only once review threads are resolved is not yours to fix and is not BLOCKED: name it in thread_gated with the check\'s own message quoted as evidence, and when no other check is red return ALL-GREEN.',
     'Return the contract status (ALL-GREEN | FIXES-READY | SKIPPED-NO-CI | BLOCKED) with a one-paragraph summary as the structured output.',
   ].join('\n')
@@ -588,8 +590,11 @@ while (true) {
       if (awaitingResolve && (state.unresolved?.total || 0) > 0 && askedGatedHead !== state.head) {
         askedGatedHead = state.head
         const ci = await agent(ciFixPrompt(state, counters.fix, failingNow(state), true), { label: 'ci-fixer gated-check', phase: 'Fix', agentType: 'react-frontend-sdlc:ci-fixer', schema: CI_SCHEMA })
-        acceptGated(state, ci)
-        if (!failingNow(state).length) continue
+        // Anything but ALL-GREEN means work remains: nothing more is allowed.
+        if (ci?.status === 'ALL-GREEN') {
+          acceptGated(state, ci)
+          if (!failingNow(state).length) continue
+        }
       }
       return report('ESCALATED', {
         escalation: escalation(`fix budget exhausted with: ${state.next}`, 'inspect the remaining failing checks and threads by hand, then re-run'),

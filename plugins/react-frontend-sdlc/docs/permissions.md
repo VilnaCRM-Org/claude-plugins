@@ -146,9 +146,9 @@ Some listed commands reach further than their names suggest:
 
 ### What still asks
 
-A prefix rule cannot exclude a flag or a target, so a command whose prefix
-could also merge, force-push, push to the default branch, skip hooks or
-change a repository is not listed. Claude Code asks before each of these:
+A prefix rule cannot exclude a flag or a target, so a command whose normal
+use is to merge, push, skip hooks or change a repository is not listed.
+Claude Code asks before each of these:
 
 - `git commit` and `git push`;
 - `git switch`, `git checkout`, `git merge` and `git fetch`;
@@ -157,6 +157,11 @@ change a repository is not listed. Claude Code asks before each of these:
 - `gh api`, including the calls that reply to and resolve review threads;
 - the package manager;
 - the plugin's own scripts, apart from the checker above.
+
+An exact `make` entry covers the plain call. A call that wraps it in a
+variable, such as `CI_OUTPUT="$(make ci 2>&1)"` in the `code-review` skill,
+sets a variable before it or adds arguments may still ask: Claude Code's
+documentation does not say that the entry covers it.
 
 A headless session cannot answer a prompt, so there the command is denied.
 

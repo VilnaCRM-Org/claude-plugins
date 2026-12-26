@@ -82,8 +82,7 @@ unchanged re-run it reports a no-op.
 | 6 Permissions | Allowlist entries merged into `.claude/settings.json` |
 | 7 Companion skills | Optional companions under the user config dir (never the repo tree) |
 
-The allowlist written in step 6 is (shown with the `bun` form of the
-package-manager entry):
+The allowlist written in step 6 is (the two `make` entries are examples):
 
 ```json
 {
