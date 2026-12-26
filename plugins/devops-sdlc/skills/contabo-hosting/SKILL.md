@@ -109,7 +109,7 @@ N9 (Y): runbook in `skills/contabo-hosting/SKILL.md` for a stage that fails, a r
 | --- | --- | --- |
 | H1 create the Contabo account, add payment and pass the identity check | account holder | account record |
 | H2 create the Cloudflare account, add payment for object storage and enable Zero Trust | account holder | account record |
-| H3 create the state backend and its passphrase from the state runbook, put the passphrase in escrow with the key custodians, mint the bucket key and the root credentials and write them into the environment secrets | account holder | secret presence record |
+| H3 create the state backend and its passphrase from the state runbook, put the passphrase in escrow with the key custodians once H7 is done, mint the bucket key and the root credentials and write them into the environment secrets | account holder | secret presence record |
 | H4 move the name servers of both domains at the registrar and add the DNSSEC record | account holder | zone active record |
 | H5 approve the first apply in the protected environment | platform owner | environment review record |
 | H6 create the relay account and write its key into the environment secrets | maintainer | secret presence record |
