@@ -47,7 +47,7 @@ python3 lint/lint_all.py plugins/php-backend-sdlc
 # Self-tests (validators + judge engine, no network)
 python3 -m unittest discover -s tests
 
-# Tier 3 — LLM-as-judge, run by hand (needs claude CLI + creds; CI does not run it)
+# Tier 3 — LLM-as-judge (needs claude CLI + creds)
 python3 judge/run_judge.py --gate --jobs 6 --report judge-report.md
 python3 judge/run_judge.py plugins/php-backend-sdlc/skills/code-review/SKILL.md
 JUDGE_MODEL=sonnet python3 judge/run_judge.py --votes 3 --gate   # robust gate
@@ -63,7 +63,7 @@ JUDGE_MODEL=sonnet python3 judge/run_judge.py --votes 3 --gate   # robust gate
 | 1 static lint | deterministic | **blocks** (severity S1/S2/S3) |
 | 1 self-tests | deterministic | **blocks** |
 | 2 `claude plugin validate` | deterministic | blocks when the CLI is present AND authenticated; otherwise skip-with-message (on CI `claude plugin validate` is auth-gated and skips) |
-| 3 LLM-judge | non-deterministic | not run in CI; a local run with creds **blocks** only a *critical* dimension scoring ≤ 2 (`block_floor`); everything below the floor (4) is advisory |
+| 3 LLM-judge | non-deterministic | runs only with creds; **blocks** only a *critical* dimension scoring ≤ 2 (`block_floor`); everything below the floor (4) is advisory |
 
 The judge never produces a false green: with no `claude` CLI / no
 `ANTHROPIC_API_KEY` it **skips with an explicit message**, and an unjudgeable
