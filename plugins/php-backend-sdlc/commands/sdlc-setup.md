@@ -174,6 +174,11 @@ never overwritten unless the user passed `--refresh` (NFR-3).
    to refresh the entries. Without them a headless run ends `BLOCKED` at
    the finish step.
 
+   In the step-7 summary, say that commits, pushes, pull-request writes
+   and `gh api` calls will prompt (a headless run is denied there), and
+   point to "Unattended runs" in the plugin's `docs/permissions.md`. Add
+   none of the entries that section lists.
+
 7. **Diff summary** — finish by listing exactly what changed this run:
    `git status --short`, the profile diff from step 3, and the
    governance change from step 5 — reported as the script's own change

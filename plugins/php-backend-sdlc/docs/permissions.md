@@ -109,6 +109,34 @@ local file because the path is machine-specific (setup adds the file to
 so re-run `/sdlc-setup` afterwards. The gate's reviewers themselves only read
 the repository.
 
+## Unattended runs
+
+To run the loop without prompts at the commit, push and pull-request
+steps, a project may add the entries below itself. `/sdlc-setup` never
+adds them. Each also permits more than the step needs, because a prefix
+rule cannot exclude a flag or a target:
+
+| Entry | The loop needs it to | It also permits |
+| --- | --- | --- |
+| `Bash(git commit:*)` | commit fixes | `--no-verify` (skips git hooks), `--amend` |
+| `Bash(git push:*)` | push the branch | `--force`, deleting remote branches, pushing to the default branch, `--no-verify` |
+| `Bash(gh pr create:*)` | open the pull request | any base branch, labels (approval labels included) and reviewers |
+| `Bash(gh pr edit:*)` | refresh its description | changing the base branch, adding or removing labels and reviewers, on any pull request |
+| `Bash(gh api graphql:*)` | read, answer and resolve review threads | every GraphQL mutation the token allows: merging, approving, changing branch protection and other repository settings |
+
+With these entries Claude Code no longer asks before the actions in the
+last column. Protect the default branch first: require pull requests with
+approving reviews, apply the rule to administrators, and block force
+pushes and deletion. That protection, not the allowlist, then holds the
+merge boundary. It only holds if the token the session uses cannot change
+or bypass it, so give `gh` a token without repository administration
+rights. The plugin's [safety rules](../hooks/safety-core.md) still apply,
+but they guide the agent and are not an enforcement boundary.
+
+Branches, fetches and the other commands under
+[What still asks](#what-still-asks) are not covered by these entries, so a
+headless run can still stop there.
+
 ## `bypassPermissions`: Ralph-only opt-in
 
 `bypassPermissions` is NEVER a default anywhere in this plugin and
