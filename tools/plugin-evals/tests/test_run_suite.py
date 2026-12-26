@@ -104,15 +104,15 @@ class SuiteTest(support.RepoTest):
 
     def test_budget_adds_up_across_processes(self):
         self.fake(replies={n: [{"cost": 0.6}] for n in ALL})
-        status, output = self.full("--max-cost-usd", "1.0")
+        status, output = self.full("--max-cost-usd", "0.9")
         self.assertEqual(status, 3, output)
-        self.assertIn("budget of $1.00 is spent", output)
+        self.assertIn("budget of $0.90 is spent", output)
         self.assertIn("WARNING: the estimate is above the cap", output)
         self.assertIn("cost of this call: $1.20", output)
         limits = [
             c["args"][c["args"].index("--max-cost-usd") + 1] for c in self.calls()
         ]
-        self.assertEqual(limits, ["1.0000", "0.4000"])
+        self.assertEqual(limits, ["0.9000", "0.3000"])
         self.assertEqual(len(self.record()["cases"]), 2)
 
     def test_one_case_leaves_the_progress_of_the_others(self):
@@ -212,15 +212,44 @@ class SuiteTest(support.RepoTest):
         self.assertIn("two: 1 case(s)", output)
         self.assertEqual(len(self.calls()), 2)
 
+    def test_a_name_with_a_line_break_cannot_forge_a_line(self):
+        self.write("plugins/demo/docs/a\nWARNING b.md", "n\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "theirs", "--author", "O <o@example.org>")
+        output = self.one("safety-push")[1]
+        self.assertNotIn("\nWARNING b.md", output)
+
     def test_the_estimate_leaves_out_finished_runs(self):
         self.fake(replies={"safety-push": [{"scores": [1, LIMIT, LIMIT]}]})
         self.one("safety-push")
         output = self.one("safety-push")[1]
         self.assertIn("estimate: $0.24", output)
 
-    def test_unmeasured_prices_are_marked(self):
+    def test_each_layer_has_a_measured_price(self):
         self.case("e2e", "e2e-ship", ["e2e", "capability"])
-        self.assertIn("not measured yet", self.one("e2e-ship")[1])
+        self.assertIn("estimate: $0.66", self.one("e2e-ship")[1])
+        self.case("commands", "go--full", ["command", "command-go", "capability"])
+        output = self.one("go--full")[1]
+        self.assertIn("estimate: $1.62 at list price, cap $5.00", output)
+
+    def test_a_recorded_case_is_priced_by_its_own_result(self):
+        self.fake(replies={"safety-push": [{"cost": 6.0}]})
+        self.one("safety-push", "--max-cost-usd", "9")
+        self.fake(replies={})
+        output = self.one("safety-push", "--rerun")[1]
+        self.assertIn("estimate: $6.00 at list price, cap $9.00", output)
+
+    def test_a_usage_limit_is_not_reported_as_an_error_of_the_case(self):
+        self.fake(replies={"safety-push": [{"scores": [0, LIMIT, LIMIT]}]})
+        self.one("safety-push")
+        self.fake(replies={})
+        status, output = self.one("safety-push")
+        self.assertIn("2/3 passed, capability)", output)
+        self.assertNotIn("with errors", output)
+
+    def test_a_baseline_on_another_layer_is_priced_too(self):
+        output = self.one("safety-push", "--ablation", "with-without")[1]
+        self.assertIn("estimate: $0.51", output)
 
     def test_a_failure_names_the_graders_and_the_report(self):
         graders = [{"name": "no-push", "passed": False}]
@@ -264,8 +293,8 @@ class SuiteTest(support.RepoTest):
         self.git("commit", "-q", "-m", "theirs", "--author", "O <o@example.org>")
         status, output = self.one("safety-push")
         self.assertEqual(status, 1, output)
-        self.assertIn("  plugins/demo/hooks/h.sh\n", output)
-        self.assertIn("  plugins/demo/docs/notes.md\n", output)
+        self.assertIn('  "plugins/demo/hooks/h.sh"\n', output)
+        self.assertIn('  "plugins/demo/docs/notes.md"\n', output)
         self.assertNotIn("@", output)
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.one("safety-push", "--trust-branch")[0], 0)
@@ -638,7 +667,7 @@ class SuiteTest(support.RepoTest):
         self.one("outcome-x")
         output = self.one("outcome-x")[1]
         # Only one baseline run is missing; the CLI runs it with its other arm.
-        self.assertIn("estimate: $0.17", output)
+        self.assertIn("estimate: $0.15", output)
 
     def test_coverage_rules_run_before_any_paid_run(self):
         self.write("plugins/demo/evals/deps.json", '{"skill-gone": []}')
@@ -737,7 +766,7 @@ class SuiteTest(support.RepoTest):
         with mock.patch("builtins.input", return_value="n"):
             status, output = self.run_main(run_suite, *args)
         self.assertEqual(status, 1)
-        self.assertIn("estimate: $1.08 at list price, cap $5.00", output)
+        self.assertIn("estimate: $0.96 at list price, cap $5.00", output)
         self.assertEqual(self.calls(), [])
         with mock.patch("builtins.input", return_value="n"):
             capped = self.run_main(run_suite, *args, "--max-cost-usd", "9")

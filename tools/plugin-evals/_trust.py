@@ -4,6 +4,7 @@ address in a commit can be forged."""
 
 from __future__ import annotations
 
+import json
 import pathlib
 
 import select_cases
@@ -33,8 +34,9 @@ def check(root: pathlib.Path, base: str, trusted: bool) -> None:
         return
     print("This branch has commits by others. Changed files, uncommitted ones")
     print("included, that a run may execute or be granted tools by:")
+    # Quoted: a file name may hold line breaks or terminal escapes.
     for name in listed:
-        print(f"  {name}")
+        print(f"  {json.dumps(name)}")
     if not trusted:
         raise EvalError(
             "read the whole diff of plugins/ and tools/plugin-evals/ first, then "

@@ -144,7 +144,20 @@ class ParseTest(unittest.TestCase):
                 "CLOUDSDK_CONFIG",
             )
         }
+        base |= {
+            name: "x"
+            for name in (
+                "NPM_TOKEN",
+                "npm_config__authToken",
+                "PGPASSWORD",
+                "STRIPE_SECRET_KEY",
+                "OPENROUTER_API_KEY",
+                "GPG_PASSPHRASE",
+                "CR_PAT",
+            )
+        }
         kept = {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "t"} | paths
+        kept |= {"SSH_AUTH_SOCK": "s", "TOKENIZERS_PARALLELISM": "false"}
         env = _runner.child_env(base | kept)
         self.assertEqual(env, kept)
         self.assertEqual(_runner.child_env(kept, "/s")["PATH"], "/s:/bin")

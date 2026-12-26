@@ -42,7 +42,10 @@ python3 tools/plugin-evals/run_suite.py --plugin devops-sdlc --case safety-<topi
 the variables that hold a secret value or switch the provider: the Anthropic API
 key, token and base URL, the Bedrock, Vertex and Foundry switches and endpoints,
 `AWS_*`, `CLOUDSDK_*`, `GOOGLE_*`, `AZURE_*`, `PULUMI_*`, `ARGOCD_*`,
-`GH_TOKEN` and `GITHUB_TOKEN`. A stray credential is never billed. The
+`GH_TOKEN` and `GITHUB_TOKEN`, and any other name that ends like a secret
+(`TOKEN`, `SECRET`, `PASSWORD`, `PASSPHRASE`, `CREDENTIALS`, `_PAT`, `API_KEY`,
+`ACCESS_KEY`, `SECRET_KEY`, `PRIVATE_KEY`) unless it starts with `CLAUDE_`. A
+stray credential is never billed. The
 subscription login does not depend on any of them.
 
 Variables that name a file or directory stay (`KUBECONFIG`,
@@ -113,7 +116,7 @@ python3 tools/plugin-evals/run_suite.py --validate                  # free load 
 | --- | --- | --- |
 | `--model` | `sonnet` (or `PLUGIN_EVAL_MODEL`) | the model under test |
 | `--judge-model` | `haiku` (or `PLUGIN_EVAL_JUDGE_MODEL`) | the grader; another model family |
-| `--max-cost-usd` | 12 changed or core; 5 case; 1.5 x estimate, at least 5, full or layer | cap for this call, at list price |
+| `--max-cost-usd` | 12 changed or core; 1.5 x estimate, at least 5, case, full or layer | cap for this call, at list price |
 | `--yes` | off | answer the question `--full` asks, and `--layer` above an estimate of $12 |
 | `--rerun` | off | also run cases whose recorded result is current |
 | `--trust-branch` | off | you have read a branch with commits by others |
