@@ -89,9 +89,11 @@ package-manager entry):
 {
   "permissions": {
     "allow": [
-      "Bash(bmalph:*)",
-      "Bash(make:*)",
-      "Bash(bun:*)",
+      "Bash(make ci)",
+      "Bash(make lint)",
+      "Bash(bmalph init:*)",
+      "Bash(bmalph implement:*)",
+      "Bash(bmalph run --driver claude-code)",
       "Bash(docker compose exec dev:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
@@ -103,6 +105,8 @@ package-manager entry):
       "Bash(git check-ignore:*)",
       "Bash(git remote get-url:*)",
       "Bash(git add:*)",
+      "Bash(git branch --show-current)",
+      "Bash(gh auth status)",
       "Bash(gh repo view:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr list:*)",
@@ -110,28 +114,21 @@ package-manager entry):
       "Bash(gh pr diff:*)",
       "Bash(gh issue view:*)",
       "Bash(gh issue list:*)",
-      "Bash(gh issue create:*)",
       "Bash(gh label list:*)",
       "Bash(gh run list:*)",
       "Bash(gh run view:*)",
-      "Bash(gh run rerun --failed:*)",
-      "Bash(git branch --show-current)",
-      "Bash(gh auth status)"
+      "Bash(gh run rerun --failed:*)"
     ]
   }
 }
 ```
 
-These cover the container-only toolchain: `bmalph` runs the BMAD planning and
-Ralph loop (step 2 and `/fe-sdlc-implement`), Make drives every gate, the
-package manager manages dependencies, `docker compose exec dev` reaches into the
-dev container for single-test inner loops, and the `git`/`gh` entries read the
-repository and the PR, stage files, open an issue and re-run failed jobs.
-Commits, pushes and pull-request writes still ask. The
-package-manager entry is filled from the profile's
-`framework.package_manager` — the block above shows the `bun` form; on a
-`pnpm` or `npm` repo `/fe-sdlc-setup` writes `Bash(pnpm:*)` / `Bash(npm:*)`
-instead. `bypassPermissions` is a Ralph-driver opt-in only —
+The two `make` lines are an example: setup writes one exact entry for each
+mapped target, leaving out the targets that write to GitHub. The list prevents
+accidents and is no security boundary. Commits, pushes, pull-request writes,
+`gh api` and the package manager still ask; see
+[Permissions](permissions.md) for what a project may add, and protect the
+default branch. `bypassPermissions` is a Ralph-driver opt-in only —
 `/fe-sdlc-setup` never writes it and nothing in this plugin defaults to it.
 
 Step 6 also merges the review-gate checker into the git-ignored

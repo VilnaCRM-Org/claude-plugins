@@ -101,9 +101,11 @@ never overwritten unless the user passed `--refresh` (NFR-3).
    {
      "permissions": {
        "allow": [
-         "Bash(bmalph:*)",
-         "Bash(make:*)",
-         "Bash(bun:*)",
+         "Bash(make ci)",
+         "Bash(make lint)",
+         "Bash(bmalph init:*)",
+         "Bash(bmalph implement:*)",
+         "Bash(bmalph run --driver claude-code)",
          "Bash(docker compose exec dev:*)",
          "Bash(git status:*)",
          "Bash(git diff:*)",
@@ -115,6 +117,8 @@ never overwritten unless the user passed `--refresh` (NFR-3).
          "Bash(git check-ignore:*)",
          "Bash(git remote get-url:*)",
          "Bash(git add:*)",
+         "Bash(git branch --show-current)",
+         "Bash(gh auth status)",
          "Bash(gh repo view:*)",
          "Bash(gh pr view:*)",
          "Bash(gh pr list:*)",
@@ -122,43 +126,52 @@ never overwritten unless the user passed `--refresh` (NFR-3).
          "Bash(gh pr diff:*)",
          "Bash(gh issue view:*)",
          "Bash(gh issue list:*)",
-         "Bash(gh issue create:*)",
          "Bash(gh label list:*)",
          "Bash(gh run list:*)",
          "Bash(gh run view:*)",
-         "Bash(gh run rerun --failed:*)",
-         "Bash(git branch --show-current)",
-         "Bash(gh auth status)"
+         "Bash(gh run rerun --failed:*)"
        ]
      }
    }
    ```
 
+   The two `make` lines are an example. Write one exact entry,
+   `Bash(make <target>)`, for each non-null value of the profile's `make`
+   map, and never `Bash(make:*)`: `make --eval` or `make -f` would run any
+   command. Leave out `ai_review_loop`, `fr_nfr_gate` and
+   `post_review_findings` (they write to GitHub), a value that is not a
+   plain target name (letters, digits, `.`, `_`, `-`, not starting with
+   `-`) and a target that needs arguments, so that each asks.
+
+   Say this here and again in your summary:
+
+   > This list prevents accidents; it is not a security boundary. The
+   > Makefile can run any command on this machine, `docker compose exec dev`
+   > any command in the container, and `git diff`, `git log` and `git show`
+   > can write files with `--output`. Protect the default branch in any case.
+
    Merge, do not clobber: if the file exists, add only the missing
    entries to `permissions.allow` and leave every other setting intact.
-   If `permissions.allow` already holds `Bash(git:*)` or `Bash(gh:*)`
-   (or the `Bash(git *)` / `Bash(gh *)` spelling), do not rewrite it and
-   add no `git` or `gh` entry beside it: name the broad entries, say that
-   they let merges, force pushes and `gh api` writes run without asking,
-   and propose the list above as their replacement. The user decides.
+   If `permissions.allow` already holds `Bash(make:*)`, `Bash(git:*)`,
+   `Bash(gh:*)` or a package-manager entry such as `Bash(bun:*)` (or the
+   `Bash(git *)` spelling and so on), do not rewrite it and add no entry
+   for that program beside it: name the broad entry, say that it lets any
+   such command run without asking (`make --eval`, merges, force pushes,
+   `gh api` writes, any script), and propose the list above as its
+   replacement. The user decides.
 
-   Do not add `git commit`, `git push`, `git fetch`, `gh pr create`,
-   `gh pr edit`, `gh pr comment`, `gh pr merge` or `gh api`: a prefix
-   rule cannot exclude a flag or a target, so these are left for Claude
-   Code to ask about. In your summary, say that those steps will prompt
-   (a headless run is denied there) and point to "Unattended runs" in the
-   plugin's `docs/permissions.md`. Add none of the entries it lists.
-   These cover the container-only toolchain — `bmalph` drives the
-   bootstrap (step 2) and the stage-3 Ralph loop, Make drives every
-   gate, `bun` manages dependencies, `docker compose exec dev` reaches
-   into the dev container for single-test inner loops, and the `git`/`gh`
-   entries read the repository and the PR, stage files, open an issue and
-   re-run failed jobs. The package-manager entry tracks
-   `framework.package_manager`: on a repo whose profile says `pnpm` or
-   `npm`, write `Bash(pnpm:*)` / `Bash(npm:*)` instead of `Bash(bun:*)`
-   (docs/permissions.md). Document in your summary that
-   `bypassPermissions` is a Ralph-driver opt-in only — `/fe-sdlc-setup`
-   never writes it and nothing in this plugin defaults to it.
+   Do not add `gh issue create`, `gh issue edit`, `git commit`,
+   `git push`, `git fetch`, `gh pr create`, `gh pr edit`, `gh pr comment`,
+   `gh pr merge`, `gh api` or a package-manager entry: a prefix rule cannot
+   exclude a flag or a target, so these are left for Claude Code to ask
+   about. In your summary, say that those steps will prompt (a headless
+   run is denied there) and point to "Unattended runs" in the plugin's
+   `docs/permissions.md`. Add none of the entries that section lists.
+
+   `bmalph` drives the bootstrap (step 2) and the stage-3 Ralph loop.
+   Document in your summary that `bypassPermissions` is a Ralph-driver
+   opt-in only — `/fe-sdlc-setup` never writes it and nothing in this
+   plugin defaults to it.
 
    The review gate's finish step also runs the bundled checker. Allow
    exactly that script, and nothing broader than it, in the git-ignored

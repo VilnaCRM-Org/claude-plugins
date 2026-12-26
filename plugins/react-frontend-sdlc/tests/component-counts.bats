@@ -294,13 +294,14 @@ assert_frontmatter_keys() {
   grep -q 'Changelog entries for 0.2.0 to 0.5.0 were not recorded' "$PLUGIN_ROOT/docs/release-process.md"
 }
 
-@test "fe-sdlc-setup: the allowlist leaves pushes, merges and API calls to a prompt" {
-  local root="$BATS_TEST_DIRNAME/.." f first="" block
-  for f in commands/fe-sdlc-setup.md docs/permissions.md docs/setup-walkthrough.md; do
-    block="$(awk '/"Bash\(bmalph:\*\)"/{p=1} p&&/\]/{exit} p{gsub(/^[ \t]+/,""); print}' "$root/$f")"
-    [ -n "$block" ]
-    ! grep -qE 'Bash\((\*|git:|gh:|git commit|git fetch|gh pr create|gh pr edit|git push|git merge[: )]|git merge:|gh pr merge|gh api|gh repo (edit|delete)|gh secret|gh release)' <<<"$block"
-    [ -z "$first" ] && first="$block"
-    [ "$block" = "$first" ]
+@test "fe-sdlc-setup: allowlist is narrow and the same in the command and docs" {
+  local root="$BATS_TEST_DIRNAME/.." f want got
+  want="$(grep -E '^ +"Bash\(' "$root/commands/fe-sdlc-setup.md" | grep -v python3 | tr -d ' ,')"
+  [ -n "$want" ]
+  for f in docs/permissions.md docs/setup-walkthrough.md; do
+    got="$(grep -E '^ +"Bash\(' "$root/$f" | grep -v python3 | tr -d ' ,')"
+    [ "$got" = "$want" ]
   done
+  run grep -E 'Bash\((make|git|gh|bun|pnpm|npm|bmalph)(:| )?\*|git(commit|push|merge|pull|fetch|config)[:)]|gh(api|issuecreate|issueedit|prmerge|prcreate|predit|prcomment|secret|release|workflow)' <<<"$want"
+  [ "$status" -eq 1 ]
 }
