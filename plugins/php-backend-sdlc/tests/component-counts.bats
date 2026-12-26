@@ -224,6 +224,21 @@ assert_frontmatter_keys() {
 
 # The setup command writes one narrow allow entry for the review-gate
 # checker, so a headless finish step is not BLOCKED on a permission prompt.
+# Prefix rules cannot exclude flags, so no entry may cover a merge, a push,
+# a hook bypass or a gh api write.
+@test "sdlc-setup: allowlist is narrow and the same in the command and docs" {
+  local f want got
+  want="$(grep -E '^ +"Bash\(' "$PLUGIN_ROOT/commands/sdlc-setup.md" |
+    grep -v python3 | tr -d ' ,')"
+  [ -n "$want" ]
+  for f in docs/permissions.md docs/setup-walkthrough.md; do
+    got="$(grep -E '^ +"Bash\(' "$PLUGIN_ROOT/$f" | grep -v python3 | tr -d ' ,')"
+    [ "$got" = "$want" ]
+  done
+  run grep -E 'Bash\((git|gh)(:| )\*|git(commit|push|merge|pull|fetch|config)[:)]|gh(api|prmerge|prcreate|predit|prcomment|secret|release|workflow)' <<<"$want"
+  [ "$status" -eq 1 ]
+}
+
 @test "sdlc-setup: allowlist carries a narrow review_gate_check.py entry, no blanket python3" {
   local cmd="$PLUGIN_ROOT/commands/sdlc-setup.md"
   grep -qF 'Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)' "$cmd"
