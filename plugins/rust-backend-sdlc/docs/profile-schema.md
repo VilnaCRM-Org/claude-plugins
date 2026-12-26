@@ -285,7 +285,7 @@ Five keys are user-owned and keep a valid existing value on `--refresh`; every o
 - First run (no profile): the generator writes the file and prints `WROTE: .claude/rust-sdlc.yml`.
 - Profile present, no `--refresh`: the generator compares the file with exactly what `--refresh` would write (detection plus the preserve rules) and prints `UNCHANGED: .claude/rust-sdlc.yml` or `DIFF: .claude/rust-sdlc.yml (kept; re-run with --refresh to apply)` followed by a unified diff; the file is kept. A legitimate hand flip of a preserve key therefore never produces a `DIFF:`.
 - Profile present, no `--refresh`, explicit `--run-in-container true|false`: only `capabilities.run_in_container` is rewritten (atomically) and the generator prints `UPDATED: .claude/rust-sdlc.yml (capabilities.run_in_container=<v>)`, or `UNCHANGED:` when the file already holds that value; any other difference is still reported as `DIFF:` and kept.
-- `--refresh`: the generator writes the re-detected profile under the preserve rules and prints `WROTE:` or `UNCHANGED:`. `--stdout` prints the YAML and writes nothing.
+- `--refresh`: the generator writes the re-detected profile under the preserve rules and prints `WROTE:`, followed by the unified diff when it changed an existing profile, or `UNCHANGED:`. `--stdout` prints the YAML and writes nothing.
 
 ## Detection sources and cited files
 
