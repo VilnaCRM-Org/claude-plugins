@@ -8,12 +8,10 @@ name: Security-Audit Validation
 
 on:
   pull_request:
-  push:
-    branches: [main]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -29,58 +27,9 @@ env:
   UV_EXCLUDE_NEWER: '2026-12-20T00:00:00Z'
 
 jobs:
-  ruff:
-    name: Ruff
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - name: Install uv (pinned)
-        run: |
-          pipx install uv==0.9.21
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Ruff lint
-        run: uvx ruff@0.15.6 check $ALL
-      - name: Ruff format check
-        run: uvx ruff@0.15.6 format --check $ALL
-
-  ty:
-    name: Ty
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - name: Install uv (pinned)
-        run: |
-          pipx install uv==0.9.21
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Ty type check
-        run: |
-          uvx ty@0.0.21 check $SRC \
-            --extra-search-path tools/security-audit-validation \
-            --extra-search-path tools/security-audit-validation/judge
-
-  maintainability:
-    name: Maintainability
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - name: Install uv (pinned)
-        run: |
-          pipx install uv==0.9.21
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Xenon complexity gate (max block B, module B, average A)
-        run: uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $SRC
-
-  security:
-    name: Security (bandit)
+  # One job for the short checks, one step each; every step runs after a failure.
+  checks:
+    name: Security-audit Python checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -93,20 +42,23 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Bandit security scan
         run: python3 tools/ci/bandit_scan.py $ALL
-
-  coverage:
-    name: Coverage
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - name: Install uv (pinned)
+      - name: Ruff lint
+        if: ${{ !cancelled() }}
+        run: uvx ruff@0.15.6 check $ALL
+      - name: Ruff format check
+        if: ${{ !cancelled() }}
+        run: uvx ruff@0.15.6 format --check $ALL
+      - name: Ty type check
+        if: ${{ !cancelled() }}
         run: |
-          pipx install uv==0.9.21
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          uvx ty@0.0.21 check $SRC \
+            --extra-search-path tools/security-audit-validation \
+            --extra-search-path tools/security-audit-validation/judge
+      - name: Xenon complexity gate (max block B, module B, average A)
+        if: ${{ !cancelled() }}
+        run: uvx xenon@0.9.3 --max-absolute B --max-modules B --max-average A $SRC
       - name: Coverage (unittest, fail under 100%)
+        if: ${{ !cancelled() }}
         run: |
           uvx coverage@7.6.7 run --source=tools/security-audit-validation \
             --omit='*/tests/*' \
