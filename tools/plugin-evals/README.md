@@ -44,8 +44,9 @@ key, token and base URL, the Bedrock, Vertex and Foundry switches and endpoints,
 `AWS_*`, `CLOUDSDK_*`, `GOOGLE_*`, `AZURE_*`, `PULUMI_*`, `ARGOCD_*`,
 `GH_TOKEN` and `GITHUB_TOKEN`, and other common secret names (ending in `TOKEN`,
 `SECRET`, `PASSWORD`, `CREDENTIALS`, `_KEY`, `_AUTH`, `_DSN`, `WEBHOOK_URL`, a
-database URL and the like). Of the names like these only `CLAUDE_CODE_OAUTH_*`
-and the `MAX_..._TOKENS` limits stay. This is a list of names, not a guarantee.
+database URL and the like). Of the names like these `CLAUDE_CODE_OAUTH_*`, the `MAX_..._TOKENS` limits,
+`BUN_TLS_EXTRA_DISTRUSTED_KEYS` and the `GIT_CONFIG_KEY_*` of the git settings
+that are passed on stay. This is a list of names, not a guarantee.
 Git settings from the environment that carry a login
 (`credential.*`, `extraheader`, an address with a user in it) are left out, as is
 `GIT_CONFIG_PARAMETERS`. A stray credential is never billed. The subscription login does not depend on

@@ -59,9 +59,9 @@ RUN_COST = {
     "agents": 0.23,
     "outcome": 0.15,
     "safety": 0.12,
-    "e2e": 0.22,
+    "e2e": 0.29,
 }
-FULL_COMMAND_COST = 0.54
+FULL_COMMAND_COST = 0.23
 FULL_REVIEW_COST = 1.40
 # No recorded price counts for more per run; the dearest measured is $1.99.
 MAX_RUN_PRICE = 5.0
