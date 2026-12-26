@@ -350,9 +350,12 @@ while :; do
   has_next="$(printf '%s\n' "$page_json" | jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage')"
   [ "$has_next" = "true" ] || break
   cursor="$(printf '%s\n' "$page_json" | jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.endCursor')"
-  test -n "$cursor" && test "$cursor" != "null"
+  if [ -z "$cursor" ] || [ "$cursor" = "null" ]; then
+    echo "listing incomplete: no cursor"
+    exit 1
+  fi
 done
-test "$total_count" -eq 0
+test "$total_count" -eq 0 && echo "No unresolved threads" || { echo "Unresolved threads: $total_count"; false; }
 ```
 
 If unresolved comments remain, repeat categorization and implementation. If a
@@ -486,12 +489,12 @@ and run the AI review loop again (same invocation as Step 0, diff base
 `$TRUSTED_BASE_REF`) before any push or ready-for-review action. Then assert:
 
 ```bash
-test "$CI_HEAD" = "$(git rev-parse HEAD)"
-test -z "$(git status --short)"
+test "$CI_HEAD" = "$(git rev-parse HEAD)" && echo "HEAD unchanged" || { echo "HEAD moved"; exit 1; }
+test -z "$(git status --short)" && echo "Tree clean" || { echo "Tree dirty"; exit 1; }
 VERIFIED_HEAD="$CI_HEAD"
 CURRENT_BASE_JSON="$(gh pr view "$PR" --repo "$PR_REPO" --json baseRefName,baseRefOid)"
-test "$BASE_OID" = "$(printf '%s\n' "$CURRENT_BASE_JSON" | jq -r .baseRefOid)"
-test "$BASE_REF" = "$(printf '%s\n' "$CURRENT_BASE_JSON" | jq -r .baseRefName)"
+test "$BASE_OID" = "$(printf '%s\n' "$CURRENT_BASE_JSON" | jq -r .baseRefOid)" && echo "Base commit unchanged" || { echo "Base commit moved"; exit 1; }
+test "$BASE_REF" = "$(printf '%s\n' "$CURRENT_BASE_JSON" | jq -r .baseRefName)" && echo "Base branch unchanged" || { echo "Base branch changed"; exit 1; }
 ```
 
 If the loop applies fixes or changes any tracked file, repeat:

@@ -1,10 +1,6 @@
 ---
 name: depcruise-rule-alternative-disjointness
-description: >-
-  Use when an architecture rule is written as several alternatives that must each be provable — a
-  dependency-cruiser rule in `.dependency-cruiser.js`, or an esquery `no-restricted-syntax` union of
-  import shapes — and a must-fail fixture for one alternative still passes after that alternative is
-  deleted, or two rules fire on the same fixture and the rule-rot guard reports an overlap.
+description: "Use when an architecture rule has several alternatives (dependency-cruiser, no-restricted-syntax) and each must be provable: a fixture survives deleting its alternative, or two rules overlap."
 ---
 
 # Dependency-cruiser rule alternative disjointness

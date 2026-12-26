@@ -1,6 +1,6 @@
 ---
 name: figma-design-check
-description: Verify a planned or completed UI change against the Figma design via the Figma MCP before writing or editing component, layout, color, spacing, typography, sizing, or interaction-state code. Use when building or changing any visual surface and a Figma reference exists. Gated by capabilities.figma — skip with a capability-absent note when it is false.
+description: "Use when writing or changing UI (layout, color, spacing, type, states) that has a Figma design: compare code against it through Figma MCP."
 ---
 
 # Figma Design Check

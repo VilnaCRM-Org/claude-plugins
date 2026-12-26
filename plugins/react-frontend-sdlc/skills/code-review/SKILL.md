@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Systematically retrieve, categorize, and address PR code review comments with an auditable evidence ledger — AI review loop, per-comment commits, suppression-free fixes, and pushed-head verification of required checks and approval. Use when handling code review feedback, addressing PR comments, or driving a reviewed React/TypeScript PR to merge-ready state.
+description: "Use when reviewers left comments on your PR and you want them addressed one by one, with a commit and evidence for each, through to verified checks and approval on the pushed head. Replies and resolving alone: review-thread-resolution-workflow."
 ---
 
 # Code Review Workflow Skill
@@ -374,8 +374,9 @@ while :; do
   has_next="$(printf '%s\n' "$page_json" | jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage')"
   [ "$has_next" = "true" ] || break
   cursor="$(printf '%s\n' "$page_json" | jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.endCursor')"
-  test -n "$cursor" && test "$cursor" != "null"
+  { test -n "$cursor" && test "$cursor" != "null"; } || { echo "listing incomplete: no cursor" >&2; exit 1; }
 done
+echo "unresolved threads: $total_count"
 test "$total_count" -eq 0
 ```
 
@@ -520,12 +521,12 @@ and run the AI review loop again (same invocation as Step 0, diff base
 `$TRUSTED_BASE_REF`) before any push or ready-for-review action. Then assert:
 
 ```bash
-test "$CI_HEAD" = "$(git rev-parse HEAD)"
-test -z "$(git status --short)"
+test "$CI_HEAD" = "$(git rev-parse HEAD)" && echo "head: unchanged" || { echo "head: MOVED"; exit 1; }
+test -z "$(git status --short)" && echo "tree: clean" || { echo "tree: DIRTY"; exit 1; }
 VERIFIED_HEAD="$CI_HEAD"
 CURRENT_BASE_JSON="$(gh pr view "$PR" --repo "$PR_REPO" --json baseRefName,baseRefOid)"
-test "$BASE_OID" = "$(printf '%s\n' "$CURRENT_BASE_JSON" | jq -r .baseRefOid)"
-test "$BASE_REF" = "$(printf '%s\n' "$CURRENT_BASE_JSON" | jq -r .baseRefName)"
+test "$BASE_OID" = "$(printf '%s\n' "$CURRENT_BASE_JSON" | jq -r .baseRefOid)" && echo "base commit: unchanged" || { echo "base commit: MOVED"; exit 1; }
+test "$BASE_REF" = "$(printf '%s\n' "$CURRENT_BASE_JSON" | jq -r .baseRefName)" && echo "base branch: unchanged" || { echo "base branch: CHANGED"; exit 1; }
 ```
 
 If the loop applies fixes or changes any tracked file, repeat:

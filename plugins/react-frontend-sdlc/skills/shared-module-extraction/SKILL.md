@@ -1,9 +1,6 @@
 ---
 name: shared-module-extraction
-description: >-
-  Use when a duplication gate flags cloned component code — a jscpd failure, a qlty `similar-code`
-  comment, or two components differing only in a path, a viewBox, or a stroke width — and the fix is
-  to extract the block into a shared internals module that several components already render.
+description: Use when jscpd or similar-code flags near-copy components and the shared markup should be extracted once. Load first, before reading the components.
 ---
 
 # Shared module extraction

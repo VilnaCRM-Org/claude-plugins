@@ -1,6 +1,6 @@
 ---
 name: observability-instrumentation
-description: Add type-safe business metrics for domain events to a PHP backend — emitted as AWS EMF (Embedded Metric Format) when `capabilities.observability_emf` is true, or through a generic metrics emitter otherwise. Use when implementing new endpoints, adding command handlers or domain events, or instrumenting business events for dashboards and KPIs.
+description: "Use when a PHP backend has to report what happens in the business: counting domain events, KPIs, product analytics, figures for dashboards, or instrumenting new endpoints and command handlers. Load this before proposing code: metrics are typed classes emitted by domain event subscribers, never calls inside command handlers, in EMF or the project's own metrics backend."
 ---
 
 # Business Metrics Instrumentation

@@ -1,11 +1,6 @@
 ---
 name: github-actions-workflow-authoring
-description: >-
-  Use when a GitHub Actions workflow carries an `on.pull_request.paths` or `on.push.paths` filter
-  and the gate can skip itself — a required check reporting success with zero jobs executed, review
-  feedback that the filter omits the workflow's own build inputs, a path entry left pointing at a
-  renamed script so it matches nothing, or a `Dockerfile`, compose file, `Makefile`, or lockfile
-  change that should have re-run a gated workflow and did not.
+description: "Use when writing or fixing workflow trigger filters: a check reports without having run anything, or a change that should have started a workflow did not."
 ---
 
 # GitHub Actions paths-gate authoring

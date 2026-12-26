@@ -1,6 +1,6 @@
 ---
 name: frontend-component-development
-description: Build or change React components, hooks, forms, and feature UI through the profile — reusable components carry the configured prefix, styling uses the configured UI library (MUI v7 + Emotion) and theme tokens, selectors stay semantic (no data-testid), and accessibility is non-negotiable. Use when building or changing a React component, hook, form, or feature view, when adding shared UI, or when wiring presentation to state, routing, i18n, or DI.
+description: "Use when asked to build or change a React component, form, hook or screen. Load first, before searching the code: the project's MUI, theme, i18n, DI and a11y rules."
 ---
 
 # Frontend Component Development Skill

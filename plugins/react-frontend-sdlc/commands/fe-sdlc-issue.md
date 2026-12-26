@@ -1,5 +1,5 @@
 ---
-description: "Turn a task description into a labeled GitHub issue (label react-frontend-sdlc) with testable, QA-observable acceptance criteria; dedup-search the repo first so a cross-session resume never opens a duplicate"
+description: "Turn a task description into a labeled GitHub issue with testable acceptance criteria, without duplicating one"
 argument-hint: "[task-description]"
 ---
 

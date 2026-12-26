@@ -1,6 +1,6 @@
 ---
 name: query-performance-analysis
-description: Detect N+1 queries, analyze slow queries with the engine-native plan tool (MySQL/MariaDB EXPLAIN or MongoDB explain()), identify missing indexes, and create safe online index migrations, branching on the profile's persistence.engine. Use when optimizing query performance, preventing performance regressions, or debugging slow endpoints. Complements database-migrations, which covers index creation syntax.
+description: "Use when facing a slow PHP endpoint or database query, too many queries per request (N+1), a missing or unused index, or a performance regression on MySQL, MariaDB, PostgreSQL or MongoDB. Load it before naming a cause or a fix: it measures first (EXPLAIN or explain()), applies the fix that matches the mapper and adds indexes in a way that is safe in production. Caching results belongs to cache-management."
 ---
 
 # Query Performance Analysis & Index Management

@@ -1,5 +1,5 @@
 ---
-description: "Review implemented frontend changes: applicability triage over every shipped skill (19 process skills + 67 technique skills), multi-lens quality + FR/NFR review with a MANDATORY accessibility gate, looping until zero new findings and a clean a11y verdict"
+description: "Review implemented frontend changes with every applicable skill and a mandatory accessibility gate"
 argument-hint: "[slug | PR-URL]"
 allowed-tools: ["Bash", "Read", "Glob", "Grep", "Task"]
 ---

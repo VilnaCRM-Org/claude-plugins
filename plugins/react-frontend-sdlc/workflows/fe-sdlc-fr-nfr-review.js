@@ -1,9 +1,9 @@
 export const meta = {
   name: 'fe-sdlc-fr-nfr-review',
   description:
-    'The BMAD FR/NFR review gate as a bounded loop, mandatory for every pull request: resolve the requirement sources (the specs/<slug>/ bundle when the feature was BMAD-planned, else the PR description and its linked issues, plus the baseline NFR catalog), run fr-nfr-reviewer (exactly one real gate run per iteration, which posts the BMAD FR/NFR Review Gate commit status) to build the per-requirement matrix, hand every new finding to react-implementer as a root-cause fix, and repeat until the gate reports zero new findings with verdict PASS — a change with no traceable requirement source, or a gate that could not run, escalates; it is never skipped or passed with a report',
+    'Bounded BMAD FR/NFR review gate loop, mandatory for every pull request.',
   whenToUse:
-    'After implementation and the review panel, and on every PR head before it may be called finished (fe-sdlc-pr-until-green runs it on its GATE verdict). Give it the slug when a BMAD bundle exists (or let it locate the bundle whose stories name the changed files), and optionally --pr <n>, --head <sha> (the PR head the local checkout must match), --base <ref> and --summary "<one line>". Without a spec bundle the PR description and linked issues are the requirement source; without either it escalates.',
+    'After implementation, on every PR head before it is called finished.',
   phases: [
     { title: 'Scope', detail: 'profile, diff base, changed files, requirement sources (spec bundle, PR, linked issues)' },
     { title: 'Gate', detail: 'fr-nfr-reviewer: one gate run + requirement matrix' },

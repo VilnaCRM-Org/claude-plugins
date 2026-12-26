@@ -28,7 +28,7 @@ user: /sdlc "task text"
         │     └─[no reviewer app]── ai-review-loop.sh findings as source
         ├─ review gate (six isolated reviewers, php-implementer fixes) <=5 rounds per PR
         │     └─ review_gate_check.py check --head HEAD ──► BLOCKED on exit 1 (after its
-        │           rounds) or, at once at the current round, on exit 2 of an existing record
+        │           rounds) or, at once at the current round, on any exit but 0/1, existing record
         └─ exit: SUCCESS run report (issue, specs, PR, gate table linked)
 ```
 

@@ -1,11 +1,6 @@
 ---
 name: codeql-cache-corruption
-description: >-
-  Use when a CodeQL analysis step fails with "Invalid checksum for page N of the compressed relation
-  ... The database is corrupt and should be re-created", when one branch reddens the
-  security-testing workflow identically on every re-run while other branches stay green, or when
-  reviewing an actions/cache step that caches a CodeQL database directory behind a restore-keys
-  prefix.
+description: "Use when CodeQL fails with a database integrity error that re-running does not clear, or when reviewing an actions cache step for CodeQL databases."
 ---
 
 # CodeQL cache corruption

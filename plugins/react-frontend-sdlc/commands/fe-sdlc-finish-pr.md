@@ -1,5 +1,5 @@
 ---
-description: "Create or update the PR, then drive the CI-fix, mandatory BMAD FR/NFR gate and comment-resolution loops until checks and the FR/NFR gate are green on the head and zero AI review comments remain unresolved, then pass the six-reviewer review gate before reporting the PR finished"
+description: "Create or update the PR and drive CI, the FR/NFR gate, review comments and the six-reviewer gate until all pass"
 argument-hint: "[slug | PR-URL]"
 ---
 
@@ -87,7 +87,9 @@ other missing external capability degrades with a report instead of failing
    (governance-protected), never softening a workflow. The agent runs NO
    git and returns exactly one of its four contract statuses
    (`ALL-GREEN | FIXES-READY | SKIPPED-NO-CI | BLOCKED`); handle each
-   with a bounded outcome:
+   with a bounded outcome. A required check that passes only once review
+   threads are resolved is not a red check for this loop: do not dispatch
+   `ci-fixer` for it alone; it is confirmed green after step 4 resolves.
 
    - `ALL-GREEN` — nothing to fix; the CI half of the exit condition is
      satisfied. Leave counter A as-is and continue to step 3.
@@ -158,12 +160,22 @@ other missing external capability degrades with a report instead of failing
    ```
 
    For every unresolved thread the agent applies a working-tree code fix
-   OR posts a reasoned reply (via `gh`) — never a silent dismissal — then
-   marks the thread resolved. The agent runs NO git: code fixes land in
+   OR posts a reasoned reply (via `gh`) — never a silent dismissal. A thread with a fix is resolved only on the pushed green head; a declined or answered thread, where nothing was changed, is resolved right after the reply.
+   The next pass of this same loop resolves a fixed thread. The agent runs NO git: code fixes land in
    the working tree and its report flags `push required: yes`. When it
    returns with `push required: yes`, THE COMMAND commits the code fixes
    and pushes (replies are already posted by the agent via `gh` and need
-   no push), then re-fetches. One command-owned
+   no push), then polls `gh pr checks <n>` until none is
+   pending, for at most 540 s (red checks go to the step-2 loop), and
+   re-dispatches, which re-fetches and resolves. Checks still pending
+   after that are another such pass: at most 6 per head, then escalate. One
+   exception: a required check that passes only once review threads are
+   resolved is not waited for or sent to `ci-fixer` — with every other
+   check green, the agent resolves and that check is then confirmed green.
+   A dispatch that
+   only resolves threads whose fix is already pushed, or finds their checks
+   still pending, spends no iteration.
+   One command-owned
    resolve-commit-push-refetch cycle is one iteration of counter B
    (`comment_resolution iteration <b>/5`). Loop until the script reports
    zero unresolved threads (degraded source: the agent reports
@@ -237,7 +249,7 @@ other missing external capability degrades with a report instead of failing
    it to the PR body as below and spend no round.
    A check that fails only because the record was transcribed wrongly is corrected (Corrections in the record format) and run again: no round is spent.
    A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push.
-   On exit 2 while a record file exists for the head, stop as the exit 2 rule
+   On any checker exit code other than 0 and 1 while a record file exists for the head, stop as the exit 2 rule
    below says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter.
    The 5-round cap applies only when no passing record exists for the head, and only to starting a round.
    With no record for the head, run the [review-gate skill](../skills/review-gate/SKILL.md)
@@ -260,14 +272,12 @@ other missing external capability degrades with a report instead of failing
      script (`render --record ... --head "$(git rev-parse HEAD)"`) and write it
      as a `## Review gate` section of the PR description (`gh pr edit`). Only now
      is the PR finished.
-   - Exit 2 on an existing record, other than a transcription error — BLOCKED
+   - Any checker exit code other than 0 and 1 on an existing record, other than a transcription error — BLOCKED
      at the current round: no fix task, reviewer re-run or new round.
      `blocking_finding` is the checker's single `REVIEW_GATE_ERROR` line; a
      human repairs the cause it names and runs the gate again, and the record
-     is never edited to pass. The exit 2 of the reuse check above while no
-     record exists for the head only means no passing record: the round starts
-     normally.
-     An exit code other than 0, 1 and 2 is handled like exit 2; without a `REVIEW_GATE_ERROR` line, name the exit code.
+     is never edited to pass. Only exit 2 of the reuse check while no record exists for the head means no passing record: the round starts. Any other code apart from 0 and 1 stops at once; the next action is to make the check command run.
+     Without a `REVIEW_GATE_ERROR` line (the checker crashed or did not start), name the exit code; the next action is to make the check command run.
    - Exit 1 — BLOCKED for this head. On exit 1, first close what needs no code change (a verified or owner-accepted condition gets `resolved` and `evidence`) and check again: exit 0 then passes with no push.
      Still exit 1: an entry that is missing, or that fails only because the reviewer's own reply breaks the record format, the reviewer could not run or an owner decision was missing that is recorded now, with nothing to fix in the code, has that reviewer run again on the same head in full mode as the next round, with no fix and no push (with findings or open conditions too, the push comes first and that reviewer runs again on the new head in full mode).
      Otherwise, below round 5, route the findings, push,
@@ -296,12 +306,12 @@ other missing external capability degrades with a report instead of failing
      `full` mode, except in the first round after a rejected record (every reviewer `full`). An
      exhausted counter, or a gate that ends `## Review Gate: BLOCKED`,
      escalates with only the `REVIEW_GATE_FAIL` lines, the checker's single
-     `REVIEW_GATE_ERROR` line on exit 2 and finding ids — the gate is never
+     `REVIEW_GATE_ERROR` line on any checker exit code other than 0 and 1 and finding ids — the gate is never
      skipped, its record is never edited to pass and security finding text
      never leaves the local record.
 
    Always print: PR URL, checks state, FR/NFR gate state, review gate state
-   with the rendered table (a failing check has none; after an exit 2 stop, the
+   with the rendered table (a failing check has none; after an error-exit stop, the
    `REVIEW_GATE_ERROR` line instead), unresolved count, counters used (`A <a>/5`,
    `B <b>/5`, `C <c>/3`, `D <d>/5`), degrade notes.
 
@@ -340,7 +350,7 @@ reached (`A 0/5, B 0/5, C 0/3, D 0/5` for a pre-loop step-1/step-2 block):
 stage: finish-pr         iteration: A <a>/5, B <b>/5, C <c>/3, D <d>/5
 exit_condition: CI green + BMAD FR/NFR Review Gate green on the head + 0 unresolved AI review comments + review gate PASS on the head
 status: NOT MET
-blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>", OR "review gate BLOCKED — <failing roles>", OR on review gate exit 2 the single REVIEW_GATE_ERROR line>
+blocking_finding: <cause — which loop breached + first unresolved item, OR "PR <state>/create-failure", OR "ci-fixer BLOCKED — <reason>", OR "FR/NFR gate escalated — <reason>", OR "review gate BLOCKED — <failing roles>", OR on a review gate check exit other than 0 and 1 the single REVIEW_GATE_ERROR line>
 iteration_log: <one line per iteration, all four counters>
 recommended_action: <human next step>
 === END ===

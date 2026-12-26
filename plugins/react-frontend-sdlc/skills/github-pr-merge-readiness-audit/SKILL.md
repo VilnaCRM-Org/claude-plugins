@@ -1,10 +1,6 @@
 ---
 name: github-pr-merge-readiness-audit
-description: >-
-  Use when deciding whether one or several open pull requests can merge — a PR shows green checks
-  but will not merge, an AI reviewer approval was dismissed after a merge commit, an approval sits
-  on a stale head SHA, `mergeStateStatus` reports BLOCKED, commitlint failed on a title, or a batch
-  of PRs needs ordering by what actually blocks each one.
+description: "Use when asked whether one or several PRs can merge: green but BLOCKED, dismissed or stale-head approvals, commitlint on the title, or ordering a batch by what blocks each."
 ---
 
 # GitHub PR merge readiness audit
@@ -71,7 +67,7 @@ five independently; a green checks page hides four of them.
 | Approval dismissed after merge | Push a real commit, then re-request the review             |
 | Approval on a stale SHA        | Re-request the review against the current head             |
 | Stale `CHANGES_REQUESTED`      | Have the reviewer re-review the current head               |
-| commitlint failed              | Reword to `type(#issue): subject` on the title and commits |
+| commitlint failed              | Reword the title; a person decides about pushed commits    |
 | Cancelled then passing check   | Read the later attempt; the cancelled one is not a failure |
 | CODEOWNERS approval missing    | Request review from the owner of the touched path          |
 | Open review threads            | Resolve each with a fix or a reasoned reply                |

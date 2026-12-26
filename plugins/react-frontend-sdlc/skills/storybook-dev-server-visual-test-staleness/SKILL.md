@@ -1,11 +1,6 @@
 ---
 name: storybook-dev-server-visual-test-staleness
-description: >-
-  Use when a committed Playwright screenshot baseline shows an outdated render — wrong language, old
-  design, a state the component no longer produces — while the visual suite still reports green, or
-  when regenerating snapshots does not rewrite a baseline that is obviously wrong. Applies to
-  toHaveScreenshot against a Storybook or app dev server with hot module replacement, and to any
-  visual config carrying a maxDiffPixelRatio or maxDiffPixels tolerance.
+description: Use when screenshot tests stay green although a baseline shows an old render, updating snapshots does not rewrite it, or reviewing diff tolerance and hot-reload servers.
 ---
 
 # Stale visual baselines from a dev server

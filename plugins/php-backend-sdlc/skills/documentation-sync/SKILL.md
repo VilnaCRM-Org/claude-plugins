@@ -1,6 +1,6 @@
 ---
 name: documentation-sync
-description: Keep project documentation in sync with code changes. Use when implementing features, modifying APIs, changing architecture, adding configuration, updating security, or making any change that affects user-facing or developer-facing documentation. Not for building an initial documentation suite from scratch (that is the documentation-creation skill).
+description: "Use when keeping a PHP project's existing documentation true after a change to REST or GraphQL endpoints, database fields, domain terms, environment variables and settings, authentication, tests, performance, operations, setup or releases. Load it whenever docs have to follow code: it maps each kind of change to the page that owns it and what that page must contain. A documentation set that does not exist yet belongs to documentation-creation."
 ---
 
 # Documentation Synchronization Skill

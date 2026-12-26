@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: Capture the modular (bulletproof-react) frontend architecture - module/feature layering, the Component -> Hook -> Repository -> API flow, dependency-cruiser import boundaries, and path-alias conventions. Use when placing a feature, component, hook, store, or repository, deciding which layer a file belongs to, or fixing a dependency-cruiser layer/import violation.
+description: Use when deciding where a feature, component, hook, store or repository belongs, how layers may call each other, path aliases, or fixing a dependency-cruiser boundary violation.
 ---
 
 # Architecture
