@@ -1,6 +1,6 @@
 ---
 name: environment-lifecycle
-description: "Use when someone wants to spin up, reset, tear down or decommission an environment, clean up leftover clusters or namespaces, onboard a service to the platform repository, or upgrade a repository template. Load it before answering: what may be deleted, and by whom, is fixed here. Use local-stack for the stack targets, k8s-qa for runtime gates and gitops-platform for platform changes."
+description: "Use when someone wants to set up, reset, tear down or decommission an environment, clean up leftover clusters or namespaces, onboard a service to the platform repository, or upgrade a repository template. Load it before answering: what may be deleted, and by whom, is fixed here. NOT for proving behaviour in a running cluster (use k8s-qa), the stack targets (use local-stack) or platform changes (use gitops-platform)."
 ---
 
 # Environment Lifecycle

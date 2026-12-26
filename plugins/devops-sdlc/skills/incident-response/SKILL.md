@@ -19,7 +19,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 
 ## Applicability gate
 
-Apply when the task is an active outage, alert, failed rollout or credential incident. Otherwise record `SKIPPED` with the unmatched trigger. Telemetry design goes to `observability`, routes and the kill workflow to `alert-path`, and a planned revert of a release to `gitops-promotion`.
+Apply when the task is an active outage, errors or slowness that users notice, crashing pods, a firing alert, a stuck or failed rollout or a credential incident. Otherwise record `SKIPPED` with the unmatched trigger. Telemetry design goes to `observability`, routes and the kill workflow to `alert-path`, and a planned revert of a release to `gitops-promotion`.
 Every skill receives a verdict; there is no silent skip. Missing tool, endpoint, kubeconfig or authorization is `BLOCKED` with the prerequisite named.
 
 ## What the agent never does
