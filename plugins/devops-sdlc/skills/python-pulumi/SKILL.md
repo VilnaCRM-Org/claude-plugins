@@ -1,6 +1,6 @@
 ---
 name: python-pulumi
-description: "Use when a Python Pulumi program, its tests, its policy pack or its offline validation changes, or when a preview artifact must be read. Pulumi (Python) is the only infrastructure engine. Use contabo-hosting for the hosting program and security-iam for the provider scope."
+description: "Use when Python Pulumi code is written, fixed, tested or reviewed, even one resource: components, stack config, mock tests, the policy pack, offline validation, or a preview that shows an unexpected replace or delete. Pulumi (Python) is the only infrastructure engine. Use contabo-hosting for the hosting program and security-iam for the provider scope."
 ---
 
 # Python Pulumi
@@ -18,7 +18,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 
 ## Applicability gate
 
-Apply when the requested action matches this skill's description above. Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). A target whose engine is not `pulumi` is `BLOCKED`. Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate.
+Apply when the requested action matches this skill's description above or its line under [Further triggers](../SKILL-DECISION-GUIDE.md#further-triggers). Otherwise record `SKIPPED` with the unmatched trigger and select the matching skill from the [Complete inventory](../AI-AGENT-GUIDE.md#complete-inventory). A target whose engine is not `pulumi` is `BLOCKED`. Missing tools, authorization or evidence is `BLOCKED` and never satisfies a gate.
 Every skill receives a verdict; no silent skips.
 
 ## Agent operations

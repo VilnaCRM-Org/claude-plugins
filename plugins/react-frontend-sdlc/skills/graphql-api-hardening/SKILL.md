@@ -1,14 +1,12 @@
 ---
 name: graphql-api-hardening
-description: >-
-  Use when editing an Apollo Server mock or any GraphQL resolver, error formatter, validation rule,
-  or response shape, and when changing the pinned upstream API service version. Triggers include
-  createUser or clientMutationId handling, formatError, validationRules, parseOptions,
-  includeStacktraceInErrorResponses, "Cannot query field", a client-supplied id, page-size or
-  query-depth limits, and edits under docker/apollo-server.
+description: "Use when editing the Apollo mock or GraphQL resolvers, error formatting, validation or response shape, or bumping the pinned API: leaked stack traces, query depth, page size, client-supplied ids."
 ---
 
 # GraphQL API hardening
+
+The usual touch points are `formatError`, `validationRules`, `parseOptions` and
+`includeStacktraceInErrorResponses` in the Apollo Server setup.
 
 ## Profile keys consumed
 

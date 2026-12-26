@@ -20,6 +20,7 @@ Read [the backend contract](../AI-AGENT-GUIDE.md#claude-and-codex-backend-contra
 - Only `values-<env>.yaml` differs between environments. The chart reference and chart digest are identical in local, test and prod.
 - The library chart stamps every rendered resource with the annotations `vilna.io/chart-ref` (the chart reference) and `vilna.io/chart-digest` (its digest). `contract_check.py lint-manifests --compare` reads them to prove chart parity; a render set without them fails with `need one chart reference and chart digest`.
 - A change to `vilna-service` is adopted by one consumer service first; the other consumers follow in later pull requests. Every consumer is rendered in CI before the change merges.
+- Do not swap a working template for a library chart that you cannot resolve and render here: keep the workload, bring it to the baseline below (a `Rollout`, two replicas, a disruption budget) and name the move to `vilna-service` as a remaining step.
 - Never copy a generic chart into a service. Never override a baseline rule below in a thin chart.
 
 ## Baseline of every workload

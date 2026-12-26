@@ -1,10 +1,6 @@
 ---
 name: rsbuild-dev-server-containerized-ci
-description: >-
-  Use when a containerized dev server becomes unreachable through its published Docker port — every
-  job that starts the dev container fails at the start-container step, a wait-for-dev healthcheck
-  loop times out, a curl to the published port is refused — especially right after a bundler or
-  framework major upgrade (Rsbuild, Next.js, Vite) that changed the default dev-server host binding.
+description: "Use when a dev server running in a container cannot be reached from outside it, locally or in CI, for example after a bundler or framework upgrade."
 ---
 
 # Rsbuild dev server in containerized CI

@@ -1,10 +1,6 @@
 ---
 name: shell-command-verification-robustness
-description: >-
-  Use when writing or reviewing a gate that greps source, docs, or workflows for command invocations
-  — a Bats make-target coverage contract, a doc-references linter, a reachability check over
-  `make <target>` or a package-manager script — and the matcher must not silently miss a wrapped
-  invocation or fire on prose such as "make sure the build passes".
+description: Use when a script greps docs or workflows for commands like make targets and misses wrapped calls or matches ordinary prose.
 ---
 
 # Shell command matchers for verification contracts

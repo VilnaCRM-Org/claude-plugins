@@ -1,6 +1,6 @@
 ---
 name: code-organization
-description: Enforce frontend code organization — bulletproof-react ownership-first placement, the allowed-folder law (a folder holds only the kind of thing its name promises), kebab-case file naming with PascalCase / UI* identifiers, type-only files, classes-only / no-static-or-free-functions outside React, path-alias imports, semantic (no-data-testid) selectors, and hardcoded value / string extraction to `.env` and i18n. Use when placing, moving, renaming, or splitting components, hooks, repositories, stores, or modules; reviewing structure; fixing dependency-cruiser, ESLint, type-file, or duplication CI failures that stem from structural or naming issues; or extracting hardcoded configuration.
+description: Use when placing, naming, splitting or moving frontend files and modules, adding a data-testid or test selector to source (load before answering, even for one line), extracting values to env or i18n, or CI fails on structure.
 ---
 
 # Code Organization Skill
@@ -30,6 +30,13 @@ description: Enforce frontend code organization — bulletproof-react ownership-
 - `quality.tsc_errors`
 - `quality.jscpd_clones`
 - `quality.metrics_enforced`
+
+## No `data-testid` in source
+
+This holds for every change that needs an element located, including a one-line one made to unblock
+a failing test: a test id hides a missing accessible name. Do not write one or offer it as an
+alternative. Give the element an accessible name (for an icon-only control, an `aria-label` from
+i18n), locate it by role or label, and say in one sentence why.
 
 ## Core Principle
 

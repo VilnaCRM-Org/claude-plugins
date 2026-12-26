@@ -1,11 +1,6 @@
 ---
 name: lint-rule-pattern-verification
-description: >-
-  Use when a gate matches source with a regex or an AST selector — a check script under
-  `scripts/ci/`, an esquery `no-restricted-syntax` entry, a drift guard that greps source for a
-  helper call — and it may miss a spelling (bracket access, quoted or shorthand key, namespace
-  import) or count a commented-out or quoted occurrence as executable, letting the gate pass while
-  enforcing nothing.
+description: "Use when writing or reviewing a gate that matches source by regex or AST selector (custom rule, CI script, drift guard): another spelling or a commented-out line could pass it."
 ---
 
 # Lint rule pattern verification

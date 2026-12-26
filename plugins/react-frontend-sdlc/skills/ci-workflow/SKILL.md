@@ -1,6 +1,6 @@
 ---
 name: ci-workflow
-description: Run the full local frontend CI suite through the profile's make target map and drive every check to green before committing. Use when the user asks to run CI, run quality checks, validate frontend code quality, or before finishing any task that touches React/TypeScript/MUI code.
+description: "Use when asked to run CI or all quality checks locally, or before finishing any React/TypeScript change: runs every make check until green."
 ---
 
 # CI Workflow Skill

@@ -35,7 +35,7 @@ user: /fe-sdlc "task text | issue URL"
         │     └─[no reviewer app]── ai-review-loop.sh findings as the comment source
         ├─ review gate loop <=5 (counter D, review-gate skill: six isolated reviewers on the final head,
         │     fixes via react-implementer, review_gate_check.py exit 0) ──► gate PASS
-        │     (exit 2 on an existing record ──► ESCALATED at the current round)
+        │     (any checker exit code other than 0 and 1 on an existing record ──► ESCALATED at the current round)
         └─ exit: SUCCESS run report (issue, specs, PR, review-gate table linked)
 ```
 
@@ -116,12 +116,12 @@ and resetting it discards the evidence. The review gate is the third: no
 finish step, ready-for-review mark or SUCCESS report exists until
 `review_gate_check.py check` exits 0 on the current head; a push after the
 check changes the head and invalidates it. The gate has 5 rounds per PR in
-total (the record's `round`, never reset by a new head). Exit 2 of the check on
+total (the record's `round`, never reset by a new head). Any checker exit code other than 0 and 1 of the check on
 an existing record (not a transcription error) stops the run at the current round,
 with no fix task, reviewer re-run or new round, on the checker's single
 `REVIEW_GATE_ERROR` line until a human repairs the cause it names; the record is
-never edited to pass. Exit 2 while no record exists for the head only means the
-round starts. It is additional to the FR/NFR and
+never edited to pass. Only exit 2 while no record exists for the head means the round starts; any other code
+apart from 0 and 1 stops at once, with "make the check command run" as the next action. It is additional to the FR/NFR and
 accessibility gates and never replaces them.
 
 ## Resumability

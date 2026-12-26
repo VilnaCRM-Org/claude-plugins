@@ -1,6 +1,6 @@
 ---
 name: mutation-gate-barrel-leaf-extraction
-description: Use when a leaf helper — a style map, a predicate, or a formatting function — lives inside one component directory but is imported from other directories through that component's barrel, so the mutation runner's findRelatedTests pulls that component's whole suite set into every mutant run for the consuming files.
+description: Use when a small helper imported through a component's barrel drags that component's whole test suite into every mutant run.
 ---
 
 # Mutation gate barrel leaf extraction

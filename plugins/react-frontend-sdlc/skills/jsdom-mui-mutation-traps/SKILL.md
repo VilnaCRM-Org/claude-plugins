@@ -1,6 +1,6 @@
 ---
 name: jsdom-mui-mutation-traps
-description: Use when mutants in MUI component styling or controlled-value handling survive despite tests that look like they cover the behaviour, when a test reads getComputedStyle on an Emotion styled element under jsdom, or when a mutation score stalls below the gate after adding coverage.
+description: Use when mutants in MUI styling or controlled-value handling survive tests that seem to cover them, getComputedStyle misleads in jsdom, or the mutation score stalls.
 ---
 
 # jsdom and MUI mutation traps

@@ -1,10 +1,6 @@
 ---
 name: qlty-local-check-ts-sandbox-false-positive
-description: >-
-  Use when a local `qlty check` reports a "Parsing error" naming TS5012 — cannot read the
-  tsconfig.json under .qlty/cache/tools/eslint/<version>/ — on TypeScript files that pass in CI,
-  when a newly added .ts/.tsx test appears broken only locally, or when qlty flags untracked scratch
-  files as unformatted.
+description: Use when a local qlty check reports TS5012 parsing errors on files that pass in CI, or flags untracked scratch files.
 ---
 
 # Local qlty check TS5012 sandbox false positive

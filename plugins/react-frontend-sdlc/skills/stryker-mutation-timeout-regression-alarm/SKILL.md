@@ -1,10 +1,6 @@
 ---
 name: stryker-mutation-timeout-regression-alarm
-description: >-
-  Use when a Stryker mutation workflow carries no `timeout-minutes` on its shard or merge job, when
-  a mutation run's cost jumps an order of magnitude with no change to the mutate scope, when mutants
-  come back `Timeout` instead of `Killed` or `Survived`, or when reviewing the config per-mutant
-  test filtering depends on — `enableFindRelatedTests`, `coverageAnalysis`, `timeoutMS`.
+description: Use when a mutation job has no timeout, suddenly takes far longer, reports Timeout instead of Killed or Survived, or reviewing related-test and coverage settings.
 ---
 
 # Stryker mutation timeout regression alarm

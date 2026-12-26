@@ -1,6 +1,6 @@
 ---
 name: pr-batch-merge-validation
-description: Use when several open pull requests are queued to land and the question is which of them can go in together. Triggers on stale branches behind `main`, "does this batch conflict?", a clean local merge that still reds the pipeline, a gate that only exists on `main`, and any plan to rebase a branch that already has review history.
+description: "Use when a reviewed or open PR branch has fallen behind its base, or several PRs should land together: load before giving any git update commands. Covers conflicts and breakage once combined."
 ---
 
 # PR Batch Merge Validation

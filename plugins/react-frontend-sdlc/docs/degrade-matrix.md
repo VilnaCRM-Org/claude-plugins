@@ -79,7 +79,7 @@ The six-reviewer review gate has no degrade path. A reviewer that cannot run
 is a `FAIL` with its reason, never a skipped role, and a `null` `make.*` target
 inside a reviewer's lens is recorded as `not run (capability absent)` for that
 target only. The finish step is `BLOCKED` until `review_gate_check.py check`
-exits 0 on the head; exit 2 on an existing record (not a transcription error)
+exits 0 on the head; any checker exit code other than 0 and 1 on an existing record (not a transcription error)
 stops the run at the current round, with no fix task, reviewer re-run or new
 round, until a human repairs the cause the checker names; see the lens map in
 `skills/review-gate/references/plugin-lenses.md`.

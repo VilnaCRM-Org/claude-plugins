@@ -1,9 +1,6 @@
 ---
 name: react-ref-callback-cleanup
-description: >-
-  Use when a React 19 component forwards a ref and also uses it internally — a ref-merge helper, a
-  `React.RefCallback` built with useCallback, or an effect that writes the forwarded ref — and a
-  consumer's cleanup function returned from `ref={node => () => ...}` never runs on unmount.
+description: Use when a React 19 component forwards and also uses a ref (merge helper, RefCallback, effect) and the consumer's ref cleanup never runs.
 ---
 
 # React ref callback cleanup propagation

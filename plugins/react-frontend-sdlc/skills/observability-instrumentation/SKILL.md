@@ -1,6 +1,6 @@
 ---
 name: observability-instrumentation
-description: Add type-safe client-side telemetry for user-impacting frontend signals — error boundaries, captured exceptions, web-vitals, and Apollo/HTTP failures — emitted to a real RUM/Sentry sink when `capabilities.observability` is true, or through a deferred structured-log sink otherwise. Use when adding frontend telemetry, wiring Sentry error boundaries, reporting web-vitals, or instrumenting user-impacting signals for dashboards.
+description: "Use when adding frontend telemetry to learn about production errors or slowness: Sentry, error boundaries, captured exceptions, web-vitals, failed GraphQL or HTTP calls, logging."
 ---
 
 # Frontend Observability Instrumentation

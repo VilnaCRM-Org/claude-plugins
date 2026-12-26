@@ -1,11 +1,6 @@
 ---
 name: docker-dev-rebuild-after-migration
-description: >-
-  Use when the dev container behaves as though it is running older code after a Dockerfile, base
-  image, Node version or package-manager change — "command not found" or exit 127 for a tool the
-  Dockerfile installs, "Cannot find module" or HTTP 500 from the dev server despite the module being
-  present, a dependency resolving to a version the lockfile no longer pins, or a build artifact
-  directory that cannot be removed because it is root-owned.
+description: "Use when your development container acts stale after a Dockerfile, Node or package manager change: command not found, Cannot find module, HTTP 500, root-owned build folders."
 ---
 
 # Docker dev rebuild after migration

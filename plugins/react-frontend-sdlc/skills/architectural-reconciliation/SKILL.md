@@ -1,11 +1,6 @@
 ---
 name: architectural-reconciliation
-description: >-
-  Use when merging a long-lived feature branch whose conflicts are architectural rather than textual
-  — the branch built a route manifest while the base adopted a route registry, reads `process.env`
-  directly while the base adopted a typed env layer, or news up a service while the base moved to a
-  DI composition root. Applies when two competing patterns both compile and a reviewer has to decide
-  which layer owns the concern.
+description: "Use when merging a long-lived branch whose approach clashes with the base (route manifest or registry, env access, DI): both compile and someone must decide which layer owns the concern."
 ---
 
 # Architectural Reconciliation

@@ -1,6 +1,6 @@
 ---
 name: frontend-quality-workflow
-description: Run and fix the frontend static-quality lane — formatting, ESLint, TypeScript, markdownlint, jscpd duplication, and rust-code-analysis metrics — through the profile's make target map, raise-only and with no suppressions. Use when the user asks to format code, run lint, fix ESLint/TypeScript/markdown failures, resolve duplication, or lower complexity metrics before committing or finishing a change.
+description: "Use when formatting, lint, TypeScript, markdownlint, duplication or checks fail, or before committing: run and fix the static checks without suppressions. Metrics limits: complexity-management."
 ---
 
 # Frontend Quality Workflow Skill

@@ -1,9 +1,6 @@
 ---
 name: storybook-figma-audit
-description: >-
-  Use when sweeping a whole component suite or showcase board against its Figma masters — before a
-  release, after a design revision, or when several components are suspected of drift — and the
-  output has to be a categorized, prioritized bug list rather than a single-component fix.
+description: Use when sweeping a whole component suite or showcase board against Figma, before a release or after a redesign, to produce a prioritized list of drift.
 ---
 
 # Storybook Figma parity audit

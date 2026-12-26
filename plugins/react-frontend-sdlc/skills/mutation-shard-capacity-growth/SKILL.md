@@ -1,6 +1,6 @@
 ---
 name: mutation-shard-capacity-growth
-description: Use when a Stryker mutation shard approaches or exceeds an already-calibrated CI timeout-minutes because the mutate scope grew, when shard wall clocks are badly uneven under byte-weighted packing, or when a change proposes raising that cap instead of raising MUTATION_SHARD_TOTAL and the matrix index list.
+description: Use when Stryker shards near or hit the CI timeout or run unevenly as code grows, or someone proposes raising timeout-minutes.
 ---
 
 # Mutation shard capacity growth

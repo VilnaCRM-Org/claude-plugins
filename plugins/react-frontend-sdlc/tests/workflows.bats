@@ -449,7 +449,7 @@ run_wf() { # <workflow-file> <scenario-file>
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/noline.json"
   echo "$output" | jq -e '.result.escalation | contains("no REVIEW_GATE_ERROR line returned")'
   run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$FX/pug-ready.json"
-  echo "$output" | jq -e '[.calls[] | select(.label == "review-gate 1/5")][0].prompt | contains("check_exit 2") and contains("REVIEW_GATE_ERROR line") and contains("the reuse check included") and contains("while no record file exists") and contains("Any exit code") and contains("at least 1")'
+  echo "$output" | jq -e '[.calls[] | select(.label == "review-gate 1/5")][0].prompt | contains("check_exit = the exit code the check really returned") and (contains("check_exit 2") | not) and contains("REVIEW_GATE_ERROR line") and contains("the reuse check included") and contains("while no record file exists") and contains("Any exit code") and contains("at least 1")'
 }
 
 @test "pr-until-green: a check exit code other than 0 and 1 escalates like exit 2" {
@@ -609,4 +609,114 @@ run_wf() { # <workflow-file> <scenario-file>
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '.result.review_gate.result == "PASS" and (.result.review_gate | has("table") and (has("extra") | not))'
   ! echo "$output" | jq -c '.result' | grep -q "SQL injection"
+}
+
+@test "pr-until-green: check exit 127 never counts, under PASS or FAIL, and names the next action" {
+  local result
+  for result in PASS FAIL; do
+    jq --arg r "$result" '(.replies[] | select(.match == "^review-gate") | .reply) += {"result":$r,"check_exit":127,"failing":[]}' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/crash.json"
+    run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/crash.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | jq -e '.result.result == "ESCALATED" and (.result.escalation | contains("check exit 127") and contains("make the check command run"))'
+  done
+}
+
+@test "pr-until-green: a PASS with no check_exit is not accepted" {
+  jq 'del(.replies[] | select(.match == "^review-gate") | .reply.check_exit)' "$FX/pug-ready.json" >"$BATS_TEST_TMPDIR/absent.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/absent.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED"'
+}
+
+@test "pr-until-green: the pass that only resolves pushed fixes spends no fix round" {
+  jq '.replies[0].reply |= [.[0], (.[0] | .head = "bbbb222" | .ci = {"status":"pending","failing":[],"pending":["unit testing"]})] + .[1:]' "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/resolve.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/resolve.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1'
+  echo "$output" | jq -e '[.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 1 and (.[0].prompt | contains("resolve pass after a push"))'
+}
+
+# pug-full-loop with the given snapshots ahead of its REQUEST/WAIT/READY tail; the
+# resolver pushes on its first pass only.
+PUG_ONE_PUSH='(.replies[] | select(.match == "^pr-comment-resolver") | .reply) |= [., (. + {push_required: false})]'
+pug_snapshots() {
+  jq --argjson s "$1" "$PUG_ONE_PUSH"' | .replies[0].reply |= ($s + .[1:])' "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/snap.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/snap.json"
+  [ "$status" -eq 0 ]
+}
+snap() {
+  jq -c --arg head "$1" --arg ci "$2" --argjson open "$3" '.replies[0].reply[0] | .head = $head | .unresolved.total = $open
+    | .ci = {status: $ci, failing: (if $ci == "red" then ["unit testing"] else [] end), pending: (if $ci == "pending" then ["e2e"] else [] end)}' "$FX/pug-full-loop.json"
+}
+
+@test "pr-until-green: checks pending over several resolve passes spend no fix round" {
+  pug_snapshots "[$(snap aaaa111 red 1),$(snap bbbb222 pending 1),$(snap bbbb222 pending 1),$(snap bbbb222 pending 1)]"
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1 and ([.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 3)'
+}
+
+@test "pr-until-green: a push with only a CI fix leaves the next resolve pass free" {
+  pug_snapshots "[$(snap aaaa111 red 0),$(snap bbbb222 pending 1)]"
+  echo "$output" | jq -e '.result.counters.fix == 1 and ([.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 1)'
+}
+
+@test "pr-until-green: checks that never finish end at the wait limit" {
+  jq --argjson s "[$(snap aaaa111 red 1),$(snap bbbb222 pending 1)]" "$PUG_ONE_PUSH"' | .replies[0].reply = $s' "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/stuck.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/stuck.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "ESCALATED" and .result.counters.fix == 1 and (.result.escalation | contains("wait budget exhausted with checks still pending: e2e"))'
+}
+
+@test "pr-until-green: the last fix round still gets its resolve passes while checks are pending" {
+  local red; red="$(snap aaaa111 red 1)"
+  pug_snapshots "[$red,$red,$red,$red,$red,$(snap bbbb222 pending 1),$(snap bbbb222 pending 1)]"
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 5 and ([.calls[] | select(.label == "pr-comment-resolver resolve 5/5")] | length == 2)'
+}
+
+@test "pr-until-green: a check red after the push goes to ci-fixer, then the threads are resolved" {
+  pug_snapshots "[$(snap aaaa111 red 1),$(snap bbbb222 red 1),$(snap cccc333 pending 1)]"
+  echo "$output" | jq -e '.result.counters.fix == 2 and ([.calls[].label] | index("ci-fixer 2/5") < index("pr-comment-resolver resolve 2/5"))'
+}
+
+@test "pr-until-green: a check that waits for resolved threads does not hold back the resolve pass" {
+  local gate
+  gate="$(snap bbbb222 red 1 | jq -c '.ci.failing = ["threads resolved"]')"
+  jq --argjson g "$gate" "$PUG_ONE_PUSH"' | .replies[0].reply |= ([($g | .head = "aaaa111"), $g] + .[1:])
+    | (.replies[] | select(.match == "^ci-fixer") | .reply) = {status: "ALL-GREEN", thread_gated: [{name: "threads resolved", evidence: "waiting for resolved conversations"}]}' \
+    "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/gated.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/gated.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 1 and ([.calls[] | select(.label | startswith("ci-fixer"))] | length == 1) and ([.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 1)'
+}
+
+@test "pr-until-green: the resolver is told which checks count" {
+  jq --argjson s "[$(snap aaaa111 red 1),$(snap bbbb222 pending 1)]" "$PUG_ONE_PUSH"' | .args = {pr: "7", requiredChecks: "unit testing,e2e"} | .replies[0].reply |= ($s + .[1:])' \
+    "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/required.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/required.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '[.calls[] | select(.label | startswith("pr-comment-resolver"))] | (.[0].prompt | contains("resolving a fixed thread: unit testing,e2e,") and contains("failing: unit testing; pending: none")) and (.[1].prompt | contains("failing: none; pending: e2e"))'
+}
+
+@test "pr-until-green: a required check that has not reported yet is waited for" {
+  local missing
+  missing="$(snap bbbb222 pending 1 | jq -c '.ci.pending = [] | .ci.missing = ["e2e"]')"
+  pug_snapshots "[$(snap aaaa111 red 1),$missing,$missing,$missing]"
+  echo "$output" | jq -e '.result.counters.fix == 1 and ([.calls[] | select(.label == "pr-comment-resolver resolve 1/5")] | length == 3 and (.[0].prompt | contains("not reported yet: e2e")))'
+}
+
+@test "pr-until-green: checks turning green during a resolve pass give one more pass in the last round" {
+  local red; red="$(snap aaaa111 red 1)"
+  pug_snapshots "[$red,$red,$red,$red,$red,$(snap bbbb222 pending 1),$(snap bbbb222 green 1)]"
+  echo "$output" | jq -e '.result.result == "SUCCESS" and .result.counters.fix == 5 and ([.calls[] | select(.label == "pr-comment-resolver resolve 5/5")] | length == 2)'
+}
+
+@test "pr-until-green: thread_gated takes only red checks with evidence, and a gate still red waits" {
+  local gate open done_
+  open="$(snap bbbb222 red 1 | jq -c '.ci.failing = ["threads resolved"]')"
+  done_="$(jq -c '.unresolved.total = 0' <<<"$open")"
+  jq --argjson s "[$(jq -c '.head = "aaaa111"' <<<"$open"),$done_]" "$PUG_ONE_PUSH"' | .replies[0].reply |= ($s + .[1:])
+    | (.replies[] | select(.match == "^ci-fixer") | .reply) = {status: "ALL-GREEN", thread_gated: [{name: "threads resolved", evidence: "unresolved conversations"}, {name: "unit testing", evidence: "x"}, {name: "other", evidence: ""}]}' \
+    "$FX/pug-full-loop.json" >"$BATS_TEST_TMPDIR/gate2.json"
+  run node "$HARNESS" "$WF/fe-sdlc-pr-until-green.js" "$BATS_TEST_TMPDIR/gate2.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.result.counters.fix == 1 and .result.thread_gated == ["threads resolved"] and ([.calls[] | select(.label | startswith("ci-fixer"))] | length == 1)'
 }
