@@ -1,9 +1,9 @@
 export const meta = {
   name: 'rs-sdlc-review-panel',
   description:
-    'Stage-4 review of a Rust service branch as a fan-out: the code-quality and FR/NFR lenses review the change set in parallel (the security lens joins when the diff touches a PA-5 path), every finding is refuted three ways (correctness, standards, remedy), the surviving findings are fixed by rust-implementer per crates/<group>/<context> group, and the panel re-runs until an iteration confirms no open finding, at most 5 iterations',
+    'Parallel verified review of a Rust service branch with fixes.',
   whenToUse:
-    'After implementation and before QA or finish-pr, when the branch deserves verified multi-lens review. Leaf workflow (it nests no workflow). Give it the specs slug and optionally --base <ref>; the fixes stay uncommitted in the working tree for the caller to commit.',
+    'Workflow tool only, before QA or finish-pr. Args: <specs slug> [--base ref]; fixes stay uncommitted.',
   phases: [
     { title: 'Scope', detail: 'profile check, merge base, change set, branch guard, planning bundle, 28-skill triage' },
     { title: 'Review', detail: 'code-quality and FR/NFR lenses in parallel; security lens on PA-5 paths' },

@@ -1,6 +1,6 @@
 ---
 name: documentation-sync
-description: Use when a change to a Rust service adds, renames or removes a make target, a `service` command or flag, an environment variable, an endpoint or GraphQL field, a pull-request workflow job or an operational procedure, so every page that cites it changes in the same commit and the drift check mapped by `make.docs_check` and the invariants mapped by `make.validate_invariants` stay green. Service-owned targets go to make/service.mk and docs/make-targets-service.md, never to the template Makefile. Skip a proof run, reported as not run, when its key is null. Not for writing a page that does not exist yet (use documentation-creation) and not for the code side of a new setting (use configuration-management).
+description: "Use when something in a Rust service was renamed, removed or added (make target, command, flag, endpoint, CI job, operating step) and other places may still cite it, or the documentation check fails. Load before answering: the service template has set places and checks that cite them. Not for a brand-new page (documentation-creation) or a new setting (configuration-management)."
 ---
 
 # Documentation Sync

@@ -1,6 +1,6 @@
 ---
 name: rust-error-handling
-description: Use when Rust code adds or changes an error type, a fallible function, a conversion into `Problem`, an HTTP or GraphQL error response or a lint suppression, or when the target mapped by `make.static_analysis` reports `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `as_conversions`, `error_impl_error` or an unfulfilled `#[expect]`. Covers the four-level error model (domain `thiserror` enums, one application error enum per bounded context, `BusError`, the `application/problem+json` document) and the suppression policy. Skip the HTTP mapping step when `framework.http` is null and the GraphQL error section when `framework.graphql` is false. Not for adding an endpoint or a GraphQL operation (use api-resource-development), not for aggregate and value-object design (use implementing-ddd-architecture), not for complexity findings (use complexity-management).
+description: "Use when Clippy rejects unwrap, expect, panic, indexing or an as cast, or an error type, a fallible function or an HTTP or GraphQL error response is added or changed. Load before answering: the service template has a four-level error model and strict rules for lint suppressions. Not for complexity limits (complexity-management) or endpoint design (api-resource-development)."
 ---
 
 # Rust Error Handling

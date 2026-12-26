@@ -88,7 +88,8 @@ and `--head "$(git rev-parse HEAD)"`.
 
 ## Fixes
 
-Every finding and every open condition goes to the plugin's implementer agent,
+Every finding and open condition that remains after step 4 of the skill's Loop
+and that a code change can close goes to the plugin's implementer agent,
 [rust-implementer](../../../agents/rust-implementer.md), with the findings as
 data. Its changes are committed and pushed by the finish step, never by the
 agent. A push changes the head, so the gate runs again on the new head.

@@ -1,6 +1,6 @@
 ---
 name: observability-instrumentation
-description: Use when a change adds or alters a handler, a command or query handler, an event subscriber, an adapter call, an error path or a health probe of a Rust service and it needs `tracing` spans with structured fields, `request_id` correlation through the `x-request-id` header, JSON log lines through `tracing-subscriber` that carry no PII or secrets, and liveness and readiness probes that keep their meaning, proven by unit tests. Skip when the change touches no Rust source. Not for adding a metrics backend or exporter (this skill selects none; the template ships `tracing` logs only), not for mapping errors to problem documents (use rust-error-handling), not for auditing log and error disclosure as an attack family (use security-audit).
+description: "Use when you cannot tell what happened in production: which request failed, logs that are missing or too thin, no request id to follow, health probes, or a new handler or adapter that needs logging. Load before writing any log line: the service template fixes span fields, x-request-id correlation and what must never be logged. Not for error responses (rust-error-handling) or attack review (security-audit)."
 ---
 
 # Observability Instrumentation
@@ -21,6 +21,8 @@ The template's observability model is logs and spans only:
 - **Fixed messages.** Log messages are fixed texts; the variable parts are structured fields. The repository's `docs/operations.md` (section on logs and request ids) lists every key, every fixed message with its level and fields, and the fields that are never logged. Read that list at runtime; it wins over this skill.
 - **Layers.** Domain crates are framework-free and do not log; application services, event subscribers, handlers and infrastructure adapters do. The per-layer dependency allow-lists decide which crates may depend on `tracing` (see the [architecture-boundary-fixer](../architecture-boundary-fixer/SKILL.md) skill).
 - **No metrics backend selector.** The template ships only `tracing` and `tracing-subscriber` JSON logs. This skill chooses no metrics crate, exporter or collector, and no profile key selects one.
+
+Skip when the change touches no Rust source.
 
 ## Task
 

@@ -1,6 +1,6 @@
 ---
 name: clean-architecture-llm
-description: Use when an assistant writes, generates or reviews Rust code in a layered workspace and must decide which layer a type, module, dependency or model-provider (LLM) integration belongs to, keep the domain framework- and I/O-free, and wire adapters only in the composition root, verified by the boundary check mapped by `make.architecture`. Skip when `architecture.layers` is empty and `architecture.composition_root` is null (no layered workspace). Not for repairing a failing boundary check (use architecture-boundary-fixer), not for aggregate and value-object design (use implementing-ddd-architecture), not for crate, module and file layout (use code-organization).
+description: "Use when deciding which layer of a Rust service owns a type, interface, external client or third-party integration, model providers included, or when writing or reviewing code that spans layers. Load before answering: the service template fixes what the domain may import and where adapters are wired. Not for a failing boundary check (use architecture-boundary-fixer), aggregate design (use implementing-ddd-architecture) or file layout (use code-organization)."
 ---
 
 # Clean Architecture for AI-Written Rust

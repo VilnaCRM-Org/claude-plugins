@@ -46,7 +46,7 @@ Rules every agent follows:
 
 | # | stage | command | agents | scripts | exit string | guard |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | `setup-check` | /rs-sdlc (stage 0) | none | `validate-profile.sh`; the governance-marker check of `CLAUDE.md` and `AGENTS.md`; `test -d _bmad` | valid profile, governance markers in CLAUDE.md and AGENTS.md, _bmad/ present | halt with "run /rs-sdlc-setup on the default branch and commit the result" |
+| 0 | `setup-check` | /rs-sdlc (stage 0) | none | `validate-profile.sh`; the governance-marker check of `CLAUDE.md` and `AGENTS.md`; `ls -d _bmad/` | valid profile, governance markers in CLAUDE.md and AGENTS.md, _bmad/ present | halt with "run /rs-sdlc-setup on the default branch and commit the result" |
 | 1 | `issue` | /rs-sdlc-issue | none | `validate-profile.sh`; `common.sh redact` for the issue body | issue with ≥ 3 testable acceptance criteria and label rust-backend-sdlc exists | 5 |
 | — | `branch` | /rs-sdlc (branch step) | none | none: one `git fetch origin <default_branch>`, then `git switch -c` from `origin/<default_branch>` or reuse of the branch | branch `<type>/<N>-<slug>` checked out from the default branch | — |
 | 2 | `plan` | /rs-sdlc-plan | none: the command applies `bmad-autonomous-planning` itself, the repository copy first | `validate-profile.sh`; `stage-planning-artifacts.sh "$SPECS_DIR" --dry-run` (the staging dry run, which also proves the `## Constraints` length); `common.sh protected_changes`, `commit_msg_file` | bundle complete, readiness "ready", readiness regex clean, bundle committed | 5 |
@@ -173,7 +173,7 @@ The plugin ships exactly these 28 skills, one directory each under `skills/`, li
 | --- | --- | --- | --- |
 | [`api-contract-development`](api-contract-development/SKILL.md) | regenerate and validate the REST and GraphQL contract snapshots; the breaking-change policy | `repo+plugin` | `rust-implementer`; the contract rows of `code-quality-reviewer` |
 | [`api-resource-development`](api-resource-development/SKILL.md) | add or change a REST or GraphQL operation, command, query or subscriber inside one bounded context | `repo+plugin` | `rust-implementer` |
-| [`architecture-boundary-fixer`](architecture-boundary-fixer/SKILL.md) | resolve boundary, crate-isolation and unused-dependency findings by moving code, never by editing allow-lists | `repo+plugin` | `rust-implementer`; `ci-fixer` for a red boundary check |
+| [`architecture-boundary-fixer`](architecture-boundary-fixer/SKILL.md) | resolve boundary and crate-isolation findings, and unused-dependency edges between layers or contexts (other unused dependencies: `dependency-policy`), by moving code, never by editing allow-lists | `repo+plugin` | `rust-implementer`; `ci-fixer` for a red boundary check |
 | [`architecture-model-sync`](architecture-model-sync/SKILL.md) | keep `workspace.dsl` components and relationships equal to the crates and their dependency edges | `repo+plugin` | `rust-implementer`; `ci-fixer` for a red model check |
 | [`async-runtime-safety`](async-runtime-safety/SKILL.md) | no blocking in async code, no lock guard across `.await`, cancellation and timeouts, `#[async_trait]` delegation | `plugin` | `rust-implementer`; `code-quality-reviewer` |
 | [`bmad-autonomous-planning`](bmad-autonomous-planning/SKILL.md) | write the planning bundle without prompts, with `## Constraints` of at most 4,500 characters | `repo+plugin` | /rs-sdlc-plan, which loads it directly |

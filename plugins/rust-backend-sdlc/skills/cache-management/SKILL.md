@@ -1,6 +1,6 @@
 ---
 name: cache-management
-description: Use when a hot or slow read path of a Rust service needs an in-process cache - a cache adapter behind the context's port in the infrastructure layer, expiry decided through the Clock port, invalidation by every command that writes the cached data, a domain that holds no cache, and unit and coverage tests that prove hits, expiry and invalidation. Skip when the story gives no staleness budget or no measured need for a cache. Not for making the underlying query faster (use query-performance-analysis) and not for designing the aggregate or its port (use implementing-ddd-architecture).
+description: "Use when a read is too frequent or too costly to repeat and its data may be served somewhat old, or a cache, expiry or invalidation is wanted. Load before answering or writing it: the service template fixes where a cache lives, how it expires and what must invalidate it. Not for making the query itself faster, including N+1 (query-performance-analysis)."
 ---
 
 # Cache Management

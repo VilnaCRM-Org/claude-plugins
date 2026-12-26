@@ -297,7 +297,7 @@ The implement stage runs `bmalph run --driver claude-code --no-dashboard`, and R
 
 ### The template's guard hooks keep firing
 
-The template's `PreToolUse` and `PostToolUse` hooks on `Edit|Write|MultiEdit|NotebookEdit` run `scripts/claude/guard-protected-files.sh` in every Claude Code session started in the checkout that has an edit tool: the commands, their agents and Ralph's sessions (the isolated gate session has no edit tool at all). The plugin adds no hook and removes none. A guard-hook denial is quoted verbatim in the report and never retried through Bash; an intended change to a protected file needs the `approved-config-change` label, applied by a maintainer, and a session restarted with `ALLOW_PROTECTED_CONFIG_EDIT=1`.
+The template's `PreToolUse` and `PostToolUse` hooks on `Edit|Write|MultiEdit|NotebookEdit` run `scripts/claude/guard-protected-files.sh` in every Claude Code session started in the checkout that has an edit tool: the commands, their agents and Ralph's sessions (the isolated gate session has no edit tool at all). The plugin adds one `SessionStart` hook that only prints the safety rules; it adds no tool-call hook and removes none. A guard-hook denial is quoted verbatim in the report and never retried through Bash; an intended change to a protected file needs the `approved-config-change` label, applied by a maintainer, and a session restarted with `ALLOW_PROTECTED_CONFIG_EDIT=1`.
 
 ### `ask` rules in headless runs
 
@@ -322,8 +322,8 @@ The orchestrator runs each stage's procedure itself, in the same session, so eve
 | Call | Covered by |
 | --- | --- |
 | `validate-profile.sh` (stage 0) | 27 |
-| `grep -q '<!-- rust-backend-sdlc:begin -->' CLAUDE.md`, the same for `AGENTS.md` | no entry; when refused, the Grep tool answers the same question and a refused call is never read as a failed check |
-| `test -d _bmad` | no entry; when refused, the Glob tool (`_bmad/*`) answers |
+| `grep -c '<!-- rust-backend-sdlc:begin -->' CLAUDE.md`, the same for `AGENTS.md` | no entry; when refused, the Grep tool answers the same question and a refused call is never read as a failed check |
+| `ls -d _bmad/` | no entry; when refused, the Glob tool (`_bmad/*`) answers |
 | `git status --porcelain --untracked-files=no` | 5 |
 | `git branch --show-current` | 19 |
 | `common.sh derive_issue_number --branch <branch>` | 27 → `derive_issue_number` |
@@ -526,7 +526,7 @@ The stage itself never commits: Ralph's sessions commit each story, with the hoo
 | Call | Covered by |
 | --- | --- |
 | `validate-profile.sh` | 27 |
-| `grep -q '<!-- rust-backend-sdlc:begin -->' CLAUDE.md`, the same for `AGENTS.md` | no entry; read-only |
+| `grep -c '<!-- rust-backend-sdlc:begin -->' CLAUDE.md`, the same for `AGENTS.md` | no entry; read-only |
 | `git branch --show-current` | 19 |
 | `common.sh derive_issue_number --branch <branch>` | 27 → `derive_issue_number` |
 | `gh pr view --json number --jq .number` | 20 |
