@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local entrypoint: run every tier of the prompt-quality guardrails.
+# Local entrypoint of the prompt-quality guardrails; the paid judge only on request.
 #   ./run.sh                 deterministic tiers only
 #   ./run.sh --judge         those, then the LLM-judge (uses your claude login)
 #   ./run.sh --judge-only    LLM-judge only

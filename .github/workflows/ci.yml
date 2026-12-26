@@ -1,6 +1,7 @@
 # Repo CI — the checks of architecture §6 (Story 1.2, FR-20), plus eval-record
 # for the plugin evals and review-gate for the shared reviewer gate. The short
-# file checks share the static-checks job; bats runs at night (nightly.yml).
+# file checks and the short bats suites share the static-checks job; all bats
+# suites run at night (nightly.yml).
 # Jobs guard for not-yet-existing files so the E1 tree passes while later
 # epics fill in commands/agents/skills/scripts/tests.
 name: CI
@@ -10,7 +11,7 @@ on:
   push:
     tags: ['php-backend-sdlc-v*', 'react-frontend-sdlc-v*', 'devops-sdlc-v*', 'rust-backend-sdlc-v*']
   # nightly.yml calls this workflow to run the bats suites on main; they also
-  # run on a release tag. Pull requests do not run them.
+  # run on a release tag. Pull requests run only the short ones (static-checks).
   workflow_call:
     inputs:
       nightly:
@@ -192,6 +193,13 @@ jobs:
             fi
           done
           exit "$fail"
+      # The component counts and the workflow harnesses take about two minutes
+      # and guard what a change breaks most easily; the other suites are slower.
+      - name: Run the short bats suites
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          npx --yes bats@1.13.0 plugins/*/tests/component-counts.bats plugins/*/tests/workflows.bats
 
   # Plugin evals run locally under a subscription; CI only proves that the
   # committed record is current and passing. No model call and no credential.
@@ -227,6 +235,8 @@ jobs:
   bats:
     if: ${{ inputs.nightly || github.ref_type == 'tag' }}
     runs-on: ubuntu-latest
+    # The job has taken about 10 minutes.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -274,6 +284,7 @@ jobs:
   profile-keys-check:
     if: ${{ !inputs.nightly }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -320,6 +331,7 @@ jobs:
   generalization-audit:
     if: ${{ !inputs.nightly }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
