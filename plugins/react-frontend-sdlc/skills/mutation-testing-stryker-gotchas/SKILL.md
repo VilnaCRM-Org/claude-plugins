@@ -1,6 +1,6 @@
 ---
 name: mutation-testing-stryker-gotchas
-description: "Use when a Stryker result makes no sense: survivor with no tests run, disable comment ignored, merged score below every shard, or flaky survivors. Load before answering, even a one-line question about a Stryker comment."
+description: "Use when a Stryker result makes no sense: survivor with no tests run, disable comment ignored, merged score below every shard, or flaky survivors. Load before answering."
 ---
 
 # Stryker gotchas in sharded pipelines

@@ -580,7 +580,7 @@ while (true) {
     if (!(state.unresolved?.total || 0) && red.length && red.every((n) => threadGated.has(n))) {
       counters.resolve += 1
       if (counters.resolve > OPTS.maxWaitRounds) {
-        return report('ESCALATED', { escalation: escalation(`wait budget exhausted with thread-gated checks still red: ${red.join(', ')}`, 're-run or inspect those checks, then re-run') })
+        return report('ESCALATED', { escalation: escalation(`resolve budget exhausted with thread-gated checks still red: ${red.join(', ')}`, 're-run or inspect those checks, then re-run') })
       }
       state = await snapshot(Math.min(120, OPTS.waitSeconds), 'FIX')
       continue
@@ -608,7 +608,7 @@ while (true) {
     awaitingResolve = false
     if (!resolveOnly) counters.fix += 1
     else if ((counters.resolve += 1) > OPTS.maxWaitRounds) {
-      return report('ESCALATED', { escalation: escalation(`wait budget exhausted with checks still pending: ${pendingNow(state).join(', ') || 'none at the last reading'}`, 'find out why the checks do not finish, then re-run') })
+      return report('ESCALATED', { escalation: escalation(`resolve budget exhausted with checks still pending: ${pendingNow(state).join(', ') || 'none at the last reading'}`, 'find out why the checks do not finish, then re-run') })
     }
     phase('Fix')
     const changes = []
