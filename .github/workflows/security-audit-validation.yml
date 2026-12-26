@@ -134,21 +134,3 @@ jobs:
         run: uv tool install --python 3.12 semgrep==1.165.0
       - name: Run detection harness (TP/TN per fixture)
         run: python3 tools/security-audit-validation/detect.py
-
-  seed-judge:
-    name: Seed judge (LLM, skip-clean)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: '3.12'
-      # No claude CLI on the runner: the lane SKIPS with exit 0 (never a false
-      # green). It is the lane a credentialed local/manual run exercises with
-      # `--gate`. Documented in tools/security-audit-validation/README.md.
-      - name: Seed judge (skip-clean without the claude CLI)
-        run: python3 tools/security-audit-validation/judge/run_seed_judge.py --votes 3

@@ -41,7 +41,7 @@ limit, which it leaves out without an error (never a silent green).
 > harness invokes semgrep with `-j 1` (legacy single worker) to avoid this; CI
 > runners are unaffected.
 
-**Judge lane** (bounded nondeterminism, skip-clean without the CLI):
+**Judge lane** (bounded nondeterminism, run by hand; CI does not run it):
 
 ```bash
 python3 tools/security-audit-validation/judge/run_seed_judge.py --votes 3 --gate
@@ -50,8 +50,8 @@ python3 tools/security-audit-validation/judge/run_seed_judge.py --votes 3 --gate
 Asks `claude -p --model sonnet` to act under the `security-auditor` verdict
 contract on each fixture and compares the majority verdict to the recorded
 expectation — covering the logic families (BOLA/IDOR, BFLA, BOPLA, auth, rate)
-that no static rule can decide. Skips with exit 0 when the `claude` CLI is
-absent, so a credential-less CI run stays green.
+that no static rule can decide. Without the `claude`
+CLI it prints `SKIP` and exits 0.
 
 ## Tests + lint (mirrors python-quality)
 

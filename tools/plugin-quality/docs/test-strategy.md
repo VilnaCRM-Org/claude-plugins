@@ -116,11 +116,9 @@ flakiness rather than pretending it away:
   score floor stated in the rubric.
 - **Content-hash cache**: same file bytes → same cached verdict, so reruns on
   unchanged files are stable and free.
-- **CI gating**: the judge job runs only when Anthropic credentials are present
-  (secret in CI, login locally). With no credentials it **skips with an
-  explicit message**, never a false green — mirroring the existing ci.yml
-  "no files yet — pass" defensive idiom but distinguishing *skipped* from
-  *passed* in the job summary.
+- **Run by hand**: no CI job runs the judge. A local run uses the developer's
+  `claude` login; with no credentials it **skips with an explicit message**,
+  never a false green.
 
 ## Risk-based prioritization
 
@@ -140,8 +138,8 @@ Fix/Block order, highest preempts lower:
 ## Environments
 
 - **CI (GitHub Actions, `ubuntu-latest`)**: Tier 1 + Tier 2 fallback run with
-  no network. Tier 2 `claude plugin validate` and Tier 3 judge run only when
-  the runner has `claude` + credentials; otherwise skip-with-message.
+  no network. Tier 2 `claude plugin validate` runs only when the runner has
+  `claude` + credentials; otherwise skip-with-message. Tier 3 does not run.
 - **Local**: full suite including Tier 3 against the developer's `claude`
   login. The `./run.sh` entrypoint runs everything (lint + self-tests, plus the
   judge if creds exist); `./run.sh --no-judge` runs only the deterministic
@@ -175,8 +173,7 @@ Fix/Block order, highest preempts lower:
   every blocking-dimension verdict PASS or the finding fixed (in this PR if the
   fix is to the *guardrail*, recorded as a cross-PR finding if the fix belongs
   to the plugin itself).
-- `prompt-quality.yml` green on the PR (judge job either passing or
-  cleanly skipped-with-message when CI lacks credentials).
+- `prompt-quality.yml` green on the PR; the judge is run by hand.
 - New PR opened with base `feature/php-backend-sdlc-plugin`, all checks green,
   zero unresolved review comments.
 
