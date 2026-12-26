@@ -1,6 +1,6 @@
 ---
 name: api-resource-development
-description: Use when adding or changing a REST or GraphQL operation, a command, a query or an event subscriber inside one bounded context of a Rust axum service, covering the four request extractors, the problem-document error model, the I/O ports, the composition-root wiring and the contract snapshot co-change. Skip the REST part when `framework.http` is null and the GraphQL part when `framework.graphql` is false. Not for snapshot validation, Spectral findings or breaking changes (use api-contract-development), not for a migration (use database-migrations) and not for creating a bounded context (use bounded-context-scaffolding).
+description: "Use when adding or changing an endpoint, mutation, query, command or event subscriber in a Rust axum service, or asking which file each part goes in. Load before answering, even for one handler: the service template fixes the request extractors, the problem-document errors, the ports, the wiring and the snapshot that changes with it. Not for snapshot failures (api-contract-development), migrations (database-migrations) or a new context (bounded-context-scaffolding)."
 ---
 
 # API Resource Development

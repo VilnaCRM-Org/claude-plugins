@@ -1,6 +1,6 @@
 ---
 name: bmad-fr-nfr-review-gate
-description: Use when an implemented change on a feature branch must pass the BMAD FR/NFR gate before review or PR finishing can end - loop the gate until FR_NFR_NEW_FINDINGS is 0 within 5 iterations, trace every FR and NFR of the bundle and the PR plus the seven NFR-BASE baseline ids to test-target evidence, and publish the verdict through the BMAD FR/NFR Review Gate commit status and the fr-nfr lens comment. Skip the comment publishing when capabilities.publish_pr_comments is false. Not for writing the requirements (use bmad-autonomous-planning) and not for the code-quality rows or clippy findings (use code-review).
+description: "Use when built work must be checked against its requirements: does each FR and NFR from specs/ or the pull request have test evidence, non-functional ones too. Load before judging: the gate has seven baseline requirement ids, needs test-target evidence, loops at most five times and publishes a status. Not for writing requirements (use bmad-autonomous-planning) or reviewing code quality (use code-review)."
 ---
 
 # BMAD FR/NFR Review Gate

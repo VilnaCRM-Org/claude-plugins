@@ -1,6 +1,6 @@
 ---
 name: complexity-management
-description: Use when the complexity gate reports a function over a clippy.toml limit (cognitive complexity, function lines, arguments, nesting) or a function approaches one - refactor to the limits quoted from clippy.toml at runtime, never raise them. Skip the measurement when the profile maps no complexity target, recorded as not run (capability absent). Not for other static-analysis findings (use rust-error-handling or async-runtime-safety) and not for the catalogue of all quality bars (use quality-standards).
+description: "Use when Clippy or the complexity gate says a function is too complex, too long, too deeply nested or has too many arguments, or a function is getting there. Load before refactoring: the limits come from clippy.toml and are never raised or suppressed, and the gate proves the result. Not for other lint findings (use rust-error-handling or async-runtime-safety) or the list of quality limits (use quality-standards)."
 ---
 
 # Complexity Management

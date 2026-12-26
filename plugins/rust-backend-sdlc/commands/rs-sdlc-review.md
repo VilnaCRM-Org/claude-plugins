@@ -32,11 +32,11 @@ Execution rules for this stage: its own `make` calls are `make validate-configur
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/validate-profile.sh"
-grep -q '<!-- rust-backend-sdlc:begin -->' CLAUDE.md
-grep -q '<!-- rust-backend-sdlc:begin -->' AGENTS.md
+grep -c '<!-- rust-backend-sdlc:begin -->' CLAUDE.md
+grep -c '<!-- rust-backend-sdlc:begin -->' AGENTS.md
 ```
 
-Each line is its own call, in this order, before anything else. `validate-profile.sh` exit 1, or the marker missing from `CLAUDE.md` or `AGENTS.md` (D19), stops the stage with the stage-0 wording `run /rs-sdlc-setup on the default branch and commit the result` and the escalation block (`blocking_finding: validate-profile.sh exit 1` with the `VIOLATION:` lines in `iteration_log`, or `blocking_finding: governance marker missing in <file>`). The stage never runs setup itself, and nothing else runs.
+Each line is its own call, in this order, before anything else. Each `grep -c` prints a count, and `0` is a missing marker even though the call is not reported as an error. `validate-profile.sh` exit 1, or the marker missing from `CLAUDE.md` or `AGENTS.md` (D19), stops the stage with the stage-0 wording `run /rs-sdlc-setup on the default branch and commit the result` and the escalation block (`blocking_finding: validate-profile.sh exit 1` with the `VIOLATION:` lines in `iteration_log`, or `blocking_finding: governance marker missing in <file>`). The stage never runs setup itself, and nothing else runs.
 
 ### 2. Resolve the issue, the bundle, the pull request and the tree
 
