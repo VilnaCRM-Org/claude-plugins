@@ -51,10 +51,20 @@ SECRET_NAME = re.compile(
 )
 # The subscription login may be one of these.
 LOGIN_PREFIX = "CLAUDE_CODE_OAUTH_"
-# Git reads these as a set with the count and the values; none is a secret.
+# A key is a setting's name, not a secret; _git_config drops the pairs that carry one.
 KEPT_PREFIXES = (LOGIN_PREFIX, "GIT_CONFIG_KEY_")
 # Public key fingerprints for the CLI's TLS, not a secret.
 KEPT_NAMES = frozenset({"BUN_TLS_EXTRA_DISTRUSTED_KEYS"})
+# Common git settings that hold a login, and an address with a user in it.
+LOGIN_SETTING = re.compile(
+    r"^credential\.|\.extraheader$|(?:pass|password|token|secret)$", re.IGNORECASE
+)
+USER_IN_URL = re.compile(r"://[^/]*@")
+# A proxy may be written as user:password@host, without a scheme.
+USER_IN_PROXY = re.compile(r":.*@")
+# The settings git takes from the environment: the pairs, their count, and the
+# one string that holds several.
+GIT_PAIRS = re.compile(r"GIT_CONFIG_(KEY_|VALUE_|COUNT$|PARAMETERS$)")
 # Limits of the CLI that end like a secret.
 LIMIT_NAME = re.compile(r"MAX_\w*TOKENS$")
 # A variable that names a file or directory stays: the CLI hides what it points
@@ -197,12 +207,43 @@ def _check_tmpdir(path: str) -> None:
         raise _unusable(path, f"{problem}, so the sandbox could not create its sockets")
 
 
+def _carries_login(key: str, value: str) -> bool:
+    if USER_IN_URL.search(key):
+        return True
+    # An empty value holds nothing and switches off a login set in a file.
+    if not value:
+        return False
+    if LOGIN_SETTING.search(key) or USER_IN_URL.search(value):
+        return True
+    return key.lower().endswith("proxy") and bool(USER_IN_PROXY.search(value))
+
+
+def _git_config(env: dict) -> dict:
+    """``env`` without the common git settings that carry a login. Git stops on
+    a gap, so the pairs that stay are numbered again."""
+    rest = {k: v for k, v in env.items() if not GIT_PAIRS.match(k)}
+    count = env.get("GIT_CONFIG_COUNT", "")
+    if not count.isdecimal():
+        return rest
+    kept = []
+    # Bounded by the environment, whatever the count claims.
+    for index in range(min(int(count[:9]), len(env))):
+        key = env.get(f"GIT_CONFIG_KEY_{index}")
+        value = env.get(f"GIT_CONFIG_VALUE_{index}")
+        if key is None or value is None or _carries_login(key, value):
+            continue
+        kept.append((key, value))
+    for index, (key, value) in enumerate(kept):
+        rest |= {f"GIT_CONFIG_KEY_{index}": key, f"GIT_CONFIG_VALUE_{index}": value}
+    return rest | {"GIT_CONFIG_COUNT": str(len(kept))}
+
+
 def child_env(
     base: Mapping[str, str],
     stub_dir: pathlib.Path | None = None,
     tmpdir: str | None = None,
 ) -> dict:
-    env = {k: v for k, v in base.items() if not _removed(k)}
+    env = _git_config({k: v for k, v in base.items() if not _removed(k)})
     if tmpdir:
         env["TMPDIR"] = tmpdir
     if stub_dir:

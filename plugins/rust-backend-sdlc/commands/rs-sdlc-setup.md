@@ -91,9 +91,10 @@ The generator call carries `--refresh` when this run has it and translates `--ex
 In short `generate-profile.sh [--refresh] [--run-in-container true|false]`. An explicit `--run-in-container` takes effect on an existing profile without `--refresh` (ADR-24): only `capabilities.run_in_container` is rewritten.
 
 - `WROTE: .claude/rust-sdlc.yml` → `DONE: profile .claude/rust-sdlc.yml written`.
-- `WROTE:` followed by a unified diff (a `--refresh` that changed the profile) → the summary repeats the diff and names every gate it turns off: each `make.*`, `framework.*` or `persistence.engine` key that became `null`, each capability that became `false` and each entry that left `ci.required_checks`, or `gates turned off: none`.
+- `WROTE:` followed by a unified diff (a `--refresh` that changed the profile) → the summary repeats the diff and names every gate turned off (below).
 - `UPDATED: .claude/rust-sdlc.yml (capabilities.run_in_container=<v>)` → `DONE: profile .claude/rust-sdlc.yml (capabilities.run_in_container=<v>)`.
 - `UNCHANGED: .claude/rust-sdlc.yml` → kept as it is.
+- **Gates turned off**, after `WROTE:` with a diff and after `UNCHANGED:`, with or without `--refresh`: read both the diff the script printed, if any, and the diff against the committed profile (`git diff HEAD -- .claude/rust-sdlc.yml`), so an interrupted or repeated refresh loses nothing. Name from either diff each `make.*`, `framework.*` or `persistence.engine` key that became `null`, each `framework.*` flag or capability that became `false` and each entry that left `ci.required_checks`, or print `gates turned off: none`. When the profile is not in `HEAD` (`git ls-tree HEAD -- .claude/rust-sdlc.yml` prints nothing), never print `none`: name what the printed diff shows and add `profile not committed: earlier changes cannot be compared`.
 - `DIFF: .claude/rust-sdlc.yml (kept; re-run with --refresh to apply)` and its unified diff → the file is kept; the summary repeats the diff and prints `NEXT: run /rs-sdlc-setup --refresh to apply the detected profile changes`.
 - Exit 1 (a symlinked `.claude`, a symlinked or non-regular profile, a write failure) or exit 2 → `ESCALATED` with the refusal line as `blocking_finding`.
 

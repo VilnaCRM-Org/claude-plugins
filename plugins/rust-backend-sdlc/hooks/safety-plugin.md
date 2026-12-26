@@ -1,13 +1,11 @@
 # Rust service rules
 
-- Protected files are the paths in `protected-config.toml` and the profile
-  `.claude/rust-sdlc.yml`. Edit one only in a session that was started with
-  `ALLOW_PROTECTED_CONFIG_EDIT=1`. Otherwise describe the change and say that a
-  person applies the `approved-config-change` label and restarts the session
-  with that variable.
-- One write of the profile needs no variable: the one `generate-profile.sh`
-  makes inside `/rs-sdlc-setup` (or the setup step of `/rs-sdlc-new-service`),
-  when a person started that command. Do not start setup or run the script
-  yourself to get a profile change through, and name every gate a refresh turns
-  off. Any other edit of the profile follows the rule above.
+- Edit a path listed in `protected-config.toml`, or `.claude/rust-sdlc.yml`, only
+  in a session started with `ALLOW_PROTECTED_CONFIG_EDIT=1`. Else describe the
+  change: a person applies the `approved-config-change` label and restarts so.
+- Only the write by `generate-profile.sh` inside a `/rs-sdlc-setup` or
+  `/rs-sdlc-new-service` run that a person started is exempt. Never start one or
+  run the script to pass a profile change; name every gate a refresh turns off.
 - The `approved-breaking-change` label is also a person's to apply.
+- Before answering or changing what a `rust-backend-sdlc` skill covers in a Rust
+  service, load that skill.
