@@ -70,6 +70,10 @@ runs no git).
    - Record one verdict per skill: `EXECUTE` with one-line evidence
      (which changed file or behavior triggers it) or `NOT-APPLICABLE`
      with a one-line reason (including profile-gated skips).
+   - List the skill directories first and write one row per listed name.
+     Before the report is written, compare the table with that list and
+     add a row for every name that is missing; a count alone does not
+     show which one.
    - All 86 verdicts are recorded before any body loads. Token bound
      (NFR-5): full SKILL.md bodies + reference files load only for
      EXECUTE verdicts.
