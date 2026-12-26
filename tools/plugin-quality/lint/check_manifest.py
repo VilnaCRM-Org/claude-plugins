@@ -1,6 +1,6 @@
 """Tier-2 manifest validation (M1-M4) for plugin packaging.
 
-Ports the repo CI ``manifest-validate`` job's jq logic to Python so the
+Ports the jq logic of the repo CI ``static-checks`` job's manifest step to Python so the
 plugin packaging contract is enforced offline alongside the Tier-1 linters:
 
 * M1 (manifest.plugin.fields)   -> ``plugin.json`` has the required non-empty

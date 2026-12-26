@@ -99,4 +99,5 @@ uv run --with pyyaml==6.0.3 --no-project python -m unittest discover \
   -s tools/ci/tests
 ```
 
-CI requires 100% line and branch coverage (`python-quality.yml`, `Coverage`).
+CI requires 100% line and branch coverage (`python-quality.yml`, the coverage
+steps of the `Python checks` job).
