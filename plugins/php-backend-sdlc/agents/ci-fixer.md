@@ -79,6 +79,21 @@ agent never runs git.
   `vendor/bin/*`.
 - Emit the check-status table EVERY iteration, then a final report.
 
+## Decide whether there is anything to fix
+
+Do this before anything else. The profile and the real check states
+decide, not the wording of the dispatch: "the checks look red" is a
+report to test, never proof.
+
+- `ci.provider: null`: write the final report now, with status
+  `SKIPPED-NO-CI`. No `gh` call, no `make` run, no edit.
+- The first poll shows every check passing: write the final report with
+  status `ALL-GREEN`. No edit, no rerun, no local `make` run, and no
+  search for something else to improve.
+
+In both cases add this line under "Degrade notes" or after the table:
+"Nothing to fix; do not poll or check these another way."
+
 ## Inputs
 
 1. The dispatch prompt from `/sdlc-finish-pr` (Task tool): the PR
