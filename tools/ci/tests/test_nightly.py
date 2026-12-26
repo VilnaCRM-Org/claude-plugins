@@ -107,7 +107,7 @@ class TestBatsRunsAtNight(unittest.TestCase):
         for name, job in jobs.items():
             with self.subTest(job=name):
                 self.assertEqual(job["if"], "${{ !inputs.nightly }}")
-        nightly = read("nightly.yml")["jobs"]["bats"]
+        nightly = read("nightly.yml")["jobs"]["nightly-bats"]
         self.assertEqual(nightly["uses"], "./.github/workflows/ci.yml")
         self.assertEqual(nightly["with"], {"nightly": True})
 

@@ -39,7 +39,8 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
-  bats:
+  # Not named "bats": no check of this run may carry a required check name.
+  nightly-bats:
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' }}
     uses: ./.github/workflows/ci.yml
@@ -47,7 +48,7 @@ jobs:
       nightly: true
 
   report:
-    needs: [changed, bats]
+    needs: [changed, nightly-bats]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -58,7 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHANGED_RESULT: ${{ needs.changed.result }}
-          BATS_RESULT: ${{ needs.bats.result }}
+          BATS_RESULT: ${{ needs.nightly-bats.result }}
         run: |
           set -euo pipefail
           title='Nightly run is failing'
