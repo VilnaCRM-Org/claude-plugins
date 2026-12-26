@@ -1,6 +1,6 @@
 ---
 name: testing-workflow
-description: Run and manage functional tests (unit, integration, E2E, mutation) for a PHP backend service. Use when running tests, debugging test failures, ensuring test coverage, or fixing mutation testing issues. Covers PHPUnit, Behat-style E2E suites, and Infection. For load/performance tests, use the load-testing skill instead.
+description: "Use when writing, running or repairing the functional tests of a PHP backend: deciding between a unit, integration or end-to-end (Behat) test for new behaviour, red or flaky suites, missing line coverage, and Infection mutants that survive. Load it first: it sets where each kind of test lives, what to mock and what to run for real, and the required coverage and mutation score, which are met with tests and never by lowering them. Load and latency testing belongs to load-testing."
 ---
 
 # Testing Workflow Skill
