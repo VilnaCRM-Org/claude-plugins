@@ -29,7 +29,9 @@ CHARTS = FIXTURES / "charts"
 SCHEMA_VERSION = "1.32.0"
 # The strict schemas of the built-in kinds at SCHEMA_VERSION, stored so that no run
 # downloads them (tools/ci/k8s-schemas/README.md). kubeconform reads only these.
-K8S_SCHEMAS = FIXTURES.parents[3] / "tools" / "ci" / "k8s-schemas"
+K8S_SCHEMAS = (
+    FIXTURES.parents[3] / "tools" / "ci" / "k8s-schemas" / f"v{SCHEMA_VERSION}"
+)
 K8S_SCHEMA_LOCATION = str(K8S_SCHEMAS / "{{.ResourceKind}}{{.KindSuffix}}.json")
 # kube-linter has no model of an Argo Rollout, so it lints the Rollout rewritten as a
 # Deployment, with only the checks that expected.json is about (kube-linter.yaml).
@@ -67,10 +69,15 @@ CHART_TOOLS = {
 
 def schema_problems() -> list[str]:
     """Return what differs between the stored schemas and ``SHA256SUMS``."""
+    sums = K8S_SCHEMAS / "SHA256SUMS"
+    if not sums.is_file():
+        return [f"{sums} is missing"]
     listed = {}
-    for line in (K8S_SCHEMAS / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
-        digest, name = line.split()
-        listed[name] = digest
+    for number, line in enumerate(sums.read_text(encoding="utf-8").splitlines(), 1):
+        fields = line.split()
+        if len(fields) != 2:
+            return [f"{sums} line {number} is not '<sha256>  <file>'"]
+        listed[fields[1]] = fields[0]
     stored = {
         path.name: hashlib.sha256(path.read_bytes()).hexdigest()
         for path in K8S_SCHEMAS.glob("*.json")
