@@ -1,6 +1,6 @@
 ---
 name: openapi-development
-description: Contribute to the API Platform OpenAPI customization layer — endpoint factories, request/response/schema factories, and transformers — keeping the generated spec valid and diff-stable. Use when adding endpoint factories or processors, updating OpenAPI generation logic, or fixing OpenAPI validation errors (Spectral, OpenAPI diff, Schemathesis). Skip with a note when framework.api_platform is false.
+description: "Use when the generated OpenAPI document of an API Platform backend is wrong, incomplete or failing checks: a missing or wrong description, parameter, request body, response or example, a Spectral, OpenAPI diff or Schemathesis failure, or a new endpoint factory or transformer. Load it before editing: the spec is corrected in its factory and transformer layer and regenerated, not edited by hand. Skip with a note when `framework.api_platform` is false."
 ---
 
 # OpenAPI Development Skill

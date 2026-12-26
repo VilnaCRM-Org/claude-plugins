@@ -242,7 +242,7 @@ ls -la src/User/ src/OAuth/ src/Shared/
 # persistence.engine: mongodb
 grep -i mongo docker-compose.yml
 # make map: ci → ci, tests → tests, e2e → e2e-tests
-for cmd in ci tests e2e-tests; do grep -q "^$cmd:" Makefile && echo "Found: $cmd"; done
+for cmd in ci tests e2e-tests; do grep -q "^$cmd:" Makefile && echo "Found: $cmd" || echo "Missing: $cmd"; done
 ```
 
 ---

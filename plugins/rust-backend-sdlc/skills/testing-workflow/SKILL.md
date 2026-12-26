@@ -1,6 +1,6 @@
 ---
 name: testing-workflow
-description: Use when writing, running or debugging the tests of a Rust service at any level - sibling tests.rs unit tests, the per-crate integration binary, the cucumber end-to-end scenarios under features/, the two coverage floors, surviving mutants and the deterministic test seeds - or when one failing test must be reproduced alone. Skip the mutation section when capabilities.mutation_testing is false and the load section when capabilities.load_testing is false, each recorded as a SKIPPED line. Not for running the repository gates stage by stage (use verification-workflow), not for writing a K6 scenario or a latency budget (use load-testing) and not for the catalogue of all quality bars (use quality-standards).
+description: "Use when writing, running, reproducing or debugging tests of a Rust service: a test that fails alone or only in CI, flaky or property tests and their seeds, coverage, mutants, integration or end-to-end scenarios. Load before answering: the repository runs tests through its own make targets, env and seeds. Not for the whole gate run (verification-workflow) or K6 (load-testing)."
 ---
 
 # Testing Workflow

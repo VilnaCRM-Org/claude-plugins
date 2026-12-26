@@ -29,7 +29,8 @@
 #
 # Stdout: `WROTE: .claude/rust-sdlc.yml` (no profile yet, or --refresh with a
 # change); `UNCHANGED: .claude/rust-sdlc.yml` (the file equals what --refresh
-# would write); `UPDATED: .claude/rust-sdlc.yml (capabilities.run_in_container=<v>)`;
+# would write); after a --refresh that changed an existing profile, `WROTE:` is
+# followed by the unified diff of what changed; `UPDATED: .claude/rust-sdlc.yml (capabilities.run_in_container=<v>)`;
 # `DIFF: .claude/rust-sdlc.yml (kept; re-run with --refresh to apply)` followed
 # by a unified diff (`--- .claude/rust-sdlc.yml`, `+++ detected`). With
 # --stdout only the YAML. Stderr: `[rust-sdlc][WARN]` lines for an unmapped
@@ -863,6 +864,7 @@ if ((REFRESH)); then
     3)
       gp_write "$WORK/detected.yml"
       printf 'WROTE: %s\n' "$PROFILE_REL"
+      cat -- "$WORK/diff"
       ;;
     *) die "cannot compare $PROFILE_REL with the detected profile" ;;
   esac

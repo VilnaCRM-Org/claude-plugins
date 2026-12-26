@@ -1,9 +1,9 @@
 export const meta = {
   name: 'rs-sdlc-feature',
   description:
-    'The whole Rust service feature loop as one top-level workflow: check the setup, resolve the issue, the <type>/<N>-<slug> branch and the specs/<N>-<slug>/ planning bundle through the issue and plan command procedures, stage the bundle for Ralph with the ADR-10a re-entry protocol (ralph_fix_plan_prepare; stage-planning-artifacts.sh and bmalph implement only after FIX_PLAN: absent or ARCHIVED:, never --force, ralph_fix_plan_restore after keep-progress; always ralph_agent_md_patch and the two-part .ralph/PROJECT_CONTEXT.md check), execute the stories of .ralph/@fix_plan.md through layer-first rust-implementer rounds (parallel stories run the DB-free targets only, one serialized verify step runs the DB-backed targets; 5 rounds for the whole run), commit every story through the publish step, run the review panel and the FR/NFR review, QA the running service with qa-manual-tester after make start and make migrate (a FAIL hands its rows to one implementer round, 2 loops), open or update the pull request and finish it with rs-sdlc-pr-until-green under onGate return (each GATE hand-back runs the FR/NFR review here, publishes and re-enters with carry, 3 rounds). The Ralph loop itself is never started, so every report carries the degrade note "bmalph run: not used (workflow path)" and a finished run ends SUCCESS-WITH-REPORT; every exhausted counter, BLOCKED reply or failed nested call escalates with the 7-field block',
+    'Top-level workflow that runs the whole Rust service feature loop, from issue and plan to a finished pull request.',
   whenToUse:
-    'Top level only: start it directly with the Workflow tool in a repository prepared by /rs-sdlc-setup (it nests rs-sdlc-review-panel, rs-sdlc-fr-nfr-review and rs-sdlc-pr-until-green one level deep, so no other workflow may call it). Give it the task text, an issue URL (it becomes issue) or nothing on a <type>/<N>-<slug> branch; or the object form {task, slug, issue, reviewers, maxImplementRounds: 5, maxQaLoops: 2}, where the max values only lower the caps and reviewers defaults to null (the PR sensor reads the profile). It keeps no state comment: resume inside a run is the carry hand-back of pr-until-green, resume across sessions is the command path (/rs-sdlc <N>). Returns {result, task, branch, issue_url, specs_dir, pr_url, stages, degrade_notes, escalation?}.',
+    'Only when started directly with the Workflow tool in a repository set up by /rs-sdlc-setup, never from another workflow. Args: task text, issue URL, nothing on a <type>/<N>-<slug> branch, or {task, slug, issue, reviewers, maxImplementRounds, maxQaLoops}.',
   phases: [
     { title: 'Setup check', detail: 'validate-profile.sh, setup-preflight.sh, governance markers in CLAUDE.md and AGENTS.md, _bmad/ present, the null test keys of the profile read; a failure halts with: run /rs-sdlc-setup on the default branch and commit the result' },
     { title: 'Resolve plan', detail: 'issue, <type>/<N>-<slug> branch and specs/<N>-<slug>/ through the issue and plan procedures; a new bundle is committed by the publish step' },
@@ -360,12 +360,12 @@ function setupPrompt() {
     'Stage 0 setup check of this repository, in the repository root, each call once and in this order, editing nothing:',
     '  "$P/scripts/validate-profile.sh"',
     '  "$P/scripts/setup-preflight.sh" --report',
-    `  grep -q '${BEGIN_MARKER}' CLAUDE.md`,
-    `  grep -q '${BEGIN_MARKER}' AGENTS.md`,
-    '  test -d _bmad',
-    'When the runtime refuses the grep or test call, the Grep tool (fixed string, one file at a time) or the Glob tool (_bmad/*) answers the same question; a refused call is never read as a failed check.',
+    `  grep -c '${BEGIN_MARKER}' CLAUDE.md`,
+    `  grep -c '${BEGIN_MARKER}' AGENTS.md`,
+    '  ls -d _bmad/',
+    'Each grep -c prints a count, and 0 is a missing marker even though the call is not reported as an error; ls -d prints _bmad/ when it exists. When the runtime refuses the grep or ls call, the Grep tool (fixed string, one file at a time) or the Glob tool (_bmad/*) answers the same question; a refused call is never read as a failed check.',
     'Then read .claude/rust-sdlc.yml with the Read tool for the four test keys make.unit_tests, make.integration_tests, make.tests_with_coverage and make.e2e_tests.',
-    'ok is true only when validate-profile.sh exits 0, setup-preflight.sh prints no FAIL: line, both markers are present and _bmad/ exists. message = the first failing line verbatim (a VIOLATION: or FAIL: line, "governance marker missing in <file>" or "_bmad/ absent (test -d _bmad exit 1)"), else "ok"; failures = every failing line; warnings = every WARN: line of the preflight; null_test_keys = each of the four test keys whose value is null, [] when all four are mapped.',
+    'ok is true only when validate-profile.sh exits 0, setup-preflight.sh prints no FAIL: line, both markers are present and _bmad/ exists. message = the first failing line verbatim (a VIOLATION: or FAIL: line, "governance marker missing in <file>" or "_bmad/ absent (ls -d _bmad/ not found)"), else "ok"; failures = every failing line; warnings = every WARN: line of the preflight; null_test_keys = each of the four test keys whose value is null, [] when all four are mapped.',
     'Setup is a human decision on the default branch: never run /rs-sdlc-setup, generate-profile.sh, inject-governance.sh or merge-settings.sh, and never edit the profile or the managed block.',
   ].join('\n')
 }

@@ -1,6 +1,6 @@
 ---
 name: documentation-creation
-description: Use when a Rust service needs a documentation page that does not exist yet (a runbook, a guide to one adapter or bounded context, an integration reference) and the page must pass the service's docs-check, which means naming the service by `project.name`, citing only make targets, `service` commands, slash commands and paths that exist, and never listing gate targets outside the verification markers of AGENTS.md. Skip only the proof run, reported as not run, when `make.docs_check` is null. Not for updating pages that already exist after a code change (use documentation-sync), not for environment-variable rows of docs/environment.md (use configuration-management), and not for skills under .claude/skills/ (the plugin never writes there).
+description: "Use when a page that does not exist yet is wanted in a Rust service repository: a runbook, on-call notes, an adapter or context guide, an integration reference. Load before writing it: the docs check rejects pages that cite missing targets, commands or paths, and names and places are fixed. Not for updating existing pages after a change (use documentation-sync) or environment variable rows (use configuration-management)."
 ---
 
 # Documentation Creation

@@ -22,7 +22,9 @@ story is done — or a safety mechanism stops it.
   by `/sdlc-plan`. It must hold the six-artifact chain and
   `readiness.md` must record PASS — a missing or FAIL readiness verdict
   is a blocking finding (route back to `/sdlc-plan`, do not implement
-  unready plans).
+  unready plans). Stop and end with the escalation report below
+  (iteration `0/5`), so the orchestrator and the reader see the same
+  block as for any other failed stage.
 - Profile `make` map: the only sanctioned way to build/test
   (container-only rule).
 - `.ralphrc` in the target repository: Ralph's circuit-breaker
@@ -85,15 +87,16 @@ not consume the remaining stage iterations.
 
 ## Failure escalation
 
-On breaker trip or guard breach, emit the canonical report and stop:
+On a blocked input, breaker trip or guard breach, emit the canonical
+report and stop:
 
 ```text
 === SDLC ESCALATION ===
 stage: implement         iteration: <n>/5
 exit_condition: Ralph EXIT_SIGNAL success, all stories done
 status: NOT MET
-blocking_finding: <breaker trip reason, or the last RALPH_STATUS recommendation>
+blocking_finding: <the unmet input, the breaker trip reason, or the last RALPH_STATUS recommendation>
 iteration_log: <one line per iteration>
-recommended_action: <human next step — inspect .ralph/logs/ and the named blocker; never reset the breaker without diagnosing the cause>
+recommended_action: <human next step — for a blocked input, the stage that fixes it (/sdlc-setup or /sdlc-plan); otherwise inspect .ralph/logs/ and the named blocker; never reset the breaker without diagnosing the cause>
 === END ===
 ```
