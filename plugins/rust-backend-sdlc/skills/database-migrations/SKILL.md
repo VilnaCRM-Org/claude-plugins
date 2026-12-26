@@ -1,6 +1,6 @@
 ---
 name: database-migrations
-description: Use when a change adds or alters the PostgreSQL schema of a Rust service built on sqlx - a new reversible migration pair under persistence.migrations_dir scaffolded with make create-migration, applied with make migrate, rolled back once, with the sqlx offline query metadata regenerated and validated in the same change, and never an edit to an applied migration. Skip when persistence.engine is null (SKIPPED). Not for choosing which index or query shape a slow read needs (use query-performance-analysis) and not for the repository adapter tests that exercise the new schema (use testing-workflow).
+description: "Use when adding, dropping or changing a table, column, index or constraint in a Rust service on sqlx and Postgres. Load before writing any SQL: migrations are reversible pairs made by a make target, offline query metadata changes with them and applied ones are never edited. Not for choosing which index a slow query needs (query-performance-analysis)."
 ---
 
 # Database Migrations

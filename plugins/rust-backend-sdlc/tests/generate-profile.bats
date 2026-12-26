@@ -157,6 +157,11 @@ gp_workflows_without() {
 
 # --- usage (SC-SCRIPT, SC-SUITE) -------------------------------------------------
 
+# WROTE after a --refresh that changed a profile is followed by the diff.
+gp_wrote_diff() {
+  [ "${lines[0]}" = "WROTE: .claude/rust-sdlc.yml" ] && [ "${lines[1]}" = "--- .claude/rust-sdlc.yml" ]
+}
+
 @test "generate-profile: --help prints the header and exits 0 in any position" {
   run --separate-stderr "$GEN" --help
   [ "$status" -eq 0 ]
@@ -314,6 +319,17 @@ gp_workflows_without() {
   gp_same "$EXPECTED" "$PROFILE"
 }
 
+@test "generate-profile: --refresh that changes a profile prints WROTE and then the diff, so a turned-off gate is visible" {
+  gp_expect project.description "'Stale text'"
+  gp_install "$EXPECTED"
+  sed -i.bak -e '/^complexity:/s/^complexity:/complexity-old:/' "$STUB/Makefile" && rm -f "$STUB/Makefile.bak"
+  run --separate-stderr "$GEN" --refresh "$STUB"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "WROTE: .claude/rust-sdlc.yml" ]
+  [ "${lines[1]}" = "--- .claude/rust-sdlc.yml" ]
+  [[ "$output" == *$'\n'"+  complexity: null"* ]]
+}
+
 @test "generate-profile: --refresh rewrites atomically through mktemp .claude/.rust-sdlc.yml.XXXXXX and mv, and no other file" {
   local wrap="$BATS_TEST_TMPDIR/wrap" tool real before
   mkdir -p "$wrap"
@@ -330,7 +346,7 @@ gp_workflows_without() {
   before="$(gp_inode "$PROFILE")"
   PATH="$wrap:$PATH" run --separate-stderr "$GEN" --refresh "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   [ -z "$stderr" ]
   [ "$(gp_tree)" = "?? .claude/rust-sdlc.yml" ]
   gp_same "$GOLDEN" "$PROFILE"
@@ -439,7 +455,7 @@ gp_workflows_without() {
   gp_install "$EXPECTED"
   STUB_DOCKER_INFO_EXIT=0 run --separate-stderr "$GEN" --refresh "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   gp_expect capabilities.run_in_container true
   gp_same "$EXPECTED" "$PROFILE"
   [ ! -s "$STUB_DOCKER_LOG" ]
@@ -450,7 +466,7 @@ gp_workflows_without() {
   gp_install "$EXPECTED"
   run --separate-stderr "$GEN" --refresh "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   gp_expect capabilities.dynamic_security_testing true
   gp_same "$EXPECTED" "$PROFILE"
 }
@@ -460,7 +476,7 @@ gp_workflows_without() {
   gp_install "$EXPECTED"
   run --separate-stderr "$GEN" --refresh "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   gp_expect capabilities.publish_pr_comments false
   gp_same "$EXPECTED" "$PROFILE"
 }
@@ -470,7 +486,7 @@ gp_workflows_without() {
   gp_install "$EXPECTED"
   run --separate-stderr "$GEN" --refresh "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   gp_expect review.reviewers $'\n    - cubic\n    - qodo'
   gp_same "$EXPECTED" "$PROFILE"
   run --separate-stderr "$VALIDATE" "$PROFILE"
@@ -483,7 +499,7 @@ gp_workflows_without() {
   gp_install "$EXPECTED"
   run --separate-stderr "$GEN" --refresh "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   gp_expect review.ai_review_agents $'\n    - claude\n    - codex' review.reviewers '[]'
   gp_same "$EXPECTED" "$PROFILE"
 }
@@ -495,7 +511,7 @@ gp_workflows_without() {
   gp_install "$EXPECTED"
   run --separate-stderr "$GEN" --refresh "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   gp_same "$GOLDEN" "$PROFILE"
   [ "$(cat "$STUB_DOCKER_LOG")" = "docker info" ]
   gp_expect review.ai_review_agents $'\n    - claude\n    - "true"'
@@ -558,7 +574,7 @@ gp_workflows_without() {
   gp_install "$EXPECTED"
   STUB_DOCKER_INFO_EXIT=0 run --separate-stderr "$GEN" --refresh --run-in-container false "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   gp_same "$GOLDEN" "$PROFILE"
 }
 
@@ -568,7 +584,9 @@ gp_workflows_without() {
   gp_expect project.description "'Stale text'"
   gp_install "$EXPECTED"
   STUB_DOCKER_INFO_EXIT=0 env PATH="$sb" "$GEN" --refresh "$STUB" >"$OUT" 2>"$ERR"
-  [ "$(cat "$OUT")" = "WROTE: .claude/rust-sdlc.yml" ]
+  local -a lines
+  mapfile -t lines <"$OUT"
+  gp_wrote_diff
   gp_same "$GOLDEN" "$PROFILE"
   [ ! -s "$STUB_DOCKER_LOG" ]
 }
@@ -783,7 +801,7 @@ gp_workflows_without() {
   gp_install "$BATS_TEST_TMPDIR/broken.yml"
   run --separate-stderr "$GEN" --refresh "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   [[ "$stderr" == *"[rust-sdlc][WARN] .claude/rust-sdlc.yml is not parseable YAML; its user-owned keys take their detected values"* ]]
   gp_same "$EXPECTED" "$PROFILE"
 }
@@ -973,7 +991,7 @@ gp_workflows_without() {
   "$GEN" --stdout "$STUB" >"$BATS_TEST_TMPDIR/default.yml"
   SDLC_FORCE_PYTHON_YAML=1 run --separate-stderr "$GEN" --refresh "$STUB"
   [ "$status" -eq 0 ]
-  [ "$output" = "WROTE: .claude/rust-sdlc.yml" ]
+  gp_wrote_diff
   gp_expect capabilities.run_in_container true review.reviewers $'\n    - qlty'
   gp_same "$EXPECTED" "$PROFILE"
   gp_same "$BATS_TEST_TMPDIR/default.yml" "$PROFILE"

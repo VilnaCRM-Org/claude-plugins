@@ -1,9 +1,9 @@
 export const meta = {
   name: 'rs-sdlc-pr-until-green',
   description:
-    'Finish a Rust service pull request as the workflow form of /rs-sdlc-finish-pr: read the PR state sensor (pr-state.sh --json, one verdict per read), request AI reviews with the arguments of its NEXT hint, wait for in-flight checks, gate status and reviews, hand failing checks to ci-fixer and unresolved threads to pr-comment-resolver, run the mandatory BMAD FR/NFR gate on the PR head (nested rs-sdlc-fr-nfr-review, or handed back as GATE with onGate return), commit and push every fix with hooks on, and repeat until a second snapshot confirms READY on the same head. Counters fix 5, wait 6, request 3 and gate 3 resume from carry and never reset; every exhausted counter, BLOCKED verdict, failed push or contradicting sensor payload escalates with the 7-field block',
+    'Workflow form of /rs-sdlc-finish-pr: drives a Rust service pull request until its checks, reviews and gates are green.',
   whenToUse:
-    'Once the feature branch has an open pull request (rs-sdlc-feature calls it with onGate return and re-enters with carry after it ran the FR/NFR review itself). Give it the PR as a number, "#<n>" or a pull-request URL, optionally --reviewers <list> and --required-checks <list>; or the object form {pr, reviewers, requiredChecks, humanGatedChecks, maxFixRounds: 5, maxWaitRounds: 6, maxRequestRounds: 3, maxGateRounds: 3, waitSeconds: 540, onGate: nested | return, carry: {counters, journal, degrade_notes}}. reviewers, requiredChecks and humanGatedChecks default to null (the sensor reads the profile); the max* values only lower the caps. Returns {result, pr, head, verdict, counters, journal, degrade_notes}, or {result: GATE, pr, head, counters, journal, degrade_notes} on a GATE verdict with onGate return.',
+    'Workflow tool only, on an open pull request. Args: PR number, #n or URL, [--reviewers list] [--required-checks list], or {pr, reviewers, requiredChecks, humanGatedChecks, maxFixRounds, maxWaitRounds, maxRequestRounds, maxGateRounds, waitSeconds, onGate: nested|return, carry}.',
   phases: [
     { title: 'Snapshot', detail: 'pr-state.sh --json: one verdict per read (BLOCKED > FIX > GATE > REQUEST > WAIT > READY); READY is confirmed by a second read on the same head' },
     { title: 'Request reviews', detail: 'request-ai-reviews.sh with the arguments of the sensor NEXT hint (request counter, cap 3)' },
@@ -875,6 +875,7 @@ const REVIEW_SCHEMA = {
     table: { type: ['string', 'null'] },
     failing: { type: 'array', items: { type: 'object', properties: { role: { type: 'string' }, finding_ids: { type: 'array', items: { type: 'string' } } } } },
     fail_lines: { type: 'array', items: { type: 'string' } },
+    check_exit: { type: ['integer', 'null'] },
     reviewers: { type: 'array', items: { type: 'object', properties: { role: { type: 'string' }, verdict: { type: 'string' }, commit: { type: 'string' }, open_conditions: { type: 'integer' } } } },
     degrade_notes: { type: 'array', items: { type: 'string' } },
   },
@@ -909,10 +910,12 @@ function failLinesOf(g) {
     .slice(0, 20)
 }
 
+const NO_ERROR_LINE = 'no REVIEW_GATE_ERROR line returned'
+
 // The checker's exit 2 reason: the first line of its entry, nothing else.
 function errorLineOf(g) {
   const line = listOf(g?.fail_lines).map((l) => String(l).trim().split(/[\r\n\u2028\u2029]/)[0]).find((l) => ERROR_LINE.test(l))
-  return line ? clip(line, 300) : 'no REVIEW_GATE_ERROR line returned'
+  return line ? clip(line, 300) : NO_ERROR_LINE
 }
 
 function failingOf(g) {
@@ -944,7 +947,7 @@ function reviewGatePrompt(head7) {
     'Run the checker with $P expanded to the absolute plugin root in the command text (python3 "<absolute plugin root>/skills/review-gate/scripts/review_gate_check.py" …), never a shell variable, so the call matches the path-scoped allow rule.',
     BACKGROUND,
     CONTAINER,
-    'Return the structured output: status, round (the record\'s round), head (git rev-parse HEAD), table, failing, fail_lines, reviewers (one {role, verdict, commit (full sha), open_conditions (the count of unresolved conditions)} per reviewer of the record, empty when no record was written), degrade_notes.',
+    'Return the structured output: status, round (the record\'s round), head (git rev-parse HEAD), table, failing, fail_lines, check_exit (the exit code the last check command really returned, null when none ran), reviewers (one {role, verdict, commit (full sha), open_conditions (the count of unresolved conditions)} per reviewer of the record, empty when no record was written), degrade_notes.',
   ].join('\n')
 }
 
@@ -976,9 +979,17 @@ const reviewStop = (seen, finding, action) =>
 
 const headMatches = (g, head7) => typeof g.head === 'string' && g.head.startsWith(head7)
 const hasTable = (g) => typeof g.table === 'string' && g.table.trim() !== ''
-const gatePassed = (g, head7) => g.status === 'PASS' && headMatches(g, head7) && hasTable(g)
+const exitCodeOf = (g) => (Number.isInteger(g.check_exit) ? g.check_exit : null)
+// Only 0 passes. A reply without the code is judged by its status and table.
+const exitAllowsPass = (g) => exitCodeOf(g) === null || exitCodeOf(g) === 0
+// Any code but 0 and 1 is a checker error, whatever the status says. The one
+// exception is FAIL with 2: the reuse check of a head without a record.
+const checkerError = (g) => g.status === 'ERROR' || (![null, 0, 1].includes(exitCodeOf(g)) && !(g.status === 'FAIL' && exitCodeOf(g) === 2 && errorLineOf(g) === NO_ERROR_LINE))
+const gatePassed = (g, head7) => g.status === 'PASS' && exitAllowsPass(g) && headMatches(g, head7) && hasTable(g)
 const GATE_BY_HAND = 'run /rs-sdlc-review-gate by hand on the pull request head, then re-run'
 const GATE_ERROR_ACTION = 'repair the cause the checker names (an unreadable or invalid record), then re-run; the record is never edited to pass'
+const GATE_RUN_ACTION = 'make the check command run (python3 and review_gate_check.py of the plugin), then re-run; the record is never edited to pass'
+const errorActionOf = (g) => (ERROR_LINE.test(errorLineOf(g)) ? GATE_ERROR_ACTION : GATE_RUN_ACTION)
 const GATE_FIX_ACTION = 'fix the findings, or record the owner decision a PARTIAL requirement needs, then re-run; the record is never edited to pass'
 
 // The text of a failing round, built from the REVIEW_GATE_FAIL lines and the
@@ -988,12 +999,16 @@ function failFinding(g, head7) {
   return `review gate FAIL on ${head7}: ${roles.join(', ') || 'no role named'} — ${failLinesOf(g)[0] || 'no REVIEW_GATE_FAIL line returned'}`
 }
 
+// The code the check really returned: any code but 0 and 1 stops like exit 2.
+const checkExitOf = (g) => (Number.isInteger(g.check_exit) && g.check_exit > 1 ? `exit ${g.check_exit}` : 'stopped with an exit code that was not returned,')
+
 // A reply the run cannot act on: nothing, a round past the cap, or a PASS
-// without the table for this head, or a checker exit 2. null for a PASS and for an ordinary FAIL.
+// without the table for this head, or a checker error exit. null for a PASS and for an ordinary FAIL.
 function replyProblem(g, head7) {
   if (!g) return { finding: 'the review gate agent returned nothing', action: GATE_BY_HAND }
   if (roundOf(g) > GATE_CAP) return { finding: `the review gate reported round ${roundOf(g)} on ${head7}: a round above ${GATE_CAP} is never started`, action: 'a human decides how to go on; the record is never edited to get under the cap' }
-  if (g.status === 'ERROR') return { finding: `review gate check exit 2 on ${head7}: ${errorLineOf(g)}`, action: GATE_ERROR_ACTION }
+  if (checkerError(g)) return { finding: `review gate check ${checkExitOf(g)} on ${head7}: ${errorLineOf(g)}`, action: errorActionOf(g) }
+  if (g.status === 'PASS' && !exitAllowsPass(g)) return { finding: `the review gate reported PASS on ${head7}, but the check exited ${exitCodeOf(g)}`, action: GATE_FIX_ACTION }
   if (g.status === 'PASS' && !gatePassed(g, head7)) return { finding: `the review gate reported PASS on head ${clip(g.head, 40) || 'unknown'} without a table for ${head7}`, action: GATE_FIX_ACTION }
   return null
 }
@@ -1033,7 +1048,7 @@ async function reviewGate(rc) {
   phase('Review gate')
   const g = await agent(reviewGatePrompt(head7), { label: `review-gate ${reviewRound + 1}/${GATE_CAP}`, phase: 'Review gate', schema: REVIEW_SCHEMA })
   // An exit 2 reply names the round it stopped at, also when it ran none.
-  reviewRound = g?.status === 'ERROR' && roundOf(g) ? Math.max(reviewRound, roundOf(g)) : Math.max(reviewRound + 1, roundOf(g))
+  reviewRound = g && checkerError(g) && roundOf(g) ? Math.max(reviewRound, roundOf(g)) : Math.max(reviewRound + 1, roundOf(g))
   const problem = replyProblem(g, head7)
   if (problem) return reviewStop(seen, problem.finding, problem.action)
   addNotes(g.degrade_notes)

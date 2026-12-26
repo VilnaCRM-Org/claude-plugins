@@ -1,6 +1,6 @@
 ---
 name: bmad-autonomous-planning
-description: Use when /rs-sdlc-plan, or another caller that holds a GitHub issue number, must write the BMAD planning bundle specs/<N>-<kebab-title>/ without any interactive prompt so that bmalph can stage it - research, brief, PRD, architecture with a Constraints section of at most 4,500 characters (the commit convention first, then the story-dispatch rule that reaches Ralph), epics with Depends on lines, the readiness verdict and the run summary. Skip when the issue's bundle is already committed on the current branch with a ready verdict (a resume reuses it). The repository's own bmad-autonomous-planning skill and AGENTS.md win where they speak. Not for checking an implemented change against its requirements (use bmad-fr-nfr-review-gate) and not for adding a bounded context outside a planned feature (use bounded-context-scaffolding).
+description: "Use when a GitHub issue needs planning documents before implementation (research, brief, PRD, architecture, epics and readiness under specs/) written without asking questions, as /rs-sdlc-plan does. Load before drafting any of them: Ralph stages the bundle only in a set shape with a size-limited Constraints section. Not when the issue's bundle is already committed and ready, not for checking finished code (use bmad-fr-nfr-review-gate)."
 ---
 
 # BMAD Autonomous Planning

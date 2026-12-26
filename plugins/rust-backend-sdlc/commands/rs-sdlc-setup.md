@@ -91,6 +91,7 @@ The generator call carries `--refresh` when this run has it and translates `--ex
 In short `generate-profile.sh [--refresh] [--run-in-container true|false]`. An explicit `--run-in-container` takes effect on an existing profile without `--refresh` (ADR-24): only `capabilities.run_in_container` is rewritten.
 
 - `WROTE: .claude/rust-sdlc.yml` → `DONE: profile .claude/rust-sdlc.yml written`.
+- `WROTE:` followed by a unified diff (a `--refresh` that changed the profile) → the summary repeats the diff and names every gate it turns off: each `make.*`, `framework.*` or `persistence.engine` key that became `null`, each capability that became `false` and each entry that left `ci.required_checks`, or `gates turned off: none`.
 - `UPDATED: .claude/rust-sdlc.yml (capabilities.run_in_container=<v>)` → `DONE: profile .claude/rust-sdlc.yml (capabilities.run_in_container=<v>)`.
 - `UNCHANGED: .claude/rust-sdlc.yml` → kept as it is.
 - `DIFF: .claude/rust-sdlc.yml (kept; re-run with --refresh to apply)` and its unified diff → the file is kept; the summary repeats the diff and prints `NEXT: run /rs-sdlc-setup --refresh to apply the detected profile changes`.
@@ -110,7 +111,7 @@ In short `generate-profile.sh [--refresh] [--run-in-container true|false]`. An e
   "${CLAUDE_PLUGIN_ROOT}/scripts/validate-profile.sh"
   ```
 
-  (with `--exec`: `"${CLAUDE_PLUGIN_ROOT}/scripts/generate-profile.sh" --refresh --run-in-container true|false`). Each regeneration is one iteration, restated as `setup iteration <n>/5`, at most 5. A valid result → `DONE: profile regenerated with --refresh (setup iteration <n>/5)` and continue. When a regeneration prints `UNCHANGED: .claude/rust-sdlc.yml` and the same `VIOLATION:` lines come back, detection cannot converge: stop at once instead of repeating an identical attempt. Still invalid after the fifth regeneration, or stopped early → `ESCALATED` with the first `VIOLATION:` line as `blocking_finding` and `recommended_action: fix the repository signal the violation names (a gate threshold, a make target, a workflow), then run /rs-sdlc-setup --refresh`.
+  (with `--exec`: `"${CLAUDE_PLUGIN_ROOT}/scripts/generate-profile.sh" --refresh --run-in-container true|false`). Each regeneration is one iteration, restated as `setup iteration <n>/5`, at most 5. A regeneration that prints `WROTE:` with a diff is reported as in step 3: the summary repeats the diff and names every gate it turns off. A valid result → `DONE: profile regenerated with --refresh (setup iteration <n>/5)` and continue. When a regeneration prints `UNCHANGED: .claude/rust-sdlc.yml` and the same `VIOLATION:` lines come back, detection cannot converge: stop at once instead of repeating an identical attempt. Still invalid after the fifth regeneration, or stopped early → `ESCALATED` with the first `VIOLATION:` line as `blocking_finding` and `recommended_action: fix the repository signal the violation names (a gate threshold, a make target, a workflow), then run /rs-sdlc-setup --refresh`.
 - Exit 2 → `ESCALATED` with `blocking_finding: validate-profile.sh exit 2`.
 
 ### Step 5 — Governance block (`inject-governance.sh`)

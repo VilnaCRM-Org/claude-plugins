@@ -1,9 +1,9 @@
 export const meta = {
   name: 'rs-sdlc-fr-nfr-review',
   description:
-    'The BMAD FR/NFR review gate of a Rust service as a bounded leaf loop: resolve the requirement sources (the specs/<N>-<slug>/ planning bundle, the pull request description and its linked issues, always plus the seven NFR-BASE baseline ids), run fr-nfr-reviewer for exactly one gate run per iteration and parse its FR_NFR_REVIEWER line, hand every open finding to rust-implementer fix groups (at most 4 per iteration, one serialized verify step after a parallel round) as root-cause fixes, and repeat until the gate reports new_findings=0 with verdict=PASS, at most 5 iterations. A run on a dirty tree, without a pull request or off the PR head is advisory; a change with no requirement source, a gate that cannot run or a blocked fix escalates with the 7-field block and is never passed with a report',
+    'Bounded FR/NFR review-gate loop for a Rust service branch: review, fix, repeat.',
   whenToUse:
-    'After implementation and the review panel, and whenever rs-sdlc-pr-until-green reports GATE for a PR head (rs-sdlc-feature runs it with {pr, head}). Pass the bundle directory name under specs/ when the feature was BMAD-planned (or let the scope locate the bundle whose stories name the changed files), and optionally --pr <N | #N | PR URL>, --head <sha> (the PR head the local checkout must match for an authoritative run), --base <ref> and --summary "<one line>"; or the object form {slug, pr, head, base, summary, maxIterations}, where maxIterations only lowers the cap of 5.',
+    'Workflow tool only, after implementation or on a GATE result. Args: <specs slug> [--pr N|URL] [--head sha] [--base ref] [--summary text], or {slug, pr, head, base, summary, maxIterations}.',
   phases: [
     { title: 'Scope', detail: 'profile, diff base, changed files, requirement sources (bundle, PR description, linked issues), clean tree and PR-head match' },
     { title: 'Gate', detail: 'fr-nfr-reviewer: exactly one gate run per iteration, FR_NFR_REVIEWER line parsed' },
