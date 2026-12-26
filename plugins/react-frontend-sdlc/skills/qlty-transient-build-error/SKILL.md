@@ -1,10 +1,6 @@
 ---
 name: qlty-transient-build-error
-description: >-
-  Use when a Qlty check reports state failure with "Build errored. Check the log for more
-  information." while its inline analysis comment reports no findings or "All good", every other
-  check is green, and the run duration is near zero — the passing-analysis / failing-status mismatch
-  that suggests a Qlty Cloud outage rather than a code defect.
+description: "Use when the Qlty check errors while its own analysis reports no findings: likely a service fault rather than the code."
 ---
 
 # Qlty transient cloud build error

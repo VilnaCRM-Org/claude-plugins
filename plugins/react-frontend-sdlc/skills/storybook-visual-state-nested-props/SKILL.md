@@ -1,10 +1,6 @@
 ---
 name: storybook-visual-state-nested-props
-description: >-
-  Use when a Storybook-driven screenshot test configures component state through `&args=` in the
-  story URL and the state never applies — the story renders with default props, the recorded
-  baseline looks like the rest state, or the arg targets a prop nested inside an array or object
-  such as `actions[0].pressed`. Covers args that are silently ignored, not filters or stale renders.
+description: Use when a screenshot test sets story state with &args= and it never applies (nested array or object props), so the story renders its defaults.
 ---
 
 # Storybook visual state via nested props

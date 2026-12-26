@@ -22,7 +22,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py"
 Append `check` or `render`, then `--record` and `--head "$(git rev-parse HEAD)"`.
 Round rule: before computing or reserving a new round, run `check` on the record
 for the current head (`$(git rev-parse --git-dir)/review-gate/$(git rev-parse HEAD).json`);
-on exit 0 reuse it (render the table, spend no round). On exit 2 while a record
+on exit 0 reuse it (render the table, spend no round). On any checker exit code other than 0 and 1 while a record
 file exists for the head, stop as the review-gate skill's exit 2 rule says, with
 no new round. The 5-round cap applies
 only when no passing record exists for the head, and only to starting a round.
@@ -76,10 +76,12 @@ returns `FAIL` and the next action is `/fe-sdlc-plan`.
 
 ## Fixes
 
-Every finding and every open condition goes to the plugin's implementer agent,
+The findings and open conditions that remain after step 4 of the skill's Loop,
+and that a code change can close, go to the plugin's implementer agent,
 [react-implementer](../../../agents/react-implementer.md), with the findings as
-data. Its changes are committed and pushed by the finish step, never by the
-agent. A push changes the head, so the gate runs again on the new head.
+data, as step 5 says. Its changes are committed and pushed by the finish step,
+never by the agent. A push changes the head, so the gate runs again on the new
+head.
 
 ## Finish steps the gate blocks
 

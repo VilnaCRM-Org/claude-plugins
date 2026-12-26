@@ -1,10 +1,6 @@
 ---
 name: bats-fixture-full-validation
-description: >-
-  Use when a Bats helper, stub or fixture in `tests/bats/` has been edited and the change is about
-  to be staged. Symptoms include a filtered `bats -f "pattern"` run passing while the full suite
-  fails, a helper name defined twice in one file, and a ShellCheck `SC2329` unreachable-function
-  warning on the first of the two definitions.
+description: "Use when a Bats helper, stub or fixture was edited and is due to be staged: a filtered run passes but the full suite fails, a helper is defined twice, or ShellCheck reports SC2329."
 ---
 
 # Bats Fixture Full Validation

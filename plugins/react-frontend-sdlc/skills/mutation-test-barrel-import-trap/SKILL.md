@@ -1,6 +1,6 @@
 ---
 name: mutation-test-barrel-import-trap
-description: Use when one test suite re-runs for mutants in unrelated components and the mutation gate times out or drags, or when a source module imports from an aggregate barrel such as the components index (`@/components`) instead of the target component's own entry.
+description: "Use when mutation testing is slow or times out because unrelated suites re-run: imports from an aggregate barrel such as @/components. One helper behind a component barrel: mutation-gate-barrel-leaf-extraction."
 ---
 
 # Mutation test barrel import trap

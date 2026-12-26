@@ -1,10 +1,6 @@
 ---
 name: qlty-eslint-runtime-mismatch
-description: >-
-  Use when a Qlty check is red with "Build errored. Check the log for more information." and the
-  cloud build log ends in linter stderr rather than findings — an ESLint version banner followed by
-  "Error while loading rule 'react/display-name'; contextOrFilename.getFilename is not a function" —
-  or after bumping eslint or copying a .qlty/qlty.toml plugin pin from another repository.
+description: Use when Qlty shows Build errored with linter stderr such as getFilename is not a function, after an eslint bump or a plugin pin copied from another repository.
 ---
 
 # Qlty ESLint runtime mismatch

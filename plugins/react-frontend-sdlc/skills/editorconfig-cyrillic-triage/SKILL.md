@@ -1,10 +1,6 @@
 ---
 name: editorconfig-cyrillic-triage
-description: >-
-  Use when a reviewer, bot, or editorconfig-checker reports a line over max_line_length while
-  Prettier reports the file as formatted, and the line contains Cyrillic or other multi-byte UTF-8
-  text — Ukrainian labels, story args, i18n literals. Also when deciding whether to wrap such a line
-  or to reply that the count is bytes rather than columns.
+description: "Use when a line-length complaint from a checker or reviewer contradicts Prettier on Cyrillic or other multi-byte text: decide whether to wrap, or reply that bytes were counted."
 ---
 
 # editorconfig Cyrillic triage

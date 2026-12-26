@@ -1,6 +1,6 @@
 ---
 name: storybook-story-authoring
-description: Use when adding or changing a `*.stories.tsx` file for a React component — a new shared primitive carrying `architecture.component_prefix`, a variant or state that needs documenting, sidebar `title` placement, `argTypes` controls, a story that imports `Meta`/`StoryObj` from the wrong `@storybook/*` package, or a red run of the target mapped by `make.storybook_build`.
+description: "Use when adding or changing a stories file: a new primitive, variants and states, titles, argTypes controls, wrong @storybook imports, or a failing Storybook build."
 ---
 
 # Storybook Story Authoring

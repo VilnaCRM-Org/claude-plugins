@@ -117,6 +117,17 @@ shadcn guidance to MUI's `sx`, `styled()`, and theme) and a11y review
 agents; `companion.install_command` records how to install them. They are
 an enhancement, never a hard dependency — every gate runs without them.
 
+## Safety rules
+
+A `SessionStart` hook adds short rules to every session where the plugin is
+enabled, also in repositories without the plugin's profile: what stays a
+person's decision, production changes, secrets, git hooks and checks, plus
+suppressions and pushed branches. The rules are
+[the shared core](hooks/safety-core.md) and
+[this plugin's part](hooks/safety-plugin.md). They reach the main session and are
+added again after compaction; they are not documented to reach subagents. They
+guide the agent and are not an enforcement boundary.
+
 ## Documentation
 
 - [`/fe-sdlc-setup` walkthrough](docs/setup-walkthrough.md) — the setup

@@ -1,6 +1,6 @@
 ---
 name: adding-ci-gates
-description: Use when adding new CI checks or gates to a repository — batching several gate tickets onto one branch, deciding whether a gate ships now or is deferred, re-checking a gate design against the live main branch instead of a stale ticket snapshot, giving a new gate script a must-fail fixture, or handling bot-review findings on workflow files.
+description: "Use when adding or planning CI checks and gates: how to batch them into pull requests, ship or defer, stale tickets versus live main, proving a gate can fail, noisy results, bot comments on workflows."
 ---
 
 # Adding CI Gates
@@ -80,7 +80,8 @@ against a make target that has since been split or renamed.
    conditions, and token scoping. Reject findings that assume a toolchain the repository does not
    use — always check the installer declared by `framework.package_manager` before accepting a
    finding that names a different one — and record the reason on the thread so it stands as
-   evidence. Resolve each thread as its change lands.
+   evidence.
+   A thread with a fix is resolved only on the pushed green head; a declined or answered thread, where nothing was changed, is resolved right after the reply.
 
 ## Verification
 

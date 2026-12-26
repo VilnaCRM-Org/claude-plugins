@@ -1,6 +1,6 @@
 ---
 name: ci-infrastructure-failure-diagnosis
-description: Use when a CI job fails for infrastructure reasons rather than code — a sandbox or deploy check dying in a cloud pipeline-start call, "PR number extraction failed", cloud-credential configuration auth errors, a job firing on the wrong event, a fork pull request triggering a privileged job, or a Docker build failing only on one architecture or only in CI.
+description: "Use when CI fails for infrastructure rather than code: cloud pipeline start or auth errors, PR number extraction, wrong trigger event, fork PR in a privileged job, Docker build failing only in CI."
 ---
 
 # CI Infrastructure Failure Diagnosis

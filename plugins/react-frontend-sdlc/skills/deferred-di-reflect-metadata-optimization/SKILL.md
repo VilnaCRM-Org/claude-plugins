@@ -1,11 +1,6 @@
 ---
 name: deferred-di-reflect-metadata-optimization
-description: >-
-  Use when a tsyringe application loads its DI container behind a dynamic `import()` and the eager
-  entry bundle still pulls in `reflect-metadata`, or when a mobile Lighthouse performance budget is
-  short by a few hundredths. Symptoms include `import 'reflect-metadata';` on the first line of the
-  client entry alongside a composition root that already imports it, and a bundle report showing the
-  shim on the critical render path.
+description: Use when reflect-metadata or tsyringe still lands in the eager bundle despite lazy-loading the DI container, or mobile Lighthouse is just short of budget.
 ---
 
 # Deferred DI Reflect-Metadata Optimization

@@ -110,20 +110,21 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/review-gate/scripts/review_gate_check.py" 
 
 On exit 1 the run is not SUCCESS: re-enter stage 6 at its step 6, which goes on
 with that record as said below. Only when that record still exits 1 at round 5,
-or stage 6 itself escalates, does the run end ESCALATED, never SUCCESS. On exit 2 (or any exit code other than 0 and 1) of
+or stage 6 itself escalates, does the run end ESCALATED, never SUCCESS. On any checker exit code other than 0 and 1 of
 an existing record (not a transcription error, which is corrected and
 checked again in the same round) it stops at the current round, with no fix
 task, reviewer re-run or new round: `blocking_finding` is the checker's single
 `REVIEW_GATE_ERROR` line, a human repairs the cause it names and runs the gate
-again, and the record is never edited to pass. On exit 2 while no record exists
-for the head there is only no passing record: re-enter stage 6 at its step 6,
-where the round starts normally. Any push
+again, and the record is never edited to pass. Only exit 2 of the reuse check while no record exists
+for the head means no passing record: re-enter stage 6 at its step 6, where the
+round starts normally. Any other code apart from 0 and 1 stops at once, and the
+next action is to make the check command run. Any push
 after the check changes the head and invalidates it, so the gate is re-run on
 the new head before the report. The gate has 5 rounds per PR in total, counted
 by the record's `round` and never reset by a new head; round 6 is never
 started, and a failing round 5 escalates. Before computing a new round, `check`
 the record for the current head: on exit 0 reuse it (render the table, spend no
-round); on exit 2 while a record file exists for the head, stop as the exit 2
+round); on any checker exit code other than 0 and 1 while a record file exists for the head, stop as the exit 2
 rule above says, with no new round. A run that the reuse check stops names the highest round it can read from the records (at least 1), or the count in the attempts ledger where the lens map makes that the counter. The cap applies only when no passing record
 exists for the head, and only to starting a round. A record of the head that exits 1 starts no round: go on at step 4 of the review-gate skill's Loop with that record, before any round is computed or reserved and before the cap is applied; if it still exits 1, step 5 applies when its round is below 5, and at round 5 the run ends BLOCKED with no fix and no push. The
 target is `PR #<n>` once a PR exists, else `branch <name>`; `branch <name>`
@@ -185,7 +186,7 @@ stages:
 | qa | <n>/5 (loop-backs: <k>) | QA verdict PASS — visual + E2E + Lighthouse + a11y | yes/no |
 | finish-pr | A <a>/5, B <b>/5, C <c>/3, D <d>/5 | CI green + FR/NFR gate green on the head + 0 unresolved AI review comments + review gate PASS on the head | yes/no |
 artifacts: <issue URL> | <SPECS_DIR> | <PR URL>
-review_gate: <the review_gate_check.py render table, or BLOCKED with the failing roles or, on exit 2, the REVIEW_GATE_ERROR line>
+review_gate: <the review_gate_check.py render table, or BLOCKED with the failing roles or, on any checker exit code other than 0 and 1, the REVIEW_GATE_ERROR line>
 degrade_notes: <every NFR-4 note collected across stages, or none>
 escalation: <the failing stage's === SDLC ESCALATION === block, when ESCALATED>
 === END ===

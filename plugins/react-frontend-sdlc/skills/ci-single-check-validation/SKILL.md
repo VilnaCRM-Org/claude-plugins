@@ -1,6 +1,6 @@
 ---
 name: ci-single-check-validation
-description: Use when exactly one CI check on a pull request is red while the rest are green — a code-quality or code-scanning check, one Playwright shard, one lint or mutation job — and the failure looks transient (timeout, plugin crash, post-analysis upload error) rather than caused by the diff. Covers how to prove that locally before escalating or asking for a re-run.
+description: "Use when a single PR check fails (code quality, scanning, one e2e shard, lint or mutation job) and looks transient: prove locally it is not the diff before re-running or escalating."
 ---
 
 # CI Single-Check Validation

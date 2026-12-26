@@ -1,5 +1,5 @@
 ---
-description: "Compile a skill an agent learned inside one repository (an autoharness-written .claude/skills/<name> with its ledger, or any repo-local skill) into a plugin-ready skill: shape-generalized, profile-key driven, lint-clean, with every insight preserved and every drop recorded"
+description: "Compile a skill learned inside one repository into a generalized, plugin-ready skill"
 argument-hint: "[path-to-learned-skill-dir] [--target plugin-root]"
 allowed-tools: ["Bash", "Read", "Write", "Edit", "Glob", "Grep"]
 ---
