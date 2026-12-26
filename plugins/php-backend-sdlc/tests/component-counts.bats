@@ -239,6 +239,18 @@ assert_frontmatter_keys() {
   [ "$status" -eq 1 ]
 }
 
+@test "sdlc-setup: the make targets that write to GitHub stay out of the allowlist" {
+  local f text key
+  for f in commands/sdlc-setup.md docs/permissions.md; do
+    text="$(tr '\n' ' ' <"$PLUGIN_ROOT/$f" | tr -s ' ')"
+    for key in post_review_findings fr_nfr_gate ai_review_loop; do
+      grep -qE "(Leave out the values of|So are the targets of)[^.]*(\.[a-z_]+[^.]*)*make\.$key" <<<"$text"
+    done
+    run grep -E '^ +"Bash\(make [^)]*(post|fr.nfr|ai.review)' "$PLUGIN_ROOT/$f"
+    [ "$status" -eq 1 ]
+  done
+}
+
 @test "sdlc-setup: allowlist carries a narrow review_gate_check.py entry, no blanket python3" {
   local cmd="$PLUGIN_ROOT/commands/sdlc-setup.md"
   grep -qF 'Bash(python3 <root>/skills/review-gate/scripts/review_gate_check.py:*)' "$cmd"
