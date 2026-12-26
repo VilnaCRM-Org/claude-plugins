@@ -97,7 +97,8 @@ never overwritten unless the user passed `--refresh` (NFR-3).
    {
      "permissions": {
        "allow": [
-         "Bash(make:*)",
+         "Bash(make ci)",
+         "Bash(make tests)",
          "Bash(docker compose exec php:*)",
          "Bash(git status:*)",
          "Bash(git diff:*)",
@@ -118,7 +119,6 @@ never overwritten unless the user passed `--refresh` (NFR-3).
          "Bash(gh pr diff:*)",
          "Bash(gh issue view:*)",
          "Bash(gh issue list:*)",
-         "Bash(gh issue create:*)",
          "Bash(gh label list:*)",
          "Bash(gh run list:*)",
          "Bash(gh run view:*)",
@@ -128,18 +128,33 @@ never overwritten unless the user passed `--refresh` (NFR-3).
    }
    ```
 
+   The two `make` lines are an example. Write one exact entry,
+   `Bash(make <target>)`, for each non-null value of the profile's `make`
+   map, and never `Bash(make:*)`: `make --eval` or `make -f` would run any
+   command. Leave out a value that is not a plain target name (letters,
+   digits, `.`, `_`, `-`, not starting with `-`) and a target that needs
+   arguments, so that it asks.
+
+   Say this here and again in the step-7 summary:
+
+   > This list prevents accidents; it is not a security boundary. The Makefile can
+   > run any command on this machine, `docker compose exec php` any command in the
+   > container, and `git diff`, `git log` and `git show` can write files with
+   > `--output`. Protect the default branch in any case.
+
    Merge, do not clobber: if the file exists, add only the missing
    entries to `permissions.allow` and leave every other setting intact.
-   If `permissions.allow` already holds `Bash(git:*)` or `Bash(gh:*)`
-   (or the `Bash(git *)` / `Bash(gh *)` spelling), do not rewrite it and
-   add no `git` or `gh` entry beside it: name the broad entries, say that
-   they let merges, force pushes and `gh api` writes run without asking,
-   and propose the list above as their replacement. The user decides.
+   If `permissions.allow` already holds `Bash(make:*)`, `Bash(git:*)` or
+   `Bash(gh:*)` (or the `Bash(make *)` spelling and so on), do not rewrite
+   it and add no entry for that program beside it: name the broad entry,
+   say that it lets any such command run without asking (`make --eval`,
+   merges, force pushes, `gh api` writes), and propose the list above as
+   its replacement. The user decides.
 
-   Do not add `git commit`, `git push`, `gh pr create`, `gh pr edit`,
-   `gh pr comment`, `gh pr merge` or `gh api`: a prefix rule cannot
-   exclude a flag or a target, so these are left for Claude Code to ask
-   about.
+   Do not add `gh issue create`, `git commit`, `git push`,
+   `gh pr create`, `gh pr edit`, `gh pr comment`, `gh pr merge` or
+   `gh api`: a prefix rule cannot exclude a flag or a target, so these are
+   left for Claude Code to ask about.
    Document in your summary that `bypassPermissions` is a Ralph-driver
    opt-in only — `/sdlc-setup` never writes it and nothing in this
    plugin defaults to it.
@@ -198,7 +213,7 @@ re-validate. Exit condition (measurable):
 `setup-preflight.sh` exits 0 AND `validate-profile.sh` exits 0 AND the
 governance block exists in `CLAUDE.md`/`AGENTS.md` AND
 `.claude/settings.json` contains the step-6 allowlist entries (or keeps
-the broad `git`/`gh` entries it already had, reported in the summary) and
+the broad `make`/`git`/`gh` entries it already had, reported in the summary) and
 `.claude/settings.local.json` the two review-gate checker entries.
 
 ## Iteration guard

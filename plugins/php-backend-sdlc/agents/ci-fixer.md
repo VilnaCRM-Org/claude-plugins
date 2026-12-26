@@ -87,12 +87,14 @@ report to test, never proof.
 
 - `ci.provider: null`: write the final report now, with status
   `SKIPPED-NO-CI`. No `gh` call, no `make` run, no edit.
-- The first poll shows every check passing: write the final report with
-  status `ALL-GREEN`. No edit, no rerun, no local `make` run, and no
-  search for something else to improve.
+- The first poll shows every check passing, none pending, and every name in
+  `ci.required_checks` present: write the final report with status
+  `ALL-GREEN`. No edit, no rerun, no local `make` run, and no search for
+  something else to improve. A pending or missing check is not green.
 
-In both cases add this line under "Degrade notes" or after the table:
-"Nothing to fix; do not poll or check these another way."
+In both cases add a line under "Degrade notes" or after the table:
+"No fix is needed on head `<sha>`.", with the head the poll or the dispatch
+named; without one, "No fix is needed."
 
 ## Inputs
 
@@ -138,8 +140,8 @@ In both cases add this line under "Degrade notes" or after the table:
   ## Status: ALL-GREEN | FIXES-READY | SKIPPED-NO-CI | BLOCKED
   ```
 
-  `ALL-GREEN`: every check (at minimum `ci.required_checks`) already
-  passes — nothing to fix. `FIXES-READY`: working-tree fixes await the
+  `ALL-GREEN`: every check passes, none is pending, and every name in
+  `ci.required_checks` is present — nothing to fix. `FIXES-READY`: working-tree fixes await the
   dispatcher's commit/push/re-poll. `SKIPPED-NO-CI`: the degrade path
   fired. `BLOCKED`: no progress was possible (see Degrade paths).
 

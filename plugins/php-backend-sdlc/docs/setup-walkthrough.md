@@ -39,10 +39,10 @@ The command runs the following in order, aborting on the first hard failure.
    `CLAUDE.md` and `AGENTS.md`. Content outside the markers is never modified.
 6. **Permissions allowlist** — merges the allowlist entries into
    `.claude/settings.json` so plugin-spawned `claude -p … acceptEdits`
-   sessions read and run `make` without prompts; commits, pushes and
+   sessions read and run the profile's `make` targets without prompts; commits, pushes and
    pull-request writes still ask ([permissions](permissions.md)). Existing
-   settings are preserved (merge, never clobber), and broad `git`/`gh`
-   entries are reported, not rewritten.
+   settings are preserved (merge, never clobber), and broad
+   `make`/`git`/`gh` entries are reported, not rewritten.
 
 A final **diff summary** step then lists exactly what changed this run
 (`git status --short`, the profile detection diff, the `inject-governance.sh`
@@ -66,7 +66,8 @@ The allowlist written in step 6 is:
 {
   "permissions": {
     "allow": [
-      "Bash(make:*)",
+      "Bash(make ci)",
+      "Bash(make tests)",
       "Bash(docker compose exec php:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
@@ -87,7 +88,6 @@ The allowlist written in step 6 is:
       "Bash(gh pr diff:*)",
       "Bash(gh issue view:*)",
       "Bash(gh issue list:*)",
-      "Bash(gh issue create:*)",
       "Bash(gh label list:*)",
       "Bash(gh run list:*)",
       "Bash(gh run view:*)",

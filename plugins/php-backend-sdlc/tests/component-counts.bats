@@ -235,7 +235,7 @@ assert_frontmatter_keys() {
     got="$(grep -E '^ +"Bash\(' "$PLUGIN_ROOT/$f" | grep -v python3 | tr -d ' ,')"
     [ "$got" = "$want" ]
   done
-  run grep -E 'Bash\((git|gh)(:| )\*|git(commit|push|merge|pull|fetch|config)[:)]|gh(api|prmerge|prcreate|predit|prcomment|secret|release|workflow)' <<<"$want"
+  run grep -E 'Bash\((make|git|gh)(:| )?\*|git(commit|push|merge|pull|fetch|config)[:)]|gh(api|issuecreate|prmerge|prcreate|predit|prcomment|secret|release|workflow)' <<<"$want"
   [ "$status" -eq 1 ]
 }
 

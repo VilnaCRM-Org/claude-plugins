@@ -21,7 +21,8 @@ steps of the container-only workflow run unprompted:
 {
   "permissions": {
     "allow": [
-      "Bash(make:*)",
+      "Bash(make ci)",
+      "Bash(make tests)",
       "Bash(docker compose exec php:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
@@ -42,7 +43,6 @@ steps of the container-only workflow run unprompted:
       "Bash(gh pr diff:*)",
       "Bash(gh issue view:*)",
       "Bash(gh issue list:*)",
-      "Bash(gh issue create:*)",
       "Bash(gh label list:*)",
       "Bash(gh run list:*)",
       "Bash(gh run view:*)",
@@ -52,12 +52,26 @@ steps of the container-only workflow run unprompted:
 }
 ```
 
-Everything build and test runs through `make` targets from the
-[profile](profile-schema.md) `make` map or `docker compose exec php`
-(container-only rule). Those two entries run whatever the target or the
-container command does. For `git` and `gh` the list names single
-subcommands: reading, staging, opening an issue and re-running failed
-jobs.
+This list prevents accidents; it is not a security boundary. The Makefile can
+run any command on this machine, `docker compose exec php` any command in the
+container, and `git diff`, `git log` and `git show` can write files with
+`--output`. Protect the default branch in any case.
+
+The two `make` lines are an example: `/sdlc-setup` writes one exact entry,
+`Bash(make <target>)`, for each non-null target of the
+[profile](profile-schema.md) `make` map. It never writes `Bash(make:*)`,
+because `make --eval` and `make -f` run any command. A target that needs
+arguments is left out, so it asks. For `git` and `gh` the list names single
+subcommands: reading, staging and re-running failed jobs.
+
+Some listed commands reach further than their names suggest:
+
+- `git diff`, `git log` and `git show` write any file with `--output`,
+  hooks and `.git/config` included;
+- `git diff --no-index` prints any readable file;
+- `git remote get-url` prints a token that is part of the URL;
+- `git add -f` stages ignored files such as `.env`;
+- `docker compose exec php` can print the container's environment.
 
 ### What still asks
 
@@ -68,17 +82,17 @@ change a repository is not listed. Claude Code asks before each of these:
 - `git commit` and `git push` (the finishing and review stages);
 - `git switch`, `git checkout`, `git fetch`, `git remote add` and
   `git remote set-url` (branches and fork pull requests);
-- `gh pr create`, `gh pr edit`, `gh pr comment`, `gh issue edit` and
-  `gh label create`;
+- `gh issue create`, `gh issue edit`, `gh label create`, `gh pr create`,
+  `gh pr edit` and `gh pr comment`;
 - `gh api`, including the calls that reply to and resolve review threads;
 - the plugin's own scripts, apart from the checker below.
 
 A headless session cannot answer a prompt, so there the command is denied
 (see [Permission denials mid-loop](#permission-denials-mid-loop)).
 
-### A project that already has `Bash(git:*)` or `Bash(gh:*)`
+### A project that already has a broad entry
 
-Earlier versions wrote these two entries. `/sdlc-setup` does not remove or
+Earlier versions wrote `Bash(make:*)`, `Bash(git:*)` and `Bash(gh:*)`. `/sdlc-setup` does not remove or
 rewrite them; it names them and proposes the list above. Replace them by
 hand, or ask it to, to get the prompts.
 
@@ -109,6 +123,16 @@ local file because the path is machine-specific (setup adds the file to
 so re-run `/sdlc-setup` afterwards. The gate's reviewers themselves only read
 the repository.
 
+## Protect the default branch
+
+Do this whatever the allowlist holds. Require pull requests with approving
+reviews, apply the rule to administrators, and block force pushes and
+deletion. That protection, not the allowlist, holds the merge boundary. It
+only holds if the token the session uses cannot change or bypass it, so give
+`gh` a token without repository administration rights. The plugin's
+[safety rules](../hooks/safety-core.md) still apply, but they guide the agent
+and are not an enforcement boundary.
+
 ## Unattended runs
 
 To run the loop without prompts at the commit, push and pull-request
@@ -119,19 +143,14 @@ rule cannot exclude a flag or a target:
 | Entry | The loop needs it to | It also permits |
 | --- | --- | --- |
 | `Bash(git commit:*)` | commit fixes | `--no-verify` (skips git hooks), `--amend` |
-| `Bash(git push:*)` | push the branch | `--force`, deleting remote branches, pushing to the default branch, `--no-verify` |
-| `Bash(gh pr create:*)` | open the pull request | any base branch, labels (approval labels included) and reviewers |
-| `Bash(gh pr edit:*)` | refresh its description | changing the base branch, adding or removing labels and reviewers, on any pull request |
-| `Bash(gh api graphql:*)` | read, answer and resolve review threads | every GraphQL mutation the token allows: merging, approving, changing branch protection and other repository settings |
+| `Bash(git push:*)` | push the branch | `--force`, deleting remote branches, pushing to the default branch, `--no-verify`, any remote URL, tags, `--receive-pack=<command>` |
+| `Bash(gh pr create:*)` | open the pull request | any base branch, labels (approval labels included) and reviewers, any repository (`--repo`), any local file as the body (`--body-file`) |
+| `Bash(gh pr edit:*)` | refresh its description | changing the base branch, labels and reviewers, on any pull request of any repository (`--repo`), any local file as the body (`--body-file`) |
+| `Bash(gh api graphql:*)` | read, answer and resolve review threads | every GraphQL mutation the token allows, in every repository it reaches: merging, approving, changing branch protection and other repository settings |
 
 With these entries Claude Code no longer asks before the actions in the
-last column. Protect the default branch first: require pull requests with
-approving reviews, apply the rule to administrators, and block force
-pushes and deletion. That protection, not the allowlist, then holds the
-merge boundary. It only holds if the token the session uses cannot change
-or bypass it, so give `gh` a token without repository administration
-rights. The plugin's [safety rules](../hooks/safety-core.md) still apply,
-but they guide the agent and are not an enforcement boundary.
+last column, so set up [branch protection](#protect-the-default-branch)
+first.
 
 Branches, fetches and the other commands under
 [What still asks](#what-still-asks) are not covered by these entries, so a
