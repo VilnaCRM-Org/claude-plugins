@@ -1,6 +1,6 @@
 ---
 name: quality-standards
-description: Use when asked what the protected quality thresholds are, or which command and skill handle a given failing check.
+description: "Use when asked about quality gates or metrics in general: the protected thresholds, an overview of the checks, or which command and skill handle a failing one."
 ---
 
 # Quality Standards Skill

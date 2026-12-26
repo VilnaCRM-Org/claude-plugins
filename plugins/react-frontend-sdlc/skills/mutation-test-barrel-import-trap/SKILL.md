@@ -1,6 +1,6 @@
 ---
 name: mutation-test-barrel-import-trap
-description: "Use when mutation testing is slow or times out because unrelated suites re-run: imports from an aggregate barrel such as @/components. One helper behind a component barrel: mutation-gate-barrel-leaf-extraction."
+description: "Use when a mutant or mutation run re-runs unrelated suites, or source imports from an aggregate barrel such as @/components, even for a one-line import question. One helper behind a component barrel: mutation-gate-barrel-leaf-extraction."
 ---
 
 # Mutation test barrel import trap
