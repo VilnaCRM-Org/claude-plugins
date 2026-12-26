@@ -47,13 +47,15 @@ python3 lint/lint_all.py plugins/php-backend-sdlc
 # Self-tests (validators + judge engine, no network)
 python3 -m unittest discover -s tests
 
-# Tier 3 — LLM-as-judge (needs claude CLI + creds)
+# Tier 3 — LLM-as-judge (needs claude CLI + a login). Run it by hand after
+# changing a skill, agent or command; it leaves no record and CI does not check it.
 python3 judge/run_judge.py --gate --jobs 6 --report judge-report.md
 python3 judge/run_judge.py plugins/php-backend-sdlc/skills/code-review/SKILL.md
 JUDGE_MODEL=sonnet python3 judge/run_judge.py --votes 3 --gate   # robust gate
 
 # Everything at once
-./run.sh                                   # lint + selftest (+ judge if creds)
+./run.sh                                   # lint + selftest; no model calls
+./run.sh --judge                           # those, then the LLM-judge
 ```
 
 ## Gating model
@@ -63,11 +65,11 @@ JUDGE_MODEL=sonnet python3 judge/run_judge.py --votes 3 --gate   # robust gate
 | 1 static lint | deterministic | **blocks** (severity S1/S2/S3) |
 | 1 self-tests | deterministic | **blocks** |
 | 2 `claude plugin validate` | deterministic | blocks when the CLI is present AND authenticated; otherwise skip-with-message (on CI `claude plugin validate` is auth-gated and skips) |
-| 3 LLM-judge | non-deterministic | runs only with creds; **blocks** only a *critical* dimension scoring ≤ 2 (`block_floor`); everything below the floor (4) is advisory |
+| 3 LLM-judge | non-deterministic | not run in CI; a local run with creds **blocks** only a *critical* dimension scoring ≤ 2 (`block_floor`); everything below the floor (4) is advisory |
 
-The judge never produces a false green: with no `claude` CLI / no
-`ANTHROPIC_API_KEY` it **skips with an explicit message**, and an unjudgeable
-artifact under `--gate` fails rather than passing silently.
+The judge never produces a false green: with no `claude` CLI it **skips with an
+explicit message**; without a login, or when it cannot judge an artifact, a
+`--gate` run fails rather than passing silently.
 
 See `docs/test-strategy.md` for the full approach and `docs/test-plan.md` for
 the check-to-requirement matrix (mapped to the BMAD FR/NFR catalog).
