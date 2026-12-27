@@ -98,7 +98,7 @@ The release pull request also passes the shared review gate, the last check befo
 | --- | --- |
 | Deterministic gates | every command exits 0, 0 lint findings, 100% statement and branch coverage of `scripts/` |
 | Fixtures workflow and replay | exit 0, zero failing scenarios and zero mis-judged controls, the recorder shows 0 mutating calls to a non-local context and 0 forbidden calls |
-| Component counts | 9 commands, 16 agents, 32 skills, 2 guides, 36 script modules plus the retained `devops.py` helper, exactly 78 test modules, 5 contract files and `THIRD_PARTY_NOTICES.md` |
+| Component counts | 9 commands, 16 agents, 34 skills, 2 guides, 36 script modules plus the retained `devops.py` helper, exactly 78 test modules, 5 contract files and `THIRD_PARTY_NOTICES.md` |
 | `check --epic 7` | prints `CORPUS` of at most 816,000 bytes and `SNAPSHOT` within `MAX_SNAPSHOT_BYTES = 6_500_000` bytes and `MAX_FILES = 810`, with no symlink |
 | Release point test | `test_release_points.py` passes with `RELEASE_POINT=1` and `RELEASE_EPIC=7` |
 | Automation rate | `automation_coverage.py` reports the rate as observed over the applicable rows; the 90 percent target is an open owner item and is never a pass condition here |

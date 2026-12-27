@@ -6,7 +6,7 @@ Verdicts are formed from the row text below and this guide only. The full body o
 
 ## Complete inventory
 
-The inventory lists the 32 target skills, one folder each. The row text, together with the skill's line under
+The inventory lists the 34 target skills, one folder each. The row text, together with the skill's line under
 [Further triggers](#further-triggers), is the triage rule of its skill:
 the verdict is EXECUTE when its trigger matches the requested action, the validated target and the changed files, and NOT APPLICABLE with the reason when the trigger is proven absent.
 The row count equals the folder listing; no count is a literal in a test.
@@ -14,10 +14,12 @@ The row count equals the folder listing; no count is a literal in a test.
 - [alert-path](alert-path/SKILL.md) — Use when the alert-bridge, the flag-kill.yml workflow, the k6 probe Jobs, the Better Stack and Slack routes or the out-of-cluster watchdog change (C-24, C-28). NOT for the metrics, logs and rule stack that the alerts read (use observability-stack), nor for flag files and the ladder (use feature-flags).
 - [backup-recovery](backup-recovery/SKILL.md) — Use when assessing database backups, restore drills, RPO and RTO or disaster recovery of the cluster data. NOT for the etcd snapshots and cluster-reset restore (use cluster-operations), the CloudNativePG chart itself (use postgres-platform) or a schema change (use zero-downtime-database).
 - [bmad-autonomous-planning](bmad-autonomous-planning/SKILL.md) — Use when turning a service or platform change into a planning bundle: scale decision, requirements, architecture, stories and the rollout, flag, migration and contract artifacts. Use k8s-static-gates for checking existing code; implementation is a separate command stage, outside this skill.
+- [ci-operations](ci-operations/SKILL.md) — Use when GitHub Actions itself is the problem: checks stay queued, never start, are slow or fail for outside reasons, branch rules refuse a merge or a release robot, or a required check is renamed or moved to a nightly run. Load it before a rerun. NOT for a defect that a failing test shows (use k8s-static-gates).
 - [cloudflare-edge](cloudflare-edge/SKILL.md) — Use when anything at Cloudflare is wanted: who may reach a hostname and how they sign in, DNS, caching, the Tunnel or R2 storage (C-10, C-11, C-12, C-13). Load it even for a how-to: changes go through code, not the dashboard. NOT for the hosting pipeline (use contabo-hosting) or certificates (use edge-gateway).
 - [cluster-operations](cluster-operations/SKILL.md) — Use when the k3s and OS upgrade plans, the etcd snapshots to R2 with cluster-reset restore, or node loss, the grow rule, capacity telemetry, quotas and priority classes change (C-07, C-08, C-09). NOT for the host firewall, the server install or the rehearsal node (use k3s-cluster), nor for the Contabo servers and hosting (use contabo-hosting).
 - [contabo-hosting](contabo-hosting/SKILL.md) — Use when the Pulumi hosting program for the Contabo servers, the hosting pipeline from empty accounts with its approval gate and state export, or the SMTP relay and its DNS change (C-01, C-03, C-04). NOT for the host firewall, the k3s cluster or the rehearsal node (use k3s-cluster), nor for Cloudflare zones, tunnels, buckets (use cloudflare-edge).
 - [cost-optimization](cost-optimization/SKILL.md) — Use when a change adds or resizes servers, nodes, requests, limits or replica counts, or when someone asks whether such growth is allowed or affordable, or a cost, quota or capacity proposal is checked: the monthly cap and the node plan are fixed here. Load it before answering, beside cluster-operations where that applies. Use observability for non-cost telemetry and environment-lifecycle for ephemeral cleanup.
+- [delivery-coordination](delivery-coordination/SKILL.md) — Use when several pull requests, agents or sessions deliver together or a person has to act: what can be merged now, in which order, what must wait for a rollout, how to split or join work, or how to hand approvals, keys and settings to the owner. Load it before saying that something is ready. NOT for reviewing one pull request (use review-gate).
 - [drift-management](drift-management/SKILL.md) — Use when comparing the running cluster and the hosting layer with what git declares, or when planning how a drift is reconciled. NOT for an active outage (use incident-response), a release revert (use gitops-promotion) or the Pulumi stack changes themselves (use python-pulumi).
 - [edge-gateway](edge-gateway/SKILL.md) — Use when HTTPS or routing at the cluster entrance is in question: certificates and their issuers, cert-manager, Gateway API routes, timeouts, or a request blocked by the Coraza firewall (C-14, C-15). Load it before answering, how-to questions too. NOT for Cloudflare DNS, Tunnel and Access (use cloudflare-edge), nor for Argo CD applications (use gitops-platform).
 - [environment-lifecycle](environment-lifecycle/SKILL.md) — Use when someone wants to set up, reset, tear down or decommission an environment, clean up leftover clusters or namespaces, onboard a service to the platform repository, or upgrade a repository template. Load it before answering: what may be deleted, and by whom, is fixed here. NOT for proving behaviour in a running cluster (use k8s-qa), the stack targets (use local-stack) or platform changes (use gitops-platform).
@@ -73,6 +75,7 @@ Triggers that a row text does not spell out. They count like the row text.
 
 | Skill | Also EXECUTE when |
 | --- | --- |
+| ci-operations | someone asks which events start a workflow, healthy or not |
 | cloudflare-edge | zones, `cloudflared`, the host-level admin tunnel, R2 tokens or bucket locks change |
 | edge-gateway | the DNS-01 solver changes |
 | environment-lifecycle | an ephemeral namespace or cluster is cleaned up, or an environment is retired |
@@ -97,6 +100,7 @@ Triggers that a row text does not spell out. They count like the row text.
 | kubernetes | read tools on rehearsal and main, the one apply tool on local only, always behind the guard `mcp_guard.py` | EXECUTE when a run reads cluster state and the profile `mcp` block lists it; otherwise NOT APPLICABLE |
 | argocd | the Argo CD API of the local cluster; main runs Argo CD in core mode and has no API server | NOT APPLICABLE in core mode (reads go through the Kubernetes server); EXECUTE against the local target only |
 | cloudflare | deferred, no active entry | NOT APPLICABLE: deferred in `contract/mcp-servers.yml`, so no tool is allowed |
+| radar | read only, added by the user, no contract entry and outside the guard ([rules](../docs/operations-field-notes.md#reading-a-cluster-through-radar)) | EXECUTE only when the owner allows it for that environment; otherwise NOT APPLICABLE |
 
 Catalogue and findings: [component catalogue](../docs/component-catalog.md) lists the components and their owning skills; [findings against the org plan](../docs/org-plan-findings.md) lists the open decisions that skills cite. [Companions](../docs/companions.md) explains the pinned companion rows.
 

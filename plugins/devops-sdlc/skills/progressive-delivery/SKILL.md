@@ -123,4 +123,4 @@ quality medium. Verdict ADAPT. No text is copied: the ideas are rewritten to Arg
 
 ## Related skills
 
-Use `feature-flags` for exposure, `helm-chart-conventions` for the workload baseline, `gitops-promotion` for the write path, `observability` for the recording rules and [the decision guide](../SKILL-DECISION-GUIDE.md) for the rest.
+Read [measuring a canary on a quiet site](../../docs/operations-field-notes.md#measuring-a-canary-on-a-quiet-site) before a limit is blamed. Use `feature-flags` for exposure, `helm-chart-conventions` for the workload baseline, `gitops-promotion` for the write path, `observability` for the recording rules and [the decision guide](../SKILL-DECISION-GUIDE.md) for the rest.

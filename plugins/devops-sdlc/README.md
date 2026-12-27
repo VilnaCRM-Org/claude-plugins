@@ -57,7 +57,7 @@ Each stage has five attempts, persisted across retries and sessions; a QA failur
 The plugin never merges and never publishes a release.
 The ten stage agents are `sdlc-orchestrator`, `platform-planner`, `platform-implementer`, `k8s-quality-reviewer`, `rollout-safety-reviewer`, `security-reviewer`, `fr-nfr-reviewer`, `k8s-qa-tester`, `ci-fixer` and `pr-comment-resolver`;
 the six review gate agents are `gate-fr-nfr-reviewer`, `gate-code-reviewer`, `gate-security-reviewer`, `gate-performance-reviewer`, `gate-architecture-reviewer` and `gate-qa-ops-reviewer`;
-the 32 skills and the two guides are listed in [the skill inventory](skills/SKILL-DECISION-GUIDE.md) and [the agent guide](skills/AI-AGENT-GUIDE.md).
+the 34 skills and the two guides are listed in [the skill inventory](skills/SKILL-DECISION-GUIDE.md) and [the agent guide](skills/AI-AGENT-GUIDE.md).
 
 ## The review gate
 
@@ -130,6 +130,7 @@ guide the agent and are not an enforcement boundary.
 | Document | Subject |
 | --- | --- |
 | [docs/sdlc-loop.md](docs/sdlc-loop.md) | Stage table, counters, resume, time budget |
+| [docs/operations-field-notes.md](docs/operations-field-notes.md) | CI, merge order, owner steps, canary, edge, hosting, publishing and Radar MCP rules from the first launch |
 | [docs/result-record.md](docs/result-record.md) | Result record format and validation rules |
 | [docs/platform-contract.md](docs/platform-contract.md) | Stack commands, statuses and the contract file |
 | [docs/gitops-write-path.md](docs/gitops-write-path.md) | Who writes what, the path to test and prod, required checks |

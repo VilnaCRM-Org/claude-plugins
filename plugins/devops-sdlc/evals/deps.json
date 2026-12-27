@@ -11,7 +11,14 @@
   "skill-bmad-autonomous-planning": [
     "skill-k8s-static-gates"
   ],
+  "skill-ci-operations": [
+    "docs/operations-field-notes.md",
+    "skill-delivery-coordination",
+    "skill-gitops-promotion",
+    "skill-k8s-static-gates"
+  ],
   "skill-cloudflare-edge": [
+    "docs/operations-field-notes.md",
     "skill-contabo-hosting",
     "skill-edge-gateway"
   ],
@@ -20,6 +27,7 @@
     "skill-k3s-cluster"
   ],
   "skill-contabo-hosting": [
+    "docs/operations-field-notes.md",
     "skill-cloudflare-edge",
     "skill-k3s-cluster"
   ],
@@ -31,6 +39,12 @@
     "skills/AI-AGENT-GUIDE.md",
     "skills/SKILL-DECISION-GUIDE.md",
     "skills/cluster-operations"
+  ],
+  "skill-delivery-coordination": [
+    "docs/operations-field-notes.md",
+    "skill-ci-operations",
+    "skill-progressive-delivery",
+    "skill-review-gate"
   ],
   "skill-drift-management": [
     "skill-gitops-promotion",
@@ -82,6 +96,7 @@
     "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-incident-response": [
+    "docs/operations-field-notes.md",
     "skill-alert-path",
     "skill-gitops-promotion",
     "skill-observability"
@@ -140,6 +155,7 @@
     "skill-zero-downtime-database"
   ],
   "skill-progressive-delivery": [
+    "docs/operations-field-notes.md",
     "skill-feature-flags",
     "skill-gitops-promotion"
   ],
@@ -152,6 +168,7 @@
     "skill-supply-chain"
   ],
   "skill-supply-chain": [
+    "docs/operations-field-notes.md",
     "skill-gitops-promotion",
     "skill-security-iam"
   ],

@@ -109,7 +109,7 @@ N9 (Y): runbook in `skills/contabo-hosting/SKILL.md` for a stage that fails, a r
 | --- | --- | --- |
 | H1 create the Contabo account, add payment and pass the identity check | account holder | account record |
 | H2 create the Cloudflare account, add payment for object storage and enable Zero Trust | account holder | account record |
-| H3 create the Pulumi Cloud account, mint its token and the root credentials and write them into the environment secrets | account holder | secret presence record |
+| H3 create the state backend and its passphrase from the state runbook, put the passphrase in escrow with the key custodians once H7 is done, mint the bucket key and the root credentials and write them into the environment secrets | account holder | secret presence record |
 | H4 move the name servers of both domains at the registrar and add the DNSSEC record | account holder | zone active record |
 | H5 approve the first apply in the protected environment | platform owner | environment review record |
 | H6 create the relay account and write its key into the environment secrets | maintainer | secret presence record |
@@ -154,7 +154,7 @@ An issue that asks for one of these steps ends in a pull request plus the human 
 | C-01 | run the monthly import drill of the state export | key custodian | drill record | read the record with `drill_evidence.py check` |
 | C-01 | ask the provider to place the servers on different hosts | account holder | support ticket record | note the answer in the pull request |
 | C-03 | H1 and H2 create the Contabo and Cloudflare accounts | account holder | account record | confirm the preflight message no longer names the step |
-| C-03 | H3 mint the Pulumi token and the root credentials | account holder | secret presence record | confirm the preflight passes |
+| C-03 | H3 create the state backend, escrow its passphrase and mint the root credentials | account holder | secret presence record | confirm the preflight passes |
 | C-03 | H4 move the name servers and add the DNSSEC record | account holder | zone active record | read the run record of the delegation gate |
 | C-03 | H5 approve the first apply | platform owner | environment review record | read the run record and the second-run artifact |
 | C-03 | H6 create the relay account | maintainer | secret presence record | confirm the relay stage no longer stops |
@@ -174,4 +174,5 @@ Each command is rewritten to an allowlisted plugin helper and no apply or `pulum
 
 ## Related skills
 
+Read [the pipeline notes](../../docs/operations-field-notes.md#hosting-pipeline-runs) before a preview or an apply is judged.
 Use `k3s-cluster` for the host firewall, the cluster and the rehearsal node, `cloudflare-edge` for zones, tunnels and buckets, `python-pulumi` for program authoring, `k8s-static-gates` for the G7 rows, `supply-chain` for sealed secrets and [the decision guide](../SKILL-DECISION-GUIDE.md) for the rest.

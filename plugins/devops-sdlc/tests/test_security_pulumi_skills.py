@@ -54,12 +54,13 @@ SECURITY_AREAS = (
 
 PULUMI = (
     "Pulumi (Python) is the only infrastructure engine",
-    "holds no Pulumi Cloud credential and no provider credential (org ADR-49)",
+    "holds no state backend credential, no passphrase and no provider credential "
+    "(org ADR-49)",
     "make.pulumi_validate",
     "credential-free and runs no `pulumi` CLI",
     "`hosting_scope.py fetch",
     "Exactly two operations belong to the agent",
-    "State lives in Pulumi Cloud Free",
+    "a Cloudflare R2 bucket with a passphrase, which replaced the Pulumi Cloud plan",
     "the GitHub environment `infra-preview`",
     "required maintainer reviewer",
     "the agent identity can never satisfy that review",

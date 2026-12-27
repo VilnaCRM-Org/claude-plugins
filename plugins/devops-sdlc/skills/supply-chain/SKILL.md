@@ -155,4 +155,4 @@ quality medium. Verdict ADAPT. No text is copied: the ideas are rewritten to cos
 
 ## Related skills
 
-Use `helm-chart-conventions` for the chart baseline, `gitops-promotion` for the write path, `security-iam` for RBAC, NetworkPolicy and ingress, `platform-contract` for names and [the decision guide](../SKILL-DECISION-GUIDE.md) for the rest.
+Read [the publishing notes](../../docs/operations-field-notes.md#publishing) when a publish fails. Use `helm-chart-conventions` for the chart baseline, `gitops-promotion` for the write path, `security-iam` for RBAC, NetworkPolicy and ingress, `platform-contract` for names and [the decision guide](../SKILL-DECISION-GUIDE.md) for the rest.

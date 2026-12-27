@@ -194,4 +194,4 @@ Only the Access and Tunnel rules carry a header comment; the Pulumi ideas are re
 
 ## Related skills
 
-Use `contabo-hosting` for the hosting program and pipeline, `edge-gateway` for the gateway and certificates, `python-pulumi` for program authoring, `k8s-static-gates` for the G7 rows, `supply-chain` for sealed secrets and [the decision guide](../SKILL-DECISION-GUIDE.md) for the rest.
+Read [the edge notes](../../docs/operations-field-notes.md#edge-behaviour-that-surprises-a-release). Use `contabo-hosting` for hosting, `edge-gateway` for certificates, `python-pulumi` for programs, `k8s-static-gates` for G7, `supply-chain` for secrets and [the decision guide](../SKILL-DECISION-GUIDE.md) for the rest.

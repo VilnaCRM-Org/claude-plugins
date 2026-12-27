@@ -377,7 +377,7 @@ class IndexTests(unittest.TestCase):
         )
         names = [p.parent.name for p in (PLUGIN / "skills").glob("*/SKILL.md")]
         names += [p.stem for p in (PLUGIN / "agents").glob("*.md")]
-        self.assertEqual(len(names), 48)
+        self.assertEqual(len(names), 50)
         self.assertEqual([n for n in names if n not in guides], [])
 
 
