@@ -68,8 +68,9 @@ JUDGE_MODEL=sonnet python3 judge/run_judge.py --votes 3 --gate   # robust gate
 | 3 LLM-judge | non-deterministic | not run in CI; a local run with creds **blocks** only a *critical* dimension scoring ≤ 2 (`block_floor`); everything below the floor (4) is advisory |
 
 The judge never produces a false green: with no `claude` CLI it **skips with an
-explicit message**; without a login, or when it cannot judge an artifact, a
-`--gate` run fails rather than passing silently.
+explicit message**. A `--gate` run fails rather than passing silently when it
+cannot judge an artifact, for example when a model call is needed and there is
+no login. A cached verdict needs no model call.
 
 See `docs/test-strategy.md` for the full approach and `docs/test-plan.md` for
 the check-to-requirement matrix (mapped to the BMAD FR/NFR catalog).

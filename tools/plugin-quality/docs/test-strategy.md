@@ -118,7 +118,8 @@ flakiness rather than pretending it away:
   unchanged files are stable and free.
 - **Run by hand**: no CI job runs the judge. A local run uses the developer's
   `claude` login. Without the `claude` CLI it **skips with an explicit
-  message**; without a login a `--gate` run fails, never a false green.
+  message**. When a model call is needed and there is no login, a `--gate` run
+  fails, never a false green; a cached verdict needs no model call.
 
 ## Risk-based prioritization
 
