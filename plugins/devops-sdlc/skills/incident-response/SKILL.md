@@ -33,7 +33,7 @@ Every skill receives a verdict; there is no silent skip. Missing tool, endpoint,
 ## Procedure
 
 1. Gather redacted facts: the alert, the affected service and environment, the time of the first sign and the user impact. Separate observed facts from hypotheses.
-2. Read the cluster state with the read-only kubeconfig: `kubectl get`, `describe`, `logs` and `top`, and the Argo CD application state and health.
+2. Read the cluster state with the read-only kubeconfig: `kubectl get`, `describe`, `logs` and `top`, and the Argo CD application state and health. When the user has connected the read-only Radar MCP server, follow [reading a cluster through Radar](../../docs/operations-field-notes.md#reading-a-cluster-through-radar).
 3. Query telemetry with `observe.py query --allow-network` against the named endpoints: the three recording rules, the firing alerts in Alertmanager and the error lines in VictoriaLogs by `service`, `env`, `trace_id` and `request_id`. Each answer is saved as evidence.
 4. Find the change that matches the start of the incident: the last release pull request, the last flag file change and the last add-on pin change.
 5. Choose the containment and write it as a pull request:

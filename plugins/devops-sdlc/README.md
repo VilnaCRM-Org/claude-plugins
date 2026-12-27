@@ -130,7 +130,7 @@ guide the agent and are not an enforcement boundary.
 | Document | Subject |
 | --- | --- |
 | [docs/sdlc-loop.md](docs/sdlc-loop.md) | Stage table, counters, resume, time budget |
-| [docs/operations-field-notes.md](docs/operations-field-notes.md) | CI, merge order, owner steps, canary, edge, hosting and publishing rules from the first launch |
+| [docs/operations-field-notes.md](docs/operations-field-notes.md) | CI, merge order, owner steps, canary, edge, hosting, publishing and Radar MCP rules from the first launch |
 | [docs/result-record.md](docs/result-record.md) | Result record format and validation rules |
 | [docs/platform-contract.md](docs/platform-contract.md) | Stack commands, statuses and the contract file |
 | [docs/gitops-write-path.md](docs/gitops-write-path.md) | Who writes what, the path to test and prod, required checks |

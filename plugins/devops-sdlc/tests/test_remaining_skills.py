@@ -149,6 +149,9 @@ class OperationsSkillTests(unittest.TestCase):
                 "Each stack commits its encryption salt",
                 "annotations of the node object",
                 "reads back with a bounded retry",
+                "The path is `/mcp-readonly`",
+                "An agent never signs in, copies a token",
+                "do not try it. Every change goes through a pull request",
             ),
         )
 

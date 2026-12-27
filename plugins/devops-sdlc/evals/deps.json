@@ -96,6 +96,7 @@
     "skills/AI-AGENT-GUIDE.md"
   ],
   "skill-incident-response": [
+    "docs/operations-field-notes.md",
     "skill-alert-path",
     "skill-gitops-promotion",
     "skill-observability"
