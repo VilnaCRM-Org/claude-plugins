@@ -244,6 +244,7 @@ class ParseTest(unittest.TestCase):
             ("http.proxy", "proxy.test:3128"),
             ("http.proxy", "http://127.0.0.1:1"),
             ("user.email", "a@host.test"),
+            ("alias.x", "log --format=a:b@c"),
             ("remote.a.pushurl", "git@host.test:o/r"),
         ]
         for key, value in kept:
