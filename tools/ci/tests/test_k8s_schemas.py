@@ -47,11 +47,19 @@ def parsed(text: str, source: str = "manifest") -> list[tuple[str, str]]:
         raise AssertionError(f"{source} does not parse as YAML: {error}") from error
 
 
+def manifest_paths(root: Path) -> list[Path]:
+    """Return the YAML and JSON files that may hold a manifest."""
+    return [
+        path
+        for folder in ("charts/render", "policies")
+        for suffix in ("*.yaml", "*.yml", "*.json")
+        for path in root.glob(f"{folder}/**/{suffix}")
+    ]
+
+
 def fixture_resources() -> list[tuple[str, str]]:
-    root = fixtures_runner.FIXTURES
-    paths = [*root.glob("charts/render/**/*.y*ml"), *root.glob("policies/**/*.y*ml")]
     found = []
-    for path in paths:
+    for path in manifest_paths(fixtures_runner.FIXTURES):
         found += parsed(path.read_text(encoding="utf-8"), str(path))
     return found
 
@@ -71,6 +79,23 @@ def missing_schemas(found: list[tuple[str, str]]) -> set[str]:
 
 
 class StoredSchemaTests(unittest.TestCase):
+    def empty_schema_folder(self) -> None:
+        """What is missing must not depend on the schemas stored today."""
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        patch = mock.patch.object(fixtures_runner, "K8S_SCHEMAS", Path(work.name))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_yaml_and_json_manifests_are_read(self) -> None:
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / "policies" / "x"
+            folder.mkdir(parents=True)
+            for name in ("a.yaml", "b.yml", "c.json", "d.txt"):
+                (folder / name).write_text("{}", encoding="utf-8")
+            found = sorted(path.name for path in manifest_paths(Path(work)))
+        self.assertEqual(found, ["a.yaml", "b.yml", "c.json"])
+
     def test_every_built_in_fixture_kind_has_a_stored_schema(self) -> None:
         found = fixture_resources()
         self.assertTrue(needed_schemas(found))
@@ -81,6 +106,7 @@ class StoredSchemaTests(unittest.TestCase):
         self.assertEqual(CUSTOM - used, set())
 
     def test_a_kind_without_a_schema_is_reported_whatever_its_group(self) -> None:
+        self.empty_schema_folder()
         for api_version, kind in (
             ("storage.k8s.io/v1", "StorageClass"),
             ("coordination.k8s.io/v1", "Lease"),
@@ -97,6 +123,7 @@ class StoredSchemaTests(unittest.TestCase):
         self.assertEqual(needed_schemas(parsed(manifest)), set())
 
     def test_every_yaml_form_of_a_resource_is_read(self) -> None:
+        self.empty_schema_folder()
         for name, manifest in (
             ("flow style", "{apiVersion: v1, kind: ConfigMap}\n"),
             ("quoted keys", '"apiVersion": v1\n"kind": ConfigMap\n'),
