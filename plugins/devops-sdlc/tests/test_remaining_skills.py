@@ -141,6 +141,8 @@ class OperationsSkillTests(unittest.TestCase):
                 "The limit counts jobs at the same time for the whole organization",
                 "never gets a self-hosted runner on a cluster node",
                 "`GH006` comes from classic branch protection",
+                "Both give real verdicts",
+                "covers every pull request of that App",
                 "its base is the default branch",
                 "Hold a merge while a canary or a soak runs",
                 "Check the present state first",

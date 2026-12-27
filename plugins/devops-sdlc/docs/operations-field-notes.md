@@ -49,9 +49,14 @@ Call a failure external only with the line of the log that shows it, and only wh
 
 ### Branch rules
 
-- Renaming, joining or removing a job changes the names that a rule requires. List the old and the new names in the pull request. The rule changes in the same step as the merge: earlier it blocks every other pull request, later it blocks this one.
-- After such a change every open pull request must take over the default branch, because its old workflow does not report the new names.
+- Renaming, joining or removing a job changes the names that a rule requires. List the old and the new names in the pull request. The rule and the merge are two separate changes, so plan an overlap; no step leaves a required name that nothing reports, or fewer checks required:
+  1. A pull request adds the job under the new name beside the old one. Both give real verdicts.
+  2. After its merge every open pull request takes over the default branch, and the new name is read green or red on its head.
+  3. A maintainer changes the rule to require the new name instead of the old one.
+  4. A second pull request removes the old job.
+- A rollback runs the same overlap the other way round.
 - `GH006` comes from classic branch protection, `GH013` from a ruleset. Required checks of the classic protection have no exception for one App. When the release robot is refused there, move the same checks into a ruleset whose bypass list names that App.
+- A bypass of a ruleset covers every pull request of that App, not only its release pull requests. Before the old protection goes, name what still holds the App to green checks on an ordinary agent pull request: a rule that it cannot bypass, or a merge step that reads the statuses first. When nothing does, keep the old protection, report `BLOCKED` and put the decision to the owner.
 - An App can enter a bypass list only after it is installed on the repository.
 - A bypass is a widened right. Name who gets it, what they can then skip, and that administrators who merge with it can land a red change.
 - The agent prepares the change and never makes it: the present rule as a saved file, the new rule, the difference in names, the command, and the read that proves that nothing else changed.

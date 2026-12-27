@@ -75,6 +75,7 @@ Triggers that a row text does not spell out. They count like the row text.
 
 | Skill | Also EXECUTE when |
 | --- | --- |
+| ci-operations | someone asks which events start a workflow, healthy or not |
 | cloudflare-edge | zones, `cloudflared`, the host-level admin tunnel, R2 tokens or bucket locks change |
 | edge-gateway | the DNS-01 solver changes |
 | environment-lifecycle | an ephemeral namespace or cluster is cleaned up, or an environment is retired |
