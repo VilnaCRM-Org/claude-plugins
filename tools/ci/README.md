@@ -1,5 +1,8 @@
 # CI helpers
 
+The stored Kubernetes schemas of the DevOps fixtures are in
+[k8s-schemas](k8s-schemas/README.md).
+
 ## bandit_scan.py
 
 Runs bandit for the `Security` steps of the workflows:
