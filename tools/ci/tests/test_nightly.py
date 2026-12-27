@@ -107,7 +107,7 @@ def triggers(workflow: dict) -> dict:
     return workflow[True]  # PyYAML reads the "on" key as a boolean
 
 
-# Check names a branch rule requires, or may require, before and after #951.
+# Check names a branch rule requires, or may require.
 REQUIRED = {
     "manifest-validate",
     "markdown-lint",
@@ -122,10 +122,10 @@ REQUIRED = {
     "prompt-lint-and-selftest",
     "Static detection (semgrep TP/TN)",
     "plugin-validate-cli",
-    "prompt-judge",
-    "Seed judge (LLM, skip-clean)",
     "Python checks",
     "Security-audit Python checks",
+    "eval-record",
+    "review-gate",
 }
 RELEASE_TAGS = [
     "php-backend-sdlc-v*",

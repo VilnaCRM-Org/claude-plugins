@@ -1,4 +1,4 @@
-# The bats suites, off pull requests and main pushes: they run here each night
+# All bats suites (pull requests run only the short ones): they run here each night
 # when main changed since the last green scheduled run, and on manual dispatch.
 # A failed run opens or updates one issue; the next green run on main closes it.
 name: Nightly
