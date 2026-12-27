@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
 # Local entrypoint: run every tier of the prompt-quality guardrails.
-#   ./run.sh                 lint + self-tests, and the LLM-judge if creds exist
-#   ./run.sh --no-judge      deterministic tiers only
+#   ./run.sh                 deterministic tiers only
+#   ./run.sh --judge         those, then the LLM-judge (uses your claude login)
 #   ./run.sh --judge-only    LLM-judge only
+#   ./run.sh --no-judge      the default, kept for existing callers
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
 
+JUDGE=0
 NO_JUDGE=0
 JUDGE_ONLY=0
 for arg in "$@"; do
   case "$arg" in
+    --judge) JUDGE=1 ;;
     --no-judge) NO_JUDGE=1 ;;
     --judge-only) JUDGE_ONLY=1 ;;
     *) echo "unknown flag: $arg" >&2; exit 2 ;;
   esac
 done
 
-if [ "$NO_JUDGE" -eq 1 ] && [ "$JUDGE_ONLY" -eq 1 ]; then
-  echo 'error: --no-judge and --judge-only are mutually exclusive' >&2
+if [ "$NO_JUDGE" -eq 1 ] && [ $((JUDGE + JUDGE_ONLY)) -gt 0 ]; then
+  echo 'error: --no-judge excludes --judge and --judge-only' >&2
   exit 2
 fi
 
@@ -41,7 +44,7 @@ if [ "$JUDGE_ONLY" -eq 0 ]; then
   fi
 fi
 
-if [ "$NO_JUDGE" -eq 0 ]; then
+if [ $((JUDGE + JUDGE_ONLY)) -gt 0 ]; then
   echo "== Tier 3: LLM-as-judge (sonnet) =="
   if command -v claude >/dev/null 2>&1; then
     # No `|| true`: a judge crash, auth failure, or blocking verdict must surface

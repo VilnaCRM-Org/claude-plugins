@@ -86,7 +86,9 @@ block_floor (hard-block threshold) is 2 for crit dimensions.
 | `prompt-lint-and-selftest`, lint step | T1 + T2 (M1–M4) | always (no network) | BLOCK |
 | `prompt-lint-and-selftest`, unit-test step | T1/T3-engine unittest | always (no network) | BLOCK |
 | `plugin-validate-cli` | T2 (M5) | when `claude` is installable (auth-gating detected from validate output -> skip-with-message) | BLOCK if it runs, else skip-with-message |
-| `prompt-judge` | T3 | when Anthropic creds present | BLOCK* (crit floor) / ADVISORY summary |
+
+T3, the judge, has no CI job; it is run by hand (`judge/run_judge.py`), with
+BLOCK* on the critical floor and an advisory summary.
 
 There is no separate `manifest-validate-py` job: M1–M4 (the Python manifest
 checks) run *inside* the lint step of `prompt-lint-and-selftest`, because `lint_all.py` invokes
