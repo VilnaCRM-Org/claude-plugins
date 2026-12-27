@@ -99,6 +99,7 @@ Triggers that a row text does not spell out. They count like the row text.
 | kubernetes | read tools on rehearsal and main, the one apply tool on local only, always behind the guard `mcp_guard.py` | EXECUTE when a run reads cluster state and the profile `mcp` block lists it; otherwise NOT APPLICABLE |
 | argocd | the Argo CD API of the local cluster; main runs Argo CD in core mode and has no API server | NOT APPLICABLE in core mode (reads go through the Kubernetes server); EXECUTE against the local target only |
 | cloudflare | deferred, no active entry | NOT APPLICABLE: deferred in `contract/mcp-servers.yml`, so no tool is allowed |
+| radar | read only, added by the user, no contract entry and outside the guard ([rules](../docs/operations-field-notes.md#reading-a-cluster-through-radar)) | EXECUTE only when the owner allows it for that environment; otherwise NOT APPLICABLE |
 
 Catalogue and findings: [component catalogue](../docs/component-catalog.md) lists the components and their owning skills; [findings against the org plan](../docs/org-plan-findings.md) lists the open decisions that skills cite. [Companions](../docs/companions.md) explains the pinned companion rows.
 
