@@ -124,6 +124,8 @@ REQUIRED = {
     "plugin-validate-cli",
     "Python checks",
     "Security-audit Python checks",
+    "eval-record",
+    "review-gate",
 }
 RELEASE_TAGS = [
     "php-backend-sdlc-v*",

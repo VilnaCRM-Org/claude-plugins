@@ -193,13 +193,16 @@ jobs:
             fi
           done
           exit "$fail"
-      # The component counts and the workflow harnesses take about two minutes
+      # These suites, run side by side, take about a minute
       # and guard what a change breaks most easily; the other suites are slower.
       - name: Run the short bats suites
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          npx --yes bats@1.13.0 plugins/*/tests/component-counts.bats plugins/*/tests/workflows.bats
+          command -v parallel >/dev/null || { echo "::error::GNU parallel is not installed"; exit 1; }
+          npx --yes bats@1.13.0 --jobs 4 --no-parallelize-within-files \
+            plugins/*/tests/component-counts.bats plugins/*/tests/workflows.bats \
+            plugins/*/tests/merge-settings.bats
 
   # Plugin evals run locally under a subscription; CI only proves that the
   # committed record is current and passing. No model call and no credential.

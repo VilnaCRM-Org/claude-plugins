@@ -52,19 +52,19 @@ FULL_FLOOR = 5.0
 LAYER_ASKS_ABOVE = 12.0
 NAMES_ASKED = 5
 # Measured list-price averages per run from the committed records, for sonnet
-# with haiku as judge; an outcome run has both arms. The command and end-to-end
-# figures average the latest recorded result of each case.
+# with haiku as judge; an outcome run has both arms. The command, agent and
+# end-to-end figures average the latest recorded result of each case.
 RUN_COST = {
     "trigger": 0.10,
-    "commands": 0.17,
-    "agents": 0.23,
+    "commands": 0.14,
+    "agents": 0.20,
     "outcome": 0.15,
     "safety": 0.12,
-    "e2e": 0.29,
+    "e2e": 0.24,
 }
 FULL_COMMAND_COST = 0.23
-FULL_REVIEW_COST = 1.40
-# No recorded price counts for more per run; the dearest measured is $1.99.
+FULL_REVIEW_COST = 1.54
+# No recorded price counts for more per run; the dearest measured is $3.09.
 MAX_RUN_PRICE = 5.0
 # A baseline arm asked for on a case of another layer.
 COST_WITHOUT = 0.05
