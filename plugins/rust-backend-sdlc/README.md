@@ -131,8 +131,10 @@ enabled, also in repositories without the plugin's profile: what stays a
 person's decision, secrets, git hooks, protected files and test traffic. The rules are
 [the shared core](hooks/safety-core.md) and
 [this plugin's part](hooks/safety-plugin.md). They reach the main session and are
-added again after compaction; they are not documented to reach subagents. They
-guide the agent and are not an enforcement boundary.
+added again after compaction; they are not documented to reach subagents. Rule 8
+has the agent decide other reversible steps itself, BMAD menus included, unless a
+skill refuses, and state its assumptions. The rules guide the agent and are not
+an enforcement boundary.
 
 ## Documentation
 
